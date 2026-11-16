@@ -345,6 +345,20 @@ drm618_deferred_init(void)
 	return 0;
 }
 
+int
+drm618_deferred_busy(void)
+{
+	struct tasklet_struct *t;
+	int busy = 0;
+
+	mutex_spin_enter(&deferred_lock);
+	for (t = tk_head; t != NULL; t = t->next)
+		if (atomic_read(&t->count) != 0)
+			busy = EBUSY;
+	mutex_spin_exit(&deferred_lock);
+	return busy;
+}
+
 void
 drm618_deferred_fini(void)
 {

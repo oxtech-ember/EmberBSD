@@ -558,3 +558,7 @@ Real, not refused: mmap_read_lock and mmap_read_unlock are the read lock of the 
 (vm_map_lock_read; an mm_struct is its vmspace; not to be taken twice by one thread: the kernel with LOCKDEBUG stops for it); shmem_truncate_range gives the whole pages of the
 range back to the system (the partial pages at its ends stay, Linux clears them; a wired page stays
 while it is wired).  Checks: drm2-i915-layer-c.
+
+Unloading the core while a tasklet is disabled and queued: drm618_deferred_busy answers EBUSY and the
+module drmkms618 stays (softint_disestablish itself waits for a running handler, but a disabled tasklet
+would keep the drain waiting for ever); the check is in drm2-i915-layer-c.

@@ -12,6 +12,8 @@
 
 /* 0 or a negative Linux errno */
 int	drm618_deferred_init(void);
+/* EBUSY while a tasklet that is disabled waits in the queue (it could not run before the module goes), else 0 */
+int	drm618_deferred_busy(void);
 /* waits for the tasklets and works that are queued, then tears down */
 void	drm618_deferred_fini(void);
 

@@ -62,6 +62,11 @@ fail00:		drm618_static_fini();
 		return -error;	/* the 6.18 code returns Linux errnos */
 	case MODULE_CMD_FINI:
 		/* No driver of the core may be bound: they depend on this module. */
+		error = drm618_deferred_busy();
+		if (error) {
+			printf("drmkms618: a disabled tasklet is queued, not unloading\n");
+			return error;
+		}
 		error = drm618_vma_busy();
 		if (error)
 			return error;

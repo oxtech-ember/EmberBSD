@@ -40,6 +40,7 @@
 #include <linux/fs_context.h>
 #include <drm/ttm/ttm_bo.h>
 #include <drm618_refused.h>
+#include <drm618_deferred.h>
 #include <uvm/uvm_extern.h>
 #include <linux/sched.h>
 #include <linux/wait.h>
@@ -385,6 +386,20 @@ t_deferred(void)
 	tasklet_disable(&tk);
 	CHECK(t_tk_finished == 1 && atomic_read(&tk.count) == 1);
 	tasklet_enable(&tk);
+	tasklet_kill(&tk);
+
+	/* a tasklet that is queued and disabled holds the core module: unloading is refused until it has run */
+	tasklet_setup(&tk, t_tk_cb);
+	t_tk_runs = 0;
+	CHECK(drm618_deferred_busy() == 0);
+	tasklet_disable(&tk);
+	tasklet_schedule(&tk);
+	kpause("t618w", false, 3, NULL);
+	CHECK(t_tk_runs == 0 && drm618_deferred_busy() == EBUSY);
+	tasklet_enable(&tk);
+	T_WAIT(t_tk_runs >= 1, hz);
+	kpause("t618w", false, 3, NULL);
+	CHECK(t_tk_runs == 1 && drm618_deferred_busy() == 0);
 	tasklet_kill(&tk);
 
 	/* irq_work_sync waits for a callback that is running, and for one that the callback queued */
