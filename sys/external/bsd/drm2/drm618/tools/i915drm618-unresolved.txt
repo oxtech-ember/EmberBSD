@@ -35,14 +35,6 @@ drm618_pci_irq
 drm618_pfn_to_page
 drm618_sysctl_one
 drm618_sysctl_zero
-drm618_tasklet_disable
-drm618_tasklet_hi_schedule
-drm618_tasklet_kill
-drm618_tasklet_schedule
-drm618_tasklet_setup
-drm618_timer_clear_expires
-drm618_timer_expires
-drm618_var_waitqueue
 drm_connector_attach_content_protection_property
 drm_hdcp_check_ksvs_revoked
 drm_hdcp_update_content_protection
@@ -84,7 +76,6 @@ intel_pxp_is_enabled
 intel_pxp_key_check
 intel_pxp_start
 io_mapping_init_wc
-irq_work_sync
 kern_unmount
 kernel_fpu_begin
 kernel_fpu_end
@@ -119,7 +110,6 @@ pcie_find_root_port
 perfmon_capable
 power_group_name
 proc_dointvec_minmax
-ratelimit_state_get_miss
 register_sysctl
 relay_buf_full
 relay_close

@@ -1,0 +1,18 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Copyright (c) 2026 EmberBSD contributors. */
+/*
+ * Own implementation.  Sources read: the uses of the names in dist618/drm/i915; the GPL
+ * original was not read.
+ *
+ * Set up and tear down what drm618_deferred.c needs: the queues of variables, the softints
+ * of tasklets and irq_work.  Called by the module of the core (drm618_module.c).
+ */
+#ifndef _DRM618_DEFERRED_H_
+#define _DRM618_DEFERRED_H_
+
+/* 0 or a negative Linux errno */
+int	drm618_deferred_init(void);
+/* waits for the tasklets and works that are queued, then tears down */
+void	drm618_deferred_fini(void);
+
+#endif

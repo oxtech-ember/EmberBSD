@@ -12,6 +12,7 @@
  */
 
 #include <sys/cdefs.h>
+#include <sys/atomic.h>
 #include <sys/callout.h>
 #include <sys/intr.h>
 #include <sys/param.h>
@@ -27,6 +28,9 @@
 #include <drm/drm_mipi_dsi.h>
 #include <linux/ioport.h>
 #include <linux/pci.h>
+#include <linux/irq_work.h>
+#include <linux/ratelimit.h>
+#include <linux/tasklet.h>
 #include <linux/timer.h>
 #include <linux/shmem_fs.h>
 #include <linux/slab.h>
@@ -162,6 +166,246 @@ t_racer(void *cookie)
 	finish_wait(&t_q, &w);
 	t_woken[me] = (left == 0 && !t_flag && !t_stop) ? -1 : 1;
 	kthread_exit(0);
+}
+
+/* ---- deferred work: timers with an expiry, tasklets, irq_work, queues of variables, the ratelimit miss ---- */
+
+/* wait up to N ticks for a condition that another context makes true */
+#define	T_WAIT(cond, ticks)	do {					\
+	int t_w_left = (ticks);						\
+	while (!(cond) && t_w_left-- > 0)				\
+		kpause("t618w", false, 1, NULL);			\
+} while (0)
+
+static volatile unsigned t_tm_runs;
+
+static void
+t_tm_fn(struct timer_list *t __unused)
+{
+
+	atomic_inc_uint(&t_tm_runs);
+}
+
+static volatile unsigned t_tk_runs, t_tk_soft, t_tk_started, t_tk_finished;
+static volatile unsigned long t_tk_data;
+static volatile int t_tk_again_left;
+
+static void
+t_tk_cb(struct tasklet_struct *t __unused)
+{
+
+	atomic_inc_uint(&t_tk_runs);
+	if (cpu_softintr_p())
+		atomic_inc_uint(&t_tk_soft);
+}
+
+static void
+t_tk_data_fn(unsigned long d)
+{
+
+	t_tk_data = d;
+	atomic_inc_uint(&t_tk_runs);
+}
+
+/* a tasklet that is still running when the caller of kill or disable arrives */
+static void
+t_tk_slow(struct tasklet_struct *t __unused)
+{
+
+	t_tk_started = 1;
+	delay(50000);
+	t_tk_finished = 1;
+}
+
+static void
+t_tk_again(struct tasklet_struct *t)
+{
+
+	atomic_inc_uint(&t_tk_runs);
+	if (t_tk_again_left-- > 0)
+		tasklet_schedule(t);
+}
+
+static struct irq_work t_iw;
+static volatile unsigned t_iw_runs, t_iw_started, t_iw_finished;
+static volatile int t_iw_again_left;
+
+static void
+t_iw_fn(struct irq_work *iw)
+{
+
+	t_iw_started = 1;
+	delay(50000);
+	atomic_inc_uint(&t_iw_runs);
+	if (t_iw_again_left-- > 0)
+		irq_work_queue(iw);
+	t_iw_finished = 1;
+}
+
+static int t_pv;
+
+static void
+t_pool_waiter(void *cookie __unused)
+{
+
+	t_up = 1;
+	t_vret = wait_var_event_timeout(&t_pv, t_pv != 0, 10 * hz);
+	t_done = 1;
+	kthread_exit(0);
+}
+
+static void
+t_deferred(void)
+{
+	struct timer_list tm;
+	struct tasklet_struct tk;
+	struct ratelimit_state rs;
+	struct lwp *l;
+	unsigned long then;
+	unsigned start;
+	int k;
+
+	/* a timer: the expiry is "armed and not cancelled": set by mod_timer, kept when the timer has fired */
+	timer_setup(&tm, t_tm_fn, 0);
+	CHECK(drm618_timer_expires(&tm) == 0 && !timer_pending(&tm));
+	t_tm_runs = 0;
+	then = jiffies + 3;
+	mod_timer(&tm, then);
+	CHECK(drm618_timer_expires(&tm) == then && timer_pending(&tm));
+	T_WAIT(t_tm_runs == 1, hz);
+	CHECK(t_tm_runs == 1 && !timer_pending(&tm));
+	CHECK(drm618_timer_expires(&tm) == then);	/* "expired": armed and no longer pending */
+	drm618_timer_clear_expires(&tm);
+	CHECK(drm618_timer_expires(&tm) == 0);
+	/* del_timer stops a timer but keeps the mark; clearing zeroes it */
+	mod_timer(&tm, jiffies + 1000);
+	CHECK(timer_pending(&tm) && drm618_timer_expires(&tm) != 0);
+	CHECK(del_timer(&tm) == 1 && !timer_pending(&tm));
+	CHECK(drm618_timer_expires(&tm) != 0 && t_tm_runs == 1);
+	drm618_timer_clear_expires(&tm);
+	CHECK(drm618_timer_expires(&tm) == 0);
+	/* an expiry of zero is the mark of a cancelled timer: a timer set for tick 0 is not one */
+	mod_timer(&tm, 0);
+	CHECK(drm618_timer_expires(&tm) != 0);
+	T_WAIT(t_tm_runs == 2, hz);
+	CHECK(t_tm_runs == 2 && !timer_pending(&tm));
+	/* timer_setup starts over, mod_timer_pinned marks too */
+	timer_setup(&tm, t_tm_fn, 0);
+	CHECK(drm618_timer_expires(&tm) == 0);
+	mod_timer_pinned(&tm, jiffies + 1000);
+	CHECK(drm618_timer_expires(&tm) != 0);
+	del_timer_sync(&tm);
+
+	/* the queue of a variable: one queue per address, the addresses spread over several */
+	{
+		static int a, arr[256];
+		wait_queue_head_t *q = drm618_var_waitqueue(&a);
+		wait_queue_head_t *seen[256];
+		int n = 0, j;
+
+		CHECK(q != NULL && drm618_var_waitqueue(&a) == q);
+		for (k = 0; k < 256; k++) {
+			wait_queue_head_t *x = drm618_var_waitqueue(&arr[k]);
+
+			for (j = 0; j < n; j++)
+				if (seen[j] == x)
+					break;
+			if (j == n)
+				seen[n++] = x;
+		}
+		CHECK(n >= 8);
+	}
+	/* a sleeper on a variable is woken by wake_up_var */
+	t_pv = 0;
+	CHECK(t_start(t_pool_waiter, "t618p", &l) == 0);
+	t_pv = 1;
+	start = getticks();
+	wake_up_var(&t_pv);
+	kthread_join(l);
+	CHECK(t_done == 1 && t_vret > 8 * hz && getticks() - start < (unsigned)hz);
+
+	/* tasklets: run from a softint, once for two schedules, not while disabled */
+	tasklet_setup(&tk, t_tk_cb);
+	CHECK(tk.state == 0 && atomic_read(&tk.count) == 0 && tk.use_callback);
+	t_tk_runs = t_tk_soft = 0;
+	tasklet_schedule(&tk);
+	T_WAIT(t_tk_runs >= 1, hz);
+	kpause("t618w", false, hz / 20 + 1, NULL);
+	CHECK(t_tk_runs == 1 && t_tk_soft == 1);
+	CHECK(!test_bit(TASKLET_STATE_SCHED, &tk.state) && !test_bit(TASKLET_STATE_RUN, &tk.state));
+	tasklet_disable(&tk);
+	CHECK(atomic_read(&tk.count) == 1);
+	tasklet_schedule(&tk);
+	tasklet_schedule(&tk);
+	tasklet_hi_schedule(&tk);
+	kpause("t618w", false, hz / 20 + 1, NULL);
+	CHECK(t_tk_runs == 1 && test_bit(TASKLET_STATE_SCHED, &tk.state));
+	tasklet_enable(&tk);
+	T_WAIT(t_tk_runs >= 2, hz);
+	kpause("t618w", false, hz / 20 + 1, NULL);
+	CHECK(t_tk_runs == 2);					/* three schedules, one run */
+	tasklet_kill(&tk);					/* nothing scheduled: returns */
+	tasklet_hi_schedule(&tk);
+	T_WAIT(t_tk_runs >= 3, hz);
+	CHECK(t_tk_runs == 3);
+	tasklet_kill(&tk);
+	/* the old style setup passes the data */
+	tasklet_init(&tk, t_tk_data_fn, 0x1234);
+	t_tk_runs = 0;
+	tasklet_schedule(&tk);
+	T_WAIT(t_tk_runs >= 1, hz);
+	CHECK(t_tk_runs == 1 && t_tk_data == 0x1234 && !tk.use_callback);
+	tasklet_kill(&tk);
+	/* a tasklet that schedules itself runs again */
+	tasklet_setup(&tk, t_tk_again);
+	t_tk_runs = 0;
+	t_tk_again_left = 2;
+	tasklet_schedule(&tk);
+	T_WAIT(t_tk_runs >= 3, hz);
+	kpause("t618w", false, hz / 20 + 1, NULL);
+	CHECK(t_tk_runs == 3);
+	tasklet_kill(&tk);
+	/* kill waits for a tasklet that is running; so does disable */
+	tasklet_setup(&tk, t_tk_slow);
+	t_tk_started = t_tk_finished = 0;
+	tasklet_schedule(&tk);
+	T_WAIT(t_tk_started, hz);
+	CHECK(t_tk_started == 1);
+	tasklet_kill(&tk);
+	CHECK(t_tk_finished == 1 && !test_bit(TASKLET_STATE_SCHED, &tk.state));
+	t_tk_started = t_tk_finished = 0;
+	tasklet_schedule(&tk);
+	T_WAIT(t_tk_started, hz);
+	CHECK(t_tk_started == 1);
+	tasklet_disable(&tk);
+	CHECK(t_tk_finished == 1 && atomic_read(&tk.count) == 1);
+	tasklet_enable(&tk);
+	tasklet_kill(&tk);
+
+	/* irq_work_sync waits for a callback that is running, and for one that the callback queued */
+	init_irq_work(&t_iw, t_iw_fn);
+	t_iw_runs = t_iw_started = t_iw_finished = 0;
+	t_iw_again_left = 0;
+	irq_work_sync(&t_iw);					/* idle: returns at once */
+	CHECK(irq_work_queue(&t_iw));
+	CHECK(!irq_work_queue(&t_iw) || t_iw_started);		/* still pending: refused (unless it has begun) */
+	T_WAIT(t_iw_started, hz);
+	CHECK(t_iw_started == 1);
+	irq_work_sync(&t_iw);
+	CHECK(t_iw_finished == 1 && t_iw_runs >= 1);
+	t_iw_runs = t_iw_started = t_iw_finished = 0;
+	t_iw_again_left = 1;
+	CHECK(irq_work_queue(&t_iw));
+	T_WAIT(t_iw_started, hz);
+	irq_work_sync(&t_iw);
+	CHECK(t_iw_runs == 2 && t_iw_finished == 1);
+
+	/* the miss count of a rate limit: none, then a refusal is seen */
+	ratelimit_state_init(&rs, hz, 1);
+	CHECK(ratelimit_state_get_miss(&rs) == 0);
+	CHECK(__ratelimit(&rs));
+	CHECK(!__ratelimit(&rs));
+	CHECK(ratelimit_state_get_miss(&rs) != 0);
 }
 
 int	drm2_i915_layer_c_run(void);
@@ -572,7 +816,7 @@ drm2_i915_layer_c_run(void)
 		CHECK(resource_contains(&r1, &r2) && !resource_contains(&r1, &r3) && !resource_contains(&r2, &r1));
 		timer_setup(&tm, t_timer_noop, 0);	/* callout_setfunc takes no NULL function */
 		CHECK(!timer_pending(ctm));
-		callout_destroy(&tm.tl_callout);
+		callout_destroy(&tm.tl_shared.tl_callout);
 	}
 
 	/* MIPI DSI: pixel sizes, packet classes, the packet of a message */
@@ -634,6 +878,8 @@ drm2_i915_layer_c_run(void)
 		CHECK(mipi_dsi_create_packet(&pk, &m) == -EINVAL);		/* a type that is neither */
 		CHECK(MIPI_DCS_SET_DISPLAY_BRIGHTNESS == 0x51 && MIPI_DCS_WRITE_POWER_SAVE == 0x55);
 	}
+
+	t_deferred();
 
 	destroy_waitqueue_head(&q1);
 	destroy_waitqueue_head(&t_vq);

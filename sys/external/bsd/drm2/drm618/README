@@ -477,3 +477,30 @@ and -Wno-initializer-overrides; the three files that take the address of a
 member of a packed structure (i915_gem_context.c, intel_guc_capture.c,
 intel_guc_submission.c) also get -Wno-address-of-packed-member.  The module
 builds with no warnings.
+
+Defined for the module, in drm618_deferred.c (the 10 names that this takes off the
+list of declared and not defined names above):
+ - Timers: linux/timer.h of the 6.18 layer wraps the shared callout in a structure
+   with the member expires.  mod_timer and mod_timer_pinned set it (to the expiry,
+   1 for an expiry of 0), timer_setup and drm618_timer_clear_expires zero it, the
+   firing of the timer and del_timer leave it: "expired" is "armed and no longer
+   pending", as the timeslice and preemption timers of execlists read it.
+ - Wait queues of variables: drm618_var_waitqueue picks one of 64 queues, created
+   with the module, by a hash of the address; a wake-up of a variable wakes every
+   waiter of the queue (they test their condition again).
+ - Tasklets: one queue and one serial softint; two tasklets never run at once (Linux
+   runs different ones on different CPUs) and tasklet_hi_schedule is
+   tasklet_schedule.  A disabled tasklet keeps its place in the queue and is looked
+   at again every tick.  tasklet_kill sleeps (thread context; it says so on the
+   console after ten seconds if it waits for a disabled tasklet), tasklet_disable
+   waits for a running callback with a delay loop, so a caller may hold a spin
+   lock.  A tasklet must be killed before it is freed.
+ - irq_work: the 6.18 sources queue with drm618_irq_work_queue (a queue and a serial
+   softint of their own, in linux/irq_work.h) and wait with irq_work_sync, which
+   returns when the work is neither pending nor running.  As in Linux the callback
+   must not free its work.  The structure and init_irq_work are the shared ones;
+   a work belongs to one queue, the shared or this, never both.
+ - ratelimit_state_get_miss returns the flag that the shared __ratelimit keeps (0
+   or 1, not a count): a message that prints it prints 1 at most.
+The module of the core sets this up and waits for queued tasklets and works when it
+is unloaded (drm618_module.c).  Checks: drm2-i915-layer-c.

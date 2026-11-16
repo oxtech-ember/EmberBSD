@@ -15,6 +15,7 @@
 #include <sys/module.h>
 #include <sys/systm.h>
 
+#include <drm618_deferred.h>
 #include <drm618_file.h>
 
 int	drm618_dma_buf_busy(void);
@@ -37,6 +38,9 @@ drmkms618_modcmd(modcmd_t cmd, void *arg __unused)
 	switch (cmd) {
 	case MODULE_CMD_INIT:
 		drm618_static_init();
+		error = drm618_deferred_init();
+		if (error)
+			goto fail00;
 		error = drm618_modinit_gpu_buddy_module_init();
 		if (error)
 			goto fail0;
@@ -49,7 +53,8 @@ drmkms618_modcmd(modcmd_t cmd, void *arg __unused)
 		return 0;
 fail2:		drm618_modexit_drm_display_helper_module_exit();
 fail1:		drm618_modexit_gpu_buddy_module_exit();
-fail0:		drm618_static_fini();
+fail0:		drm618_deferred_fini();
+fail00:		drm618_static_fini();
 		drm618_sleep_fini();
 		drm618_vma_fini();
 		drm618_gem_shmem_fini();
@@ -76,6 +81,7 @@ fail0:		drm618_static_fini();
 		error = drm618_file_fini();
 		if (error)
 			return error;
+		drm618_deferred_fini();
 		drm618_static_fini();
 		drm618_sleep_fini();
 		drm618_vma_fini();

@@ -11,8 +11,7 @@
  * <linux/interrupt.h> gets this one.  The inline functions need nothing but
  * the bits and the count.  Queueing (tasklet_schedule, tasklet_hi_schedule),
  * waiting for a running tasklet (tasklet_kill, tasklet_disable) and the setup
- * are declared and need the softint implementation: not yet defined, a module that
- * calls them does not link (see drm618/README: declared only).
+ * are in drm618_deferred.c (see drm618/README).
  */
 #ifndef _DRM618_LINUX_TASKLET_H_
 #define _DRM618_LINUX_TASKLET_H_
