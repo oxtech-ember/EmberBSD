@@ -26,4 +26,11 @@ void	drm618_dma_set_tags(struct device *, bus_dma_tag_t, bus_dma_tag_t);
 /* At the detach of the device: forget it; what it left mapped or allocated is unmapped and freed, with a console line. */
 void	drm618_dma_release(struct device *);
 
+/*
+ * What the layer has done for a device, for the checks of the layer: the maps of tables that are mapped now,
+ * and the bus_dmamap_sync calls made (by the sync functions, and by the map and unmap of a table).
+ */
+unsigned	drm618_dma_maps(struct device *);
+unsigned	drm618_dma_syncs(struct device *);
+
 #endif	/* _DRM618_DMA_H_ */

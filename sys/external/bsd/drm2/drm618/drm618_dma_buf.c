@@ -11,8 +11,8 @@
  *
  * Not provided, and said so by the error: the ioctls of a dma-buf descriptor
  * (DMA_BUF_IOCTL_SYNC and the sync file import and export: ENOTTY), kqueue
- * (EINVAL, as dma_resv_kqfilter), the DMA mapping of a table through a struct
- * device (dma_map_sgtable: -EOPNOTSUPP).
+ * (EINVAL, as dma_resv_kqfilter).  The DMA mapping of a table through a struct
+ * device is drm618_dma.c.
  */
 
 #include <sys/cdefs.h>
@@ -28,15 +28,6 @@
 
 /* dma-bufs that exist: their file operations are in this module. */
 static volatile unsigned dma_buf_live;
-
-static void
-drm618_dma_buf_said(const char *what)
-{
-	static volatile unsigned said;
-
-	if (atomic_swap_uint(&said, 1) == 0)
-		printf("drm618: %s\n", what);
-}
 
 /* ---- the file of a dma-buf ------------------------------------------- */
 
@@ -331,23 +322,4 @@ dma_buf_unmap_attachment_unlocked(struct dma_buf_attachment *attach,
 	dma_resv_lock(attach->dmabuf->resv, NULL);
 	dma_buf_unmap_attachment(attach, sgt, dir);
 	dma_resv_unlock(attach->dmabuf->resv);
-}
-
-/* ---- tables through a device ------------------------------------------ */
-
-int
-dma_map_sgtable(struct device *dev __unused, struct sg_table *sgt __unused,
-    enum dma_data_direction dir __unused, unsigned long attrs __unused)
-{
-
-	drm618_dma_buf_said("dma_map_sgtable: a struct device of this layer has"
-	    " no DMA tag, tables are not mapped for devices (EOPNOTSUPP)");
-	return -EOPNOTSUPP;
-}
-
-/* A table is only ever mapped by drm618_sgt_dma_physical: nothing to undo. */
-void
-dma_unmap_sgtable(struct device *dev __unused, struct sg_table *sgt __unused,
-    enum dma_data_direction dir __unused, unsigned long attrs __unused)
-{
 }

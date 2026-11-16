@@ -13,6 +13,7 @@
 #include <sys/param.h>
 #include <sys/systm.h>
 
+#include <linux/dma-mapping.h>
 #include <linux/err.h>
 #include <linux/errno.h>
 #include <linux/mm.h>
@@ -187,6 +188,7 @@ drm_gem_shmem_free(struct drm_gem_shmem_object *shmem)
 	struct drm_gem_object *obj = &shmem->base;
 
 	if (shmem->sgt != NULL) {
+		dma_unmap_sgtable(obj->dev->dev, shmem->sgt, DMA_BIDIRECTIONAL, 0);
 		sg_free_table(shmem->sgt);
 		kfree(shmem->sgt);
 		shmem->sgt = NULL;
@@ -324,13 +326,20 @@ drm_gem_shmem_get_pages_sgt(struct drm_gem_shmem_object *shmem)
 		shmem_put_pages(shmem);
 		return sgt;
 	}
-	/* The host of a table here sees physical memory: no IOMMU. */
-	drm618_sgt_dma_physical(sgt);
+	/* The table is mapped for the device, through its DMA tags (a device without them gets no table). */
+	ret = dma_map_sgtable(shmem->base.dev->dev, sgt, DMA_BIDIRECTIONAL, 0);
+	if (ret != 0) {
+		sg_free_table(sgt);
+		kfree(sgt);
+		shmem_put_pages(shmem);
+		return ERR_PTR(ret);
+	}
 	mutex_lock(&shmem->pages_lock);
 	if (shmem->sgt != NULL) {		/* made meanwhile by another */
 		struct sg_table *old = shmem->sgt;
 
 		mutex_unlock(&shmem->pages_lock);
+		dma_unmap_sgtable(shmem->base.dev->dev, sgt, DMA_BIDIRECTIONAL, 0);
 		sg_free_table(sgt);
 		kfree(sgt);
 		shmem_put_pages(shmem);

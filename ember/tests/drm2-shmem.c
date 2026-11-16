@@ -16,13 +16,23 @@
 #include <linux/err.h>
 #include <linux/slab.h>
 #include <linux/shmem_fs.h>
+#include <linux/dma-mapping.h>
+#include <linux/pci.h>
 #include <linux/scatterlist.h>
 
 #include <drm/drm_device.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_gem.h>
 #include <drm/drm_gem_shmem_helper.h>
+#include <drm618_dma.h>
 #include <drm618_page.h>
+
+static int
+t_pci_any(const struct pci_attach_args *pa __unused)
+{
+
+	return 1;
+}
 
 static int t_run, t_fail, t_freed;
 
@@ -159,7 +169,17 @@ drm2_shmem_run(void)
 	drm_gem_shmem_vunmap(s, &map);
 	CHECK(s->vmap_use_count == 0 && s->vaddr == NULL && s->pages_use_count == 0);
 
-	/* the table of the object: made once, kept; the bus side is the physical one */
+	/* the table of the object: made once, kept, mapped through the tags of the device; a device without tags gets none */
+	sgt = drm_gem_shmem_get_pages_sgt(s);
+	CHECK(IS_ERR(sgt) && PTR_ERR(sgt) == -EOPNOTSUPP);
+	CHECK(s->sgt == NULL && s->pages_use_count == 0);
+	{
+		struct pci_attach_args pa;
+
+		CHECK(pci_find_device(&pa, t_pci_any) != 0);
+		drm618_dma_set_tags((struct device *)root_device, pa.pa_dmat64, pa.pa_dmat);
+		CHECK(dma_set_mask((struct device *)root_device, DMA_BIT_MASK(64)) == 0);	/* the guest has memory above 4 GiB */
+	}
 	sgt = drm_gem_shmem_get_pages_sgt(s);
 	CHECK(!IS_ERR(sgt));
 	CHECK(s->pages_use_count == 1 && s->pages != NULL);
@@ -167,13 +187,19 @@ drm2_shmem_run(void)
 	CHECK(sgt2 == sgt && s->pages_use_count == 1);
 	total = 0;
 	same = true;
-	for_each_sgtable_sg(sgt, sg, i) {
+	for_each_sgtable_sg(sgt, sg, i)
 		total += sg->length;
-		if (sg_dma_address(sg) != sg_phys(sg) ||
-		    sg_dma_len(sg) != sg->length)
+	CHECK(total == 5 * PAGE_SIZE);
+	/* what the tag says: the entries that follow each other are merged, the bus side covers the same bytes */
+	total = 0;
+	for_each_sgtable_dma_sg(sgt, sg, i) {
+		total += sg_dma_len(sg);
+		if (sg_dma_address(sg) == DMA_MAPPING_ERROR)
 			same = false;
 	}
-	CHECK(total == 5 * PAGE_SIZE && same && sgt->nents == sgt->orig_nents);
+	CHECK(total == 5 * PAGE_SIZE && same);
+	CHECK(sgt->nents >= 1 && sgt->nents <= sgt->orig_nents);
+	CHECK(drm618_dma_maps((struct device *)root_device) == 1);
 	CHECK(sgt->orig_nents >= 1 && sgt->orig_nents <= 5);
 	/* the content is the one written through the mapping */
 	va = (char *)page_address(sg_page(sgt->sgl)) + sgt->sgl->offset;
@@ -198,6 +224,7 @@ drm2_shmem_run(void)
 
 	drm_gem_object_put(&s->base);		/* frees the table and the pages */
 	CHECK(t_freed == 2);
+	CHECK(drm618_dma_maps((struct device *)root_device) == 0);	/* and the map of the table */
 
 	/* an object without gem_create_object: the default functions */
 	s2 = drm_gem_shmem_create(dev2, 2 * PAGE_SIZE);
@@ -262,6 +289,7 @@ drm2_shmem_run(void)
 		drm_gem_object_put(&s->base);
 	}
 out:
+	drm618_dma_release((struct device *)root_device);
 	if (!IS_ERR_OR_NULL(dev))
 		drm_dev_put(dev);
 	if (!IS_ERR_OR_NULL(dev2))

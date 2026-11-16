@@ -17,6 +17,7 @@
 #include <uvm/uvm_extern.h>
 
 #include <linux/err.h>
+#include <linux/dma-mapping.h>
 #include <linux/scatterlist.h>
 #include <linux/vmalloc.h>
 #include <drm618_page.h>
@@ -70,7 +71,6 @@ drm2_sg_run(void)
 	struct sg_table sgt, tbl;
 	struct scatterlist *sg, one;
 	struct sg_page_iter piter;
-	struct sg_dma_page_iter diter;
 	struct page *pages[6];
 	struct page *p;
 	struct walk w;
@@ -90,7 +90,8 @@ drm2_sg_run(void)
 	CHECK(n == 4);
 	CHECK(sg_is_last(&sgt.sgl[3]) && !sg_is_last(&sgt.sgl[2]));
 	CHECK(sg_next(&sgt.sgl[1]) == &sgt.sgl[2] && sg_next(&sgt.sgl[3]) == NULL);
-	CHECK(sg_dma_address(&sgt.sgl[0]) == 0 && sg_dma_len(&sgt.sgl[0]) == 0);
+	/* not mapped: an invalid address and no length (a zero would look like a bus address) */
+	CHECK(sg_dma_address(&sgt.sgl[0]) == DMA_MAPPING_ERROR && sg_dma_len(&sgt.sgl[0]) == 0);
 	sg_free_table(&sgt);
 	CHECK(sgt.sgl == NULL && sgt.nents == 0 && sgt.orig_nents == 0);
 
@@ -165,25 +166,14 @@ drm2_sg_run(void)
 	CHECK(n == 6 * PAGE_SIZE);
 	CHECK(tbl.orig_nents >= 3);		/* 6 pages, 2 at most per entry */
 
-	/* the bus address of a device that sees physical memory */
-	CHECK(sg_dma_len(&tbl.sgl[0]) == 0);
-	drm618_sgt_dma_physical(&tbl);
+	/* a table that was not mapped has no bus address: the physical one is never put in its place (drm2-dmasg.c maps tables) */
 	n = 0;
 	for_each_sgtable_dma_sg(&tbl, sg, i) {
-		CHECK(sg_dma_address(sg) == sg_phys(sg));
-		CHECK(sg_dma_len(sg) == sg->length);
+		CHECK(sg_dma_address(sg) == DMA_MAPPING_ERROR);
+		CHECK(sg_dma_len(sg) == 0);
 		n++;
 	}
 	CHECK(n == tbl.nents);
-	n = 0;
-	for_each_sgtable_dma_page(&tbl, &diter, 0) {
-		if (n >= 8)			/* never loop on a broken iterator */
-			break;
-		CHECK(n < 6 && sg_page_iter_dma_address(&diter) ==
-		    page_to_phys(pages[n]));
-		n++;
-	}
-	CHECK(n == 6);
 	sg_free_table(&tbl);
 
 	/* nth page */

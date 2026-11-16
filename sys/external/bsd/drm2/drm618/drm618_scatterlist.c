@@ -192,22 +192,3 @@ sg_alloc_table_from_pages_segment(struct sg_table *sgt, struct page **pages,
 	KASSERT(left == 0);
 	return 0;
 }
-
-/*
- * The bus address of a table for a device that sees physical memory (the
- * bus address of a page is its physical address: no IOMMU, no bounce):
- * the DMA side of every entry is its physical side.  Not for a device behind
- * an address translation.
- */
-void
-drm618_sgt_dma_physical(struct sg_table *sgt)
-{
-	struct scatterlist *sg;
-	unsigned int i;
-
-	for_each_sgtable_sg(sgt, sg, i) {
-		sg->dma_address = drm618_sg_phys(sg);
-		sg->dma_length = sg->length;
-	}
-	sgt->nents = sgt->orig_nents;
-}

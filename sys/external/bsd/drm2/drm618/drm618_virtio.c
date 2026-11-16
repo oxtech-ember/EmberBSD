@@ -42,9 +42,11 @@
 #include <dev/pci/virtiovar.h>
 #include <dev/pci/virtioreg.h>
 
+#include <linux/dma-mapping.h>
 #include <linux/virtio.h>
 #include <linux/scatterlist.h>
 
+#include <drm618_dma.h>
 #include <drm618_virtio.h>
 
 /* drm618_gem_shmem_helper.c (drmkms618): the largest object of a device, 0 for no limit */
@@ -1073,6 +1075,12 @@ virtiogpu618_attach(device_t parent, device_t self, void *aux)
 	sc->sc_vdev.config = &drm618_vconfig;
 	sc->sc_vdev.features = virtio_features(vsc);
 	sc->sc_vdev.dev.parent = self;
+	/* the parent of the DRM device is this device: the host sees memory by the tag of the virtio bus, and the tables
+	 * of the objects are mapped through it */
+	drm618_dma_set_tags(self, sc->sc_dmat, NULL);
+	/* a virtio device addresses all of memory (virtio_pci sets 64 bits in Linux too); the tag decides if it can */
+	if (dma_set_mask(self, DMA_BIT_MASK(64)) != 0)
+		aprint_error_dev(self, "the 64 bit DMA mask is refused by the tag of the bus: 32 bits\n");
 	if (!virtio_version_1(vsc)) {
 		aprint_error_dev(self, "requires modern virtio (version 1)\n");
 		virtio_child_attach_failed(vsc);
@@ -1125,6 +1133,7 @@ virtiogpu618_detach(device_t self, int flags)
 		sc->sc_drv->remove(&sc->sc_vdev);
 		sc->sc_probed = false;
 	}
+	drm618_dma_release(self);	/* a map or an allocation that the driver left is given back, said */
 	if (sc->sc_nvqs != 0 || sc->sc_attached)
 		vdev_del_vqs(&sc->sc_vdev);
 	if (sc->sc_watch_init) {

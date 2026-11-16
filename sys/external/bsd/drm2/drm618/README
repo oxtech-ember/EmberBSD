@@ -98,9 +98,9 @@ Linux file too, with its own names (drm618_dma_buf_*): the dma-buf of the shared
 layer (linux_dma_buf.c) serves the 5.6 core and has another interface.  The
 dma-buf of this core: export, descriptor, import, attach, mmap, poll against
 the reservation, llseek.  Not provided: the ioctls of the descriptor (ENOTTY),
-kqueue (EINVAL), the DMA mapping of a table for another device
-(dma_map_sgtable: EOPNOTSUPP), so a dma-buf of this core cannot be imported by
-a driver that needs a mapped table.  drm_prime.c is built from dist618.
+kqueue (EINVAL).  A table is mapped for another device by dma_map_sgtable
+(drm618_dma.c), through the DMA tags that the glue of that device gave the
+layer; a device without tags is refused.  drm_prime.c is built from dist618.
 
 Test driver: sys/modules/vgem618 (same source as vgem, VGEM_CORE618), client
 ember/tests/drm2-vgem-client.c, kernel checks drm2-drm618-gem and
@@ -142,9 +142,12 @@ how it is provided:
    drm618_scatterlist.c): an array of entries, one per run of physically
    contiguous pages, bus address and length after a mapping.  The shared
    layer's one-entry table is read under other names and never meets this
-   one.  Tables carry the physical address as the bus address (no IOMMU);
-   dma_map_sgtable stays EOPNOTSUPP, so a dma-buf of another device cannot be
-   imported.  PAGE_MASK is not used (opposite meanings in NetBSD and in the
+   one.  A table that was not mapped has no bus address: every entry says
+   DMA_MAPPING_ERROR and has length 0 (sg_init_table, the unmap), what i915
+   reads of such a table is the length (the walks over the bus side stop at
+   an entry without one); the physical address is never put in its place,
+   dma_map_sgtable and dma_map_sg_attrs make the bus side through the tags of
+   the device.  PAGE_MASK is not used (opposite meanings in NetBSD and in the
    layer's <linux/mm.h>).  is_vmalloc_addr says no on this core: the heap is
    walked by pages.
  - drm_gem_shmem_helper (drm618_gem_shmem_helper.c) and the encoder of
@@ -612,17 +615,27 @@ tags (drm618_dma_set_tags: 64 bit, 32 bit) and takes them back at the detach (dr
 a console line).  A struct device is only device_t here, so a device that was given no tags is refused by every call below, once.
  - dma_set_mask and dma_set_coherent_mask record the mask (they start at 32 bits, as in Linux); -EIO (said once) for an empty mask or
    one that the tags do not reach (a mask of more than 32 bits with the 32 bit tag only).
- - dma_map_sg_attrs makes one bus_dma map for the table (bus_dmamap_load_raw from the physical segments of the entries) and puts
-   its segments into the first entries (sg_dma_address, sg_dma_len), the entries after them get length 0 as Linux leaves them when it merges,
-   and returns the number of segments.  An entry whose last byte is above the mask is NOT mapped: the call returns 0 and says so once, because
-   bus_dma would bounce it and nothing here copies a bounce buffer back (no dma_sync calls are made by the driver).  An entry without a
-   page, or empty, is refused the same way.  dma_unmap_sg undoes the map; a table that is not mapped is said once.
+ - dma_map_sg_attrs and dma_map_sgtable make one bus_dma map for the table (bus_dmamap_load_raw from the physical segments of the entries; the
+   entries that follow each other in memory are merged) and put its segments into the first entries (sg_dma_address, sg_dma_len), the entries
+   after them get length 0 and the invalid address as Linux leaves them when it merges; the result is the number of segments (dma_map_sg_attrs) or
+   nents of the table (dma_map_sgtable, 0).  An entry whose last byte is above the mask is NOT mapped: dma_map_sg_attrs returns 0 and
+   dma_map_sgtable -EIO, said once, because bus_dma would bounce it and nothing here copies a bounce buffer back.  An entry without a page, or
+   empty, a table that needs more segments than it has entries (dma_set_max_seg_size smaller than an entry or than what merging makes; not set:
+   no limit, where Linux says 64 KiB; bus_dma does not cut an entry), and a table that is mapped already are refused the same way.  A device
+   without tags is -EOPNOTSUPP.  A refused table is left as it was.  Unless DMA_ATTR_SKIP_CPU_SYNC is given, the map hands the table to the
+   device and the unmap back to the CPU (bus_dmamap_sync as the direction says); dma_sync_sg_for_cpu and _for_device, dma_sync_sgtable_for_cpu and
+   _for_device are bus_dmamap_sync on the map of the table (a table that is not mapped is said once).  dma_unmap_sg and dma_unmap_sgtable give the
+   map back and put the table in the state of one that was never mapped (DMA_MAPPING_ERROR, length 0); a table that is not mapped is said once.
+   The tags of the devices of the layer: the glue of the i915 device (when it exists) and the virtio glue (drm618_virtio.c: the tag of the bus,
+   mask 64 bits) give them; drm_gem_shmem_get_pages_sgt maps its table through them and the free of the object unmaps it.  drm618_dma_maps and
+   drm618_dma_syncs count the maps and the syncs of a device, for the checks.
  - dma_alloc_coherent returns zeroed memory that is mapped into the kernel (coherent) and has a bus address loaded; memory comes from the
    32 bit tag for a coherent mask of 32 bits or less and the address is checked against the mask; NULL, said once, when there is none.
    dma_free_coherent gives it back; a pointer that was not allocated is said once.
-Not changed: dma_map_sgtable (drm618_dma_buf.c) still answers -EOPNOTSUPP, and the scatterlist helpers of drm618_scatterlist.c that fill
-sg_dma_address for the entries of a table they build (sg_alloc_table_from_pages) still use the physical address: neither goes through a device
-yet.  Checks: drm2-i915-layer-c (with the first PCI device of the machine for its tags).
+Not changed: the DMA address of the pages of a TTM object without a device record (ttm_pool_bsd.c: the page-list path of the tests) is still the
+physical one there; it is not a table helper and a device with tags gets the address of its map.  Checks: drm2-i915-layer-c and drm2-dmasg
+(with the first PCI device of the machine for its tags: addresses and lengths, the merge, the refusal above the mask and when the segments run
+out, the unmap that gives the map back, repeated mapping, the sync calls, the state of an unmapped table).
 
 GTT and local memory, in drm618_i915_layer.c (10 names off the list); checks in ember/tests/drm2-i915-glue.c (a group of its own, run by
 drm2-i915-layer-c, compiled into drmkms618_test with the include path of the driver):

@@ -376,9 +376,9 @@ drm2_drm618_dmabuf_run(void)
 		n++;
 	}
 	CHECK(n == tbl.orig_nents && n >= 1 && n <= 3);
-	CHECK(dma_map_sgtable(NULL, &tbl, DMA_BIDIRECTIONAL, 0) == -EOPNOTSUPP);
+	/* the map and the unmap of a table are the work of drm618_dma.c (drm2-dmasg.c); here the table says unmapped */
+	CHECK(sg_dma_address(tbl.sgl) == DMA_MAPPING_ERROR);
 	CHECK(sg_dma_len(tbl.sgl) == 0);
-	dma_unmap_sgtable(NULL, &tbl, DMA_BIDIRECTIONAL, 0);	/* nothing to undo */
 	sg_free_table(&tbl);
 	__folio_batch_release(&fbatch);
 	fput(shm);

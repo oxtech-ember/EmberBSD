@@ -77,8 +77,6 @@ struct page	*drm618_nth_page(struct page *, unsigned long);
 paddr_t		drm618_sg_phys(const struct scatterlist *);
 /* The physical address of the kernel address va (0 if it is not mapped). */
 paddr_t		drm618_kva_to_pa(const void *);
-/* The bus address of every entry is its physical address (no IOMMU), see the .c. */
-void		drm618_sgt_dma_physical(struct sg_table *);
 
 /*
  * Visit the physically contiguous pieces of the entry in order: fn gets the
@@ -98,11 +96,19 @@ sg_alloc_table_from_pages(struct sg_table *sgt, struct page **pages,
 	    size, (unsigned long)-1, gfp);
 }
 
+/* No bus address before a mapping (see linux/dma-mapping.h): the entries say so, and have no length. */
+#ifndef DMA_MAPPING_ERROR
+#define	DMA_MAPPING_ERROR	(~(dma_addr_t)0)
+#endif
+
 static inline void
 sg_init_table(struct scatterlist *sgl, unsigned int nents)
 {
+	unsigned int i;
 
 	memset(sgl, 0, nents * sizeof(*sgl));
+	for (i = 0; i < nents; i++)
+		sgl[i].dma_address = DMA_MAPPING_ERROR;
 	sgl[nents - 1].page_link |= SG_END_BIT;
 }
 
