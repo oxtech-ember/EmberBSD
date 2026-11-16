@@ -635,3 +635,19 @@ drm2-i915-layer-c, compiled into drmkms618_test with the include path of the dri
    where it can be seen.  (The 5.6 port answered -ENOSYS, which the 6.18 probe does not skip.)
 Definitions that only the i915 driver needs are in drm618_i915_layer.c; their checks are in drm2-i915-glue.c, because the file needs the
 headers of the driver.
+
+Firmware, in drm618_firmware.c and drm618_fwpath.c (no name leaves the list: request_firmware was already defined by the shared layer):
+ - The images of the driver are looked for as <driver>/<image> below each directory of hw.firmware.path, the driver being the cfdriver
+   name of the device: i915drm618 for the 6.18 driver, so the files go to /libdata/firmware/i915drm618/i915/mtl_dmc.bin and so on
+   (an image name that begins with "i915drm618/" has that part taken off, as the shared request_firmware does).  The firmware files are not in
+   the source tree or in an image; the terms of their distribution are a question for the owner, and for a first try on the machine only the
+   DMC (i915/mtl_dmc.bin) is put there.
+ - drm618_firmware_relpath (drm618_fwpath.c) is the rule as a pure function: it refuses an empty name, an absolute one, an empty or "." or
+   ".." component, and a buffer that is too small (host check: ember/tests/drm2-firmware-path.sh).
+ - request_firmware of the 6.18 sources is drm618_request_firmware (linux/firmware.h of the layer): the name is checked first (a name that
+   leaves the directory is -EINVAL without a try), the shared request_firmware loads, and each request that fails is said on the console
+   with the image, the driver and the error (drm618_firmware_misses counts them); the driver goes on without some images, and the person
+   who reads the log must be able to tell which file to put where.  The 6.18 probe goes on without the DMC (no display power
+   saving states) and without GuC when enable_guc is 0.
+ - The group drm2-i915-layer-c checks a present and an absent file on the device pci0: it needs the fixture /libdata/firmware/pci/t618fw.bin
+   of 14 bytes ("t618 firmware" and a newline), a file of our own that the script which runs the group writes first.

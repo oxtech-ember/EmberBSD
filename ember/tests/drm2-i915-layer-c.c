@@ -43,6 +43,8 @@
 #include <drm618_deferred.h>
 #include <drm618_pci.h>
 #include <drm618_dma.h>
+#include <drm618_fwpath.h>
+#include <linux/firmware.h>
 #include <drm/intel/i915_drm.h>
 #include <sys/device.h>
 #include <linux/io-mapping.h>
@@ -1255,6 +1257,42 @@ t_dma(void)
 	CHECK(dma_set_mask(dv, DMA_BIT_MASK(32)) == -EIO);
 }
 
+/* ---- firmware: <driver>/<image> below hw.firmware.path, a miss is said ---- */
+
+/*
+ * The fixture: the file t618fw.bin of 14 bytes ("t618 firmware\n") in the directory of the cfdriver pci below the
+ * firmware path (/libdata/firmware/pci/), put there by the script that runs the group (a test file of our own, not a
+ * firmware of anybody); there is no file named t618-missing.bin.
+ */
+static void
+t_firmware(void)
+{
+	device_t pci0 = device_find_by_driver_unit("pci", 0);
+	struct device *dv = (struct device *)pci0;
+	const struct firmware *fw = NULL;
+	unsigned m0;
+
+	CHECK(pci0 != NULL);
+	m0 = drm618_firmware_misses();
+	CHECK(request_firmware(&fw, "t618fw.bin", dv) == 0);
+	CHECK(fw != NULL && fw->size == 14 && memcmp(fw->data, "t618 firmware\n", 14) == 0);
+	release_firmware(fw);
+	fw = NULL;
+	CHECK(request_firmware(&fw, "pci/t618fw.bin", dv) == 0);		/* the driver's name in front goes */
+	CHECK(fw != NULL && fw->size == 14);
+	release_firmware(fw);
+	CHECK(drm618_firmware_misses() == m0);
+	fw = (const struct firmware *)(uintptr_t)1;
+	CHECK(request_firmware(&fw, "t618-missing.bin", dv) == -ENOENT && fw == NULL);
+	CHECK(drm618_firmware_misses() == m0 + 1);
+	fw = (const struct firmware *)(uintptr_t)1;
+	CHECK(request_firmware(&fw, "../t618fw.bin", dv) == -EINVAL && fw == NULL);	/* out of the directory: not even tried */
+	CHECK(drm618_firmware_misses() == m0 + 2);
+	fw = (const struct firmware *)(uintptr_t)1;
+	CHECK(request_firmware(&fw, "t618fw.bin", NULL) == -EINVAL && fw == NULL);
+	CHECK(drm618_firmware_misses() == m0 + 3);
+}
+
 int	drm2_i915_glue_run(void);
 int	drm2_i915_layer_c_run(void);
 
@@ -1733,6 +1771,7 @@ drm2_i915_layer_c_run(void)
 	t_pci();
 	t_irq();
 	t_dma();
+	t_firmware();
 	t_fail += drm2_i915_glue_run();
 
 	destroy_waitqueue_head(&q1);
