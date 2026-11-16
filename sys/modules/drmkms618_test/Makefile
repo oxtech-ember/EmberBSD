@@ -11,6 +11,7 @@
 .include "../Makefile.inc"
 
 .PATH: ${S}/../ember/tests
+.PATH: ${S}/external/bsd/drm2/drm618
 
 KMOD=	drmkms618_test
 
@@ -28,6 +29,16 @@ SRCS+=	drm2-printf.c
 SRCS+=	drm2-memfill.c
 SRCS+=	drm2-i915-layer.c
 SRCS+=	drm2-i915-layer-c.c
+
+# The definitions that the i915 driver needs and that are not general Linux interfaces (drm618_i915_layer.c): the file that
+# the module i915drm618 links, compiled here with the include path and the options of the driver, so that the checks run the
+# very code of the driver.
+SRCS+=	drm618_i915_layer.c
+.for d in . display gem gt gt/uc soc
+CPPFLAGS.drm618_i915_layer.c+=	-I${S}/external/bsd/drm2/dist618/drm/i915/${d}
+.endfor
+CPPFLAGS.drm618_i915_layer.c+=	-include ${S}/external/bsd/drm2/drm618/include/i915drm618_prefix.h
+COPTS.drm618_i915_layer.c+=	-Wno-pointer-arith -Wno-shadow -Wno-format -Wno-write-strings -Wno-cast-qual -Wno-sign-compare -Wno-initializer-overrides
 
 WARNS=	3
 

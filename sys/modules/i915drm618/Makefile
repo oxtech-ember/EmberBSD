@@ -36,6 +36,7 @@ CPPFLAGS+=	-include ${S}/external/bsd/drm2/drm618/include/i915drm618_prefix.h
 WARNS=	3
 
 # Own code.
+SRCS+=	drm618_i915_layer.c
 SRCS+=	drm618_i915_module.c
 
 # Linux 6.18 files (dist618/drm/i915): the lines of drm618/files.i915drm618.
@@ -315,7 +316,7 @@ SRCS+=	vlv_suspend.c
 # signed and unsigned compares), and -Winitializer-overrides: the tables of
 # intel_display_device.c and i915_pci.c override designated initializers on
 # purpose, the driver's own build turns the warning off.
-.for f in ${SRCS:Ndrm618_i915_module.c}
+.for f in ${SRCS:Ndrm618_i915_module.c:Ndrm618_i915_layer.c}
 COPTS.${f}+=	-Wno-pointer-arith -Wno-shadow -Wno-format -Wno-write-strings -Wno-cast-qual -Wno-sign-compare -Wno-initializer-overrides
 .endfor
 

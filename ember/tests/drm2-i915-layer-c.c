@@ -41,6 +41,10 @@
 #include <drm/ttm/ttm_bo.h>
 #include <drm618_refused.h>
 #include <drm618_deferred.h>
+#include <drm618_pci.h>
+#include <drm/intel/i915_drm.h>
+#include <sys/device.h>
+#include <linux/io-mapping.h>
 #include <uvm/uvm_extern.h>
 #include <linux/sched.h>
 #include <linux/wait.h>
@@ -825,6 +829,211 @@ t_refused(void)
 	}
 }
 
+/* ---- PCI: the registry of drivers, a BAR from RAM, enable and disable, io_mapping, the root port, claimed regions ---- */
+
+static int t_pci_probe(struct pci_dev *p __unused, const struct pci_device_id *id __unused) { return 0; }
+static void t_pci_remove(struct pci_dev *p __unused) { }
+
+static int
+t_pci_any(const struct pci_attach_args *pa __unused)
+{
+
+	return 1;
+}
+
+static void
+t_pci(void)
+{
+	static const struct pci_device_id ids_i915[] = {
+		{ .vendor = 0x8086, .device = 0x7d67, .subvendor = PCI_ANY_ID, .subdevice = PCI_ANY_ID,
+		  .class = 0x030000, .class_mask = 0xff0000, .driver_data = 11 },
+		{ 0 }
+	};
+	static const struct pci_device_id ids_none[] = { { 0 } };
+	static struct pci_driver d1 = { .name = "t618a", .id_table = ids_i915, .probe = t_pci_probe, .remove = t_pci_remove };
+	static struct pci_driver d2 = { .name = "t618b", .id_table = ids_none, .probe = t_pci_probe, .remove = t_pci_remove };
+	static struct pci_driver d3 = { .name = "t618c", .id_table = ids_none, .probe = t_pci_probe, .remove = t_pci_remove };
+	static struct pci_driver d4 = { .name = "t618d", .id_table = ids_none, .probe = t_pci_probe, .remove = t_pci_remove };
+	static struct pci_driver d5 = { .name = "t618e", .id_table = ids_none, .probe = t_pci_probe, .remove = t_pci_remove };
+	const struct pci_device_id *id = NULL;
+	struct pci_dev pd;
+	struct page *pg;
+	unsigned r0;
+
+	/* the registry: a driver is found by the table, twice is refused, the table of four is full at five */
+	memset(&pd, 0, sizeof(pd));
+	pd.vendor = 0x8086;
+	pd.device = 0x7d67;
+	pd.class = 0x030000;
+	CHECK(drm618_pci_find_driver(&pd, &id) == NULL);
+	CHECK(pci_register_driver(&d1) == 0);
+	CHECK(pci_register_driver(&d1) == -EEXIST);
+	CHECK(drm618_pci_find_driver(&pd, &id) == &d1 && id != NULL && id->driver_data == 11);
+	pd.device = 0x1234;
+	CHECK(drm618_pci_find_driver(&pd, &id) == NULL);			/* a device that is not in the table */
+	pd.device = 0x7d67;
+	pd.vendor = 0x1002;
+	CHECK(drm618_pci_find_driver(&pd, &id) == NULL);
+	pd.vendor = 0x8086;
+	pd.class = 0x020000;
+	CHECK(drm618_pci_find_driver(&pd, &id) == NULL);			/* the class mask */
+	pd.class = 0x030000;
+	CHECK(pci_register_driver(&d2) == 0 && pci_register_driver(&d3) == 0 && pci_register_driver(&d4) == 0);
+	CHECK(pci_register_driver(&d5) == -ENOSPC);
+	pci_unregister_driver(&d1);
+	CHECK(drm618_pci_find_driver(&pd, &id) == NULL);
+	CHECK(pci_register_driver(&d5) == 0);					/* a place is free again */
+	pci_unregister_driver(&d2);
+	pci_unregister_driver(&d3);
+	pci_unregister_driver(&d4);
+	pci_unregister_driver(&d5);
+	pci_unregister_driver(&d5);						/* not registered: nothing */
+
+	/* a BAR that is a piece of RAM */
+	pg = alloc_pages(GFP_KERNEL | __GFP_ZERO, 1);
+	CHECK(pg != NULL);
+	if (pg != NULL) {
+		uint8_t *v, *w;
+
+		memset(&pd, 0, sizeof(pd));
+		pd.pd_resources[0].type = PCI_MAPREG_TYPE_MEM;
+		pd.pd_resources[0].addr = page_to_phys(pg);
+		pd.pd_resources[0].size = 2 * PAGE_SIZE;
+		pd.pd_resources[2].type = PCI_MAPREG_TYPE_IO;
+		pd.pd_resources[2].addr = 0x3f8;
+		pd.pd_resources[2].size = 8;
+		v = pci_iomap_range(&pd, 0, 16, 64);
+		CHECK(v != NULL);
+		if (v != NULL) {
+			v[0] = 0xab;
+			v[63] = 0xcd;
+			CHECK(v[0] == 0xab && v[63] == 0xcd);
+			pci_iounmap(&pd, v);
+		}
+		w = pci_iomap_range(&pd, 0, 0, 0);				/* the whole BAR */
+		CHECK(w != NULL);
+		if (w != NULL) {
+			CHECK(w[16] == 0xab && w[16 + 63] == 0xcd);		/* the same memory at its offset */
+			w[2 * PAGE_SIZE - 1] = 0x5a;
+			CHECK(w[2 * PAGE_SIZE - 1] == 0x5a);
+			pci_iounmap(&pd, w);
+		}
+		w = pci_iomap_range(&pd, 0, PAGE_SIZE, 0);			/* from an offset to the end */
+		CHECK(w != NULL && w[PAGE_SIZE - 1] == 0x5a);
+		if (w != NULL)
+			pci_iounmap(&pd, w);
+		/* refused: past the end, an I/O BAR, a BAR that does not exist, an empty one: NULL and one record each */
+		r0 = drm618_refusals();
+		CHECK(pci_iomap_range(&pd, 0, PAGE_SIZE, 2 * PAGE_SIZE) == NULL);
+		CHECK(drm618_refusals() == r0 + 1);
+		CHECK(pci_iomap_range(&pd, 0, 2 * PAGE_SIZE, 0) == NULL);
+		CHECK(pci_iomap_range(&pd, 0, 8, ~0ul) == NULL);
+		CHECK(drm618_refusals() == r0 + 1);
+		CHECK(pci_iomap_range(&pd, 2, 0, 4) == NULL);
+		CHECK(drm618_refusals() == r0 + 2);
+		CHECK(pci_iomap_range(&pd, PCI_NUM_RESOURCES, 0, 4) == NULL);
+		CHECK(pci_iomap_range(&pd, -1, 0, 4) == NULL);
+		CHECK(drm618_refusals() == r0 + 3);
+		CHECK(pci_iomap_range(&pd, 1, 0, 4) == NULL);			/* a BAR with no size */
+		CHECK(drm618_refusals() == r0 + 4);
+
+		/* io_mapping_init_wc: the record of a window; a size that is not whole pages is refused */
+		{
+			struct io_mapping im;
+			paddr_t base = page_to_phys(pg);
+
+			memset(&im, 0, sizeof(im));
+			CHECK(io_mapping_init_wc(&im, base, 2 * PAGE_SIZE) == &im);
+			CHECK(im.base == base && im.size == 2 * PAGE_SIZE);
+			io_mapping_fini(&im);
+			r0 = drm618_refusals();
+			CHECK(io_mapping_init_wc(&im, base, PAGE_SIZE + 1) == NULL);
+			CHECK(drm618_refusals() == r0 + 1);
+			CHECK(io_mapping_init_wc(&im, base, 0) == NULL);
+			CHECK(drm618_refusals() == r0 + 1);
+		}
+		__free_pages(pg, 1);
+	}
+
+	/* pci_enable_device and disable on a real device (the first one found): counted, the command register comes back */
+	{
+		struct pci_attach_args pa;
+
+		if (pci_find_device(&pa, t_pci_any) != 0) {
+			pcireg_t before, during, after;
+
+			memset(&pd, 0, sizeof(pd));
+			pd.pd_pa = pa;
+			before = pci_conf_read(pa.pa_pc, pa.pa_tag, PCI_COMMAND_STATUS_REG);
+			CHECK(pci_enable_device(&pd) == 0);
+			CHECK(pd.pd_enablecnt >= 1);
+			during = pci_conf_read(pa.pa_pc, pa.pa_tag, PCI_COMMAND_STATUS_REG);
+			CHECK((during & PCI_COMMAND_MEM_ENABLE) != 0);
+			pci_disable_device(&pd);
+			CHECK(pd.pd_enablecnt == 0 || pd.pd_enablecnt == 1);
+			after = pci_conf_read(pa.pa_pc, pa.pa_tag, PCI_COMMAND_STATUS_REG);
+			pci_conf_write(pa.pa_pc, pa.pa_tag, PCI_COMMAND_STATUS_REG, before);	/* as it was */
+			CHECK((before & PCI_COMMAND_MEM_ENABLE) == 0 || (after & PCI_COMMAND_MEM_ENABLE) != 0);
+		} else
+			CHECK(0);
+	}
+
+	/* the root port: the top bridge above the device; a device on the root bus has none */
+	{
+		struct pci_dev root, mid, dev;
+		struct pci_bus b0, b1, b2;
+
+		memset(&root, 0, sizeof(root));
+		memset(&mid, 0, sizeof(mid));
+		memset(&dev, 0, sizeof(dev));
+		memset(&b0, 0, sizeof(b0));
+		memset(&b1, 0, sizeof(b1));
+		memset(&b2, 0, sizeof(b2));
+		b0.self = NULL;		/* the root bus: no bridge above */
+		root.bus = &b0;
+		b1.self = &root;
+		mid.bus = &b1;
+		b2.self = &mid;
+		dev.bus = &b2;
+		CHECK(pcie_find_root_port(&dev) == &root);
+		CHECK(pcie_find_root_port(&mid) == &root);
+		CHECK(pcie_find_root_port(&root) == NULL);
+		dev.bus = NULL;
+		CHECK(pcie_find_root_port(&dev) == NULL);
+	}
+
+	/* the resource of the stolen memory that the early quirks of Linux fill in: empty here (the stolen memory
+	 * of the platforms that are supported comes from the BARs and registers of the device) */
+	CHECK(intel_graphics_stolen_res.start == 0 && resource_size(&intel_graphics_stolen_res) == 0);
+
+	/* no IOMMU in this kernel */
+	CHECK(!device_iommu_mapped(NULL));
+
+	/* regions claimed by a device: a conflict is refused, the release gives them back */
+	{
+		char dvc1, dvc2;		/* a device is only an address here */
+		struct device *dv1 = (struct device *)&dvc1, *dv2 = (struct device *)&dvc2;
+		struct resource *r1, *r2;
+
+		r1 = devm_request_mem_region(dv1, 0x100000, 0x1000, "t618a");
+		CHECK(r1 != NULL && r1->start == 0x100000 && r1->end == 0x100fff && strcmp(r1->name, "t618a") == 0);
+		CHECK(devm_request_mem_region(dv2, 0x100800, 0x100, "t618b") == NULL);	/* inside */
+		CHECK(devm_request_mem_region(dv2, 0xfff00, 0x200, "t618b") == NULL);		/* overlaps the start */
+		CHECK(devm_request_mem_region(dv1, 0x100000, 0x1000, "t618a") == NULL);	/* the same device too */
+		r2 = devm_request_mem_region(dv2, 0x101000, 0x100, "t618b");			/* next to it */
+		CHECK(r2 != NULL && r2->start == 0x101000 && r2->end == 0x1010ff);
+		CHECK(devm_request_mem_region(dv2, 0x200000, 0, "t618b") == NULL);		/* empty */
+		drm618_release_mem_regions(dv1);
+		r1 = devm_request_mem_region(dv2, 0x100800, 0x100, "t618b");
+		CHECK(r1 != NULL && r1->start == 0x100800);
+		drm618_release_mem_regions(dv2);
+		drm618_release_mem_regions(dv2);
+		r1 = devm_request_mem_region(dv1, 0x101000, 0x100, "t618a");
+		CHECK(r1 != NULL);
+		drm618_release_mem_regions(dv1);
+	}
+}
+
 int	drm2_i915_layer_c_run(void);
 
 int
@@ -1299,6 +1508,7 @@ drm2_i915_layer_c_run(void)
 	t_deferred();
 	t_memory();
 	t_refused();
+	t_pci();
 
 	destroy_waitqueue_head(&q1);
 	destroy_waitqueue_head(&t_vq);

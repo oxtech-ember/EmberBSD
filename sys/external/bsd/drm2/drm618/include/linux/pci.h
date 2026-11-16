@@ -13,6 +13,12 @@
 
 #include_next <linux/pci.h>
 
+#include <drm618_pci.h>
+
+/* a mapping made by pci_iomap_range is the layer's ioremap: it has its own unmap */
+#undef	pci_iounmap
+#define	pci_iounmap(pdev, kva)	drm618_pci_iounmap((pdev), (kva))
+
 #define	PCI_VENDOR_ID_REDHAT_QUMRANET	0x1af4
 
 /* A VGA compatible display controller. */

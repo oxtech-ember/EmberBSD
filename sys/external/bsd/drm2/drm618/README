@@ -562,3 +562,33 @@ while it is wired).  Checks: drm2-i915-layer-c.
 Unloading the core while a tasklet is disabled and queued: drm618_deferred_busy answers EBUSY and the
 module drmkms618 stays (softint_disestablish itself waits for a running handler, but a disabled tasklet
 would keep the drain waiting for ever); the check is in drm2-i915-layer-c.
+
+PCI, in drm618_pci.c (and drm618_i915_layer.c for the one i915 name); 10 names off the list:
+ - pci_register_driver and pci_unregister_driver keep a table of four drivers; drm618_pci_find_driver (the lookup
+   of the autoconfiguration glue) gives the first registered driver whose id table matches the device
+   (pci_match_id) and the entry.  Registering does not probe the devices that are already there, as Linux does:
+   the attach does.  A second registration is -EEXIST, a fifth driver -ENOSPC, both said on the console.
+ - pci_enable_device and pci_disable_device are linux_pci_enable_device and _disable_device of the shared layer
+   (counted; the command register comes back).
+ - pci_iomap_range maps a piece of a memory BAR (maxlen 0: to the end of the BAR) with the layer's ioremap,
+   uncached; it does not use the BAR bookkeeping of the shared pci_iomap.  The 6.18 pci_iounmap is
+   drm618_pci_iounmap (linux/pci.h of the layer): the shared one unmaps the whole BAR.  A BAR that does not exist,
+   is an I/O BAR, has no size or does not hold the range gives NULL and one console line each.
+ - io_mapping_init_wc records a window of whole pages (the shared bus_space_io_mapping_init_wc on the x86 memory
+   space); another size gives NULL and a line.  Not on other architectures (a line, NULL).
+ - pcie_find_root_port is the topmost bridge above the device (the walk of bus->self); a device on the root
+   bus, as the integrated graphics, has none and gets NULL.
+ - device_iommu_mapped is false: this kernel has no IOMMU driver (there is none in sys/arch/x86 or sys/dev), the
+   DMA tags of PCI devices address memory directly.  It must be looked at again if one is added.
+ - devm_request_mem_region keeps a list of the regions of the devices of the layer and refuses (NULL, a console
+   line) an empty region or one that overlaps a claimed one; drm618_release_mem_regions gives a device's regions
+   back at its detach.  Limit: regions of other drivers and the BARs that NetBSD placed are not known, a conflict
+   with them is not seen.
+ - intel_graphics_stolen_res (drm618_i915_layer.c) is an empty resource: the stolen memory of Meteor Lake and
+   Arrow Lake comes from the BARs and registers of the device; the code that reads this resource for older
+   platforms has nothing to read.
+drm618_i915_layer.c is the file for the definitions that only the i915 driver needs: it is in SRCS of the
+module i915drm618 and of drmkms618_test (with the include path and options of the driver), so the checks run
+the code that is linked into the driver.  Checks: drm2-i915-layer-c (the registry, a BAR that is a piece of RAM,
+enable and disable on a real PCI device with the command register restored, the root port over a chain of
+fake bridges, claimed regions).

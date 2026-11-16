@@ -11,11 +11,9 @@ cpu_latency_qos_remove_request
 cpu_latency_qos_request_active
 cpu_latency_qos_update_request
 device_create_bin_file
-device_iommu_mapped
 device_link_add
 device_link_remove
 device_remove_bin_file
-devm_request_mem_region
 dma_alloc_coherent
 dma_free_coherent
 dma_map_sg_attrs
@@ -44,7 +42,6 @@ intel_gmch_gtt_insert_sg_entries
 intel_gmch_gtt_read_entry
 intel_gmch_probe
 intel_gmch_remove
-intel_graphics_stolen_res
 intel_gsc_fini
 intel_gsc_init
 intel_gsc_irq_handler
@@ -64,7 +61,6 @@ intel_pxp_is_active
 intel_pxp_is_enabled
 intel_pxp_key_check
 intel_pxp_start
-io_mapping_init_wc
 kobj_sysfs_ops
 kobject_add
 kobject_create_and_add
@@ -80,13 +76,7 @@ mipi_dsi_picture_parameter_set
 mipi_dsi_set_maximum_return_packet_size
 pci_d3cold_disable
 pci_d3cold_enable
-pci_disable_device
-pci_enable_device
-pci_iomap_range
-pci_register_driver
 pci_set_power_state
-pci_unregister_driver
-pcie_find_root_port
 perfmon_capable
 power_group_name
 proc_dointvec_minmax
