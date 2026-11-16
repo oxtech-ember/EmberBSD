@@ -19,6 +19,7 @@ KMOD=	drmkms618_test
 
 SRCS+=	drmkms618_test.c
 SRCS+=	drm2-lockfix.c
+SRCS+=	drm2-lockfree.c
 SRCS+=	drm2-sched.c
 SRCS+=	drm2-ttm.c
 SRCS+=	drm2-gemfb.c
@@ -52,6 +53,11 @@ CPPFLAGS.${f}+=	-DDRM618_TESTSEAM=1
 # refuse to unload (EBUSY and a console line) instead of waiting for ever.  The tasklet and its memory are never freed: for a throw away guest.
 .if defined(T618_LEAVE_TASKLET)
 CPPFLAGS.drm2-i915-layer-c.c+=	-DT618_LEAVE_TASKLET
+.endif
+
+# The kernel of the build has LOCKDEBUG when it is the debug configuration: the checks say which kind of kernel they ran on.
+.if ${EMBER_KERNEL_CONFIG:U:M*_DEBUG}
+CPPFLAGS.drm2-lockfree.c+=	-DT618_LOCKDEBUG_KERNEL=1
 .endif
 
 WARNS=	3
