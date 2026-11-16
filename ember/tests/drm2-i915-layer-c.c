@@ -43,6 +43,8 @@
 #include <drm618_deferred.h>
 #include <drm618_pci.h>
 #include <drm618_dma.h>
+#include <linux/vgaarb.h>
+#include <linux/pm_qos.h>
 #include <drm618_fwpath.h>
 #include <linux/firmware.h>
 #include <drm/intel/i915_drm.h>
@@ -1344,6 +1346,76 @@ t_xa_locked(void)
 	xa_destroy(&xa);
 }
 
+/* ---- calls with no counterpart here: VGA arbitration, components, device links, CEC, CPU latency, PCI power ---- */
+
+static void
+t_unavail1(void)
+{
+	struct pci_dev pd;
+	struct pci_attach_args pa;
+	struct pm_qos_request rq;
+	struct component_ops cops;
+	unsigned r0;
+
+	memset(&pd, 0, sizeof(pd));
+	memset(&rq, 0, sizeof(rq));
+	memset(&cops, 0, sizeof(cops));
+	drm618_refusals_reset();
+
+	/* VGA arbitration: no arbiter (a secondary controller, as Linux says -ENODEV, which the driver reads as "none"), the
+	 * resources are taken without a competitor (said once), no second GPU takes part in the switching */
+	T_REFUSED(vga_client_register(&pd, NULL), -ENODEV);
+	r0 = drm618_refusals();
+	vga_client_unregister(&pd);			/* nothing was registered: nothing to say */
+	CHECK(drm618_refusals() == r0);
+	T_REFUSED(vga_get_uninterruptible(&pd, VGA_RSRC_LEGACY_IO), 0);
+	T_REFUSED(vga_switcheroo_client_probe_defer(&pd), 0);
+	T_REFUSED(vga_switcheroo_register_client(&pd, NULL, false), -ENODEV);
+	r0 = drm618_refusals();
+	vga_switcheroo_unregister_client(&pd);
+	CHECK(drm618_refusals() == r0);
+
+	/* components of the audio and HDCP firmware, device links to the audio device */
+	T_REFUSED(component_add_typed(NULL, &cops, 1), -ENODEV);
+	T_REFUSED_VOID(component_del(NULL, &cops));
+	T_REFUSED(device_link_add(NULL, NULL, 0), NULL);
+	r0 = drm618_refusals();
+	device_link_remove(NULL, NULL);
+	CHECK(drm618_refusals() == r0);
+
+	/* the CEC notifier of an HDMI connector: none is made, so a call with none is nothing; a call with one is not expected */
+	cec_notifier_set_phys_addr(NULL, 0x1000);
+	CHECK(drm618_refusals() == r0);
+	T_REFUSED_VOID(cec_notifier_set_phys_addr((struct cec_notifier *)&pd, 0x1000));
+
+	/* CPU latency requests are kept, the latency of the C states is not limited (said once) */
+	CHECK(!cpu_latency_qos_request_active(&rq));
+	T_REFUSED_VOID(cpu_latency_qos_add_request(&rq, 20));
+	CHECK(cpu_latency_qos_request_active(&rq));
+	r0 = drm618_refusals();
+	cpu_latency_qos_update_request(&rq, 10);
+	CHECK(drm618_refusals() == r0 && cpu_latency_qos_request_active(&rq));
+	cpu_latency_qos_remove_request(&rq);
+	CHECK(!cpu_latency_qos_request_active(&rq));
+	T_REFUSED_VOID(cpu_latency_qos_update_request(&rq, 10));	/* of a request that is not there */
+	T_REFUSED_VOID(cpu_latency_qos_remove_request(&rq));
+	CHECK(!cpu_latency_qos_request_active(&rq));
+
+	/* the control of D3cold is not done (said once); the PCI power state of a device is set through the PCI code */
+	T_REFUSED_VOID(pci_d3cold_disable(&pd));
+	T_REFUSED_VOID(pci_d3cold_enable(&pd));
+	if (pci_find_device(&pa, t_pci_any) != 0) {
+		struct pci_dev rd;
+
+		memset(&rd, 0, sizeof(rd));
+		rd.pd_pa = pa;
+		CHECK(pci_set_power_state(&rd, PCI_D0) == 0);
+		CHECK(pci_set_power_state(&rd, 9) == -EINVAL);
+		CHECK(pci_set_power_state(&rd, PCI_D3cold) == -EINVAL);	/* not a state of the PCI power management register */
+	} else
+		CHECK(0);
+}
+
 int	drm2_i915_glue_run(void);
 int	drm2_i915_layer_c_run(void);
 
@@ -1822,6 +1894,7 @@ drm2_i915_layer_c_run(void)
 	t_pci();
 	t_irq();
 	t_dma();
+	t_unavail1();
 	t_xa_locked();
 	t_firmware();
 	t_fail += drm2_i915_glue_run();

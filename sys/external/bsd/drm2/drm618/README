@@ -683,3 +683,21 @@ patches change:
 Checks: drm2-i915-glue.c includes the patched file as text with its names changed (t618_*) beside stand-ins for intel_bios_is_valid_vbt,
 intel_backlight_set_acpi and __drm_to_display, so that the test module can be loaded and the driver module's names stay free; the test module and i915drm618 cannot
 be loaded together (drm618_i915_layer.c is in both).
+
+Calls with no counterpart here, group one, in drm618_unavailable.c (18 names off the list).  Each answers with what the calling code of the driver
+reads as "not there" (checked against the callers) and says so once (drm618_refused.h; DRM618_NOTE is for a call that is answered but has something
+behind the answer):
+ - VGA: vga_client_register is -ENODEV (intel_vga_register reads it as a secondary controller and goes on, vga_client_unregister then has nothing to
+   undo); vga_get_uninterruptible is 0 with a note (the legacy resources are taken with no competitor: no other VGA client takes part, the second
+   graphics card of a hybrid machine is not in play); vga_switcheroo_client_probe_defer is false (a note), vga_switcheroo_register_client is
+   -ENODEV (the driver writes "Failed to register vga switcheroo" and goes on).
+ - component_add_typed is -ENODEV (the audio and HDCP components have no counterpart: the driver goes on with reduced functionality, HDMI audio
+   through the HDA codec and HDCP through the component are not available); component_del says that something that was never added is
+   deleted; device_link_add is NULL; device_link_remove and vga_client_unregister have nothing to undo; cec_notifier_set_phys_addr with no
+   notifier (the only possible call: none is made) is nothing.
+ - cpu_latency_qos_*: the request is kept (the one byte of the layer's struct pm_qos_request is its flag: add, update, remove, active) and the
+   latency of the C states is NOT limited, said once; the AUX channel of the driver and the vblank waits run without the request.  An update or
+   removal of a request that is not active is said.
+ - pci_d3cold_enable and _disable do nothing and say so; pci_set_power_state is real (pci_set_powerstate of NetBSD, D0 to D3hot; a device without the
+   power management capability is in D0 always: D0 is 0, a lower state -EIO; D3cold and anything else is -EINVAL).
+Checks: drm2-i915-layer-c.

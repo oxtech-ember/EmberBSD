@@ -60,6 +60,7 @@ SRCS+=	drm618_statics.c
 SRCS+=	drm618_sync_file.c
 SRCS+=	drm618_sysfs.c
 SRCS+=	drm618_unsupported.c
+SRCS+=	drm618_unavailable.c
 SRCS+=	drm618_vma.c
 
 # drm_print.c formats %pV and %ps through drm618_printf.c.

@@ -16,11 +16,14 @@
 #ifndef _DRM618_REFUSED_H_
 #define _DRM618_REFUSED_H_
 
+#include <sys/stdbool.h>
+
 struct drm618_refusal {
 	const char			*name;
 	const char			*why;
 	volatile unsigned		said;
 	struct drm618_refusal		*next;
+	bool				note;	/* a call that is answered, with something to say */
 };
 
 void		drm618_refuse(struct drm618_refusal *);
@@ -32,6 +35,14 @@ void		drm618_refusals_reset(void);
 	({								\
 		static struct drm618_refusal drm618_r_ =		\
 		    { .name = __func__, .why = (reason) };		\
+		drm618_refuse(&drm618_r_);				\
+	})
+
+/* not a refusal: the call is answered, and what is behind the answer is said once */
+#define	DRM618_NOTE(reason)						\
+	({								\
+		static struct drm618_refusal drm618_r_ =		\
+		    { .name = __func__, .why = (reason), .note = true };	\
 		drm618_refuse(&drm618_r_);				\
 	})
 

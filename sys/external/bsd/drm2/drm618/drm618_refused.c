@@ -31,7 +31,10 @@ drm618_refuse(struct drm618_refusal *r)
 		r->next = head;
 	} while (atomic_cas_ptr(&refused_head, head, r) != head);
 	atomic_inc_uint(&refused_records);
-	printf("drm618: %s refused: %s\n", r->name, r->why);
+	if (r->note)
+		printf("drm618: %s: %s\n", r->name, r->why);
+	else
+		printf("drm618: %s refused: %s\n", r->name, r->why);
 }
 
 unsigned
