@@ -720,3 +720,10 @@ driver reads as failure (it writes a warning, or goes on without the file) and i
  - relay: relay_open is NULL (only the GuC log opens one, with the GuC), what takes that NULL (close, flush, reserve, buf_full) is nothing.
  - bus_register_notifier is -ENODEV (HuC loading through the GSC, which needs the auxiliary bus), bus_unregister_notifier is -ENOENT.
 Checks: drm2-i915-layer-c.
+
+Calls with no counterpart here, group three, in drm618_unavailable.c (10 names off the list): the MIPI DSI host calls (mipi_dsi_compression_mode, _dcs_nop,
+_set_maximum_return_packet_size, _picture_parameter_set, _dcs_read, _dcs_write) are -ENODEV (no DSI host: the DSI panels are of tablets, not of this
+platform); drm_connector_attach_content_protection_property is -EOPNOTSUPP, so HDCP cannot be asked for (intel_hdcp_init reads the error and goes on without
+it), drm_hdcp_check_ksvs_revoked says that none is revoked as Linux does when it has no revocation list file (and says that there is none: it is only
+reached through HDCP, which the missing property keeps from being asked for), drm_hdcp_update_content_protection is said; perfmon_capable is false (the
+caller's -EACCES is the visible answer, no console line).  Checks: drm2-i915-layer-c.

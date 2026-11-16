@@ -43,6 +43,7 @@
 #include <drm618_deferred.h>
 #include <drm618_pci.h>
 #include <drm618_dma.h>
+#include <drm/display/drm_hdcp_helper.h>
 #include <drm618_kdev.h>
 #include <linux/kobject.h>
 #include <linux/sysfs.h>
@@ -1629,6 +1630,33 @@ t_unavail2(void)
 	T_REFUSED(bus_unregister_notifier(NULL, NULL), -ENOENT);
 }
 
+/* ---- MIPI DSI hosts, the HDCP helpers of the DRM core, the right to the performance counters ---- */
+
+static void
+t_unavail3(void)
+{
+	char buf[8];
+	unsigned r0;
+
+	drm618_refusals_reset();
+	T_REFUSED(mipi_dsi_compression_mode(NULL, true), -ENODEV);
+	T_REFUSED(mipi_dsi_dcs_nop(NULL), -ENODEV);
+	T_REFUSED(mipi_dsi_set_maximum_return_packet_size(NULL, 4), -ENODEV);
+	T_REFUSED(mipi_dsi_picture_parameter_set(NULL, NULL), -ENODEV);
+	T_REFUSED(mipi_dsi_dcs_read(NULL, 0x51, buf, sizeof(buf)), -ENODEV);
+	T_REFUSED(mipi_dsi_dcs_write(NULL, 0x51, buf, sizeof(buf)), -ENODEV);
+
+	/* HDCP: no content protection property, no list of revoked keys (answered as Linux does without the file, and said), no state to update */
+	T_REFUSED(drm_connector_attach_content_protection_property(NULL, false), -EOPNOTSUPP);
+	T_REFUSED(drm_hdcp_check_ksvs_revoked(NULL, NULL, 0), 0);
+	T_REFUSED_VOID(drm_hdcp_update_content_protection(NULL, 0));
+
+	/* the performance counters are for the privileged: refused, the caller's error is its own */
+	r0 = drm618_refusals();
+	CHECK(!perfmon_capable());
+	CHECK(drm618_refusals() == r0);
+}
+
 int	drm2_i915_glue_run(void);
 int	drm2_i915_layer_c_run(void);
 
@@ -2109,6 +2137,7 @@ drm2_i915_layer_c_run(void)
 	t_dma();
 	t_unavail1();
 	t_unavail2();
+	t_unavail3();
 	t_ko_pairs();
 	t_xa_locked();
 	t_firmware();
