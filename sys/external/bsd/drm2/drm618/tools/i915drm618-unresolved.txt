@@ -14,12 +14,6 @@ device_create_bin_file
 device_link_add
 device_link_remove
 device_remove_bin_file
-dma_alloc_coherent
-dma_free_coherent
-dma_map_sg_attrs
-dma_set_coherent_mask
-dma_set_mask
-dma_unmap_sg
 drm618_aux_device_of
 drm618_kdev_kobj
 drm618_kobj_to_dev

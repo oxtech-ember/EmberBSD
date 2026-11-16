@@ -42,6 +42,7 @@
 #include <drm618_refused.h>
 #include <drm618_deferred.h>
 #include <drm618_pci.h>
+#include <drm618_dma.h>
 #include <drm/intel/i915_drm.h>
 #include <sys/device.h>
 #include <linux/io-mapping.h>
@@ -1138,6 +1139,122 @@ t_irq(void)
 	drm618_irq_set_ops(old);
 }
 
+/* ---- DMA through the bus_dma tag of the device ---- */
+
+static void
+t_dma(void)
+{
+	struct pci_attach_args pa;
+	char dvc;
+	struct device *dv = (struct device *)&dvc;	/* a device is only an address here */
+	struct page *pages[3];
+	struct sg_table tbl;
+	struct scatterlist one;
+	dma_addr_t h = 0;
+	unsigned r0, i;
+	void *va;
+	char *kbuf;
+	int n;
+
+	if (pci_find_device(&pa, t_pci_any) == 0) {
+		CHECK(0);
+		return;
+	}
+	/* a device that has no tags yet: every call says no, and says it once */
+	r0 = drm618_refusals();
+	CHECK(dma_set_mask(dv, DMA_BIT_MASK(39)) == -EIO);
+	CHECK(dma_set_coherent_mask(dv, DMA_BIT_MASK(39)) == -EIO);
+	CHECK(drm618_refusals() > r0);
+	CHECK(dma_alloc_coherent(dv, PAGE_SIZE, &h, GFP_KERNEL) == NULL);
+	CHECK(dma_map_sg_attrs(dv, &one, 1, DMA_BIDIRECTIONAL, 0) == 0);
+
+	drm618_dma_set_tags(dv, pa.pa_dmat64, pa.pa_dmat);
+	CHECK(dma_set_mask(dv, DMA_BIT_MASK(39)) == 0);
+	CHECK(dma_set_coherent_mask(dv, DMA_BIT_MASK(39)) == 0);
+	CHECK(dma_set_mask(dv, 0) == -EIO && dma_set_coherent_mask(dv, 0) == -EIO);
+
+	/* a table of pages: mapped, the mapped entries come first and the rest has no length, unmapped */
+	memset(&tbl, 0, sizeof(tbl));
+	for (i = 0; i < 3; i++) {
+		pages[i] = alloc_page(GFP_KERNEL | __GFP_ZERO);
+		CHECK(pages[i] != NULL);
+	}
+	if (pages[0] != NULL && pages[1] != NULL && pages[2] != NULL) {
+		struct scatterlist *sg;
+		uint64_t total = 0;
+		unsigned k;
+
+		CHECK(sg_alloc_table_from_pages(&tbl, pages, 3, 0, 3 * PAGE_SIZE, GFP_KERNEL) == 0);
+		n = dma_map_sg_attrs(dv, tbl.sgl, tbl.nents, DMA_BIDIRECTIONAL, 0);
+		CHECK(n >= 1 && n <= (int)tbl.nents);
+		for (k = 0, sg = tbl.sgl; k < tbl.nents; k++, sg = sg_next(sg)) {
+			if ((int)k < n)
+				total += sg_dma_len(sg);
+			else
+				CHECK(sg_dma_len(sg) == 0);
+		}
+		CHECK(total == 3 * PAGE_SIZE);
+		/* this machine has no IOMMU: the bus address of the memory is its physical address (what bus_dma says; not assumed by the code) */
+		CHECK(sg_dma_address(tbl.sgl) == page_to_phys(pages[0]));
+		dma_unmap_sg(dv, tbl.sgl, tbl.nents, DMA_BIDIRECTIONAL);
+		r0 = drm618_refusals();
+		dma_unmap_sg(dv, tbl.sgl, tbl.nents, DMA_BIDIRECTIONAL);	/* never mapped (any more): said once */
+		CHECK(drm618_refusals() == r0 + 1);
+		dma_unmap_sg(dv, tbl.sgl, tbl.nents, DMA_BIDIRECTIONAL);
+		CHECK(drm618_refusals() == r0 + 1);
+
+		/* an address above the mask: no mapping, visibly (0 entries and a console line) */
+		CHECK(dma_set_mask(dv, DMA_BIT_MASK(12)) == 0);
+		r0 = drm618_refusals();
+		CHECK(dma_map_sg_attrs(dv, tbl.sgl, tbl.nents, DMA_BIDIRECTIONAL, 0) == 0);
+		CHECK(drm618_refusals() == r0 + 1);
+		CHECK(dma_map_sg_attrs(dv, tbl.sgl, tbl.nents, DMA_BIDIRECTIONAL, 0) == 0);
+		CHECK(drm618_refusals() == r0 + 1);
+		CHECK(dma_set_mask(dv, DMA_BIT_MASK(39)) == 0);
+		/* an entry of kernel heap memory has its page too: mapped by its physical segment, with its length */
+		kbuf = kmalloc(PAGE_SIZE, GFP_KERNEL);
+		if (kbuf != NULL) {
+			sg_init_one(&one, kbuf, 100);
+			CHECK(dma_map_sg_attrs(dv, &one, 1, DMA_BIDIRECTIONAL, 0) == 1 && sg_dma_len(&one) == 100);
+			dma_unmap_sg(dv, &one, 1, DMA_BIDIRECTIONAL);
+			kfree(kbuf);
+		}
+		sg_free_table(&tbl);
+	}
+	for (i = 0; i < 3; i++)
+		if (pages[i] != NULL)
+			__free_page(pages[i]);
+
+	/* coherent memory: below the coherent mask, zeroed, mapped, given back; nothing is found below a mask of 12 bits */
+	CHECK(dma_set_coherent_mask(dv, DMA_BIT_MASK(32)) == 0);
+	va = dma_alloc_coherent(dv, 2 * PAGE_SIZE, &h, GFP_KERNEL);
+	CHECK(va != NULL);
+	if (va != NULL) {
+		const uint8_t *b = va;
+
+		for (i = 0; i < 2 * PAGE_SIZE && b[i] == 0; i++)
+			;
+		CHECK(i == 2 * PAGE_SIZE);
+		CHECK(h != 0 && h + 2 * PAGE_SIZE <= 0x100000000ULL);
+		memset(va, 0x6b, 2 * PAGE_SIZE);
+		dma_free_coherent(dv, 2 * PAGE_SIZE, va, h);
+		r0 = drm618_refusals();
+		dma_free_coherent(dv, 2 * PAGE_SIZE, va, h);		/* not allocated (any more): said once */
+		CHECK(drm618_refusals() == r0 + 1);
+	}
+	CHECK(dma_set_coherent_mask(dv, DMA_BIT_MASK(12)) == 0);
+	r0 = drm618_refusals();
+	CHECK(dma_alloc_coherent(dv, 2 * PAGE_SIZE, &h, GFP_KERNEL) == NULL);
+	CHECK(drm618_refusals() == r0 + 1);
+
+	/* a mask beyond what the tags reach: with a 32 bit tag only, 39 bits are refused */
+	drm618_dma_set_tags(dv, NULL, pa.pa_dmat);
+	CHECK(dma_set_mask(dv, DMA_BIT_MASK(39)) == -EIO);
+	CHECK(dma_set_mask(dv, DMA_BIT_MASK(32)) == 0);
+	drm618_dma_release(dv);
+	CHECK(dma_set_mask(dv, DMA_BIT_MASK(32)) == -EIO);
+}
+
 int	drm2_i915_layer_c_run(void);
 
 int
@@ -1614,6 +1731,7 @@ drm2_i915_layer_c_run(void)
 	t_refused();
 	t_pci();
 	t_irq();
+	t_dma();
 
 	destroy_waitqueue_head(&q1);
 	destroy_waitqueue_head(&t_vq);

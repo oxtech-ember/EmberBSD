@@ -35,4 +35,12 @@ void		drm618_refusals_reset(void);
 		drm618_refuse(&drm618_r_);				\
 	})
 
+/* the same, naming the call that the sources made when a helper refuses for it */
+#define	DRM618_REFUSE_AS(fn, reason)					\
+	({								\
+		static struct drm618_refusal drm618_r_ =		\
+		    { .name = (fn), .why = (reason) };			\
+		drm618_refuse(&drm618_r_);				\
+	})
+
 #endif	/* _DRM618_REFUSED_H_ */

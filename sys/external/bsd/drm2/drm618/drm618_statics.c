@@ -26,7 +26,8 @@
 	X(panel_lock)			/* drm_panel.c */		\
 	X(drm618_io_lock)		/* drm618_page.c */		\
 	X(drm618_shrinker_lock)		/* drm618_shrinker.c */	\
-	X(drm618_pci_lock)		/* drm618_pci.c */
+	X(drm618_pci_lock)		/* drm618_pci.c */		\
+	X(drm618_dma_lock)		/* drm618_dma.c */
 /* drm618-static-objects: end */
 
 #define	DECLARE(NAME)							\
@@ -49,6 +50,7 @@ drm618_static_fini(void)
 {
 
 	/* Reverse order: a list, written out in reverse. */
+	drm618_static_fini_drm618_dma_lock();
 	drm618_static_fini_drm618_pci_lock();
 	drm618_static_fini_drm618_shrinker_lock();
 	drm618_static_fini_drm618_io_lock();

@@ -606,3 +606,20 @@ Interrupts, in drm618_irq.c (3 names off the list):
  - The operations of the layer allocate the MSI vector that pci_enable_msi took (else an INTx handle) and
    establish at IPL_DRM, MPSAFE, as the 5.6 port does (pci/drm_pci.c).  They have not run on a device: the checks
    put fake operations in (drm618_irq_set_ops) and call the adapter directly.
+
+DMA, in drm618_dma.c (6 names off the list), through the bus_dma tags of the device only: the autoconfiguration glue gives the layer the
+tags (drm618_dma_set_tags: 64 bit, 32 bit) and takes them back at the detach (drm618_dma_release, which unmaps and frees what is left, with
+a console line).  A struct device is only device_t here, so a device that was given no tags is refused by every call below, once.
+ - dma_set_mask and dma_set_coherent_mask record the mask (they start at 32 bits, as in Linux); -EIO (said once) for an empty mask or
+   one that the tags do not reach (a mask of more than 32 bits with the 32 bit tag only).
+ - dma_map_sg_attrs makes one bus_dma map for the table (bus_dmamap_load_raw from the physical segments of the entries) and puts
+   its segments into the first entries (sg_dma_address, sg_dma_len), the entries after them get length 0 as Linux leaves them when it merges,
+   and returns the number of segments.  An entry whose last byte is above the mask is NOT mapped: the call returns 0 and says so once, because
+   bus_dma would bounce it and nothing here copies a bounce buffer back (no dma_sync calls are made by the driver).  An entry without a
+   page, or empty, is refused the same way.  dma_unmap_sg undoes the map; a table that is not mapped is said once.
+ - dma_alloc_coherent returns zeroed memory that is mapped into the kernel (coherent) and has a bus address loaded; memory comes from the
+   32 bit tag for a coherent mask of 32 bits or less and the address is checked against the mask; NULL, said once, when there is none.
+   dma_free_coherent gives it back; a pointer that was not allocated is said once.
+Not changed: dma_map_sgtable (drm618_dma_buf.c) still answers -EOPNOTSUPP, and the scatterlist helpers of drm618_scatterlist.c that fill
+sg_dma_address for the entries of a table they build (sg_alloc_table_from_pages) still use the physical address: neither goes through a device
+yet.  Checks: drm2-i915-layer-c (with the first PCI device of the machine for its tags).
