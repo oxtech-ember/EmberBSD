@@ -10,6 +10,7 @@
 #include <sys/param.h>
 #include <sys/atomic.h>
 #include <sys/kmem.h>
+#include <sys/lockdebug.h>
 #include <sys/mutex.h>
 #include <sys/queue.h>
 #include <sys/systm.h>
@@ -215,6 +216,8 @@ __free_page(struct page *page)
 {
 	struct pglist pgl;
 
+	/* locks in a page that goes: the records of a kernel with LOCKDEBUG (see linux/slab.h) */
+	lockdebug_mem_forget(__func__, __LINE__, page_address(page), PAGE_SIZE);
 	TAILQ_INIT(&pgl);
 	TAILQ_INSERT_TAIL(&pgl, &page->p_vmp, pageq.queue);
 	uvm_pglistfree(&pgl);
@@ -295,6 +298,7 @@ __free_pages(struct page *page, unsigned int order)
 	paddr_t pa = VM_PAGE_TO_PHYS(&page->p_vmp);
 	unsigned int i;
 
+	lockdebug_mem_forget(__func__, __LINE__, page_address(page), (size_t)PAGE_SIZE << order);
 	TAILQ_INIT(&pgl);
 	for (i = 0; i < (1u << order); i++) {
 		struct vm_page *pg = PHYS_TO_VM_PAGE(pa + (paddr_t)i * PAGE_SIZE);

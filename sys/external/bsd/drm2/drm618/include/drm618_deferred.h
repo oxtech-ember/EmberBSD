@@ -17,4 +17,9 @@ int	drm618_deferred_busy(void);
 /* waits for the tasklets and works that are queued, then tears down */
 void	drm618_deferred_fini(void);
 
+struct rcu_head;
+extern volatile unsigned drm618_kfree_rcu_pending;
+void	drm618_kfree_rcu_nonode(struct rcu_head *, void *);
+void	drm618_kfree_rcu_wait(void);
+
 #endif

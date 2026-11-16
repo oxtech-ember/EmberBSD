@@ -745,3 +745,32 @@ real function does nothing on a device without the feature, this one does nothin
    (false: icl_dsi_init gives up on the panel), _exec_sequence and intel_dsi_log_params are said (only reached on platforms with DSI panels).
  - intel_gt_debugfs_register says once that the files of the GT are not made (no debugfs).
 Checks: drm2-i915-glue.c.
+
+Locks in memory that the layer gives back (kernel with LOCKDEBUG).  Linux keeps no record of its locks: an object with a spinlock, a mutex, a rwlock, a
+semaphore or a ww_mutex is freed with kfree and the locks are never destroyed.  LOCKDEBUG keeps a record for each mutex, rwlock, ww_mutex and rwsem
+(kern_mutex.c, kern_rwlock.c, linux_ww_mutex.c, linux_rwsem.c: LOCKDEBUG_ALLOC; a condition variable has no record) and stops at the free of memory that
+holds one (kmem_free in subr_kmem.c, pool_put in subr_pool.c, uvm_unmap of the kernel map in uvm_map.c, and kfree_rcu of the shared layer: all
+LOCKDEBUG_MEM_CHECK) and at the init of a lock at an address that still has one ("already initialized").  The kernel function lockdebug_mem_forget
+(subr_lockdebug.c, empty without LOCKDEBUG so that a module need not know how its kernel was built) drops the records in a range as lockdebug_free does
+on a destroy; a lock that is held, shared or waited for in the range is still an abort.  The functions of the layer that give memory back call it first:
+ - kfree (drm618/include/linux/slab.h), and through it kvfree, vfree, drmm_kfree, the release of the managed resources of a device and its final kfree;
+ - kfree_rcu (drm618/include/linux/rcupdate.h, drm618_kfree_rcu in drm618_deferred.c): the free is queued as an RCU callback of the layer and ends in the
+   kfree above after the grace period, not before, because a reader may use the lock until then; when the node of the callback cannot be allocated the shared
+   deferred free is used (said once, and without the forgetting);
+ - kmem_cache_free of a cache without a constructor.  A cache with a constructor keeps its objects constructed, so their locks stay valid and keep their
+   records; the destructor of the cache ends them;
+ - __free_page, __free_pages and free_page (pages of the kernel: uvm does not look at records there, but a record that outlives its page stops the next
+   init at that address).
+Not covered, and why: krealloc (the old block goes inside the shared function; a lock in memory that is moved is wrong in Linux too); devm_kfree and the
+release of devres (the shared layer in drmkms_linux, no user in the working set embeds a lock); dma_pool_free and dma_free_coherent (device memory, no locks
+in it); kmem_free in the files of the layer (own objects, destroyed by their own code); kmem_cache_destroy of a cache with a constructor and no destructor
+(the constructed locks need one).
+Cost: a missed destroy of a lock of the layer that sits inside an object freed by these functions is no longer caught on the kernel with LOCKDEBUG.  What
+stays caught: the free of a lock that is held, the init of a lock that is live, the free of memory with a lock in a place that these functions do not
+cover.  The explicit destroys of the series and the import patches are left as they are.
+Kernel: the module needs a kernel that has lockdebug_mem_forget; with an older kernel modload says so (an unresolved symbol, loudly).  The kernel version
+(__NetBSD_Version__, sys/param.h) is not raised for it: the tree has not raised it for a new kernel symbol so far, and a module built for another tree
+fails by an unresolved symbol, not silently.
+Checks: drm2-lockfree (305 checks, every function above; rounds of init, use and free without a destroy, the next round at the same address), and
+the checks that must stop the kernel (the module property lockcase=1..4: a held mutex freed by kfree, a held rwlock freed by kmem_cache_free, a live mutex
+inited again, a held ww_mutex freed by vfree).

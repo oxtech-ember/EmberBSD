@@ -19,7 +19,9 @@
  *     wake-up;
  *   - irq_work_queue and irq_work_sync: a queue and a serial softint of their own; the flag word of
  *     the work says "pending" and "running";
- *   - ratelimit_state_get_miss.
+ *   - ratelimit_state_get_miss;
+ *   - kfree_rcu: the free after a grace period, by the kfree of the layer (the records of locks in
+ *     the object are dropped then: drm618/include/linux/slab.h).
  */
 
 #include <sys/cdefs.h>
@@ -37,11 +39,14 @@
 #include <linux/errno.h>
 #include <linux/irq_work.h>
 #include <linux/ratelimit.h>
+#include <linux/rcupdate.h>
+#include <linux/slab.h>
 #include <linux/tasklet.h>
 #include <linux/timer.h>
 #include <linux/wait.h>
 
 #include <drm618_deferred.h>
+#include <drm618_refused.h>
 
 /* declared in i915drm618_compat.h and i915drm618_dev.h for the sources of the driver */
 unsigned long	drm618_timer_expires(const struct timer_list *);
@@ -388,4 +393,80 @@ drm618_deferred_fini(void)
 	for (i = 0; i < __arraycount(varq); i++)
 		destroy_waitqueue_head(&varq[i]);
 	mutex_destroy(&deferred_lock);
+}
+
+/* ---- kfree_rcu -------------------------------------------------------------------- */
+
+/*
+ * The shared layer frees such an object with its own kfree, which knows nothing of lock records.
+ * The object is queued here as an ordinary RCU callback that frees it with the kfree of this
+ * layer; the callback gets the node, not the object, so the node holds the pointer (the head in
+ * the object cannot hold both the callback and the pointer).  When the module goes the callbacks must have run
+ * (drm618_kfree_rcu_wait: rcu_barrier), because they are code of this module.  When there is no memory for
+ * the node the object goes through the shared deferred free (the callback of the shared layer), after its lock
+ * records are dropped.
+ */
+struct kfree_rcu_node {
+	struct rcu_head	kn_head;
+	void		*kn_obj;
+};
+
+/* the deferred frees that are queued with a node of this layer: the callback is code of this module */
+volatile unsigned drm618_kfree_rcu_pending;
+
+static void
+kfree_rcu_free(struct rcu_head *head)
+{
+	struct kfree_rcu_node *kn = container_of(head, struct kfree_rcu_node, kn_head);
+
+	kfree(kn->kn_obj);
+	kmem_free(kn, sizeof(*kn));
+	atomic_dec_uint(&drm618_kfree_rcu_pending);
+}
+
+/* the free of an object when there is no memory for a node (a function of its own so that a check can run it) */
+void
+drm618_kfree_rcu_nonode(struct rcu_head *head, void *obj)
+{
+
+	struct linux_malloc *lm = (struct linux_malloc *)obj - 1;
+
+	/*
+	 * The shared deferred free stops a kernel with LOCKDEBUG at memory that holds lock records, so the records go first
+	 * (as kfree does): the object has been given up, nothing is to use its locks any more.  The callback is code of the
+	 * shared layer, which stays loaded.
+	 */
+	lockdebug_mem_forget(__func__, __LINE__, lm, sizeof(*lm) + lm->lm_size);
+	_kfree_rcu(head, obj);
+}
+
+/* before the module goes: the callbacks that are queued are code of this module */
+void
+drm618_kfree_rcu_wait(void)
+{
+	unsigned n = drm618_kfree_rcu_pending;
+
+	/* the callbacks that are queued with a node run code of this module: they must have run before it goes */
+	rcu_barrier();
+	if (n != 0)
+		printf("drmkms618: %u deferred frees were queued, waited for them\n", n);
+	KASSERTMSG(drm618_kfree_rcu_pending == 0, "deferred frees left: %u", drm618_kfree_rcu_pending);
+}
+
+void
+drm618_kfree_rcu(struct rcu_head *head, void *obj)
+{
+	struct kfree_rcu_node *kn;
+
+	if (obj == NULL)
+		return;
+	kn = kmem_alloc(sizeof(*kn), KM_NOSLEEP);
+	if (kn == NULL) {
+		DRM618_NOTE("no memory for the node of a deferred free: the shared deferred free is used");
+		drm618_kfree_rcu_nonode(head, obj);
+		return;
+	}
+	kn->kn_obj = obj;
+	atomic_inc_uint(&drm618_kfree_rcu_pending);
+	call_rcu(&kn->kn_head, kfree_rcu_free);
 }

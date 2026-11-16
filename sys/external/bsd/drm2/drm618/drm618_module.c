@@ -86,6 +86,7 @@ fail00:		drm618_static_fini();
 		error = drm618_file_fini();
 		if (error)
 			return error;
+		drm618_kfree_rcu_wait();
 		drm618_deferred_fini();
 		drm618_static_fini();
 		drm618_sleep_fini();
