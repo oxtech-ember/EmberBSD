@@ -48,6 +48,12 @@ CPPFLAGS.${f}+=	-DDRM618_TESTSEAM=1
 .endif
 .endfor
 
+# A build that leaves a disabled tasklet queued when the module is loaded (nbmake ... T618_LEAVE_TASKLET=1): the core module must then
+# refuse to unload (EBUSY and a console line) instead of waiting for ever.  The tasklet and its memory are never freed: for a throw away guest.
+.if defined(T618_LEAVE_TASKLET)
+CPPFLAGS.drm2-i915-layer-c.c+=	-DT618_LEAVE_TASKLET
+.endif
+
 WARNS=	3
 
 .include <bsd.kmodule.mk>

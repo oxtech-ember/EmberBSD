@@ -2135,6 +2135,16 @@ drm2_i915_layer_c_run(void)
 	t_pci();
 	t_irq();
 	t_dma();
+#ifdef T618_LEAVE_TASKLET
+	{
+		/* see sys/modules/drmkms618_test/Makefile: a disabled tasklet stays queued, never freed */
+		struct tasklet_struct *lt = kmem_zalloc(sizeof(*lt), KM_SLEEP);
+
+		tasklet_setup(lt, t_tk_cb);
+		tasklet_disable(lt);
+		tasklet_schedule(lt);
+	}
+#endif
 	t_unavail1();
 	t_unavail2();
 	t_unavail3();
