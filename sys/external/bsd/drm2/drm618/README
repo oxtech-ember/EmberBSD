@@ -651,3 +651,11 @@ Firmware, in drm618_firmware.c and drm618_fwpath.c (no name leaves the list: req
    saving states) and without GuC when enable_guc is 0.
  - The group drm2-i915-layer-c checks a present and an absent file on the device pci0: it needs the fixture /libdata/firmware/pci/t618fw.bin
    of 14 bytes ("t618 firmware" and a newline), a file of our own that the script which runs the group writes first.
+
+__xa_store and __xa_erase, in linux_xa.c (2 names off the list): for a caller that holds the lock of the array (xa_lock, xa_lock_irqsave),
+the same store and erase as xa_store and xa_erase without the lock taken (the array's lock is a spin mutex that remembers its cpu).
+The entry that was there comes back; storing NULL erases in an array that does not allocate and keeps the index taken in an
+allocating one (xa_alloc does not hand it out, xa_empty is false, __xa_erase gives it back); an entry with a low bit set is
+XA_ERROR(-EINVAL).  Nodes come from kmem_intr_* with KM_NOSLEEP and the gfp is not looked at: Linux would drop the lock to allocate
+with a gfp that waits, which a spin lock does not allow here, so -ENOMEM is possible.  A call without the lock held changes nothing, says so
+once, and returns XA_ERROR(-EINVAL) (NULL for the erase).  Checks: drm2-i915-layer-c.

@@ -39,6 +39,7 @@ __KERNEL_RCSID(0, "$NetBSD: linux_xa.c,v 1.4 2024/05/22 15:59:25 riastradh Exp $
  * (and negative-lookups -- finding a free key).
  */
 
+#include <sys/atomic.h>
 #include <sys/rbtree.h>
 
 #include <linux/xarray.h>
@@ -296,4 +297,73 @@ xa_erase(struct xarray *xa, unsigned long key)
 		kmem_free(n, sizeof(*n));
 	}
 	return datum;
+}
+
+/*
+ * The forms for a caller that holds the lock (xa_lock, xa_lock_irqsave): the same store and erase without the lock
+ * taken here.  Nodes come from kmem_intr_* with KM_NOSLEEP and go back to it: the lock is a spin mutex, and
+ * Linux's __xa_store would drop it to allocate with a gfp that waits, which this one does not.  A call
+ * without the lock held is refused (an error, NULL for the erase), and said once.
+ */
+unsigned linux_xa_unheld_said;		/* the functions that have said so (read by the checks) */
+
+static bool
+xa_held(struct xarray *xa, const char *fn, volatile unsigned *said)
+{
+
+	if (xa->xa_owner == curcpu())
+		return true;
+	if (atomic_swap_uint(said, 1) == 0) {
+		atomic_inc_uint(&linux_xa_unheld_said);
+		printf("%s: the lock of the array is not held, nothing done\n", fn);
+	}
+	return false;
+}
+
+void *
+__xa_erase(struct xarray *xa, unsigned long key)
+{
+	uint64_t key64 = key;
+	struct node *n;
+	void *datum = NULL;
+	static volatile unsigned said;
+
+	if (!xa_held(xa, __func__, &said))
+		return NULL;
+	n = rb_tree_find_node(&xa->xa_tree, &key64);
+	if (n != NULL) {
+		rb_tree_remove_node(&xa->xa_tree, n);
+		datum = n->n_datum;
+		kmem_intr_free(n, sizeof(*n));
+	}
+	return datum;
+}
+
+void *
+__xa_store(struct xarray *xa, unsigned long key, void *datum, gfp_t gfp __unused)
+{
+	struct node *n, *collision, *recollision;
+	void *old = NULL;
+	static volatile unsigned said;
+
+	if (!xa_held(xa, __func__, &said))
+		return XA_ERROR(-EINVAL);
+	if (((uintptr_t)datum & 0x3) != 0)
+		return XA_ERROR(-EINVAL);
+	if (datum == NULL && !xa->xa_isalloc)
+		return __xa_erase(xa, key);
+	n = kmem_intr_zalloc(sizeof(*n), KM_NOSLEEP);
+	if (n == NULL)
+		return XA_ERROR(-ENOMEM);
+	n->n_key = key;
+	n->n_datum = datum;
+	collision = rb_tree_insert_node(&xa->xa_tree, n);
+	if (collision != n) {
+		rb_tree_remove_node(&xa->xa_tree, collision);
+		recollision = rb_tree_insert_node(&xa->xa_tree, n);
+		KASSERT(recollision == n);
+		old = collision->n_datum;
+		kmem_intr_free(collision, sizeof(*collision));
+	}
+	return old;
 }

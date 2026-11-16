@@ -1,5 +1,3 @@
-__xa_erase
-__xa_store
 anon_inode_getfd
 bus_register_notifier
 bus_unregister_notifier

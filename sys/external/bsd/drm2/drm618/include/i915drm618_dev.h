@@ -111,9 +111,6 @@ xa_alloc_cyclic_irq(struct xarray *xa, uint32_t *id, void *entry,
 	return err;
 }
 
-/* __xa_store and __xa_erase want the caller to hold the lock; the layer's xa_store takes it itself (declared, not defined). */
-void	*__xa_store(struct xarray *, unsigned long, void *, gfp_t);
-void	*__xa_erase(struct xarray *, unsigned long);
 
 /*
  * A run of 2^order bits, aligned to its size, that is clear: set it and give

@@ -112,6 +112,8 @@ xa_is_err(const void *entry)
 	xa_unlock(XA);							      \
 } while (0)
 
+#define	__xa_erase	linux___xa_erase
+#define	__xa_store	linux___xa_store
 #define	xa_alloc	linux_xa_alloc
 #define	xa_destroy	linux_xa_destroy
 #define	xa_erase	linux_xa_erase
@@ -128,6 +130,9 @@ void	xa_destroy(struct xarray *);
 void *	xa_load(struct xarray *, unsigned long);
 void *	xa_store(struct xarray *, unsigned long, void *, gfp_t);
 void *	xa_erase(struct xarray *, unsigned long);
+/* the caller holds xa_lock; the entry that was there comes back, XA_ERROR(-ENOMEM) when no node */
+void *	__xa_erase(struct xarray *, unsigned long);
+void *	__xa_store(struct xarray *, unsigned long, void *, gfp_t);
 
 int	xa_alloc(struct xarray *, uint32_t *, void *, struct xa_limit, gfp_t);
 void *	xa_find(struct xarray *, unsigned long *, unsigned long, unsigned);

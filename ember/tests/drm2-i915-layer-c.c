@@ -1293,6 +1293,57 @@ t_firmware(void)
 	CHECK(drm618_firmware_misses() == m0 + 3);
 }
 
+/* ---- __xa_store and __xa_erase: the caller holds the lock ---- */
+
+static void
+t_xa_locked(void)
+{
+	struct xarray xa, plain;
+	uint32_t id = 99;
+	int a = 1, b = 2;
+
+	xa_init_flags(&xa, XA_FLAGS_ALLOC);
+	xa_init_flags(&plain, 0);
+
+	xa_lock(&xa);
+	CHECK(__xa_store(&xa, 5, &a, GFP_ATOMIC) == NULL);
+	CHECK(__xa_store(&xa, 5, &b, GFP_ATOMIC) == &a);		/* the entry that was there comes back */
+	CHECK(xa_load(&xa, 5) == &b);				/* a read under the held lock */
+	CHECK(__xa_store(&xa, 6, NULL, GFP_ATOMIC) == NULL);	/* NULL in an allocating array keeps the index taken */
+	CHECK(xa_load(&xa, 6) == NULL);
+	CHECK(__xa_erase(&xa, 5) == &b);
+	CHECK(__xa_erase(&xa, 5) == NULL);
+	CHECK(!xa_empty(&xa));					/* index 6 is reserved */
+	xa_unlock(&xa);
+	CHECK(xa_alloc(&xa, &id, &a, XA_LIMIT(6, 7), GFP_KERNEL) == 0 && id == 7);	/* 6 is not handed out */
+	CHECK(xa_alloc(&xa, &id, &a, XA_LIMIT(6, 7), GFP_KERNEL) == -EBUSY);
+	xa_lock(&xa);
+	CHECK(__xa_erase(&xa, 6) == NULL);			/* the reserved index goes: no entry to give back */
+	CHECK(__xa_erase(&xa, 7) == &a);
+	CHECK(xa_empty(&xa));
+	xa_unlock(&xa);
+
+	/* in an array that does not allocate NULL erases */
+	xa_lock(&plain);
+	CHECK(__xa_store(&plain, 3, &a, GFP_ATOMIC) == NULL);
+	CHECK(__xa_store(&plain, 3, NULL, GFP_ATOMIC) == &a);
+	CHECK(xa_empty(&plain));
+	/* an entry with a low bit set is not an entry: an error, nothing stored */
+	CHECK(xa_is_err(__xa_store(&plain, 4, (void *)(uintptr_t)1, GFP_ATOMIC)) &&
+	    xa_err(__xa_store(&plain, 4, (void *)(uintptr_t)1, GFP_ATOMIC)) == -EINVAL);
+	CHECK(xa_empty(&plain));
+	xa_unlock(&plain);
+
+	/* without the lock: refused (an error, or NULL) and nothing changed */
+	CHECK(xa_is_err(__xa_store(&plain, 3, &a, GFP_ATOMIC)) && xa_empty(&plain));
+	xa_lock(&plain);
+	(void)__xa_store(&plain, 9, &b, GFP_ATOMIC);
+	xa_unlock(&plain);
+	CHECK(__xa_erase(&plain, 9) == NULL && xa_load(&plain, 9) == &b);
+	xa_destroy(&plain);
+	xa_destroy(&xa);
+}
+
 int	drm2_i915_glue_run(void);
 int	drm2_i915_layer_c_run(void);
 
@@ -1771,6 +1822,7 @@ drm2_i915_layer_c_run(void)
 	t_pci();
 	t_irq();
 	t_dma();
+	t_xa_locked();
 	t_firmware();
 	t_fail += drm2_i915_glue_run();
 
