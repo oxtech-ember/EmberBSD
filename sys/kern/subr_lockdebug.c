@@ -713,6 +713,68 @@ lockdebug_mem_check(const char *func, size_t line, void *base, size_t sz)
 
 	kcov_silence_leave();
 }
+/*
+ * lockdebug_mem_forget:
+ *
+ *	Memory is about to be freed by a layer that does not track the
+ *	lock objects embedded in it.  Drop the records of all locks inside
+ *	the region, as lockdebug_free() would on a normal destroy.  A lock
+ *	that is held or waited on stays an error: the abort is the same as
+ *	for lockdebug_free().
+ */
+void
+lockdebug_mem_forget(const char *func, size_t line, void *base, size_t sz)
+{
+	lockdebug_t *ld;
+	struct cpu_info *ci;
+	int s;
+
+	if (__predict_false(panicstr != NULL || ld_panic))
+		return;
+
+	kcov_silence_enter();
+
+	s = splhigh();
+	__cpu_simple_lock(&ld_mod_lk);
+	for (;;) {
+		ci = curcpu();
+		__cpu_simple_lock(&ci->ci_data.cpu_ld_lock);
+		ld = (lockdebug_t *)rb_tree_find_node_geq(&ld_rb_tree, base);
+		if (ld != NULL) {
+			const uintptr_t lock = (uintptr_t)ld->ld_lock;
+
+			if (__predict_false((uintptr_t)base > lock))
+				panic("%s,%zu: corrupt tree ld=%p, base=%p, "
+				    "sz=%zu", func, line, ld, base, sz);
+			if (lock >= (uintptr_t)base + sz)
+				ld = NULL;
+		}
+		__cpu_simple_unlock(&ci->ci_data.cpu_ld_lock);
+		if (ld == NULL)
+			break;
+		__cpu_simple_lock(&ld->ld_spinlock);
+		if (__predict_false((ld->ld_flags & LD_LOCKED) != 0 ||
+		    ld->ld_shares != 0 || ld->ld_shwant != 0 ||
+		    ld->ld_exwant != 0)) {
+			__cpu_simple_unlock(&ld_mod_lk);
+			lockdebug_abort1(func, line, ld, s,
+			    "allocation contains active lock", !cold);
+			kcov_silence_leave();
+			return;
+		}
+		lockdebug_lock_cpus();
+		rb_tree_remove_node(&ld_rb_tree, __UNVOLATILE(ld));
+		lockdebug_unlock_cpus();
+		ld->ld_lock = NULL;
+		TAILQ_INSERT_TAIL(&ld_free, ld, ld_chain);
+		ld_nfree++;
+		__cpu_simple_unlock(&ld->ld_spinlock);
+	}
+	__cpu_simple_unlock(&ld_mod_lk);
+	splx(s);
+
+	kcov_silence_leave();
+}
 #endif /* _KERNEL */
 
 /*
@@ -1041,6 +1103,20 @@ lockdebug_dismiss(void)
 
 	atomic_inc_uint_nv(&ld_panic);
 }
+
+#ifndef LOCKDEBUG
+/*
+ * lockdebug_mem_forget:
+ *
+ *	Without LOCKDEBUG no lock is accounted, so there is nothing to
+ *	forget.  The function exists so that modules need not know how the
+ *	kernel was configured.
+ */
+void
+lockdebug_mem_forget(const char *func, size_t line, void *base, size_t sz)
+{
+}
+#endif	/* !LOCKDEBUG */
 
 /*
  * lockdebug_abort:

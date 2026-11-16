@@ -55,6 +55,7 @@ typedef	struct lockops {
     lockdebug_abort(f, ln, l, o, m)
 
 void	lockdebug_dismiss(void);
+void	lockdebug_mem_forget(const char *, size_t, void *, size_t);
 void	lockdebug_abort(const char *, size_t, const volatile void *,
     lockops_t *, const char *);
 
