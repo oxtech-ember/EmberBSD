@@ -887,8 +887,8 @@ void	dma_free_coherent(struct device *, size_t, void *, dma_addr_t);
 struct page *alloc_pages(gfp_t, unsigned int);
 void	*devm_request_mem_region(struct device *, resource_size_t,
 	    resource_size_t, const char *);
-int	__copy_to_user_inatomic(void *, const void *, unsigned long);
-int	__copy_from_user_inatomic(void *, const void *, unsigned long);
+unsigned long __copy_to_user_inatomic(void *, const void *, unsigned long);
+unsigned long __copy_from_user_inatomic(void *, const void *, unsigned long);
 bool	user_write_access_begin(const void *, size_t);
 void	user_write_access_end(void);
 void	kernel_fpu_begin(void);

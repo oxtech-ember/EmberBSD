@@ -531,3 +531,30 @@ two __xa_ names stay on it):
 Checks: drm2-i915-layer-c (blocks of five orders, DMA32, zeroing, the return of the pages,
 frames and vmap_pfn with a cached and a write-combined mapping, SSE copies in the FPU
 section, shrinkers).
+
+Refused paths of rendering, in drm618_render_refused.c and ttm_bo_vm_refused.c (27 names off
+the list).  Each function answers as its declaration allows and writes one console record
+for its first call (include/drm618_refused.h: drm618_refusals counts the records,
+drm618_refusals_reset makes the functions speak again, for the checks); none returns a success that
+did nothing and none panics:
+ - user memory in atomic context: __copy_from_user_inatomic, __copy_to_user_inatomic and
+   copy_from_user_inatomic_nontemporal copy nothing and return the whole length (the caller
+   falls back to the copy that may sleep); user_write_access_begin says false;
+   user_write_access_end (nothing began) and pagefault_enable say nothing, pagefault_disable
+   says that page faults are not controlled.
+ - vma_find returns NULL (the vmas of a process are not walked); get_file_active returns NULL;
+   vma_set_file says so; vfs_mmap, remap_io_mapping and remap_io_sg return -EOPNOTSUPP: there is no
+   user mapping of GEM objects, which is the rendering of the driver.
+ - writeback_iter returns NULL and sets the error to -EOPNOTSUPP, shmem_writeout and kernel_write
+   return -EOPNOTSUPP, folio_mapped answers true ("mapped": not written out),
+   folio_redirty_for_writepage says so; kern_unmount of nothing is nothing, of a mount that is not
+   ours is refused (the driver mounts no private tmpfs: CONFIG_TRANSPARENT_HUGEPAGE is off).
+ - ttm_bo_vm_reserve, ttm_bo_vm_fault_reserved and ttm_bo_vm_dummy_page return VM_FAULT_SIGBUS,
+   ttm_bo_vm_access returns -EOPNOTSUPP (drmkms618_ttm): the faults of a TTM object are the uvm
+   pager of ttm_bo_vm_bsd.c.
+ - mapping_set_gfp_mask changes nothing, the pages of a shmem file come from anywhere; a mask with
+   __GFP_DMA32 asks for what cannot be kept and is said once.
+Real, not refused: mmap_read_lock and mmap_read_unlock are the read lock of the map of the process
+(vm_map_lock_read; an mm_struct is its vmspace; not to be taken twice by one thread: the kernel with LOCKDEBUG stops for it); shmem_truncate_range gives the whole pages of the
+range back to the system (the partial pages at its ends stay, Linux clears them; a wired page stays
+while it is wired).  Checks: drm2-i915-layer-c.

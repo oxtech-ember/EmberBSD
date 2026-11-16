@@ -37,6 +37,9 @@
 #include <linux/xarray.h>
 #include <linux/shrinker.h>
 #include <linux/vmalloc.h>
+#include <linux/fs_context.h>
+#include <drm/ttm/ttm_bo.h>
+#include <drm618_refused.h>
 #include <uvm/uvm_extern.h>
 #include <linux/sched.h>
 #include <linux/wait.h>
@@ -643,6 +646,170 @@ t_memory(void)
 	}
 }
 
+/* ---- the paths of rendering that this system does not have: refused, and said once ---- */
+
+/* the first call answers as declared and writes one record, the second answers the same and writes none */
+#define	T_REFUSED(call, want) do {					\
+	unsigned r0_ = drm618_refusals();				\
+	CHECK((call) == (want));					\
+	CHECK(drm618_refusals() == r0_ + 1);				\
+	CHECK((call) == (want));					\
+	CHECK(drm618_refusals() == r0_ + 1);				\
+} while (0)
+#define	T_REFUSED_VOID(call) do {					\
+	unsigned r0_ = drm618_refusals();				\
+	(call);								\
+	CHECK(drm618_refusals() == r0_ + 1);				\
+	(call);								\
+	CHECK(drm618_refusals() == r0_ + 1);				\
+} while (0)
+
+static void
+t_refused(void)
+{
+	char dst[16], src[16];
+	struct vm_fault vmf;
+	struct vma_iterator vmi = { .mm = NULL, .addr = 0 };
+	struct writeback_control *wbc = NULL;
+	int werr = 0;
+	unsigned r0;
+
+	memset(&vmf, 0, sizeof(vmf));
+	drm618_refusals_reset();
+
+	/* user memory in atomic context: nothing is copied, the whole length is left */
+	T_REFUSED(__copy_from_user_inatomic(dst, src, 16), 16);
+	T_REFUSED(__copy_to_user_inatomic(dst, src, 8), 8);
+	T_REFUSED(copy_from_user_inatomic_nontemporal(dst, src, 4), 4);
+	T_REFUSED(user_write_access_begin(src, 16), false);
+	r0 = drm618_refusals();
+	user_write_access_end();				/* nothing was begun: nothing to say */
+	CHECK(drm618_refusals() == r0);
+	T_REFUSED_VOID(pagefault_disable());
+	pagefault_enable();
+
+	/* vmas of a process, files of a mapping: no answer, an error */
+	T_REFUSED(vma_find(&vmi, 0), NULL);
+	T_REFUSED(get_file_active(&(struct file *){ NULL }), NULL);
+	T_REFUSED_VOID(vma_set_file(NULL, NULL));
+	T_REFUSED(vfs_mmap(NULL, NULL), -EOPNOTSUPP);
+	T_REFUSED(remap_io_mapping(NULL, 0, 0, PAGE_SIZE, NULL), -EOPNOTSUPP);
+	T_REFUSED(remap_io_sg(NULL, 0, PAGE_SIZE, NULL, 0, 0), -EOPNOTSUPP);
+
+	/* writing pages out: nothing to iterate, the error says why */
+	T_REFUSED(writeback_iter(NULL, wbc, NULL, &werr), NULL);
+	CHECK(werr == -EOPNOTSUPP);
+	T_REFUSED(shmem_writeout(NULL, NULL, NULL), -EOPNOTSUPP);
+	T_REFUSED(folio_mapped(NULL), true);			/* taken as mapped: not written out */
+	T_REFUSED_VOID(folio_redirty_for_writepage(wbc, NULL));
+	T_REFUSED(kernel_write(NULL, src, 16, NULL), -EOPNOTSUPP);
+
+	/* a private tmpfs: none is mounted, unmounting nothing is fine, a mount that is not ours is refused */
+	r0 = drm618_refusals();
+	kern_unmount(NULL);
+	CHECK(drm618_refusals() == r0);
+	T_REFUSED_VOID(kern_unmount((struct vfsmount *)src));
+
+	/* a restriction of the place of the pages cannot be kept: said once; no restriction, nothing said */
+	{
+		struct file *f = shmem_file_setup("t618g", PAGE_SIZE, 0);
+
+		CHECK(!IS_ERR(f));
+		if (!IS_ERR(f)) {
+			r0 = drm618_refusals();
+			mapping_set_gfp_mask(f->f_mapping, GFP_KERNEL);
+			CHECK(drm618_refusals() == r0);
+			mapping_set_gfp_mask(f->f_mapping, GFP_KERNEL | __GFP_DMA32);
+			CHECK(drm618_refusals() == r0 + 1);
+			mapping_set_gfp_mask(f->f_mapping, GFP_KERNEL | __GFP_DMA32);
+			CHECK(drm618_refusals() == r0 + 1);
+			fput(f);
+		}
+	}
+
+	/* the TTM pager: no fault, no access */
+	T_REFUSED(ttm_bo_vm_reserve(NULL, &vmf), VM_FAULT_SIGBUS);
+	T_REFUSED(ttm_bo_vm_fault_reserved(&vmf, 0, 1), VM_FAULT_SIGBUS);
+	T_REFUSED(ttm_bo_vm_dummy_page(&vmf, 0), VM_FAULT_SIGBUS);
+	T_REFUSED(ttm_bo_vm_access(NULL, 0, dst, 8, 0), -EOPNOTSUPP);
+
+	/* the records are reset by the test */
+	drm618_refusals_reset();
+	r0 = drm618_refusals();
+	(void)__copy_from_user_inatomic(dst, src, 1);
+	CHECK(drm618_refusals() == r0 + 1);
+
+	/* the lock of the address space is the real one: a writer cannot have it while a reader holds it (a reader must not take it twice: LOCKDEBUG stops the kernel for that) */
+	{
+		struct vmspace *vm = curproc->p_vmspace;
+		struct mm_struct *mm = current->mm;
+
+		CHECK((struct mm_struct *)vm == mm);
+		mmap_read_lock(mm);
+		CHECK(!vm_map_lock_try(&vm->vm_map));
+		mmap_read_unlock(mm);
+		CHECK(vm_map_lock_try(&vm->vm_map));
+		vm_map_unlock(&vm->vm_map);
+	}
+
+	/* shmem_truncate_range releases whole pages of a file and keeps the others */
+	{
+		struct file *f = shmem_file_setup("t618t", 4 * PAGE_SIZE, 0);
+		struct page *p[4];
+		unsigned i;
+
+		CHECK(!IS_ERR(f));
+		if (!IS_ERR(f)) {
+			for (i = 0; i < 4; i++) {
+				p[i] = shmem_read_mapping_page(f->f_mapping, i);
+				if (IS_ERR(p[i])) {
+					CHECK(0);
+					break;
+				}
+				memset(page_address(p[i]), 0x30 + i, PAGE_SIZE);
+				put_page(p[i]);			/* unwired: it may be released */
+			}
+			if (i == 4) {
+				/* pages 1 and 2 only: the range of a middle, the end of page 2 is its last byte */
+				shmem_truncate_range(file_inode(f), PAGE_SIZE, 3 * PAGE_SIZE - 1);
+				p[0] = shmem_read_mapping_page(f->f_mapping, 0);
+				p[1] = shmem_read_mapping_page(f->f_mapping, 1);
+				p[2] = shmem_read_mapping_page(f->f_mapping, 2);
+				p[3] = shmem_read_mapping_page(f->f_mapping, 3);
+				CHECK(!IS_ERR(p[0]) && ((uint8_t *)page_address(p[0]))[17] == 0x30);
+				CHECK(!IS_ERR(p[1]) && ((uint8_t *)page_address(p[1]))[17] == 0);
+				CHECK(!IS_ERR(p[2]) && ((uint8_t *)page_address(p[2]))[17] == 0);
+				CHECK(!IS_ERR(p[3]) && ((uint8_t *)page_address(p[3]))[17] == 0x33);
+				for (i = 0; i < 4; i++)
+					if (!IS_ERR(p[i]))
+						put_page(p[i]);
+				/* everything, as the driver purges an object */
+				shmem_truncate_range(file_inode(f), 0, (loff_t)-1);
+				p[0] = shmem_read_mapping_page(f->f_mapping, 0);
+				p[3] = shmem_read_mapping_page(f->f_mapping, 3);
+				CHECK(!IS_ERR(p[0]) && ((uint8_t *)page_address(p[0]))[17] == 0);
+				CHECK(!IS_ERR(p[3]) && ((uint8_t *)page_address(p[3]))[17] == 0);
+				if (!IS_ERR(p[0]))
+					put_page(p[0]);
+				if (!IS_ERR(p[3]))
+					put_page(p[3]);
+				/* a range that holds no whole page frees nothing */
+				p[1] = shmem_read_mapping_page(f->f_mapping, 1);
+				if (!IS_ERR(p[1])) {
+					memset(page_address(p[1]), 0x77, PAGE_SIZE);
+					put_page(p[1]);
+					shmem_truncate_range(file_inode(f), PAGE_SIZE + 10, 2 * PAGE_SIZE - 20);
+					p[1] = shmem_read_mapping_page(f->f_mapping, 1);
+					CHECK(!IS_ERR(p[1]) && ((uint8_t *)page_address(p[1]))[17] == 0x77);
+					if (!IS_ERR(p[1]))
+						put_page(p[1]);
+				}
+			}
+			fput(f);
+		}
+	}
+}
+
 int	drm2_i915_layer_c_run(void);
 
 int
@@ -1116,6 +1283,7 @@ drm2_i915_layer_c_run(void)
 
 	t_deferred();
 	t_memory();
+	t_refused();
 
 	destroy_waitqueue_head(&q1);
 	destroy_waitqueue_head(&t_vq);

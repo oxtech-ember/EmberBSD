@@ -195,6 +195,10 @@ void	pagefault_disable(void);
 void	pagefault_enable(void);
 unsigned long copy_from_user_inatomic_nontemporal(void *, const void __user *, unsigned long);
 void	*vmap_pfn(unsigned long *, unsigned int, pgprot_t);
+/* the remapping of an io mapping to a user vma (i915_mm.h of the driver names them too: the same types): refused */
+struct io_mapping;
+int	remap_io_mapping(struct vm_area_struct *, unsigned long, unsigned long, unsigned long, struct io_mapping *);
+int	remap_io_sg(struct vm_area_struct *, unsigned long, unsigned long, struct scatterlist *, unsigned long, resource_size_t);
 #define	PAGE_KERNEL_IO		(VM_PROT_READ | VM_PROT_WRITE)
 
 
