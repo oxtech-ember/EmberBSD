@@ -701,3 +701,22 @@ behind the answer):
  - pci_d3cold_enable and _disable do nothing and say so; pci_set_power_state is real (pci_set_powerstate of NetBSD, D0 to D3hot; a device without the
    power management capability is in D0 always: D0 is 0, a lower state -EIO; D3cold and anything else is -EINVAL).
 Checks: drm2-i915-layer-c.
+
+Calls with no counterpart here, group two, in drm618_kobject.c and drm618_sysfs.c (30 names off the list): no sysfs, no sysctl nodes for the driver, no relay
+channels, no bus notifiers.  Nothing is registered and nothing pretends to be; each registration is refused with the error that the calling code of the
+driver reads as failure (it writes a warning, or goes on without the file) and is said once.  What was chosen, and why:
+ - kobjects: a count and a release.  kobject_init, kobject_put and the release are real, because Linux makes the caller put a kobject after a failed
+   add (intel_gt_sysfs_register does) and the release function (the gt's) must run.  kobject_add and kobject_init_and_add are -ENODEV (the latter
+   initialised, for the put), kobject_create_and_add is NULL, kobject_uevent_env is -ENODEV.  The reasons for not keeping an account of added
+   kobjects: no node can exist without sysfs, so a list would hold things nobody can see.
+ - sysfs nodes and groups: sysfs_create_file, _files, _group, _merge_group and device_create_bin_file are -ENODEV; the removals are nothing
+   (nothing was made).  kobj_sysfs_ops refuses to show or store (-EIO: it is never reached without a node).  power_group_name is "power".
+   drm618_kdev_kobj gives the kobject that is part of a class device of the layer (the count 1, no node), drm618_kobj_to_dev gives
+   the device back (only for a kobject that drm618_kdev_kobj gave).  The files of the driver (i915 gt/..., power/rc6...) are therefore not
+   visible; the tunables of the gt (frequency, rc6) have no interface for the user in this step.
+ - sysctl: register_sysctl is NULL (the perf code of the driver goes on without its node), unregister_sysctl_table(NULL) is nothing, the handler
+   proc_dointvec_minmax refuses (-EOPNOTSUPP), drm618_sysctl_zero and _one are 0 and 1; anon_inode_getfd is -EOPNOTSUPP (the perf stream is a user
+   interface).
+ - relay: relay_open is NULL (only the GuC log opens one, with the GuC), what takes that NULL (close, flush, reserve, buf_full) is nothing.
+ - bus_register_notifier is -ENODEV (HuC loading through the GSC, which needs the auxiliary bus), bus_unregister_notifier is -ENOENT.
+Checks: drm2-i915-layer-c.

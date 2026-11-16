@@ -43,6 +43,10 @@
 #include <drm618_deferred.h>
 #include <drm618_pci.h>
 #include <drm618_dma.h>
+#include <drm618_kdev.h>
+#include <linux/kobject.h>
+#include <linux/sysfs.h>
+#include <linux/mei_aux.h>
 #include <linux/vgaarb.h>
 #include <linux/pm_qos.h>
 #include <drm618_fwpath.h>
@@ -1272,7 +1276,7 @@ t_firmware(void)
 	device_t pci0 = device_find_by_driver_unit("pci", 0);
 	struct device *dv = (struct device *)pci0;
 	const struct firmware *fw = NULL;
-	unsigned m0;
+	unsigned m0, m1;
 
 	CHECK(pci0 != NULL);
 	m0 = drm618_firmware_misses();
@@ -1293,9 +1297,21 @@ t_firmware(void)
 	fw = (const struct firmware *)(uintptr_t)1;
 	CHECK(request_firmware(&fw, "t618fw.bin", NULL) == -EINVAL && fw == NULL);
 	CHECK(drm618_firmware_misses() == m0 + 3);
+
+	/* firmware_request_nowarn goes through the layer too: the name is checked, a miss is counted and not said */
+	m1 = drm618_firmware_misses();
+	CHECK(firmware_request_nowarn(&fw, "t618fw.bin", dv) == 0 && fw != NULL);
+	release_firmware(fw);
+	fw = NULL;
+	CHECK(firmware_request_nowarn(&fw, "t618-missing.bin", dv) != 0 && fw == NULL);
+	CHECK(drm618_firmware_misses() == m1 + 1);
+	CHECK(firmware_request_nowarn(&fw, "../t618fw.bin", dv) != 0 && fw == NULL);	/* a name that leaves the directory: refused without a try */
+	CHECK(drm618_firmware_misses() == m1 + 2);
 }
 
 /* ---- __xa_store and __xa_erase: the caller holds the lock ---- */
+
+extern unsigned linux_xa_unheld_said;
 
 static void
 t_xa_locked(void)
@@ -1322,6 +1338,25 @@ t_xa_locked(void)
 	xa_lock(&xa);
 	CHECK(__xa_erase(&xa, 6) == NULL);			/* the reserved index goes: no entry to give back */
 	CHECK(__xa_erase(&xa, 7) == &a);
+	/*
+	 * Without the lock: each of the two says so once, on its own (the one that spoke first does not silence the other);
+	 * the first call of each may already have been made in an earlier run of the checks, so the test only needs the second
+	 * function to speak when it is called after the first one has spoken.
+	 */
+	{
+		unsigned said0 = linux_xa_unheld_said;
+		struct xarray xb;
+
+		xa_init_flags(&xb, 0);
+		(void)__xa_erase(&xb, 1);
+		(void)__xa_store(&xb, 1, &a, GFP_ATOMIC);
+		(void)__xa_erase(&xb, 1);
+		(void)__xa_store(&xb, 1, &a, GFP_ATOMIC);
+		CHECK(linux_xa_unheld_said - said0 <= 2);
+		CHECK(linux_xa_unheld_said >= 2);			/* both have spoken by now */
+		CHECK(__xa_store(&xb, 1, &a, GFP_ATOMIC) != NULL);	/* refused: an error pointer, nothing stored */
+		xa_destroy(&xb);
+	}
 	CHECK(xa_empty(&xa));
 	xa_unlock(&xa);
 
@@ -1414,6 +1449,184 @@ t_unavail1(void)
 		CHECK(pci_set_power_state(&rd, PCI_D3cold) == -EINVAL);	/* not a state of the PCI power management register */
 	} else
 		CHECK(0);
+}
+
+/* ---- no sysfs, no sysctl, no relay, no bus notifiers: kobjects are counted, nothing is registered ---- */
+
+static int t_ko_released;
+
+static void
+t_ko_release(struct kobject *ko __unused)
+{
+
+	t_ko_released++;
+}
+
+static const struct kobj_type t_ko_type = {
+	.release = t_ko_release,
+	.sysfs_ops = &kobj_sysfs_ops,
+};
+
+/*
+ * The pairs of register and unregister that the driver runs, call for call (gt/intel_gt_sysfs.c, gt/sysfs_engines.c,
+ * i915_sysfs.c, i915_perf.c): a kobject that the driver puts after a failed add and once more at the unregister must
+ * not be released twice, and an object that the driver puts once must be released once.  The count is read, not only
+ * the release: a count that went below zero on a kernel without DIAGNOSTIC is not seen by anything else.
+ */
+extern unsigned drm618_kobject_live;
+
+static void
+t_ko_pairs(void)
+{
+	struct kobject gtk, *defaults, *dir, *gt_dir, *metrics;
+	struct kobject *eng;
+	const struct attribute *ats[2];
+	struct attribute at;
+	unsigned live0 = drm618_kobject_live;
+	int failed;
+
+	memset(&gtk, 0, sizeof(gtk));
+	memset(&at, 0, sizeof(at));
+	ats[0] = &at;
+	ats[1] = NULL;
+
+	/* intel_gt_sysfs_register / intel_gt_sysfs_unregister: the object is part of the gt, the defaults are made */
+	t_ko_released = 0;
+	failed = 0;
+	defaults = NULL;
+	if (kobject_init_and_add(&gtk, &t_ko_type, NULL, "gt%d", 0))
+		failed = 1;
+	else {
+		defaults = kobject_create_and_add(".defaults", &gtk);
+		if (defaults == NULL)
+			failed = 1;
+	}
+	if (failed)
+		kobject_put(&gtk);			/* exit_fail */
+	if (!failed)
+		CHECK(sysfs_create_files(defaults, ats) != 0);	/* the files are refused, the driver warns and goes on */
+	kobject_put(defaults);				/* intel_gt_sysfs_unregister */
+	kobject_put(&gtk);
+	CHECK(t_ko_released == 1);
+	CHECK(gtk.kref.kr_count == 0);
+	CHECK(drm618_kobject_live == live0);
+
+	/* the engines: kobj_engine puts after a failed add, the files that are refused put the object once */
+	t_ko_released = 0;
+	dir = kobject_create_and_add("engine", NULL);
+	eng = kzalloc(sizeof(*eng), GFP_KERNEL);
+	CHECK(eng != NULL);
+	if (eng != NULL) {
+		kobject_init(eng, &t_ko_type);
+		if (kobject_add(eng, dir, "%s", "rcs0"))
+			kobject_put(eng);
+		else if (sysfs_create_files(eng, ats))
+			kobject_put(eng);		/* err_object */
+		CHECK(t_ko_released == 1);
+		CHECK(eng->kref.kr_count == 0);
+		kfree(eng);
+	}
+	kobject_put(dir);
+
+	/* i915_setup_sysfs / i915_teardown_sysfs and the metrics of perf: the objects are made, put once */
+	gt_dir = kobject_create_and_add("gt", NULL);
+	metrics = kobject_create_and_add("metrics", NULL);
+	CHECK(gt_dir == NULL || gt_dir->kref.kr_count == 1);
+	kobject_put(gt_dir);
+	kobject_put(metrics);
+	CHECK(drm618_kobject_live == live0);
+}
+
+static void
+t_unavail2(void)
+{
+	struct kobject ko, ko2;
+	struct attribute at;
+	const struct attribute *ats[2] = { &at, NULL };
+	struct attribute *atsw[2] = { &at, NULL };
+	struct attribute_group grp = { .name = "g", .attrs = atsw };
+	struct bin_attribute ba;
+	struct ctl_table tbl[2];
+	char dvc;
+	struct device *dv = (struct device *)&dvc;
+	struct device *kd;
+	unsigned r0;
+
+	memset(&at, 0, sizeof(at));
+	memset(&ba, 0, sizeof(ba));
+	memset(tbl, 0, sizeof(tbl));
+	memset(&ko, 0, sizeof(ko));
+	memset(&ko2, 0, sizeof(ko2));
+	drm618_refusals_reset();
+	t_ko_released = 0;
+
+	/* a kobject has a count and a release; an add succeeds (said once: no node), the put releases once */
+	kobject_init(&ko, &t_ko_type);
+	CHECK(kobject_add(&ko, NULL, "x%d", 1) == 0);
+	CHECK(ko.kref.kr_count == 1);
+	kobject_put(&ko);
+	CHECK(t_ko_released == 1 && ko.kref.kr_count == 0);
+	CHECK(kobject_init_and_add(&ko2, &t_ko_type, NULL, "gt%d", 0) == 0);
+	CHECK(ko2.kref.kr_count == 1);
+	kobject_put(&ko2);
+	CHECK(t_ko_released == 2 && ko2.kref.kr_count == 0);
+	{
+		unsigned live = drm618_kobject_live;
+		struct kobject *dk = kobject_create_and_add("gt", NULL);
+
+		CHECK(dk != NULL && dk->kref.kr_count == 1 && drm618_kobject_live == live + 1);
+		kobject_put(dk);
+		CHECK(drm618_kobject_live == live);
+	}
+	r0 = drm618_refusals();
+	kobject_put(NULL);
+	CHECK(drm618_refusals() == r0);
+	T_REFUSED(kobject_uevent_env(&ko2, KOBJ_CHANGE, NULL), -ENODEV);
+
+	/* no nodes: every creation is refused (said once for each call), the removal of what was never made is nothing */
+	T_REFUSED(sysfs_create_file(&ko2, &at), -ENODEV);
+	T_REFUSED(sysfs_create_files(&ko2, ats), -ENODEV);
+	T_REFUSED(sysfs_create_group(&ko2, &grp), -ENODEV);
+	T_REFUSED(sysfs_merge_group(&ko2, &grp), -ENODEV);
+	T_REFUSED(device_create_bin_file(dv, &ba), -ENODEV);
+	r0 = drm618_refusals();
+	sysfs_remove_group(&ko2, &grp);
+	device_remove_bin_file(dv, &ba);
+	CHECK(drm618_refusals() == r0);
+	CHECK(strcmp(power_group_name, "power") == 0);
+	CHECK(kobj_sysfs_ops.show != NULL && kobj_sysfs_ops.store != NULL);
+	CHECK(kobj_sysfs_ops.show(&ko2, &at, NULL) == -EIO && kobj_sysfs_ops.store(&ko2, &at, "x", 1) == -EIO);
+
+	/* the kobject of a class device and back */
+	kd = drm618_kdev_create(0, NULL, "t618k%d", 1);
+	CHECK(kd != NULL);
+	if (kd != NULL) {
+		struct kobject *k = drm618_kdev_kobj(kd);
+
+		CHECK(k != NULL && drm618_kobj_to_dev(k) == kd && drm618_kdev_kobj(kd) == k);
+		drm618_kdev_put(kd);
+	}
+
+	/* sysctl: no table is made (NULL, said), the removal of none is nothing; the handler is never reached and says so */
+	T_REFUSED(register_sysctl("dev/i915", tbl), NULL);
+	r0 = drm618_refusals();
+	unregister_sysctl_table(NULL);
+	CHECK(drm618_refusals() == r0);
+	CHECK(drm618_sysctl_zero == 0 && drm618_sysctl_one == 1);
+	T_REFUSED(proc_dointvec_minmax(tbl, 0, NULL, NULL, NULL), -EOPNOTSUPP);
+	T_REFUSED(anon_inode_getfd("t618", NULL, NULL, 0), -EOPNOTSUPP);
+
+	/* relay: the channel is not opened (NULL, said); what takes the NULL is nothing */
+	T_REFUSED(relay_open("t618", NULL, 64, 4, NULL, NULL), NULL);
+	r0 = drm618_refusals();
+	relay_close(NULL);
+	relay_flush(NULL);
+	CHECK(relay_reserve(NULL, 8) == NULL && !relay_buf_full(NULL));
+	CHECK(drm618_refusals() == r0);
+
+	/* bus notifiers: none, said */
+	T_REFUSED(bus_register_notifier(NULL, NULL), -ENODEV);
+	T_REFUSED(bus_unregister_notifier(NULL, NULL), -ENOENT);
 }
 
 int	drm2_i915_glue_run(void);
@@ -1895,6 +2108,8 @@ drm2_i915_layer_c_run(void)
 	t_irq();
 	t_dma();
 	t_unavail1();
+	t_unavail2();
+	t_ko_pairs();
 	t_xa_locked();
 	t_firmware();
 	t_fail += drm2_i915_glue_run();

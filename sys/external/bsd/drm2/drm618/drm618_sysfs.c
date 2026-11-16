@@ -30,6 +30,7 @@
 #include <drm/drm_file.h>
 #include <drm/drm_ioctl.h>
 #include <drm/drm_sysfs.h>
+#include <linux/kobject.h>
 
 #include "../dist618/drm/drm_internal.h"
 
@@ -43,6 +44,7 @@ struct drm618_kdev {
 	bool		kd_registered;
 	void		*kd_drvdata;
 	volatile unsigned kd_refcnt;
+	struct kobject	kd_kobj;	/* what drm618_kdev_kobj gives: the node of the device, there is no sysfs */
 };
 
 static struct drm618_kdev *
@@ -66,6 +68,7 @@ drm618_kdev_create(unsigned int devt, void *drvdata, const char *fmt, ...)
 	kd->kd_devt = devt;
 	kd->kd_drvdata = drvdata;
 	kd->kd_refcnt = 1;
+	kref_init(&kd->kd_kobj.kref);
 	va_start(ap, fmt);
 	vsnprintf(kd->kd_name, sizeof(kd->kd_name), fmt, ap);
 	va_end(ap);
@@ -123,6 +126,21 @@ dev_get_drvdata(const struct device *dev)
 {
 
 	return kdev_from(dev)->kd_drvdata;
+}
+
+/* the kobject of a class device and the device of that kobject (only for a kobject that drm618_kdev_kobj gave) */
+struct kobject *
+drm618_kdev_kobj(struct device *dev)
+{
+
+	return &kdev_from(dev)->kd_kobj;
+}
+
+struct device *
+drm618_kobj_to_dev(struct kobject *kobj)
+{
+
+	return (struct device *)container_of(kobj, struct drm618_kdev, kd_kobj);
 }
 
 unsigned int
