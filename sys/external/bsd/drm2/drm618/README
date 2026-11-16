@@ -504,3 +504,30 @@ list of declared and not defined names above):
    or 1, not a count): a message that prints it prints 1 at most.
 The module of the core sets this up and waits for queued tasklets and works when it
 is unloaded (drm618_module.c).  Checks: drm2-i915-layer-c.
+
+Memory, in drm618_page.c, drm618_shrinker.c and drm618_fpu.c (11 names off the list; the
+two __xa_ names stay on it):
+ - alloc_pages(gfp, order) gives a block of 2^order pages that is contiguous and aligned
+   to its size (uvm_pglistalloc, one segment), below 4 GiB for __GFP_DMA32, zeroed for
+   __GFP_ZERO; no wait for __GFP_NORETRY.  NULL when there is no such block: the caller
+   tries a lower order.  The pages of a block are the consecutive vm_pages of its
+   physical range (drm618_nth_page).  __free_pages takes the block back.
+   __get_free_page and free_page do the same for one page, as an address of the direct
+   map.
+ - pfn_to_page (drm618_pfn_to_page) finds the page of a frame of memory; a frame that
+   is no memory of the kernel (a BAR, stolen memory) gives NULL and one line on the
+   console.  vmap_pfn maps frames, device memory too, with the cache attribute of the
+   protection value; vunmap undoes it.
+ - kernel_fpu_begin and kernel_fpu_end are fpu_kern_enter and fpu_kern_leave of the x86
+   kernel: the state of the interrupted thread is saved, the registers are zero inside,
+   the section runs at IPL_VM, is short and cannot be nested.  Not on other
+   architectures (no caller).
+ - Shrinkers are a record: shrinker_alloc, shrinker_register and shrinker_free keep a
+   list, and drm618_shrink_all(n) asks every registered shrinker (count, then scan of
+   at most n objects) and returns what the scans freed.  Limit: the demand of the kernel
+   for memory (the page daemon) is NOT delivered to them, there is no hook; they run
+   only when the driver asks.  The GEM pages of this layer are wired and not
+   swapped anyway.  The console says so once, at the first registration.
+Checks: drm2-i915-layer-c (blocks of five orders, DMA32, zeroing, the return of the pages,
+frames and vmap_pfn with a cached and a write-combined mapping, SSE copies in the FPU
+section, shrinkers).

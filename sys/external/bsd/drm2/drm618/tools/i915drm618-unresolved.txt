@@ -1,10 +1,7 @@
 __copy_from_user_inatomic
 __copy_to_user_inatomic
-__free_pages
-__get_free_page
 __xa_erase
 __xa_store
-alloc_pages
 anon_inode_getfd
 bus_register_notifier
 bus_unregister_notifier
@@ -32,7 +29,6 @@ drm618_aux_device_of
 drm618_kdev_kobj
 drm618_kobj_to_dev
 drm618_pci_irq
-drm618_pfn_to_page
 drm618_sysctl_one
 drm618_sysctl_zero
 drm_connector_attach_content_protection_property
@@ -41,7 +37,6 @@ drm_hdcp_update_content_protection
 folio_mapped
 folio_redirty_for_writepage
 free_irq
-free_page
 get_file_active
 intel_dsi_log_params
 intel_dsi_vbt_exec_sequence
@@ -77,8 +72,6 @@ intel_pxp_key_check
 intel_pxp_start
 io_mapping_init_wc
 kern_unmount
-kernel_fpu_begin
-kernel_fpu_end
 kernel_write
 kobj_sysfs_ops
 kobject_add
@@ -121,9 +114,6 @@ remap_io_sg
 request_irq
 shmem_truncate_range
 shmem_writeout
-shrinker_alloc
-shrinker_free
-shrinker_register
 sysfs_create_file
 sysfs_create_files
 sysfs_create_group
@@ -147,5 +137,4 @@ vlv_dsi_init
 vlv_dsi_min_cdclk
 vma_find
 vma_set_file
-vmap_pfn
 writeback_iter

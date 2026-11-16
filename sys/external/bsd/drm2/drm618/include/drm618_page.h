@@ -175,6 +175,14 @@ void	*drm618_vmap(struct page **, unsigned int, int /* PMAP_* */, int /* VM_PROT
 struct page *alloc_page(gfp_t);
 void	__free_page(struct page *);
 
+/* A block of 2^order pages (contiguous, aligned to its size), a page as an address, the page of a frame, a mapping of frames. */
+struct page *alloc_pages(gfp_t, unsigned int);
+void	__free_pages(struct page *, unsigned int);
+unsigned long __get_free_page(gfp_t);
+void	free_page(unsigned long);
+struct page *drm618_pfn_to_page(unsigned long);
+void	*vmap_pfn(unsigned long *, unsigned int, pgprot_t);
+
 /* The page of a panic-time mapping is the plain direct map (no highmem). */
 static inline void *
 kmap_local_page_try_from_panic(struct page *page)

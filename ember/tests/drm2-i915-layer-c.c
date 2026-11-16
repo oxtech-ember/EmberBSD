@@ -36,6 +36,8 @@
 #include <linux/slab.h>
 #include <linux/xarray.h>
 #include <linux/shrinker.h>
+#include <linux/vmalloc.h>
+#include <uvm/uvm_extern.h>
 #include <linux/sched.h>
 #include <linux/wait.h>
 
@@ -406,6 +408,239 @@ t_deferred(void)
 	CHECK(__ratelimit(&rs));
 	CHECK(!__ratelimit(&rs));
 	CHECK(ratelimit_state_get_miss(&rs) != 0);
+}
+
+/* ---- memory: pages of an order, a page as an address, the page of a frame, vmap_pfn, the FPU, shrinkers ---- */
+
+static unsigned long t_sh_last_scan;
+static volatile unsigned t_sh_counts, t_sh_scans;
+
+static unsigned long
+t_sh_count(struct shrinker *s, struct shrink_control *sc __unused)
+{
+
+	t_sh_counts++;
+	return (unsigned long)(uintptr_t)s->private_data;
+}
+
+static unsigned long
+t_sh_scan(struct shrinker *s __unused, struct shrink_control *sc)
+{
+
+	t_sh_scans++;
+	t_sh_last_scan = sc->nr_to_scan;
+	return sc->nr_to_scan;
+}
+
+static unsigned long
+t_sh_stop(struct shrinker *s __unused, struct shrink_control *sc __unused)
+{
+
+	t_sh_scans++;
+	return SHRINK_STOP;
+}
+
+/* a copy with SSE registers, inside the section of the kernel FPU */
+static void
+t_sse_copy(void *dst, const void *src, size_t len)
+{
+	size_t i;
+
+	kernel_fpu_begin();
+	for (i = 0; i + 16 <= len; i += 16)
+		__asm volatile("movdqu (%0), %%xmm0\n\tmovdqu %%xmm0, (%1)"
+		    :: "r" ((const char *)src + i), "r" ((char *)dst + i) : "memory");
+	kernel_fpu_end();
+}
+
+static void
+t_xmm0(uint8_t *out, int set)
+{
+	static const uint8_t pat[16] = { 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
+	    0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa };
+
+	kernel_fpu_begin();
+	__asm volatile("movdqu %%xmm0, (%0)" :: "r" (out) : "memory");
+	if (set)
+		__asm volatile("movdqu (%0), %%xmm0" :: "r" (pat) : "memory", "xmm0");
+	kernel_fpu_end();
+}
+
+static void
+t_memory(void)
+{
+	unsigned o, k, cyc;
+	int before, after;
+	struct page *pg, *pa, *pb;
+	unsigned long addr;
+	unsigned long pfns[2];
+	uint8_t x0[16], z[16];
+	uint8_t *buf1, *buf2;
+
+	/* blocks of 2^order pages: contiguous, aligned to their size, usable as a whole */
+	for (o = 0; o <= 4; o++) {
+		size_t size = (size_t)PAGE_SIZE << o;
+		uint8_t *va;
+		bool ok = true;
+
+		pg = alloc_pages(GFP_KERNEL, o);
+		CHECK(pg != NULL);
+		if (pg == NULL)
+			continue;
+		CHECK((page_to_phys(pg) & (size - 1)) == 0);
+		va = page_address(pg);
+		memset(va, 0xa5, size);
+		for (k = 0; k < (1u << o); k++) {
+			struct page *n = drm618_nth_page(pg, k);
+
+			if (page_to_phys(n) != page_to_phys(pg) + (paddr_t)k * PAGE_SIZE ||
+			    page_address(n) != (void *)(va + (size_t)k * PAGE_SIZE) ||
+			    ((uint8_t *)page_address(n))[7] != 0xa5)
+				ok = false;
+		}
+		CHECK(ok);
+		__free_pages(pg, o);
+	}
+	/* below 4 GiB on request, zeroed on request */
+	pg = alloc_pages(GFP_KERNEL | __GFP_DMA32, 2);
+	CHECK(pg != NULL && page_to_phys(pg) + 4 * PAGE_SIZE <= 0x100000000ULL);
+	if (pg != NULL) {
+		memset(page_address(pg), 0xff, 4 * PAGE_SIZE);
+		__free_pages(pg, 2);
+	}
+	pg = alloc_pages(GFP_KERNEL | __GFP_ZERO, 2);
+	CHECK(pg != NULL);
+	if (pg != NULL) {
+		const uint8_t *va = page_address(pg);
+
+		for (k = 0; k < 4 * PAGE_SIZE && va[k] == 0; k++)
+			;
+		CHECK(k == 4 * PAGE_SIZE);
+		__free_pages(pg, 2);
+	}
+	/* a block that cannot exist: no page, no panic */
+	CHECK(alloc_pages(GFP_KERNEL | __GFP_NORETRY, 40 - PAGE_SHIFT) == NULL);
+	/* the pages go back */
+	before = uvm_availmem(false);
+	for (cyc = 0; cyc < 200; cyc++) {
+		pg = alloc_pages(GFP_KERNEL, 3);
+		if (pg == NULL)
+			break;
+		__free_pages(pg, 3);
+	}
+	after = uvm_availmem(false);
+	CHECK(cyc == 200 && before - after < 64);
+
+	/* a page as an address */
+	addr = __get_free_page(GFP_KERNEL | __GFP_ZERO);
+	CHECK(addr != 0 && (addr & (PAGE_SIZE - 1)) == 0);
+	if (addr != 0) {
+		for (k = 0; k < PAGE_SIZE && ((uint8_t *)addr)[k] == 0; k++)
+			;
+		CHECK(k == PAGE_SIZE);
+		memset((void *)addr, 0x5a, PAGE_SIZE);
+		free_page(addr);
+	}
+	free_page(0);
+
+	/* the page of a frame number: the page that has it, none for a frame that is no memory */
+	pg = alloc_page(GFP_KERNEL);
+	CHECK(pg != NULL);
+	if (pg != NULL) {
+		CHECK(pfn_to_page(page_to_phys(pg) >> PAGE_SHIFT) == pg);
+		__free_page(pg);
+	}
+	CHECK(pfn_to_page(0xfee00) == NULL);		/* the local APIC page of the CPU */
+
+	/* vmap_pfn: frames of memory that are not neighbours, mapped as one range */
+	pa = alloc_page(GFP_KERNEL | __GFP_ZERO);
+	pb = alloc_page(GFP_KERNEL | __GFP_ZERO);
+	CHECK(pa != NULL && pb != NULL);
+	if (pa != NULL && pb != NULL) {
+		uint8_t *v;
+
+		pfns[0] = page_to_phys(pa) >> PAGE_SHIFT;
+		pfns[1] = page_to_phys(pb) >> PAGE_SHIFT;
+		v = vmap_pfn(pfns, 2, PAGE_KERNEL_IO | PMAP_WRITE_BACK);
+		CHECK(v != NULL);
+		if (v != NULL) {
+			v[5] = 0x11;
+			v[PAGE_SIZE + 9] = 0x22;
+			CHECK(((uint8_t *)page_address(pa))[5] == 0x11 && ((uint8_t *)page_address(pb))[9] == 0x22);
+			((uint8_t *)page_address(pb))[100] = 0x33;
+			CHECK(v[PAGE_SIZE + 100] == 0x33);
+			vunmap(v);
+		}
+		v = vmap_pfn(pfns, 2, pgprot_writecombine(PAGE_KERNEL_IO));
+		CHECK(v != NULL);
+		if (v != NULL) {
+			v[0] = 0x44;
+			v[PAGE_SIZE] = 0x55;
+			CHECK(v[0] == 0x44 && v[PAGE_SIZE] == 0x55);
+			vunmap(v);
+		}
+	}
+	if (pa != NULL)
+		__free_page(pa);
+	if (pb != NULL)
+		__free_page(pb);
+
+	/* the FPU: SSE copies inside the section, the registers are clean at each entry */
+	buf1 = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	buf2 = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	CHECK(buf1 != NULL && buf2 != NULL);
+	if (buf1 != NULL && buf2 != NULL) {
+		bool same = true;
+
+		for (cyc = 0; cyc < 100; cyc++) {
+			for (k = 0; k < PAGE_SIZE; k++)
+				buf1[k] = (uint8_t)(k * 7 + cyc);
+			memset(buf2, 0, PAGE_SIZE);
+			t_sse_copy(buf2, buf1, PAGE_SIZE);
+			if (memcmp(buf1, buf2, PAGE_SIZE) != 0)
+				same = false;
+		}
+		CHECK(same);
+	}
+	kfree(buf1);
+	kfree(buf2);
+	memset(z, 0, sizeof(z));
+	t_xmm0(x0, 1);
+	CHECK(memcmp(x0, z, sizeof(z)) == 0);
+	t_xmm0(x0, 0);					/* what the section before left in xmm0 is gone */
+	CHECK(memcmp(x0, z, sizeof(z)) == 0);
+
+	/* shrinkers: a record, scanned when asked */
+	{
+		struct shrinker *s1 = shrinker_alloc(0, "t618-%d", 7);
+		struct shrinker *s2 = shrinker_alloc(0, "t618-stop");
+		struct shrinker *s3 = shrinker_alloc(0, "t618-unregistered");
+
+		CHECK(s1 != NULL && s2 != NULL && s3 != NULL);
+		CHECK(strcmp(s1->name, "t618-7") == 0 && !s1->registered);
+		s1->count_objects = t_sh_count;
+		s1->scan_objects = t_sh_scan;
+		s1->private_data = (void *)(uintptr_t)10;
+		s2->count_objects = t_sh_count;
+		s2->scan_objects = t_sh_stop;
+		s2->private_data = (void *)(uintptr_t)3;
+		t_sh_counts = t_sh_scans = 0;
+		CHECK(drm618_shrink_all(100) == 0 && t_sh_counts == 0);		/* not registered: not asked */
+		shrinker_register(s1);
+		shrinker_register(s1);						/* twice: once on the list */
+		CHECK(s1->registered);
+		CHECK(drm618_shrink_all(4) == 4 && t_sh_counts == 1 && t_sh_scans == 1 && t_sh_last_scan == 4);
+		CHECK(drm618_shrink_all(100) == 10 && t_sh_last_scan == 10);	/* what it counts, at most */
+		shrinker_register(s2);
+		t_sh_scans = 0;
+		CHECK(drm618_shrink_all(100) == 10 && t_sh_scans == 2);		/* SHRINK_STOP frees nothing */
+		shrinker_free(s2);
+		shrinker_free(s1);
+		t_sh_counts = t_sh_scans = 0;
+		CHECK(drm618_shrink_all(100) == 0 && t_sh_counts == 0);		/* gone from the list */
+		shrinker_free(s3);						/* never registered */
+		shrinker_free(NULL);
+	}
 }
 
 int	drm2_i915_layer_c_run(void);
@@ -880,6 +1115,7 @@ drm2_i915_layer_c_run(void)
 	}
 
 	t_deferred();
+	t_memory();
 
 	destroy_waitqueue_head(&q1);
 	destroy_waitqueue_head(&t_vq);

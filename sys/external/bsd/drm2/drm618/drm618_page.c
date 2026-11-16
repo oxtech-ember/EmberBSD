@@ -8,6 +8,7 @@
 
 #include <sys/cdefs.h>
 #include <sys/param.h>
+#include <sys/atomic.h>
 #include <sys/kmem.h>
 #include <sys/mutex.h>
 #include <sys/queue.h>
@@ -19,6 +20,7 @@
 #include <linux/io-mapping.h>
 #include <linux/mm.h>
 #include <linux/mutex.h>
+#include <linux/scatterlist.h>
 #include <linux/spinlock.h>
 
 /*
@@ -258,4 +260,123 @@ io_mapping_unmap_local(void *addr)
 {
 
 	drm618_iounmap(addr);
+}
+
+/* ---- pages of an order, a page as an address, the page of a pfn, vmap of pfns --------- */
+
+/*
+ * A block of 2^order pages, contiguous and aligned to its size, as Linux's
+ * alloc_pages gives it.  The pages of the block are the consecutive vm_pages of
+ * its physical range (drm618_nth_page walks them).  NULL when no such block is
+ * free: the caller (i915 internal objects) tries a lower order.
+ */
+struct page *
+alloc_pages(gfp_t gfp, unsigned int order)
+{
+	struct pglist pgl;
+	struct vm_page *pg;
+	paddr_t high = (gfp & __GFP_DMA32) ? 0xffffffffUL : (paddr_t)-1;
+	size_t size = (size_t)PAGE_SIZE << order;
+
+	TAILQ_INIT(&pgl);
+	if (uvm_pglistalloc(size, 0, high, size, 0, &pgl, 1,
+	    (gfp & __GFP_NORETRY) ? 0 : 1) != 0)
+		return NULL;
+	pg = TAILQ_FIRST(&pgl);
+	if (gfp & __GFP_ZERO)
+		memset((void *)DRM618_PA_TO_KVA(VM_PAGE_TO_PHYS(pg)), 0, size);
+	return container_of(pg, struct page, p_vmp);
+}
+
+void
+__free_pages(struct page *page, unsigned int order)
+{
+	struct pglist pgl;
+	paddr_t pa = VM_PAGE_TO_PHYS(&page->p_vmp);
+	unsigned int i;
+
+	TAILQ_INIT(&pgl);
+	for (i = 0; i < (1u << order); i++) {
+		struct vm_page *pg = PHYS_TO_VM_PAGE(pa + (paddr_t)i * PAGE_SIZE);
+
+		if (pg == NULL) {
+			printf("drm618: __free_pages: no page at %#jx, order %u\n",
+			    (uintmax_t)pa, order);
+			break;
+		}
+		TAILQ_INSERT_TAIL(&pgl, pg, pageq.queue);
+	}
+	uvm_pglistfree(&pgl);
+}
+
+unsigned long
+__get_free_page(gfp_t gfp)
+{
+	struct page *page = alloc_page(gfp);
+
+	return page == NULL ? 0 : (unsigned long)page_address(page);
+}
+
+void
+free_page(unsigned long addr)
+{
+	struct vm_page *pg;
+	paddr_t pa;
+
+	if (addr == 0)
+		return;
+	pa = drm618_kva_to_pa((const void *)addr);
+	pg = pa == 0 ? NULL : PHYS_TO_VM_PAGE(pa & ~(paddr_t)(PAGE_SIZE - 1));
+	if (pg == NULL) {
+		printf("drm618: free_page of %#lx, not a page of the kernel\n", addr);
+		return;
+	}
+	__free_page(container_of(pg, struct page, p_vmp));
+}
+
+/*
+ * The page of a frame number.  A frame that is not memory of the kernel (a device
+ * BAR, stolen memory) has no page: the answer is NULL, and the console says so once.
+ */
+struct page *
+drm618_pfn_to_page(unsigned long pfn)
+{
+	static volatile unsigned said;
+	struct vm_page *pg = PHYS_TO_VM_PAGE((paddr_t)pfn << PAGE_SHIFT);
+
+	if (pg == NULL) {
+		if (atomic_swap_uint(&said, 1) == 0)
+			printf("drm618: pfn_to_page of frame %#lx, not memory of the kernel: no page\n",
+			    pfn);
+		return NULL;
+	}
+	return container_of(pg, struct page, p_vmp);
+}
+
+/* A mapping of frames (device memory too) with the cache attribute of prot; vunmap undoes it. */
+void *
+vmap_pfn(unsigned long *pfns, unsigned int count, pgprot_t prot)
+{
+	struct io_range *r;
+	vaddr_t va;
+	unsigned int i;
+	int vprot = (prot & UVM_PROT_ALL) != 0 ? (prot & UVM_PROT_ALL) : UVM_PROT_RW;
+
+	r = kmem_alloc(sizeof(*r), KM_SLEEP);
+	va = uvm_km_alloc(kernel_map, (vsize_t)count << PAGE_SHIFT, 0,
+	    UVM_KMF_VAONLY | UVM_KMF_NOWAIT);
+	if (va == 0) {
+		kmem_free(r, sizeof(*r));
+		return NULL;
+	}
+	for (i = 0; i < count; i++)
+		pmap_kenter_pa(va + (vaddr_t)i * PAGE_SIZE,
+		    (paddr_t)pfns[i] << PAGE_SHIFT, vprot, prot & ~(pgprot_t)UVM_PROT_ALL);
+	pmap_update(pmap_kernel());
+	r->va = va;
+	r->size = (vsize_t)count << PAGE_SHIFT;
+	mutex_lock(&drm618_io_lock);
+	LIST_INSERT_HEAD(&io_ranges, r, link);
+	mutex_unlock(&drm618_io_lock);
+	return (void *)va;
 }

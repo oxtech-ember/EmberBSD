@@ -197,10 +197,6 @@ unsigned long copy_from_user_inatomic_nontemporal(void *, const void __user *, u
 void	*vmap_pfn(unsigned long *, unsigned int, pgprot_t);
 #define	PAGE_KERNEL_IO		(VM_PROT_READ | VM_PROT_WRITE)
 
-/* the shrinker of 6.18: allocated, registered and freed; the shared layer's struct is for the 5.6 drivers */
-struct shrinker *shrinker_alloc(unsigned int, const char *, ...);
-void	shrinker_register(struct shrinker *);
-void	shrinker_free(struct shrinker *);
 
 /* module parameters with functions of their own (the parameter is not made: nothing reads it here) */
 struct kernel_param;
