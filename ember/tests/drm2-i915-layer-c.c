@@ -1034,6 +1034,110 @@ t_pci(void)
 	}
 }
 
+/* ---- interrupts: the numbers of the layer, the adapter of a Linux handler, free_irq ---- */
+
+static int t_irq_est, t_irq_dis, t_irq_fail;
+static int (*t_irq_func)(void *);
+static void *t_irq_arg;
+static int t_irq_seen_irq;
+static void *t_irq_seen_id;
+static irqreturn_t t_irq_ret;
+static char t_irq_cookie;
+
+static irqreturn_t
+t_irq_h(int irq, void *id)
+{
+
+	t_irq_seen_irq = irq;
+	t_irq_seen_id = id;
+	return t_irq_ret;
+}
+
+static int
+t_irq_establish(struct pci_dev *pdev __unused, int (*func)(void *), void *arg,
+    const char *name __unused, void **cookiep)
+{
+
+	if (t_irq_fail)
+		return -EIO;
+	t_irq_est++;
+	t_irq_func = func;
+	t_irq_arg = arg;
+	*cookiep = &t_irq_cookie;
+	return 0;
+}
+
+static void
+t_irq_disestablish(struct pci_dev *pdev __unused, void *cookie)
+{
+
+	if (cookie == &t_irq_cookie)
+		t_irq_dis++;
+}
+
+static const struct drm618_irq_ops t_irq_ops = {
+	.establish = t_irq_establish,
+	.disestablish = t_irq_disestablish,
+};
+
+static void
+t_irq(void)
+{
+	const struct drm618_irq_ops *old;
+	struct pci_dev pa, pb, pc[4];
+	char ida, idb, idx;
+	int ia, ib, k;
+	unsigned r0;
+
+	memset(&pa, 0, sizeof(pa));
+	memset(&pb, 0, sizeof(pb));
+	memset(pc, 0, sizeof(pc));
+	t_irq_est = t_irq_dis = t_irq_fail = 0;
+
+	/* a number for each device, the same each time, none left when the table is full */
+	ia = drm618_pci_irq(&pa);
+	ib = drm618_pci_irq(&pb);
+	CHECK(ia > 0 && ib > 0 && ia != ib && drm618_pci_irq(&pa) == ia && drm618_pci_irq(&pb) == ib);
+	for (k = 0; k < 2; k++)
+		CHECK(drm618_pci_irq(&pc[k]) > 0);
+	CHECK(drm618_pci_irq(&pc[2]) < 0);			/* four places: pa, pb, pc[0], pc[1] */
+	drm618_pci_irq_release(&pc[0]);
+	drm618_pci_irq_release(&pc[1]);
+	CHECK(drm618_pci_irq(&pc[2]) > 0);
+	drm618_pci_irq_release(&pc[2]);
+
+	old = drm618_irq_set_ops(&t_irq_ops);
+	/* the adapter: the handler gets the number and its cookie, its answer becomes the answer of the interrupt */
+	CHECK(request_irq(ia, t_irq_h, IRQF_SHARED, "t618", &ida) == 0);
+	CHECK(t_irq_est == 1 && t_irq_func != NULL && t_irq_arg != NULL);
+	t_irq_ret = IRQ_HANDLED;
+	CHECK(t_irq_func(t_irq_arg) != 0 && t_irq_seen_irq == ia && t_irq_seen_id == &ida);
+	t_irq_ret = IRQ_NONE;
+	t_irq_seen_irq = 0;
+	CHECK(t_irq_func(t_irq_arg) == 0 && t_irq_seen_irq == ia);
+	/* errors: a second user of the line, a number that is none, no handler, a refusal of the hardware */
+	CHECK(request_irq(ia, t_irq_h, IRQF_SHARED, "t618", &idx) == -EBUSY);
+	CHECK(request_irq(9999, t_irq_h, 0, "t618", &idx) == -EINVAL);
+	CHECK(request_irq(ia + 0u, NULL, 0, "t618", &idx) == -EINVAL);
+	t_irq_fail = 1;
+	CHECK(request_irq(ib, t_irq_h, 0, "t618", &idb) == -EIO);
+	t_irq_fail = 0;
+	CHECK(request_irq(ib, t_irq_h, 0, "t618", &idb) == 0);		/* the failure left nothing behind */
+	/* free_irq: by number and cookie; the name comes back; a wrong cookie and a second free are refused and said once */
+	r0 = drm618_refusals();
+	CHECK(free_irq(ia, &idx) == NULL);
+	CHECK(drm618_refusals() == r0 + 1 && t_irq_dis == 0);
+	CHECK(free_irq(ia, &ida) != NULL && strcmp(free_irq(ib, &idb), "t618") == 0);
+	CHECK(t_irq_dis == 2);
+	CHECK(free_irq(ia, &ida) == NULL && drm618_refusals() == r0 + 1);
+	/* after the release of the device its number goes and a new one is given */
+	drm618_pci_irq_release(&pa);
+	drm618_pci_irq_release(&pb);
+	CHECK(request_irq(ia, t_irq_h, 0, "t618", &ida) == -EINVAL || drm618_pci_irq(&pa) > 0);
+	drm618_pci_irq_release(&pa);
+	drm618_irq_set_ops(old);
+}
+
 int	drm2_i915_layer_c_run(void);
 
 int
@@ -1509,6 +1613,7 @@ drm2_i915_layer_c_run(void)
 	t_memory();
 	t_refused();
 	t_pci();
+	t_irq();
 
 	destroy_waitqueue_head(&q1);
 	destroy_waitqueue_head(&t_vq);

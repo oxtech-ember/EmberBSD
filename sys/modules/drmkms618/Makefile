@@ -37,6 +37,7 @@ SRCS+=	drm618_fpu.c
 SRCS+=	drm618_gem_atomic_helper.c
 SRCS+=	drm618_gem_framebuffer_helper.c
 SRCS+=	drm618_gem_shmem_helper.c
+SRCS+=	drm618_irq.c
 SRCS+=	drm618_kthread_worker.c
 SRCS+=	drm618_lease.c
 SRCS+=	drm618_managed.c

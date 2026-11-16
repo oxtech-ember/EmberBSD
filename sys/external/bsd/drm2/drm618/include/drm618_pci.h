@@ -28,4 +28,19 @@ void	drm618_release_mem_regions(struct device *);
 /* pci_iounmap for a mapping made by pci_iomap_range: the mapping is the layer's ioremap. */
 void	drm618_pci_iounmap(struct pci_dev *, void *);
 
+/*
+ * The interrupt of a device: request_irq finds the device by the number that drm618_pci_irq gave it, and
+ * the interrupt is established through these operations.  The ones the layer starts with talk to the PCI
+ * code of the kernel (MSI of the device if it is enabled, else INTx, at IPL_DRM); the checks put others
+ * in their place (drm618_irq_set_ops returns the previous ones, NULL puts the layer's back).
+ */
+struct drm618_irq_ops {
+	int	(*establish)(struct pci_dev *, int (*)(void *), void *, const char *, void **);
+	void	(*disestablish)(struct pci_dev *, void *);
+};
+const struct drm618_irq_ops *drm618_irq_set_ops(const struct drm618_irq_ops *);
+
+/* Forget the number of a device (at its detach); the interrupts must be freed first. */
+void	drm618_pci_irq_release(struct pci_dev *);
+
 #endif	/* _DRM618_PCI_H_ */

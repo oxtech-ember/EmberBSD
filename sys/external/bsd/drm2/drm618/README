@@ -592,3 +592,17 @@ module i915drm618 and of drmkms618_test (with the include path and options of th
 the code that is linked into the driver.  Checks: drm2-i915-layer-c (the registry, a BAR that is a piece of RAM,
 enable and disable on a real PCI device with the command register restored, the root port over a chain of
 fake bridges, claimed regions).
+
+Interrupts, in drm618_irq.c (3 names off the list):
+ - drm618_pci_irq(pdev), which stands for pdev->irq in the 6.18 sources, gives the device a number of the layer
+   (its place in a table of four, from 1; a negative error when full); drm618_pci_irq_release forgets it at the detach.
+ - request_irq(irq, handler, flags, name, cookie) finds the device by the number, takes its place in the table
+   and establishes the interrupt through the operations of drm618_pci.h.  The kernel's handler is
+   drm618_irq_trampoline: it calls the handler of Linux with the number and the cookie, and a result other than
+   IRQ_NONE is "handled".  One handler for each device: a second one is -EBUSY (Linux's sharing of a line between
+   drivers is not done), a number that is none, or no handler, is -EINVAL, a failure of the hardware is its error and
+   leaves nothing behind.  free_irq(irq, cookie) takes the handler off and returns its name; a cookie that is not
+   the handler's is refused and said once.
+ - The operations of the layer allocate the MSI vector that pci_enable_msi took (else an INTx handle) and
+   establish at IPL_DRM, MPSAFE, as the 5.6 port does (pci/drm_pci.c).  They have not run on a device: the checks
+   put fake operations in (drm618_irq_set_ops) and call the adapter directly.

@@ -23,13 +23,11 @@ dma_unmap_sg
 drm618_aux_device_of
 drm618_kdev_kobj
 drm618_kobj_to_dev
-drm618_pci_irq
 drm618_sysctl_one
 drm618_sysctl_zero
 drm_connector_attach_content_protection_property
 drm_hdcp_check_ksvs_revoked
 drm_hdcp_update_content_protection
-free_irq
 intel_dsi_log_params
 intel_dsi_vbt_exec_sequence
 intel_dsi_vbt_init
@@ -86,7 +84,6 @@ relay_close
 relay_flush
 relay_open
 relay_reserve
-request_irq
 sysfs_create_file
 sysfs_create_files
 sysfs_create_group
