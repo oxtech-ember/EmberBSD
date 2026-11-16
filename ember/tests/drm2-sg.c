@@ -5,8 +5,7 @@
  * (drm618/drm618_scatterlist.c, drm618/include/linux/scatterlist.h), run
  * inside drmkms618_test: Linux-style tables (an array of entries, one per run
  * of physically contiguous pages), the iterators over pages, the entries of a
- * kernel address range and their walk by physically contiguous pieces, the
- * bus address of a table for a device that sees physical memory.
+ * kernel address range and their walk by physically contiguous pieces.
  */
 
 #include <sys/cdefs.h>

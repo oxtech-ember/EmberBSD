@@ -24,6 +24,7 @@ SRCS+=	drm2-sched.c
 SRCS+=	drm2-ttm.c
 SRCS+=	drm2-gemfb.c
 SRCS+=	drm2-sg.c
+SRCS+=	drm2-dmasg.c
 SRCS+=	drm2-shmem.c
 SRCS+=	drm2-simplekms.c
 SRCS+=	drm2-printf.c
