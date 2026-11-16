@@ -623,3 +623,15 @@ a console line).  A struct device is only device_t here, so a device that was gi
 Not changed: dma_map_sgtable (drm618_dma_buf.c) still answers -EOPNOTSUPP, and the scatterlist helpers of drm618_scatterlist.c that fill
 sg_dma_address for the entries of a table they build (sg_alloc_table_from_pages) still use the physical address: neither goes through a device
 yet.  Checks: drm2-i915-layer-c (with the first PCI device of the machine for its tags).
+
+GTT and local memory, in drm618_i915_layer.c (10 names off the list); checks in ember/tests/drm2-i915-glue.c (a group of its own, run by
+drm2-i915-layer-c, compiled into drmkms618_test with the include path of the driver):
+ - The nine intel_gmch_* calls (the GMCH and AGP aperture of the chipsets before Sandy Bridge; the driver calls them for graphics
+   versions below 6) refuse: the ones that return a value return the failure the driver reads (intel_gmch_probe 0, intel_gmch_enable_gtt
+   false), the ones that fill in values leave zeros (intel_gmch_gtt_get, intel_gmch_gtt_read_entry), and each says so once.  They are not
+   executed for Arrow Lake.  The 5.6 port had them over agp_i810 (intel_gtt_subr.c); the older chipsets are set up later.
+ - intel_gt_setup_lmem returns ERR_PTR(-ENODEV) for a device without local memory, which the driver reads as "none" and goes on (no
+   console line: it is the answer), and ERR_PTR(-EOPNOTSUPP), said once, for one that claims local memory (HAS_LMEM): the probe then fails
+   where it can be seen.  (The 5.6 port answered -ENOSYS, which the 6.18 probe does not skip.)
+Definitions that only the i915 driver needs are in drm618_i915_layer.c; their checks are in drm2-i915-glue.c, because the file needs the
+headers of the driver.

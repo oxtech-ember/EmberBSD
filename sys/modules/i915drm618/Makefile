@@ -316,7 +316,7 @@ SRCS+=	vlv_suspend.c
 # signed and unsigned compares), and -Winitializer-overrides: the tables of
 # intel_display_device.c and i915_pci.c override designated initializers on
 # purpose, the driver's own build turns the warning off.
-.for f in ${SRCS:Ndrm618_i915_module.c:Ndrm618_i915_layer.c}
+.for f in ${SRCS:Ndrm618_i915_module.c}
 COPTS.${f}+=	-Wno-pointer-arith -Wno-shadow -Wno-format -Wno-write-strings -Wno-cast-qual -Wno-sign-compare -Wno-initializer-overrides
 .endfor
 

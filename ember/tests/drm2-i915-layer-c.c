@@ -1255,6 +1255,7 @@ t_dma(void)
 	CHECK(dma_set_mask(dv, DMA_BIT_MASK(32)) == -EIO);
 }
 
+int	drm2_i915_glue_run(void);
 int	drm2_i915_layer_c_run(void);
 
 int
@@ -1732,6 +1733,7 @@ drm2_i915_layer_c_run(void)
 	t_pci();
 	t_irq();
 	t_dma();
+	t_fail += drm2_i915_glue_run();
 
 	destroy_waitqueue_head(&q1);
 	destroy_waitqueue_head(&t_vq);
