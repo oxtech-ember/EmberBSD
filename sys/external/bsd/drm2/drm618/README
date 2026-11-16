@@ -451,3 +451,29 @@ struct vm_operations_struct (access), struct task_struct (mm), struct scatterlis
 Not in the driver yet: autoconfiguration, interrupts, MMIO through bus_space,
 the GGTT window, firmware loading, DMA tags and dma_map_sgtable, intel_acpi and
 the opregion, the MEI bus.
+
+
+The i915drm618 module (sys/modules/i915drm618)
+----------------------------------------------
+
+The 269 sources of files.i915drm618 and drm618_i915_module.c as a kernel module
+on the 6.18 core: nbmake-<arch> -C sys/modules/i915drm618 dependall in the
+configuration GENERIC_ARL_DRM618, needing the modules drmkms618, drmkms618_sched
+and drmkms618_ttm.  It is in no kernel configuration and not in the default
+module list of sys/modules/Makefile.  The module is partially linked, so names
+that nothing defines show up only when it is loaded; the modcmd therefore
+refuses to load it (ENOTSUP and one console line) until the names are all
+defined and the driver is connected.
+
+tools/unresolved618.sh MODULE KERNEL PROVIDER... prints the names the module
+uses that neither it, the kernel nor the providers define and compares them with
+tools/i915drm618-unresolved.txt (plain names, one per line, no comment line:
+the script reads it as is).  Exit status 1 when the lists differ.  A change of
+the layer that defines one of the names must take the name off the list in the
+same commit (the script with --update writes the found list).  The sources get
+the waivers that the other modules give Linux files (-Wno-pointer-arith,
+-Wno-shadow, -Wno-format, -Wno-write-strings, -Wno-cast-qual, -Wno-sign-compare)
+and -Wno-initializer-overrides; the three files that take the address of a
+member of a packed structure (i915_gem_context.c, intel_guc_capture.c,
+intel_guc_submission.c) also get -Wno-address-of-packed-member.  The module
+builds with no warnings.
