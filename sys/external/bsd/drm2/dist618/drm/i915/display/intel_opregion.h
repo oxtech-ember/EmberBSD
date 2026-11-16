@@ -32,7 +32,7 @@ struct intel_connector;
 struct intel_display;
 struct intel_encoder;
 
-#ifdef CONFIG_ACPI
+#if 1 /* the opregion is read without ACPI here */
 
 int intel_opregion_setup(struct intel_display *display);
 void intel_opregion_cleanup(struct intel_display *display);

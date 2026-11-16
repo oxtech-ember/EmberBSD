@@ -1,0 +1,295 @@
+--- a/drm/i915/display/intel_opregion.c
++++ b/drm/i915/display/intel_opregion.c
+@@ -25,11 +25,9 @@
+  *
+  */
+ 
+-#include <linux/acpi.h>
+ #include <linux/debugfs.h>
+ #include <linux/dmi.h>
+ #include <linux/iopoll.h>
+-#include <acpi/video.h>
+ 
+ #include <drm/drm_edid.h>
+ #include <drm/drm_file.h>
+@@ -42,6 +40,9 @@
+ #include "intel_opregion.h"
+ #include "intel_pci_config.h"
+ 
++#include <drm618_i915.h>
++#include <drm618_refused.h>
++
+ #define OPREGION_HEADER_OFFSET 0
+ #define OPREGION_ACPI_OFFSET   0x100
+ #define   ACPI_CLID 0x01ac /* current lid state indicator */
+@@ -269,7 +270,6 @@
+ 	const void *vbt;
+ 	u32 vbt_size;
+ 	struct work_struct asle_work;
+-	struct notifier_block acpi_notifier;
+ };
+ 
+ static int check_swsci_function(struct intel_display *display, u32 function)
+@@ -497,7 +497,8 @@
+ 
+ 	drm_dbg(display->drm, "bclp = 0x%08x\n", bclp);
+ 
+-	if (acpi_video_get_backlight_type() == acpi_backlight_native) {
++	/* no ACPI video here: the backlight is the driver's own (the native one), the request of the BIOS is ignored */
++	if (true) {
+ 		drm_dbg_kms(display->drm,
+ 			    "opregion backlight request ignored\n");
+ 		return 0;
+@@ -675,126 +676,6 @@
+ 		queue_work(display->wq.unordered, &opregion->asle_work);
+ }
+ 
+-#define ACPI_EV_DISPLAY_SWITCH (1<<0)
+-#define ACPI_EV_LID            (1<<1)
+-#define ACPI_EV_DOCK           (1<<2)
+-
+-/*
+- * The only video events relevant to opregion are 0x80. These indicate either a
+- * docking event, lid switch or display switch request. In Linux, these are
+- * handled by the dock, button and video drivers.
+- */
+-static int intel_opregion_video_event(struct notifier_block *nb,
+-				      unsigned long val, void *data)
+-{
+-	struct intel_opregion *opregion = container_of(nb, struct intel_opregion,
+-						       acpi_notifier);
+-	struct acpi_bus_event *event = data;
+-	struct opregion_acpi *acpi;
+-	int ret = NOTIFY_OK;
+-
+-	if (strcmp(event->device_class, ACPI_VIDEO_CLASS) != 0)
+-		return NOTIFY_DONE;
+-
+-	acpi = opregion->acpi;
+-
+-	if (event->type == 0x80 && ((acpi->cevt & 1) == 0))
+-		ret = NOTIFY_BAD;
+-
+-	acpi->csts = 0;
+-
+-	return ret;
+-}
+-
+-/*
+- * Initialise the DIDL field in opregion. This passes a list of devices to
+- * the firmware. Values are defined by section B.4.2 of the ACPI specification
+- * (version 3)
+- */
+-
+-static void set_did(struct intel_opregion *opregion, int i, u32 val)
+-{
+-	if (i < ARRAY_SIZE(opregion->acpi->didl)) {
+-		opregion->acpi->didl[i] = val;
+-	} else {
+-		i -= ARRAY_SIZE(opregion->acpi->didl);
+-
+-		if (WARN_ON(i >= ARRAY_SIZE(opregion->acpi->did2)))
+-			return;
+-
+-		opregion->acpi->did2[i] = val;
+-	}
+-}
+-
+-static void intel_didl_outputs(struct intel_display *display)
+-{
+-	struct intel_opregion *opregion = display->opregion;
+-	struct intel_connector *connector;
+-	struct drm_connector_list_iter conn_iter;
+-	int i = 0, max_outputs;
+-
+-	/*
+-	 * In theory, did2, the extended didl, gets added at opregion version
+-	 * 3.0. In practice, however, we're supposed to set it for earlier
+-	 * versions as well, since a BIOS that doesn't understand did2 should
+-	 * not look at it anyway. Use a variable so we can tweak this if a need
+-	 * arises later.
+-	 */
+-	max_outputs = ARRAY_SIZE(opregion->acpi->didl) +
+-		ARRAY_SIZE(opregion->acpi->did2);
+-
+-	intel_acpi_device_id_update(display);
+-
+-	drm_connector_list_iter_begin(display->drm, &conn_iter);
+-	for_each_intel_connector_iter(connector, &conn_iter) {
+-		if (i < max_outputs)
+-			set_did(opregion, i, connector->acpi_device_id);
+-		i++;
+-	}
+-	drm_connector_list_iter_end(&conn_iter);
+-
+-	drm_dbg_kms(display->drm, "%d outputs detected\n", i);
+-
+-	if (i > max_outputs)
+-		drm_err(display->drm,
+-			"More than %d outputs in connector list\n",
+-			max_outputs);
+-
+-	/* If fewer than max outputs, the list must be null terminated */
+-	if (i < max_outputs)
+-		set_did(opregion, i, 0);
+-}
+-
+-static void intel_setup_cadls(struct intel_display *display)
+-{
+-	struct intel_opregion *opregion = display->opregion;
+-	struct intel_connector *connector;
+-	struct drm_connector_list_iter conn_iter;
+-	int i = 0;
+-
+-	/*
+-	 * Initialize the CADL field from the connector device ids. This is
+-	 * essentially the same as copying from the DIDL. Technically, this is
+-	 * not always correct as display outputs may exist, but not active. This
+-	 * initialization is necessary for some Clevo laptops that check this
+-	 * field before processing the brightness and display switching hotkeys.
+-	 *
+-	 * Note that internal panels should be at the front of the connector
+-	 * list already, ensuring they're not left out.
+-	 */
+-	drm_connector_list_iter_begin(display->drm, &conn_iter);
+-	for_each_intel_connector_iter(connector, &conn_iter) {
+-		if (i >= ARRAY_SIZE(opregion->acpi->cadl))
+-			break;
+-		opregion->acpi->cadl[i++] = connector->acpi_device_id;
+-	}
+-	drm_connector_list_iter_end(&conn_iter);
+-
+-	/* If fewer than 8 active devices, the list must be null terminated */
+-	if (i < ARRAY_SIZE(opregion->acpi->cadl))
+-		opregion->acpi->cadl[i] = 0;
+-}
+-
+ static void swsci_setup(struct intel_display *display)
+ {
+ 	struct intel_opregion *opregion = display->opregion;
+@@ -876,7 +757,6 @@
+ int intel_opregion_setup(struct intel_display *display)
+ {
+ 	struct intel_opregion *opregion;
+-	struct pci_dev *pdev = to_pci_dev(display->drm->dev);
+ 	u32 asls, mboxes;
+ 	char buf[sizeof(OPREGION_SIGNATURE)];
+ 	int err = 0;
+@@ -890,7 +770,7 @@
+ 	BUILD_BUG_ON(sizeof(struct opregion_asle) != 0x100);
+ 	BUILD_BUG_ON(sizeof(struct opregion_asle_ext) != 0x400);
+ 
+-	pci_read_config_dword(pdev, ASLS, &asls);
++	asls = drm618_opregion_asls(display);
+ 	drm_dbg(display->drm, "graphic opregion physical addr: 0x%x\n",
+ 		asls);
+ 	if (asls == 0) {
+@@ -917,11 +797,19 @@
+ 
+ 	if (memcmp(buf, OPREGION_SIGNATURE, 16)) {
+ 		drm_dbg(display->drm, "opregion signature mismatch\n");
++		DRM618_REFUSE_AS("intel_opregion_setup", "the opregion has no signature of an opregion");
+ 		err = -EINVAL;
+ 		goto err_out;
+ 	}
+ 	opregion->header = base;
+ 
++	/* the region is read as 8 KiB: one that says it has less is not read as that */
++	if (opregion->header->size != 0 && opregion->header->size < OPREGION_SIZE / 1024) {
++		DRM618_REFUSE_AS("intel_opregion_setup", "the opregion declares less memory than is read");
++		err = -EINVAL;
++		goto err_out;
++	}
++
+ 	drm_dbg(display->drm, "ACPI OpRegion version %u.%u.%u\n",
+ 		opregion->header->over.major,
+ 		opregion->header->over.minor,
+@@ -990,9 +878,17 @@
+ 			rvda += asls;
+ 		}
+ 
+-		opregion->rvda = memremap(rvda, opregion->asle->rvds,
+-					  MEMREMAP_WB);
+-
++		/* a VBT is at most 64 KiB (its size is 16 bits): a size beyond that is not mapped */
++		if (opregion->asle->rvds > U16_MAX) {
++			DRM618_REFUSE_AS("intel_opregion_setup", "the size of the VBT in the opregion (RVDS) is more than a VBT can be");
++			opregion->rvda = NULL;
++		} else {
++			opregion->rvda = memremap(rvda, opregion->asle->rvds,
++						  MEMREMAP_WB);
++			if (!opregion->rvda)
++				DRM618_REFUSE_AS("intel_opregion_setup", "the VBT of the opregion (RVDA) could not be mapped");
++		}
++		if (opregion->rvda) {
+ 		vbt = opregion->rvda;
+ 		vbt_size = opregion->asle->rvds;
+ 		if (intel_bios_is_valid_vbt(display, vbt, vbt_size)) {
+@@ -1004,9 +900,11 @@
+ 		} else {
+ 			drm_dbg_kms(display->drm,
+ 				    "Invalid VBT in ACPI OpRegion (RVDA)\n");
++			DRM618_REFUSE_AS("intel_opregion_setup", "the VBT of the opregion (RVDA) is not valid");
+ 			memunmap(opregion->rvda);
+ 			opregion->rvda = NULL;
+ 		}
++		}
+ 	}
+ 
+ 	vbt = base + OPREGION_VBT_OFFSET;
+@@ -1028,6 +926,7 @@
+ 	} else {
+ 		drm_dbg_kms(display->drm,
+ 			    "Invalid VBT in ACPI OpRegion (Mailbox #4)\n");
++		DRM618_REFUSE_AS("intel_opregion_setup", "the VBT of the opregion (mailbox 4) is not valid");
+ 	}
+ 
+ out:
+@@ -1183,12 +1082,7 @@
+ 	if (!opregion)
+ 		return;
+ 
+-	if (opregion->acpi) {
+-		opregion->acpi_notifier.notifier_call =
+-			intel_opregion_video_event;
+-		register_acpi_notifier(&opregion->acpi_notifier);
+-	}
+-
++	/* the video events of the ACPI are not received here */
+ 	intel_opregion_resume(display);
+ }
+ 
+@@ -1196,18 +1090,10 @@
+ {
+ 	struct intel_opregion *opregion = display->opregion;
+ 
+-	if (opregion->acpi) {
+-		intel_didl_outputs(display);
+-		intel_setup_cadls(display);
+-
+-		/*
+-		 * Notify BIOS we are ready to handle ACPI video ext notifs.
+-		 * Right now, all the events are handled by the ACPI video
+-		 * module. We don't actually need to do anything with them.
+-		 */
+-		opregion->acpi->csts = 0;
+-		opregion->acpi->drdy = 1;
+-	}
++	/*
++	 * The outputs (DIDL, CADL) are not told to the BIOS and it is not told that the driver handles the ACPI video
++	 * events (drdy): nothing here receives them.
++	 */
+ 
+ 	if (opregion->asle) {
+ 		opregion->asle->tche = ASLE_TCHE_BLC_EN;
+@@ -1266,10 +1152,6 @@
+ 	if (!opregion)
+ 		return;
+ 
+-	if (opregion->acpi_notifier.notifier_call) {
+-		unregister_acpi_notifier(&opregion->acpi_notifier);
+-		opregion->acpi_notifier.notifier_call = NULL;
+-	}
+ }
+ 
+ void intel_opregion_cleanup(struct intel_display *display)

@@ -40,7 +40,12 @@ SRCS+=	drm2-i915-glue.c
 CPPFLAGS.${f}+=	-I${S}/external/bsd/drm2/dist618/drm/i915/${d}
 .endfor
 CPPFLAGS.${f}+=	-include ${S}/external/bsd/drm2/drm618/include/i915drm618_prefix.h
-COPTS.${f}+=	-Wno-pointer-arith -Wno-shadow -Wno-format -Wno-write-strings -Wno-cast-qual -Wno-sign-compare -Wno-initializer-overrides
+COPTS.${f}+=	-Wno-missing-prototypes -Wno-pointer-arith -Wno-shadow -Wno-format -Wno-write-strings -Wno-cast-qual -Wno-sign-compare -Wno-initializer-overrides
+# The seam that puts an opregion image in (drm618_opregion_asls_hook) exists in the copy of the layer file that this module has,
+# not in the one of i915drm618.
+.if ${f} == "drm618_i915_layer.c"
+CPPFLAGS.${f}+=	-DDRM618_TESTSEAM=1
+.endif
 .endfor
 
 WARNS=	3

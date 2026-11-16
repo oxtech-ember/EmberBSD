@@ -18,6 +18,8 @@
  *                              versions below 6): none here, every call refuses (an error where it has one, zeros for what it would
  *                              have filled in) and says so once.  The port of 5.6 had them over agp_i810; the older chipsets are
  *                              set up later.
+ *   drm618_opregion_asls       where the opregion of the BIOS is (the register ASLS of the device in the PCI configuration space),
+ *                              for the patched display/intel_opregion.c; a check can put an image in memory in its place.
  *   intel_gt_setup_lmem        the local memory of discrete cards: a GT without it answers -ENODEV, which the driver reads as "no local
  *                              memory" and goes on; one that claims it (HAS_LMEM) cannot be set up: -EOPNOTSUPP, said once, so the probe
  *                              fails where it is visible.
@@ -35,7 +37,10 @@
 #include "i915_drv.h"
 #include "gt/intel_gt_types.h"
 #include "gt/intel_region_lmem.h"
+#include "display/intel_display_core.h"
+#include "intel_pci_config.h"
 
+#include <drm618_i915.h>
 #include <drm618_refused.h>
 
 struct resource intel_graphics_stolen_res = DEFINE_RES_MEM(0, 0);
@@ -125,4 +130,29 @@ intel_gt_setup_lmem(struct intel_gt *gt)
 		return ERR_PTR(-ENODEV);
 	DRM618_REFUSE("local memory of a discrete card is not set up");
 	return ERR_PTR(-EOPNOTSUPP);
+}
+
+/* ---- the opregion of the BIOS ------------------------------------------------------------- */
+
+#ifdef DRM618_TESTSEAM
+u32 (*drm618_opregion_asls_hook)(struct intel_display *);	/* only in the build of the checks */
+#endif
+
+u32
+drm618_opregion_asls(struct intel_display *display)
+{
+	struct pci_dev *pdev;
+	u32 asls = 0;
+
+#ifdef DRM618_TESTSEAM
+	if (drm618_opregion_asls_hook != NULL)
+		return (*drm618_opregion_asls_hook)(display);
+#endif
+	pdev = to_pci_dev(display->drm->dev);
+	if (pdev == NULL) {
+		DRM618_REFUSE("the device has no PCI configuration space to read the opregion address from");
+		return 0;
+	}
+	pci_read_config_dword(pdev, ASLS, &asls);
+	return asls;
 }

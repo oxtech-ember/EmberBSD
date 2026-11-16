@@ -296,8 +296,8 @@ written here (drm618/include).  726 files are imported byte for byte
 prepare-import618.sh (BSD-2-Clause, no room for a comment line: the scripts read
 them as plain TSV).
 
-Local patches.  55 imported files carry a local patch: 22 of the DRM core, the
-scheduler, TTM and virtio-gpu, and 33 of i915 (19 of the 22 destroy locks that
+Local patches.  57 imported files carry a local patch: 22 of the DRM core, the
+scheduler, TTM and virtio-gpu, and 35 of i915 (19 of the 22 destroy locks that
 Linux leaves set up, see the section on LOCKDEBUG above).  Each is a unified diff of the Linux file in
 drm618/patches/<path>.patch, with its row in patches.tsv (sha256 before and
 after, the reason).  prepare-import618.sh applies them after the copy and stops
@@ -315,9 +315,9 @@ differ in that emulation.  Command for a full import and its expected result:
     (empty: nothing changed, the patches are applied again)
 The patches count against the limit that was set for this way of keeping the
 tree: more than 60 files would make a tree with local changes (as dist for the
-5.6 core) cheaper to keep; 55 are used.
+5.6 core) cheaper to keep; 57 are used.
 
-Working set.  files.i915drm618 lists the 271 sources for Arrow Lake 8086:7d67
+Working set.  files.i915drm618 lists the 272 sources for Arrow Lake 8086:7d67
 that the chosen options leave in (everything but gvt, self tests, pxp, the
 GPL-only sources and the files named at the end of that list with their
 reasons).  269 compile with clang -c under the flags of the drmkms618 module
@@ -659,3 +659,27 @@ allocating one (xa_alloc does not hand it out, xa_empty is false, __xa_erase giv
 XA_ERROR(-EINVAL).  Nodes come from kmem_intr_* with KM_NOSLEEP and the gfp is not looked at: Linux would drop the lock to allocate
 with a gfp that waits, which a spin lock does not allow here, so -ENOMEM is possible.  A call without the lock held changes nothing, says so
 once, and returns XA_ERROR(-EINVAL) (NULL for the erase).  Checks: drm2-i915-layer-c.
+
+
+The opregion of the BIOS, in the patched display/intel_opregion.c and intel_opregion.h (2 patches; in the module i915drm618; the file
+needs no own intel_acpi: the header intel_acpi.h of the driver has no-op stubs without CONFIG_ACPI, which is right here: there is no ACPI
+to ask for the device ids of the outputs or a _DSM).  The opregion is read as Linux reads it: the address from the register ASLS of
+the device, 8 KiB mapped with memremap, the signature checked, the mailboxes, the VBT from RVDA (version 2.0: a physical address, 2.1 and
+later: an offset from the base) or from mailbox 4, handed to intel_bios_is_valid_vbt with the size of the area it may lie in.  What the
+patches change:
+ - no ACPI tail: no video notifier, no DIDL and CADL (the outputs are not told to the BIOS), no drdy ("the driver handles the ACPI video
+   events"): nothing here receives those events.  The BIOS is still told that hotplug is the driver's own (chpd), and the SWSCI calls
+   (SMI through the PCI configuration space) are as in Linux.  The requests of the BIOS for the backlight (ASLE) are ignored: there
+   is no ACPI video, the backlight is the driver's own (the native one); there is no interface for the user (sysctl or other) in this step.
+ - the seam: drm618_opregion_asls (drm618_i915_layer.c, drm618_i915.h) gives the address; drm618_opregion_asls_hook, when set, gives
+   the address of an image in memory instead (the checks use it).
+ - bad images are refused and said once for each reason (drm618_refused.h), where Linux only writes a debug line: a signature that is not
+   an opregion's (-EINVAL), a size field that declares less than the 8 KiB that are read (-EINVAL), RVDS above 64 KiB (a VBT size is 16 bits:
+   not mapped, the VBT of mailbox 4 is tried), RVDA that cannot be mapped, a VBT that is not valid (no VBT; the probe goes on with the
+   defaults of the BIOS tables).  An image with ASLS zero is -ENOTSUPP, as in Linux, and not said.  The checksum of the VBT is not
+   checked: Linux does not either, there is none in the opregion header, and the rule of the one in the VBT header is not in the sources read.
+   The bounds of the VBT itself (signature, vbt_size, the BDB inside it) are those of intel_bios_is_valid_vbt, which the checks stand in for
+   with the same tests (intel_bios.c is linked into the driver only).
+Checks: drm2-i915-glue.c includes the patched file as text with its names changed (t618_*) beside stand-ins for intel_bios_is_valid_vbt,
+intel_backlight_set_acpi and __drm_to_display, so that the test module can be loaded and the driver module's names stay free; the test module and i915drm618 cannot
+be loaded together (drm618_i915_layer.c is in both).

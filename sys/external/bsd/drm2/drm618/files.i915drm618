@@ -105,6 +105,7 @@ file	external/bsd/drm2/dist618/drm/i915/display/intel_lvds.c	i915drm618
 file	external/bsd/drm2/dist618/drm/i915/display/intel_modeset_lock.c	i915drm618
 file	external/bsd/drm2/dist618/drm/i915/display/intel_modeset_setup.c	i915drm618
 file	external/bsd/drm2/dist618/drm/i915/display/intel_modeset_verify.c	i915drm618
+file	external/bsd/drm2/dist618/drm/i915/display/intel_opregion.c	i915drm618
 file	external/bsd/drm2/dist618/drm/i915/display/intel_overlay.c	i915drm618
 file	external/bsd/drm2/dist618/drm/i915/display/intel_panel.c	i915drm618
 file	external/bsd/drm2/dist618/drm/i915/display/intel_panic.c	i915drm618
@@ -296,7 +297,6 @@ file	external/bsd/drm2/dist618/drm/i915/vlv_suspend.c	i915drm618
 #   i915_gpu_error.c: CONFIG_DRM_I915_CAPTURE_ERROR is off (stubs in i915_gpu_error.h): GPU hang diagnostics are lost, see README
 #   gt/st_shmem_utils.c, gt/hsw_clear_kernel.c, gt/ivb_clear_kernel.c: not translation units: included by shmem_utils.c (self test) and gen7_renderclear.c (data)
 #   display/intel_dp_tunnel.c: CONFIG_DRM_I915_DP_TUNNEL is off (static inline stubs in the header)
-#   display/intel_opregion.c: CONFIG_ACPI is off (stubs in the header); the opregion and the VBT from it return with intel_acpi
 #   display/intel_pipe_crc.c: CONFIG_DEBUG_FS is off (the header stubs the whole interface)
 #   display/intel_fbdev.c, display/intel_fbdev_fb.c: CONFIG_DRM_FBDEV_EMULATION is off (stubs in intel_fbdev.h); the console on i915 is a question of the fbdev client of the DRM core
 #   i915_ioc32.c: CONFIG_COMPAT is off (stubs in i915_ioc32.h): no 32 bit ioctls of the driver

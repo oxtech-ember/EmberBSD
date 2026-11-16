@@ -131,6 +131,7 @@ SRCS+=	intel_lvds.c
 SRCS+=	intel_modeset_lock.c
 SRCS+=	intel_modeset_setup.c
 SRCS+=	intel_modeset_verify.c
+SRCS+=	intel_opregion.c
 SRCS+=	intel_overlay.c
 SRCS+=	intel_panel.c
 SRCS+=	intel_panic.c
