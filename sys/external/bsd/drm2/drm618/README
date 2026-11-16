@@ -727,3 +727,21 @@ platform); drm_connector_attach_content_protection_property is -EOPNOTSUPP, so H
 it), drm_hdcp_check_ksvs_revoked says that none is revoked as Linux does when it has no revocation list file (and says that there is none: it is only
 reached through HDCP, which the missing property keeps from being asked for), drm_hdcp_update_content_protection is said; perfmon_capable is false (the
 caller's -EACCES is the visible answer, no console line).  Checks: drm2-i915-layer-c.
+
+Calls with no counterpart here, group four, in drm618_i915_layer.c (24 names off the list, none left): what only the i915 driver asks for.  Where the
+real function does nothing on a device without the feature, this one does nothing silently, because that is the normal answer on this platform
+(checked against the callers); where the feature exists on the platform and cannot be made, it says so once.  By group:
+ - PXP: intel_pxp_is_enabled and _is_active are false; intel_pxp_init is -ENODEV, said (i915_driver_hw_probe reads -ENODEV as "no PXP" and goes on,
+   it writes a debug line only for other errors); intel_pxp_fini has nothing to undo; _start, _key_check, _get_readiness_status and _huc_load_and_auth are
+   -ENODEV, said (only reached by users of PXP, which cannot start).
+ - GSC and MEI: intel_gsc_init, _irq_handler do nothing silently on a device without a GSC (HAS_HECI_GSC false) and say that the MEI devices cannot be made on
+   one that has it (Meteor Lake and Arrow Lake: said once at the probe of each GT); intel_gsc_fini has nothing to remove; intel_hdcp_gsc_init is -ENODEV (said:
+   intel_hdcp_component_init writes a debug line and HDCP 2 is not offered; eDP has no HDCP anyway); intel_hdcp_gsc_fini has nothing to undo;
+   drm618_aux_device_of is NULL, said.  Without the GSC, HuC cannot be loaded through it: with enable_guc 0 no HuC is wanted.
+ - LPE audio: intel_lpe_audio_init is -ENODEV, silently for every platform but Valleyview and Cherryview (intel_audio_init then goes to the audio component,
+   which is refused by component_add_typed and said there), said for those two; intel_lpe_audio_notify, which is called at every audio enable and
+   disable, does nothing silently when there is no LPE device; the irq handler and the teardown are said (only reached with a device).
+ - DSI: vlv_dsi_min_cdclk is 0, silently for a crtc without DSI output (it is asked of every crtc at every modeset); vlv_dsi_init, intel_dsi_vbt_init
+   (false: icl_dsi_init gives up on the panel), _exec_sequence and intel_dsi_log_params are said (only reached on platforms with DSI panels).
+ - intel_gt_debugfs_register says once that the files of the GT are not made (no debugfs).
+Checks: drm2-i915-glue.c.

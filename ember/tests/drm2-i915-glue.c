@@ -20,6 +20,16 @@
 #include "gt/intel_gt_types.h"
 #include "gt/intel_region_lmem.h"
 #include <drm/intel/intel-gtt.h>
+#include "display/intel_lpe_audio.h"
+#include "display/intel_hdcp_gsc_message.h"
+#include "display/intel_dsi_vbt.h"
+#include "display/intel_dsi.h"
+#include "display/vlv_dsi.h"
+#include "gt/intel_gsc.h"
+#include "gt/intel_gt_debugfs.h"
+#include "pxp/intel_pxp.h"
+#include "pxp/intel_pxp_huc.h"
+#include <linux/mei_aux.h>
 
 #include <drm618_refused.h>
 #include <drm618_i915.h>
@@ -321,6 +331,95 @@ out:
 	kfree(drm);
 }
 
+
+/* ---- what the driver has no counterpart for here: PXP, GSC and MEI, the LPE audio, DSI panels, debugfs ---- */
+
+static void
+t_i915_unavail(void)
+{
+	struct drm_i915_private *i915 = kzalloc(sizeof(*i915), GFP_KERNEL);
+	struct intel_gt *gt = kzalloc(sizeof(*gt), GFP_KERNEL);
+	struct intel_display *display = kzalloc(sizeof(*display), GFP_KERNEL);
+	struct intel_crtc_state *cs = kzalloc(sizeof(*cs), GFP_KERNEL);
+	static struct intel_device_info none, withgsc;
+	static char platdev;
+	unsigned r0;
+
+	CHECK(i915 != NULL && gt != NULL && display != NULL && cs != NULL);
+	if (i915 == NULL || gt == NULL || display == NULL || cs == NULL)
+		goto out;
+	gt->i915 = i915;
+	memset(&none, 0, sizeof(none));
+	memset(&withgsc, 0, sizeof(withgsc));
+	withgsc.has_heci_gscfi = 1;
+	i915->__info = &none;
+	drm618_refusals_reset();
+
+	/* PXP: not enabled, not active; the driver reads -ENODEV as "no PXP" (intel_pxp_init) and goes on */
+	r0 = drm618_refusals();
+	CHECK(!intel_pxp_is_enabled(NULL) && !intel_pxp_is_active(NULL));
+	intel_pxp_fini(i915);
+	CHECK(drm618_refusals() == r0);
+	T_REFUSED(intel_pxp_init(i915), -ENODEV);
+	T_REFUSED(intel_pxp_start(NULL), -ENODEV);
+	T_REFUSED(intel_pxp_key_check(NULL, true), -ENODEV);
+	T_REFUSED(intel_pxp_get_readiness_status(NULL, 10), -ENODEV);
+	T_REFUSED(intel_pxp_huc_load_and_auth(NULL), -ENODEV);
+
+	/* the GSC and its MEI devices: a device that has no GSC has nothing to do (the answer, not said); one that has it cannot make them */
+	r0 = drm618_refusals();
+	intel_gsc_init(&gt->gsc, i915);
+	intel_gsc_irq_handler(gt, 1);
+	intel_gsc_fini(&gt->gsc);
+	CHECK(drm618_refusals() == r0);
+	i915->__info = &withgsc;
+	T_REFUSED_VOID(intel_gsc_init(&gt->gsc, i915));
+	T_REFUSED_VOID(intel_gsc_irq_handler(gt, 1));
+	r0 = drm618_refusals();
+	intel_gsc_fini(&gt->gsc);			/* nothing was made: nothing to remove */
+	CHECK(drm618_refusals() == r0);
+	i915->__info = &none;
+
+	/* HDCP through the GSC: -ENODEV, which intel_hdcp reads as "no component" (a debug line) */
+	T_REFUSED(intel_hdcp_gsc_init(display), -ENODEV);
+	r0 = drm618_refusals();
+	intel_hdcp_gsc_fini(display);
+	CHECK(drm618_refusals() == r0);
+	T_REFUSED(drm618_aux_device_of(NULL), NULL);
+
+	/* the audio of Valleyview and Cherryview: -ENODEV is the answer of every other platform (intel_audio_init then goes to the component) */
+	r0 = drm618_refusals();
+	CHECK(intel_lpe_audio_init(display) == -ENODEV);
+	intel_lpe_audio_notify(display, TRANSCODER_A, PORT_A, NULL, 0, false);	/* called for every audio enable: nothing when there is no platform device */
+	CHECK(drm618_refusals() == r0);
+	display->platform.valleyview = true;
+	T_REFUSED(intel_lpe_audio_init(display), -ENODEV);			/* a platform that has it: not made, said */
+	display->platform.valleyview = false;
+	display->audio.lpe.platdev = (struct platform_device *)&platdev;
+	T_REFUSED_VOID(intel_lpe_audio_notify(display, TRANSCODER_A, PORT_A, NULL, 0, false));
+	T_REFUSED_VOID(intel_lpe_audio_irq_handler(display));
+	T_REFUSED_VOID(intel_lpe_audio_teardown(display));
+	display->audio.lpe.platdev = NULL;
+
+	/* DSI panels of the VBT and of Valleyview and Baytrail: none; the minimum cdclk of a crtc without DSI output is 0 and is asked for each modeset */
+	r0 = drm618_refusals();
+	CHECK(vlv_dsi_min_cdclk(cs) == 0);
+	CHECK(drm618_refusals() == r0);
+	T_REFUSED(intel_dsi_vbt_init(NULL, 0), false);
+	T_REFUSED_VOID(intel_dsi_vbt_exec_sequence(NULL, MIPI_SEQ_POWER_ON));
+	T_REFUSED_VOID(intel_dsi_log_params(NULL));
+	T_REFUSED_VOID(vlv_dsi_init(display));
+
+	/* the debugfs of a GT: none */
+	T_REFUSED_VOID(intel_gt_debugfs_register(gt));
+
+out:
+	kfree(i915);
+	kfree(gt);
+	kfree(display);
+	kfree(cs);
+}
+
 int	drm2_i915_glue_run(void);
 
 int
@@ -376,6 +475,7 @@ drm2_i915_glue_run(void)
 	}
 
 	t_opregion();
+	t_i915_unavail();
 
 	if (t_fail != 0)
 		printf("drm2-i915-glue: %d of %d checks FAILED\n", t_fail, t_run);
