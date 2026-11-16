@@ -280,9 +280,10 @@ exits 1 when patches.tsv names a file that is not imported.
 The i915 driver of Linux 6.18 (dist618/drm/i915, include/drm/intel)
 --------------------------------------------------------------------
 
-State: the driver is imported and its working set compiles against this layer;
-it is not part of any module or kernel configuration, has no autoconfiguration
-glue and does not link.
+State: the driver is imported and its working set compiles against this layer
+and links as the module i915drm618 (no name is left undefined), which has its
+autoconfiguration glue ("Glue of the module i915drm618" at the end); it is not part of
+any kernel configuration and has not been attached to a device.
 
 Import.  select618.py selects drivers/gpu/drm/i915 and include/drm/intel by
 directory (a Makefile is not among the MIT-licensed files).  Left out on
@@ -464,9 +465,9 @@ on the 6.18 core: nbmake-<arch> -C sys/modules/i915drm618 dependall in the
 configuration GENERIC_ARL_DRM618, needing the modules drmkms618, drmkms618_sched
 and drmkms618_ttm.  It is in no kernel configuration and not in the default
 module list of sys/modules/Makefile.  The module is partially linked, so names
-that nothing defines show up only when it is loaded; the modcmd therefore
-refuses to load it (ENOTSUP and one console line) until the names are all
-defined and the driver is connected.
+that nothing defines show up only when it is loaded; tools/unresolved618.sh
+therefore checks the module (the expected list is empty now) and the module
+loads.
 
 tools/unresolved618.sh MODULE KERNEL PROVIDER... prints the names the module
 uses that neither it, the kernel nor the providers define and compares them with
@@ -608,7 +609,9 @@ Interrupts, in drm618_irq.c (3 names off the list):
    the handler's is refused and said once.
  - The operations of the layer allocate the MSI vector that pci_enable_msi took (else an INTx handle) and
    establish at IPL_DRM, MPSAFE, as the 5.6 port does (pci/drm_pci.c).  They have not run on a device: the checks
-   put fake operations in (drm618_irq_set_ops) and call the adapter directly.
+   put fake operations in (drm618_irq_set_ops) and call the adapter directly.  drm618_irq_set_ops is a global symbol of the core module (the test module
+   is another module and must reach it): any module that is loaded, and only root loads one, can already call every global function of the layer, so the
+   seam gives no power that the layer does not give; it is not hidden (a review remark that is answered, not changed).
 
 DMA, in drm618_dma.c (6 names off the list), through the bus_dma tags of the device only: the autoconfiguration glue gives the layer the
 tags (drm618_dma_set_tags: 64 bit, 32 bit) and takes them back at the detach (drm618_dma_release, which unmaps and frees what is left, with
@@ -651,14 +654,14 @@ headers of the driver.
 
 Firmware, in drm618_firmware.c and drm618_fwpath.c (no name leaves the list: request_firmware was already defined by the shared layer):
  - The images of the driver are looked for as <driver>/<image> below each directory of hw.firmware.path, the driver being the cfdriver
-   name of the device: i915drm618 for the 6.18 driver, so the files go to /libdata/firmware/i915drm618/i915/mtl_dmc.bin and so on
-   (an image name that begins with "i915drm618/" has that part taken off, as the shared request_firmware does).  The firmware files are not in
+   name of the device: i915kms for the 6.18 i915 driver, so the files go to /libdata/firmware/i915kms/i915/mtl_dmc.bin and so on
+   (an image name that begins with "i915kms/" has that part taken off, as the shared request_firmware does).  The firmware files are not in
    the source tree or in an image; the terms of their distribution are a question for the owner, and for a first try on the machine only the
    DMC (i915/mtl_dmc.bin) is put there.
  - drm618_firmware_relpath (drm618_fwpath.c) is the rule as a pure function: it refuses an empty name, an absolute one, an empty or "." or
    ".." component, and a buffer that is too small (host check: ember/tests/drm2-firmware-path.sh).
  - request_firmware of the 6.18 sources is drm618_request_firmware (linux/firmware.h of the layer): the name is checked first (a name that
-   leaves the directory is -EINVAL without a try), the shared request_firmware loads, and each request that fails is said on the console
+   leaves the directory is -EINVAL without a try), the shared request_firmware loads, and each request that fails is said on the console (firmware_request_nowarn, which the GuC, HuC and GSC loader uses, goes through the same name check and the same count of misses, drm618_firmware_misses, but the miss is not said: the caller asked for no warning)
    with the image, the driver and the error (drm618_firmware_misses counts them); the driver goes on without some images, and the person
    who reads the log must be able to tell which file to put where.  The 6.18 probe goes on without the DMC (no display power
    saving states) and without GuC when enable_guc is 0.
@@ -684,7 +687,7 @@ patches change:
    events"): nothing here receives those events.  The BIOS is still told that hotplug is the driver's own (chpd), and the SWSCI calls
    (SMI through the PCI configuration space) are as in Linux.  The requests of the BIOS for the backlight (ASLE) are ignored: there
    is no ACPI video, the backlight is the driver's own (the native one); there is no interface for the user (sysctl or other) in this step.
- - the seam: drm618_opregion_asls (drm618_i915_layer.c, drm618_i915.h) gives the address; drm618_opregion_asls_hook, when set, gives
+ - the seam: drm618_opregion_asls (drm618_i915_layer.c, drm618_i915.h) gives the address; drm618_opregion_asls_hook, when set (it exists only in the copy of the file that drmkms618_test compiles, with -DDRM618_TESTSEAM: it is not a symbol of the module i915drm618), gives
    the address of an image in memory instead (the checks use it).
  - bad images are refused and said once for each reason (drm618_refused.h), where Linux only writes a debug line: a signature that is not
    an opregion's (-EINVAL), a size field that declares less than the 8 KiB that are read (-EINVAL), RVDS above 64 KiB (a VBT size is 16 bits:
@@ -718,10 +721,16 @@ Checks: drm2-i915-layer-c.
 Calls with no counterpart here, group two, in drm618_kobject.c and drm618_sysfs.c (30 names off the list): no sysfs, no sysctl nodes for the driver, no relay
 channels, no bus notifiers.  Nothing is registered and nothing pretends to be; each registration is refused with the error that the calling code of the
 driver reads as failure (it writes a warning, or goes on without the file) and is said once.  What was chosen, and why:
- - kobjects: a count and a release.  kobject_init, kobject_put and the release are real, because Linux makes the caller put a kobject after a failed
-   add (intel_gt_sysfs_register does) and the release function (the gt's) must run.  kobject_add and kobject_init_and_add are -ENODEV (the latter
-   initialised, for the put), kobject_create_and_add is NULL, kobject_uevent_env is -ENODEV.  The reasons for not keeping an account of added
-   kobjects: no node can exist without sysfs, so a list would hold things nobody can see.
+ - kobjects: a count and a release, and no node.  kobject_init, kobject_add, kobject_init_and_add, kobject_create_and_add, kobject_put and the release are
+   real: an add succeeds (one record: "no sysfs interface is provided"), the object lives with a true count, the release runs once at the last put.
+   The drivers pair the calls: intel_gt_sysfs_register puts the gt object after a failed add and intel_gt_sysfs_unregister puts it again, so an add
+   that refused would put twice (kref: "overreleasing", a panic with DIAGNOSTIC, a wrapped count without); the pairs of the working set (the gt and its
+   .defaults, the engines and their .defaults, the gt directory of the device, the metrics of perf, the error state) were run call for call in
+   drm2-i915-layer-c (t_ko_pairs).  kobject_create_and_add makes an object of the layer (freed by its last put; drm618_kobject_live counts those that are
+   alive).  The parent is not referenced (there is no tree); what a driver hands to the tree and never puts (the engine directories of i915, as in
+   Linux) stays allocated.  kobject_uevent_env is -ENODEV.  The creation of attributes (below) stays refused: the callers warn and go on, and none of them
+   pairs it with a put that would fail.  Not changed, upstream: if kobject_create_and_add of the .defaults object fails for lack of memory,
+   intel_gt_sysfs_register puts the gt object and intel_gt_sysfs_unregister puts it again, in Linux too.
  - sysfs nodes and groups: sysfs_create_file, _files, _group, _merge_group and device_create_bin_file are -ENODEV; the removals are nothing
    (nothing was made).  kobj_sysfs_ops refuses to show or store (-EIO: it is never reached without a node).  power_group_name is "power".
    drm618_kdev_kobj gives the kobject that is part of a class device of the layer (the count 1, no node), drm618_kobj_to_dev gives
@@ -768,16 +777,23 @@ LOCKDEBUG_MEM_CHECK) and at the init of a lock at an address that still has one 
 on a destroy; a lock that is held, shared or waited for in the range is still an abort.  The functions of the layer that give memory back call it first:
  - kfree (drm618/include/linux/slab.h), and through it kvfree, vfree, drmm_kfree, the release of the managed resources of a device and its final kfree;
  - kfree_rcu (drm618/include/linux/rcupdate.h, drm618_kfree_rcu in drm618_deferred.c): the free is queued as an RCU callback of the layer and ends in the
-   kfree above after the grace period, not before, because a reader may use the lock until then; when the node of the callback cannot be allocated the shared
-   deferred free is used (said once, and without the forgetting);
+   kfree above after the grace period, not before, because a reader may use the lock until then; the callback is code of drmkms618, so the unload of the
+   module waits for the queued ones (drm618_kfree_rcu_wait: rcu_barrier, said when there were any).  When the node of the callback cannot be allocated
+   (drm618_kfree_rcu_nonode) the records are dropped at once and the shared deferred free is used (said once): the object has been given up by then;
  - kmem_cache_free of a cache without a constructor.  A cache with a constructor keeps its objects constructed, so their locks stay valid and keep their
-   records; the destructor of the cache ends them;
+   records; the cache lets go of an object when it is reclaimed or destroyed, and then the layer drops the records that are left: every cache of the
+   layer with a constructor (or a destructor) has a destructor of the layer's that runs the caller's one and then lockdebug_mem_forget.  This is the case
+   of the requests of i915 (a constructor that sets a spinlock up, no destructor): drm2-lockfree 5b and the lockcase 5 (shrink and destroy) stop a
+   LOCKDEBUG kernel without it ("allocation contains active lock" in pool_do_put).  SLAB_TYPESAFE_BY_RCU is PR_PSERIALIZE of the pool cache: the page memory
+   goes back after a grace period, the objects are handed out at once with their constructed state;
+ - krealloc: a new block, the contents copied, the old block through kfree above (the lockcase of drm2-lockfree 1b);
  - __free_page, __free_pages and free_page (pages of the kernel: uvm does not look at records there, but a record that outlives its page stops the next
    init at that address).
-Not covered, and why: krealloc (the old block goes inside the shared function; a lock in memory that is moved is wrong in Linux too); devm_kfree and the
+Looked at for the glue, and answered: intel_gmch_probe is called only by intel_ggtt_gmch_probe, which i915_ggtt_probe_hw reaches for a graphics version below 6, and it
+reads 0 as "failed to set up gmch" (-EIO): the refusal is read as the failure that it is.  Not looked at: vunmap, kunmap_local and the TTM paths against the locks
+of the memory they map (the review asked; not examined).  Not covered, and why: devm_kfree and the
 release of devres (the shared layer in drmkms_linux, no user in the working set embeds a lock); dma_pool_free and dma_free_coherent (device memory, no locks
-in it); kmem_free in the files of the layer (own objects, destroyed by their own code); kmem_cache_destroy of a cache with a constructor and no destructor
-(the constructed locks need one).
+in it); kmem_free in the files of the layer (own objects, destroyed by their own code); (none now: a cache with a constructor and no destructor is covered, above).
 Cost: a missed destroy of a lock of the layer that sits inside an object freed by these functions is no longer caught on the kernel with LOCKDEBUG.  What
 stays caught: the free of a lock that is held, the init of a lock that is live, the free of memory with a lock in a place that these functions do not
 cover.  The explicit destroys of the series and the import patches are left as they are.
@@ -787,3 +803,64 @@ fails by an unresolved symbol, not silently.
 Checks: drm2-lockfree (305 checks, every function above; rounds of init, use and free without a destroy, the next round at the same address), and
 the checks that must stop the kernel (the module property lockcase=1..4: a held mutex freed by kfree, a held rwlock freed by kmem_cache_free, a live mutex
 inited again, a held ww_mutex freed by vfree).
+
+Notes that the review of the glue asked for: dma_alloc_coherent ignores gfp and may sleep (the only caller, gem/i915_gem_phys.c, runs in process context);
+the table of the parameters is what lies between two sentinel objects, so an object that the Makefile puts after the tail one drops out of the table without
+a word (the order of SRCS in sys/modules/i915drm618/Makefile is the whole check; a count against the files of the driver was not made); a mapped segment
+is never longer than UINT_MAX (sg_dma_len is an unsigned int).
+
+Glue of the module i915drm618 (drm618_i915_module.c, drm618_i915_glue.c, drm618_i915_params_head.c and _tail.c, files.i915drm618dev,
+sys/modules/i915drm618/i915drm618.ioconf).  The module links against the 6.18 core with 0 unresolved names (tools/unresolved618.sh, the
+expected list is empty), loads in a guest without the device (modload, nothing attaches) and unloads again.
+ - The device is the cfdriver i915kms, a child of the console driver of the display function (genfb, attribute drm), not i915drm618 (config(1) refuses a
+   device name that ends in digits: "bad device base name") and not i915drm (the legacy driver of conf/files).  The module keeps its name i915drm618.  The
+   directory of the firmware images below hw.firmware.path is the name of the cfdriver, so the images are looked for in i915kms/ (i915kms/i915/mtl_dmc.bin
+   for the DMC of Meteor Lake and Arrow Lake).
+ - match: an Intel display function 0 whose id is in the id table of a pci_driver that the driver registered (the 6.18 table; its
+   entries are only Intel's),   There is no attachment at pci(4): the pci function stays with the console driver whatever the probe does.  attach: records the device, creates the layer's pci_dev (linux_pci_dev_init), gives
+   the layer the DMA tags of the device (pa_dmat64, pa_dmat), and defers the rest with config_mountroot (the firmware images are read from the root
+   file system, as the 5.6 glue does); the deferred part finds the registered pci_driver and calls its probe, registers the power handler, hands the
+   console over.  Nothing of the device is read before the probe except the PCI configuration words that linux_pci_dev_init reads.  The attach
+   after the root is mounted runs at once.  detach: EBUSY while the deferred attach has not run, EBUSY while a client has the DRM device open (not with
+   DETACH_FORCE); else the whole remove path in the reverse order (power handler, the remove of the driver, the interrupts, the claimed regions, the DMA
+   of the device, the pci_dev); the module unloads after config_fini_component succeeded, and is refused (EBUSY) while a device cannot be detached.
+ - Parameters: a property of modload (-b, -i, -s) is the parameter of the driver of that name, whether it is one of the driver (enable_guc,
+   inject_probe_failure, ...) or of the display (enable_dc, enable_psr, enable_fbc, enable_dmc_wl, dmc_firmware_path, ...; 6.18 has no
+   enable_dmc, it has enable_dmc_wl).  Linux defaults stand, but for enable_guc, which is 0 unless given.  A name that is not a parameter, or a
+   value of the wrong kind or out of range, is a load error (ENOENT, EINVAL) with a line on the console, and nothing is loaded; keep_console is the
+   module's own property.  The table of the parameters is the link set linux_module_param_info of the driver's files, but the module loader makes no
+   edges for the link set of a module: the first object of the module (drm618_i915_params_head.c) and the last (_tail.c) are entries of the set, and the
+   table is what lies between them (the linker merges the sections in the order of the objects); the module checks the table (not empty, has
+   enable_guc) and refuses to load if it is not what it expects.  The place of those two files in SRCS of the Makefile matters.
+ - Probe failure injection (the choice of the plan): the driver has it, inject_probe_failure=N (fail at the Nth check point of the probe), under
+   CONFIG_DRM_I915_DEBUG; no patch of i915_driver.c is needed.  The Makefile defines that option (I915_DEBUG): off by default, on when the kernel
+   configuration is GENERIC_ARL_DRM618_DEBUG (nbmake I915_DEBUG=yes or =no overrides).  The option cannot be split from the rest without a patch of the
+   sources: it also turns on the driver's own BUG_ON (intel_wakeref.h, i915_sw_fence.c, i915_memcpy.c), and in the layer BUG_ON is a panic with the file and
+   the line (asm/bug.h) that the screen does not show after the console is handed over (below); it makes the default of the GuC log verbose and builds the
+   dead CT worker of the GuC.  GEM_BUG_ON is CONFIG_DRM_I915_DEBUG_GEM, not set.  Without the option inject_probe_failure is not a parameter and modload refuses it
+   (said).
+ - Power: the power handler is registered with pmf_device_register1; a suspend answers false (the sleep is refused) with one line (sleep is not
+   implemented), the shutdown calls the shutdown of the driver (i915_driver_shutdown).
+ - The screen.  genfb_pci attaches to the display function of the boot (class display, and it is the console) and has no detach; it offers the function to
+   the drivers of attribute drm, and the device is a child of that genfb (the module repeats the offer after modload, as genfb_pci does at its attach: a
+   function that vga(4) holds, or that no driver of the module has, is said and not taken).  So the console keeps the function and the screen whatever the
+   probe does.  Until a client uses the display the console works as before (the probe does not change the scan out of the boot buffer; there is no
+   fbdev).  At the first open of the primary node of the display (the layer calls the glue after every open of a DRM node, drm618_open_watch; a program
+   changes the mode of the display only after it has opened it) the glue switches the first screen of wsdisplay0 to the mode of a program that draws for
+   itself (WSDISPLAYIO_SMODE with WSDISPLAYIO_MODE_DUMBFB, as X does): the console stops drawing into the buffer.  A failure is said and does not undo the
+   attach.  The detach gives the screen back (WSDISPLAYIO_MODE_EMUL: genfb redraws the console); an error is said.  keep_console skips both.  What is left:
+   between the switch and the detach nothing shows a panic on the screen; whether the boot buffer still is the scan out of the console after the client
+   changed the mode is not known (assumed: the detach resets the use of it), and it is not tried on a console of a real display.
+ - Diagnostics: a failed attach writes one block (the stage: find the driver, probe, power handler; the error as a Linux errno; the checkpoint
+   that inject_probe_failure asked for; the number of refusals of the layer and of firmware images not found since the attach started) and undoes what was
+   done (the probe, the DMA tags, the pci_dev); a successful attach writes one line (display version, the outputs that are connected, the mode of the
+   first active CRTC) and the line about the console.  A failure also gives back what the driver took on the way (the interrupt number, the claimed regions, the DMA
+   state), so that the next attach does not meet "region conflicts" of the one before.
+ - The test module and the module i915drm618 both define drm618_i915_layer.c and drm618_i915_glue.c, so they cannot be loaded at the same time: modload of the
+   second fails with "global symbol redefined" (checked: Exec format error, no panic, the first stays).  Separate runs is the rule (the checks of the i915 layer in
+   drmkms618_test, the load and unload cycles of i915drm618 without it); moving the files into the core module would put the i915 headers into a module that is
+   not the driver's, for no gain.
+ - The second GPU is not taken into account (no vga_switcheroo, no arbitration).
+Checks: drm2-i915-attach (the parameters: defaults, the types, the unknown name, the wrong kind, the module's own property; the match; the order of the
+attach and of the detach on a device that is only a record, before any register access, and the second detach and the shutdown of a detached one; the
+injected failure with the block of diagnostics and the undo; the failed power handler; no registered driver; the line of a summary).

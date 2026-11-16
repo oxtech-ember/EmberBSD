@@ -5,7 +5,8 @@
 # DRAFT of the file list of the i915 driver of Linux 6.18 (dist618/drm/i915) for config(1):
 # the 271 sources of the working set for Arrow Lake 8086:7d67 after the files that the chosen
 # Kconfig options and the reasons at the end leave out.  Not included from sys/conf/files and not
-# used by any module or kernel configuration: the driver has no autoconfiguration glue and does not link.
+# used by any kernel configuration: the module sys/modules/i915drm618 builds these files (its Makefile has the same list) and has its own
+# autoconfiguration glue (files.i915drm618dev).
 #
 # The first block compiles against the layer (clang -c, the flags of the drmkms618 module with -Werror and
 # the waivers of the virtiogpu618 module, plus -Wno-initializer-overrides for the i915 module as the

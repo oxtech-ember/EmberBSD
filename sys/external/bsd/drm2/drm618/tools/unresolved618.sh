@@ -54,7 +54,9 @@ for p in "$@"; do
 	"$nm" -g --defined-only "$p" | awk 'NF==3 {print $3}' >> "$tmp/prov"
 done
 sort -u "$tmp/prov" -o "$tmp/prov"
-comm -23 "$tmp/undef" "$tmp/own" | comm -23 - "$tmp/prov" > "$tmp/found"
+# The edges of a link set (__start_link_set_X, __stop_link_set_X) are made by the module loader (kern/subr_kobj.c), from
+# the sections of the module that is being loaded; no module defines them.
+comm -23 "$tmp/undef" "$tmp/own" | comm -23 - "$tmp/prov" | grep -v -e '^__start_link_set_' -e '^__stop_link_set_' > "$tmp/found"
 nfound=$(wc -l < "$tmp/found" | tr -d ' ')
 
 if [ "$update" = 1 ]; then

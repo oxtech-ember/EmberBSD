@@ -7,14 +7,17 @@
 # kernel configuration; build with
 #	nbmake-<arch> -C sys/modules/i915drm618 dependall
 # in the configuration GENERIC_ARL_DRM618.  The module needs the modules of the
-# 6.18 core (drmkms618 and its helpers).  It does not link yet: the names that
-# nothing defines are listed in drm618/tools/i915drm618-unresolved.txt and
-# drm618/tools/unresolved618.sh compares the module with that list.  The module
-# refuses to load until the list is empty.
+# 6.18 core (drmkms618, drmkms618_sched, drmkms618_ttm; modload them first).
+# drm618/tools/unresolved618.sh checks that nothing is left undefined (the
+# expected list is empty).  The device is the cfdriver i915drm at pci (see
+# drm618/README, "Glue of the module i915drm618"); modload -i/-b/-s name=value
+# sets the parameters of the driver.  Do not load it together with the test
+# module drmkms618_test: both define the same layer files.
 
 .include "../Makefile.inc"
 
 KMOD=	i915drm618
+IOCONF=	i915drm618.ioconf
 
 .PATH:	${S}/external/bsd/drm2/drm618
 .PATH:	${S}/external/bsd/drm2/dist618/drm/i915/.
@@ -33,10 +36,31 @@ CPPFLAGS+=	-I${S}/external/bsd/drm2/dist618/drm/i915/${d}
 .endfor
 CPPFLAGS+=	-include ${S}/external/bsd/drm2/drm618/include/i915drm618_prefix.h
 
+# The standard probe failure injection of the driver (the parameter inject_probe_failure: fail at the Nth check point of
+# the probe) is under the debug option of the driver, CONFIG_DRM_I915_DEBUG, which the import cannot separate from the rest
+# (the same option gates BUG_ON in intel_wakeref.h, i915_sw_fence.c and i915_memcpy.c without a patch of the sources).  In the
+# layer BUG_ON is a panic with the file and the line (asm/bug.h).  The option does not turn on GEM_BUG_ON (that is
+# CONFIG_DRM_I915_DEBUG_GEM, not set).  It also makes the default GuC log verbose and builds the dead CT worker of the GuC.
+# So: off in GENERIC_ARL_DRM618 (nothing of this in the module for a machine), on in GENERIC_ARL_DRM618_DEBUG; nbmake
+# I915_DEBUG=yes (or =no) overrides.  Without it inject_probe_failure is not a parameter: modload refuses it, said.
+.if !defined(I915_DEBUG)
+.if ${EMBER_KERNEL_CONFIG:U} == "GENERIC_ARL_DRM618_DEBUG"
+I915_DEBUG=	yes
+.else
+I915_DEBUG=	no
+.endif
+.endif
+.if ${I915_DEBUG} == "yes"
+CPPFLAGS+=	-DCONFIG_DRM_I915_DEBUG=1
+.endif
+
 WARNS=	3
 
-# Own code.
+# Own code.  The first and the last object hold the ends of the table of the parameters (drm618_i915_params_head.c): their
+# place in the list matters.
+SRCS+=	drm618_i915_params_head.c
 SRCS+=	drm618_i915_layer.c
+SRCS+=	drm618_i915_glue.c
 SRCS+=	drm618_i915_module.c
 
 # Linux 6.18 files (dist618/drm/i915): the lines of drm618/files.i915drm618.
@@ -310,6 +334,7 @@ SRCS+=	intel_gmch.c
 SRCS+=	intel_rom.c
 SRCS+=	vlv_iosf_sb.c
 SRCS+=	vlv_suspend.c
+SRCS+=	drm618_i915_params_tail.c
 
 # Warning waivers of the Linux files, as for the other 6.18 modules: the sources
 # are not edited to please these (void pointer arithmetic, shadowing of a
@@ -317,7 +342,7 @@ SRCS+=	vlv_suspend.c
 # signed and unsigned compares), and -Winitializer-overrides: the tables of
 # intel_display_device.c and i915_pci.c override designated initializers on
 # purpose, the driver's own build turns the warning off.
-.for f in ${SRCS:Ndrm618_i915_module.c}
+.for f in ${SRCS}
 COPTS.${f}+=	-Wno-pointer-arith -Wno-shadow -Wno-format -Wno-write-strings -Wno-cast-qual -Wno-sign-compare -Wno-initializer-overrides
 .endfor
 

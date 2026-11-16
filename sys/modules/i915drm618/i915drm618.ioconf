@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 EmberBSD contributors.
+
+ioconf i915drm618
+
+include "conf/files"
+include "dev/pci/files.pci"
+include "dev/wsfb/files.wsfb"
+include "external/bsd/drm2/drm618/files.i915drm618dev"
+
+pseudo-root pci*
+pseudo-root genfb*
+
+i915kms* at drm?

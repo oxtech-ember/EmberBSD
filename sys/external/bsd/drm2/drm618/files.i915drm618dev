@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 EmberBSD contributors.
+#	Origin: EmberBSD (Linux 6.18 i915 driver).
+#
+# The device of the i915 driver of Linux 6.18: a child of the console driver of the display function (attribute drm),
+# attached by drm618_i915_module.c.  Not included from
+# sys/conf/files: no kernel configuration selects it, the module sys/modules/i915drm618 reads this file for its
+# ioconf.  The name has no digits at its end (config would refuse "i915drm618": "bad device base name"), and the
+# firmware images are looked for below hw.firmware.path/i915kms/.  The configuration of the kernel must not have
+# i915drmkms (GENERIC_ARL_DRM618 has none).
+device	i915kms
+attach	i915kms at drm with i915kms_drm

@@ -33,6 +33,7 @@
 #include <sys/systm.h>
 
 #include <drm618_file.h>
+#include <drm618_open_watch.h>
 
 /* ---- Linux files ------------------------------------------------------ */
 
@@ -140,6 +141,7 @@ drm618_file_open(const struct file_operations *fops, dev_t dev,
 		return error;
 	}
 	*lfp = lf;
+	drm618_open_watch_notify(dev);
 	return 0;
 }
 
@@ -749,4 +751,76 @@ drm618_file_fini(void)
 	if (pseudofs_once.o_status)
 		mutex_destroy(&pseudofs_lock);
 	return 0;
+}
+
+/* ---- the watch of the opens (drm618_open_watch.h) --------------------------------------------------- */
+
+struct open_watch {
+	LIST_ENTRY(open_watch)	ow_link;
+	void			(*ow_fn)(void *, dev_t);
+	void			*ow_cookie;
+};
+
+static LIST_HEAD(, open_watch) open_watches = LIST_HEAD_INITIALIZER(open_watches);
+static kmutex_t open_watch_lock;
+static ONCE_DECL(open_watch_once);
+
+static int
+open_watch_init(void)
+{
+
+	mutex_init(&open_watch_lock, MUTEX_DEFAULT, IPL_NONE);
+	return 0;
+}
+
+int
+drm618_open_watch_add(void (*fn)(void *, dev_t), void *cookie)
+{
+	struct open_watch *w, *o;
+
+	RUN_ONCE(&open_watch_once, open_watch_init);
+	w = kmem_zalloc(sizeof(*w), KM_SLEEP);
+	w->ow_fn = fn;
+	w->ow_cookie = cookie;
+	mutex_enter(&open_watch_lock);
+	LIST_FOREACH(o, &open_watches, ow_link) {
+		if (o->ow_cookie == cookie) {
+			mutex_exit(&open_watch_lock);
+			kmem_free(w, sizeof(*w));
+			return EEXIST;
+		}
+	}
+	LIST_INSERT_HEAD(&open_watches, w, ow_link);
+	mutex_exit(&open_watch_lock);
+	return 0;
+}
+
+void
+drm618_open_watch_remove(void *cookie)
+{
+	struct open_watch *w;
+
+	RUN_ONCE(&open_watch_once, open_watch_init);
+	mutex_enter(&open_watch_lock);		/* held by the notify while a handler runs: this waits for it */
+	LIST_FOREACH(w, &open_watches, ow_link) {
+		if (w->ow_cookie == cookie) {
+			LIST_REMOVE(w, ow_link);
+			break;
+		}
+	}
+	mutex_exit(&open_watch_lock);
+	if (w != NULL)
+		kmem_free(w, sizeof(*w));
+}
+
+void
+drm618_open_watch_notify(dev_t dev)
+{
+	struct open_watch *w;
+
+	RUN_ONCE(&open_watch_once, open_watch_init);
+	mutex_enter(&open_watch_lock);
+	LIST_FOREACH(w, &open_watches, ow_link)
+		(*w->ow_fn)(w->ow_cookie, dev);
+	mutex_exit(&open_watch_lock);
 }
