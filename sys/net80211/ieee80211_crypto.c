@@ -357,7 +357,9 @@ ieee80211_crypto_newkey(struct ieee80211com *ic, int cipher, int flags,
 	 * cipher module can optimize space usage based on
 	 * whether or not it needs to do the cipher work.
 	 */
-	if (key->wk_cipher != cip || key->wk_flags != flags) {
+	/* RXUSED is state of the installed key, not a requested flag. */
+	if (key->wk_cipher != cip ||
+	    (key->wk_flags & ~IEEE80211_KEY_RXUSED) != flags) {
 again:
 		/*
 		 * Fillin the flags so cipher modules can see s/w
@@ -725,5 +727,9 @@ ieee80211_crypto_decap(struct ieee80211com *ic,
 		return NULL;
 	}
 
-	return (cip->ic_decap(k, m, hdrlen) ? k : NULL);
+	if (!cip->ic_decap(k, m, hdrlen))
+		return NULL;
+	/* The peer uses this key now; see ieee80211_eapol_protect(). */
+	k->wk_flags |= IEEE80211_KEY_RXUSED;
+	return k;
 }

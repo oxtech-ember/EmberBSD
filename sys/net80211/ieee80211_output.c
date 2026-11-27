@@ -783,6 +783,28 @@ ieee80211_crypto_getmcastkey(struct ieee80211com *ic,
 }
 
 /*
+ * Origin: EmberBSD (AI-assisted).  A station protects an EAPOL frame with
+ * its pairwise key only after the AP uses that key.  wpa_supplicant installs
+ * the new pairwise key before it sends EAPOL-Key message 4/4, so message 4
+ * left encrypted, and a strict AP (an iPhone hotspot) dropped it and
+ * deauthenticated the station.  The AP installs the key only after message
+ * 4 (IEEE 802.11-2020 12.7.6), so message 4 goes in the clear.  The later
+ * group key handshake is protected, because the AP then sends protected
+ * frames.  Only a host-based key knows that the AP used it; a hardware key
+ * keeps the previous rule.  Installing a key clears IEEE80211_KEY_RXUSED.
+ */
+static bool
+ieee80211_eapol_protect(const struct ieee80211_key *key)
+{
+
+	if (IEEE80211_KEY_UNDEFINED(*key))
+		return false;
+	if ((key->wk_flags & IEEE80211_KEY_SWCRYPT) == 0)
+		return true;
+	return (key->wk_flags & IEEE80211_KEY_RXUSED) != 0;
+}
+
+/*
  * Encapsulate an outbound data frame.  The mbuf chain is updated.
  * If an error is encountered NULL is returned.  The caller is required
  * to provide a node reference and pullup the ethernet header in the
@@ -957,7 +979,7 @@ ieee80211_encap(struct ieee80211com *ic, struct mbuf *m,
 		if (eh.ether_type != htons(ETHERTYPE_PAE) ||
 		    (((ic->ic_flags & IEEE80211_F_WPA) || ieee80211_sae_active(ic)) &&
 		     (ic->ic_opmode == IEEE80211_M_STA ?
-		      !IEEE80211_KEY_UNDEFINED(*key) :
+		      ieee80211_eapol_protect(key) :
 		      !IEEE80211_KEY_UNDEFINED(ni->ni_ucastkey)))) {
 			wh->i_fc[1] |= IEEE80211_FC1_WEP;
 			if (!ieee80211_crypto_enmic(ic, key, m, txfrag)) {
