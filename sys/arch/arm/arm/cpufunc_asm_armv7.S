@@ -365,8 +365,8 @@ END(armv7_icache_inv_all)
 /* * LINTSTUB: void armv7_dcache_l1inv_all(void); */
 ENTRY_NP(armv7_dcache_l1inv_all)
 	mrc	p15, 1, r0, c0, c0, 1	@ read CLIDR
-	and	r0, r0, #0x7		@ check L1
-	bxeq	lr			@ return if no L1 cache
+	tst	r0, #6			@ L1 data, separate, or unified cache
+	bxeq	lr			@ no L1 data cache
 	mov	r3, #0			@ start with L1
 	mcr	p15, 2, r3, c0, c0, 0	@ select cache level
 	isb

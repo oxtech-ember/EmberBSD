@@ -449,7 +449,9 @@ generic_startv7:
 
 	VPRINTF("v7    : ")
 
-	bl	armv7_init
+	bl	armv7_disable_caches
+	bl	armv7_dcache_inv_all
+	bl	armv7_init_icache
 	bl	generic_savevars
 
 	mov	R_DEVATTR, #L1_S_V6_XN
@@ -609,13 +611,14 @@ generic_vstartv6:
 	0)
 
 /*
- * Perform the initialization of the an ARMv7 core required by NetBSD.
+ * Enter supervisor mode and disable the caches and MMU.
+ * Return the previous SCTLR in R_TMP2 for the early console.
  *
  * Uses the following callee saved registers:
  *
  * 	r8 (R_TMP1), r9 (R_TMP2)
  */
-armv7_init:
+armv7_disable_caches:
 
 	.arch		armv7a
 	.arch_extension	sec
@@ -696,7 +699,10 @@ armv7_init:
 	dsb
 	isb
 
-	bl	armv7_dcache_inv_all
+	bx	R_TMP1
+
+armv7_init_icache:
+	mov	R_TMP1, lr
 	mcr	p15, 0, r0, c7, c5,  0		/* ICIALLU */
 	dsb
 	isb
@@ -887,8 +893,21 @@ ENTRY_NP(cpu_mpstart)
 	XPUTC('\n')
 	XPUTC('\r')
 
-	// disables and clears caches
-	bl	armv7_init
+	bl	armv7_disable_caches
+	/*
+	 * Each Cortex-A7 has a private L1 and shares the cluster L2.
+	 * The boot CPU can have dirty lines in L2 while this CPU starts.
+	 */
+	mrc	p15, 0, r0, c0, c0, 0		/* MIDR */
+	bic	r0, r0, #CPU_ID_VARIANT_MASK
+	bic	r0, r0, #CPU_ID_REVISION_MASK
+	ldr	r1, =CPU_ID_CORTEXA7R0
+	cmp	r0, r1
+	bne	1f
+	bl	armv7_dcache_l1inv_all
+	b	2f
+1:	bl	armv7_dcache_inv_all
+2:	bl	armv7_init_icache
 
 	movw	r0, #:lower16:TEMP_L1_TABLE
 	movt	r0, #:upper16:TEMP_L1_TABLE
