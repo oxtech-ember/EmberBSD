@@ -71,7 +71,8 @@ for path, pattern in (("sys/net80211/ieee80211_var.h", r"IEEE80211_[FC]_[A-Z0-9_
         if re.match(r"#define\s+" + pattern + r"\s+0x[0-9a-fA-F]+", line):
             parts.append(line.split("/*", 1)[0])
 crypto_header = read("sys/net80211/ieee80211_crypto.h")
-for name in ("IEEE80211_KEY_UNDEFINED", "IEEE80211_KEY_SWCRYPT", "IEEE80211_CIPHER_NONE"):
+for name in ("IEEE80211_KEY_UNDEFINED", "IEEE80211_KEY_SWCRYPT", "IEEE80211_KEY_RXUSED",
+             "IEEE80211_CIPHER_NONE"):
     parts.append(re.search(r"^#define\s+" + name + r"(?:\([^)]*\))?\s+.*$", crypto_header, re.M).group())
 parts.extend([
     "#ifndef IEEE80211_ASSOC_EPOCH_LOCK_INIT",
@@ -146,6 +147,9 @@ for name, result in (("ieee80211_crypto_getucastkey", "struct ieee80211_key *"),
         parts.append(function(output, "ieee80211_vht_request_prepare", "static int"))
         parts.append(function(output, "ieee80211_he_request_prepare", "static int"))
         parts.append(function(output, "ieee80211_vht_request_offer", "static int"))
+    if name == "ieee80211_encap":
+        # The station EAPOL protection rule of ieee80211_encap().
+        parts.append(function(output, "ieee80211_eapol_protect", "static bool"))
     parts.append(function(output, name, result))
 parts.append(re.search(r"^#define\s+IEEE80211_CHAN_PASSIVE\s+.*$", read("sys/net80211/_ieee80211.h"), re.M).group())
 parts.append(function(node, "ieee80211_probe_curchan", "static void"))

@@ -9,6 +9,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/net80211-crypto-bounds.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 awk 'BEGIN { copying=1 } copying { print; if ($0 == " */") copying=0 }' \
     "$src/sys/net80211/ieee80211_crypto.c" > "$work/native-crypto-bounds.inc"
+# The key state flag that ieee80211_crypto_decap() sets.
+grep '^#define[[:space:]]*IEEE80211_KEY_RXUSED[[:space:]]' \
+    "$src/sys/net80211/ieee80211_crypto.h" >> "$work/native-crypto-bounds.inc"
 awk '/^ieee80211_crypto_decap\(/ { print "struct ieee80211_key *"; copying=1 }
     copying { print } copying && /^}/ { exit }' \
     "$src/sys/net80211/ieee80211_crypto.c" >> "$work/native-crypto-bounds.inc"

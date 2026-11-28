@@ -892,7 +892,9 @@ static struct rtw88_net *enable_ht20_negotiate(struct rtw88_softc *sc,
     struct ieee80211com *ic=&net->ic;
     ht20_net=net;ht20_profile=(struct ieee80211_ht20_profile){777,0xff,0xff,0x3f,16};
     static struct cipher ht20_cipher={.ic_header=8,.ic_trailer=8,.ic_cipher=IEEE80211_CIPHER_AES_CCM};
-    route_key.wk_cipher=&ht20_cipher;route_key.wk_flags=IEEE80211_KEY_SWCRYPT;
+    route_key.wk_cipher=&ht20_cipher;
+    /* The AP already sent frames with this key, so EAPOL is protected. */
+    route_key.wk_flags=IEEE80211_KEY_SWCRYPT|IEEE80211_KEY_RXUSED;
     /* The HT gate reads the station's own RSN element: CCMP pairwise. */
     static uint8_t ht20_rsn[22]={48,20,1,0,0,0x0f,0xac,4,1,0,0,0x0f,0xac,4,1,0,0,0x0f,0xac,2,0,0};
     ic->ic_flags|=IEEE80211_F_PRIVACY|IEEE80211_F_WPA2;ic->ic_opt_ie=ht20_rsn;ic->ic_opt_ie_len=sizeof(ht20_rsn);route_have_key=1;
