@@ -97,6 +97,18 @@ def main():
             collected[name] = definition
             needed.update(set(re.findall(r'\bIWX_[A-Z0-9_]+', definition)) - collected.keys())
     abi += '\n' + '\n'.join(collected.values())
+    # The MVM key command of AX210/AX211 firmware without SEC_KEY_CMD.
+    abi += '\n' + '\n'.join(re.search(r'^#define\s+' + name + r'\b[^\n]*',
+                                         register, re.M).group() for name in (
+        'IWX_ADD_STA_KEY', 'IWX_ADD_STA_STATUS_MASK', 'IWX_ADD_STA_SUCCESS',
+        'IWX_STA_KEY_FLG_NO_ENC', 'IWX_STA_KEY_FLG_CCM', 'IWX_STA_KEY_FLG_WEP_KEY_MAP',
+        'IWX_STA_KEY_FLG_KEYID_POS', 'IWX_STA_KEY_FLG_KEYID_MSK',
+        'IWX_STA_KEY_NOT_VALID', 'IWX_STA_KEY_MULTICAST', 'IWX_STA_KEY_MFP'))
+    abi += '\n' + '\n'.join(structure(register, name) for name in (
+        'iwx_add_sta_key_common', 'iwx_add_sta_key_cmd'))
+    for name in ('IWX_DEVICE_FAMILY_AX210', 'IWX_DEVICE_FAMILY_BZ'):
+        if name not in collected:
+            abi += '\n' + macro(variables, name)
     for name in ('msix_fh_int_causes', 'mix_hw_int_causes'):
         abi += '\n' + re.search(r'^enum ' + name + r' \{.*?^};', register, re.M | re.S).group()
 
@@ -247,8 +259,9 @@ int ieee80211_sae_attach_hw(struct ieee80211com *ic,
     if (attach_error) return attach_error;
     attached=ops; return 0;
 }
+static int sec_key_ver = 2;
 static int iwx_lookup_cmd_ver(struct iwx_softc *sc, unsigned group, unsigned cmd) {
-    (void)sc; (void)group; (void)cmd; return 0;
+    (void)sc; (void)group; (void)cmd; return sec_key_ver;
 }
 static int iwx_disable_mgmt_queue(struct iwx_softc *sc) { (void)sc; return 0; }
 static int iwx_rm_sta_cmd(struct iwx_softc *sc, struct iwx_node *in) {
@@ -316,6 +329,19 @@ static int send_model(struct iwx_softc *sc, unsigned id,
         if (immediate_sync) notification(sc,le64toh(cmd->cookie),8,12);
     }
     return boundary(sc);
+}
+'''
+    services += r'''
+#ifndef MIN
+#define MIN(a,b) ((a)<(b)?(a):(b))
+#endif
+static struct iwx_add_sta_key_cmd legacy[16]; static unsigned nlegacy;
+static uint32_t legacy_status = IWX_ADD_STA_SUCCESS;
+static int iwx_send_cmd_pdu_status(struct iwx_softc *sc, uint32_t id,
+    uint16_t len, const void *data, uint32_t *status) {
+    CHECK(id==IWX_ADD_STA_KEY && len==sizeof(struct iwx_add_sta_key_cmd));
+    CHECK(nlegacy<16); legacy[nlegacy++]=*(const struct iwx_add_sta_key_cmd *)data;
+    event('L'); *status=legacy_status; return boundary(sc);
 }
 '''
     services += r'''
@@ -389,7 +415,8 @@ static const char *device_xname(void *device) { (void)device; return "fixture-iw
     implementation = '\n'.join(result + '\n' + function(source, name)
         for name, result in (('iwx_sae_fw_tx','int'),
             ('iwx_sae_fence','void'), ('iwx_sae_send_cmd','int'), ('iwx_sae_sync_rx','int'),
-            ('iwx_sae_rx_synced','void'), ('iwx_sae_key_cmd','int'),
+            ('iwx_sae_rx_synced','void'), ('iwx_sae_legacy_key_cmd','int'),
+            ('iwx_sae_key_cmd','int'),
             ('iwx_sae_forget','void'), ('iwx_sae_agg_stop','int'),
             ('iwx_sae_replace','int'), ('iwx_sae_tx','int'),
             ('iwx_tx_crypto','int'), ('iwx_rm_sta','int'),
@@ -701,6 +728,11 @@ static void profiles(void) {
     CHECK(attaches==4 && sc.sc_sae_ops==&iwx_sae_ops[1] && attached==&iwx_sae_ops[1]);
     sc.sc_use_mld_api=0; iwx_sae_tx_mode=2; iwx_sae_select(&sc); CHECK(attaches==4);
     sc.sc_use_mld_api=1; sc.sc_device_family=0; iwx_sae_select(&sc); CHECK(attaches==4);
+    /* AX210/AX211 on the MVM API: receive-only keys whatever sae_tx says. */
+    sc.sc_device_family=IWX_DEVICE_FAMILY_AX210; sc.sc_use_mld_api=1;
+    iwx_sae_select(&sc); CHECK(attaches==4);
+    sc.sc_use_mld_api=0; iwx_sae_select(&sc);
+    CHECK(attaches==5 && sc.sc_sae_ops==&iwx_sae_ops[0] && !iwx_sae_fw_tx(&sc));
     iwx_sae_tx_mode=0; sleeping_sc=NULL;
 }
 /* Firmware removes the keys with the station: the adapter forgets them. */
@@ -852,7 +884,33 @@ static void interrupts(void) {
     CHECK(irq_retired==1 && irq_accepted==0 && irq_blocked==1);
     sleeping_sc=NULL;
 }
-int main(void) { transactions(); instances(); transmit(); crypto(); profiles(); station(); cookies(); receive(); normalization(); interrupts();
+/* Firmware without SEC_KEY_CMD takes keys through ADD_STA_KEY. */
+static void legacy_keys(void) {
+    struct iwx_softc sc; struct ifnet ifp;
+    struct ieee80211_sae_hw_key key={.cipher=3,.key={0x5a}};
+    setup(&sc,&ifp); sec_key_ver=0; nlegacy=0; nevents=0; ncommands=0;
+    CHECK(iwx_sae_key_cmd(&sc,0,&key)==0 && nlegacy==1 && ncommands==0);
+    CHECK(legacy[0].common.sta_id==IWX_STATION_ID && legacy[0].common.key_offset==0);
+    CHECK(le16toh(legacy[0].common.key_flags)==(IWX_STA_KEY_FLG_WEP_KEY_MAP|
+        IWX_STA_KEY_FLG_CCM|IWX_STA_KEY_MFP));
+    CHECK(legacy[0].common.key[0]==0x5a && legacy[0].transmit_seq_cnt==0);
+    CHECK(iwx_sae_key_cmd(&sc,2,&key)==0 && nlegacy==2);
+    CHECK(legacy[1].common.key_offset==2);
+    CHECK(le16toh(legacy[1].common.key_flags)==(IWX_STA_KEY_FLG_WEP_KEY_MAP|
+        (1<<IWX_STA_KEY_FLG_KEYID_POS)|IWX_STA_KEY_MULTICAST|IWX_STA_KEY_FLG_CCM));
+    CHECK(iwx_sae_key_cmd(&sc,2,NULL)==0 && nlegacy==3);
+    CHECK(legacy[2].common.key_offset==2 && legacy[2].common.key[0]==0);
+    CHECK(le16toh(legacy[2].common.key_flags)==(IWX_STA_KEY_FLG_WEP_KEY_MAP|
+        (1<<IWX_STA_KEY_FLG_KEYID_POS)|IWX_STA_KEY_MULTICAST|
+        IWX_STA_KEY_NOT_VALID|IWX_STA_KEY_FLG_NO_ENC));
+    /* The IGTK stays in software: no command for slots 5 and 6. */
+    CHECK(iwx_sae_key_cmd(&sc,5,&key)==0 && iwx_sae_key_cmd(&sc,6,NULL)==0);
+    CHECK(nlegacy==3 && iwx_sae_key_cmd(&sc,7,NULL)==EINVAL && nlegacy==3);
+    legacy_status=0; CHECK(iwx_sae_key_cmd(&sc,0,&key)==EIO);
+    legacy_status=IWX_ADD_STA_SUCCESS;
+    sec_key_ver=2; sleeping_sc=NULL;
+}
+int main(void) { legacy_keys(); transactions(); instances(); transmit(); crypto(); profiles(); station(); cookies(); receive(); normalization(); interrupts();
     printf("iwx SAE firmware: %u checks passed\n",checks); return 0; }
 '''
     args.build_dir.mkdir(parents=True, exist_ok=True)

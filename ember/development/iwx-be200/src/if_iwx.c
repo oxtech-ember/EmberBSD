@@ -604,6 +604,8 @@ void	iwx_rx_ba_notif(struct iwx_softc *, struct iwx_rx_packet *);
 void	iwx_sae_fence(struct ieee80211com *);
 int	iwx_sae_replace(struct ieee80211com *, uint64_t,
 	    const struct ieee80211_sae_hw_key *, size_t);
+int	iwx_sae_legacy_key_cmd(struct iwx_softc *, unsigned,
+	    const struct ieee80211_sae_hw_key *);
 int	iwx_sae_key_cmd(struct iwx_softc *, unsigned,
 	    const struct ieee80211_sae_hw_key *);
 void	iwx_sae_forget(struct iwx_softc *);
@@ -5548,7 +5550,7 @@ drop:
 }
 #endif /* IWX_HT */
 
-/* Translate MLD descriptor authentication into common per-frame provenance. */
+/* Translate descriptor authentication into common per-frame provenance. */
 int
 iwx_sae_rx(struct iwx_softc *sc, struct mbuf *m,
     const struct iwx_rx_mpdu_desc *desc)
@@ -11083,7 +11085,8 @@ iwx_node_alloc(struct ieee80211_node_table *nt __unused)
  * firmware decrypts with all keys.  In a firmware TX profile it also
  * encrypts with the pairwise key and is the only owner of its TX PN;
  * group keys are always receive-only.
- * The MLD firmware's CCMP RX contract retains the IV and removes the MIC.
+ * The firmware's CCMP RX contract (MLD and the AX210 MVM API) retains the
+ * IV and removes the MIC.
  * Epoch publication therefore requires removing the replaced keys and
  * draining RX.
  */
@@ -11170,6 +11173,56 @@ iwx_sae_rx_synced(struct iwx_softc *sc, struct iwx_rx_packet *pkt)
 	wakeup(&sc->sc_sae_rx_pending);
 }
 
+/*
+ * Origin: EmberBSD (AI-assisted).  Firmware without SEC_KEY_CMD (the MVM
+ * API of AX210 and AX211) takes CCMP keys with ADD_STA_KEY, as Linux iwlmvm
+ * does: one key offset for each slot, the MFP flag on the pairwise key.
+ * TX stays in software on this API.  The IGTK is not programmed: net80211
+ * verifies BIP with the MMIE that the firmware keeps.
+ */
+int
+iwx_sae_legacy_key_cmd(struct iwx_softc *sc, unsigned slot,
+    const struct ieee80211_sae_hw_key *key)
+{
+	struct iwx_add_sta_key_cmd cmd;
+	uint32_t status;
+	uint16_t flags;
+	unsigned keyid;
+	int error;
+
+	if (slot >= 7)
+		return EINVAL;
+	if (slot >= 5)
+		return 0;
+	keyid = slot == 0 ? 0 : slot - 1;
+	flags = IWX_STA_KEY_FLG_WEP_KEY_MAP |
+	    ((keyid << IWX_STA_KEY_FLG_KEYID_POS) & IWX_STA_KEY_FLG_KEYID_MSK);
+	if (slot != 0)
+		flags |= IWX_STA_KEY_MULTICAST;
+	if (key == NULL)
+		flags |= IWX_STA_KEY_NOT_VALID | IWX_STA_KEY_FLG_NO_ENC;
+	else {
+		flags |= IWX_STA_KEY_FLG_CCM;
+		if (slot == 0)
+			flags |= IWX_STA_KEY_MFP;
+	}
+	memset(&cmd, 0, sizeof(cmd));
+	cmd.common.key_flags = htole16(flags);
+	cmd.common.key_offset = slot;
+	cmd.common.sta_id = IWX_STATION_ID;
+	if (key != NULL)
+		memcpy(cmd.common.key, key->key,
+		    MIN(sizeof(cmd.common.key), sizeof(key->key)));
+	status = IWX_ADD_STA_SUCCESS;
+	error = iwx_send_cmd_pdu_status(sc, IWX_ADD_STA_KEY, sizeof(cmd), &cmd,
+	    &status);
+	explicit_memset(&cmd, 0, sizeof(cmd));
+	if (error == 0 &&
+	    (status & IWX_ADD_STA_STATUS_MASK) != IWX_ADD_STA_SUCCESS)
+		error = EIO;
+	return error;
+}
+
 /* Slots: pairwise, GTK 0..3, IGTK 4..5. No key material is retained here. */
 int
 iwx_sae_key_cmd(struct iwx_softc *sc, unsigned slot,
@@ -11177,10 +11230,14 @@ iwx_sae_key_cmd(struct iwx_softc *sc, unsigned slot,
 {
 	struct iwx_sec_key_cmd cmd;
 	uint32_t flags = IWX_SEC_KEY_FLAG_CIPHER_CCMP;
+	uint8_t ver;
 	int error;
 
 	if (slot >= 7)
 		return EINVAL;
+	ver = iwx_lookup_cmd_ver(sc, IWX_DATA_PATH_GROUP, IWX_SEC_KEY_CMD);
+	if (ver == 0 || ver == IWX_FW_CMD_VER_UNKNOWN)
+		return iwx_sae_legacy_key_cmd(sc, slot, key);
 	/*
 	 * A station never transmits with a group key.  Without a firmware
 	 * TX profile the pairwise key is receive-only too.
@@ -11457,11 +11514,20 @@ iwx_sae_select(struct iwx_softc *sc)
 	const struct ieee80211_sae_hw_ops *ops;
 	int error;
 
-	/* This contract is the BZ MLD RX/key ABI, not the older MVM path. */
-	if (sc->sc_device_family != IWX_DEVICE_FAMILY_BZ ||
+	/*
+	 * BZ MLD firmware can own TX with the selected profile.  Origin:
+	 * EmberBSD (AI-assisted): AX210 and AX211 on the MVM API use the same
+	 * RX descriptor and CCMP RX contract, with keys from ADD_STA_KEY.
+	 * There the firmware keys are receive-only and TX stays in software.
+	 */
+	if (sc->sc_device_family == IWX_DEVICE_FAMILY_BZ &&
+	    sc->sc_use_mld_api)
+		ops = &iwx_sae_ops[atomic_load_relaxed(&iwx_sae_tx_mode)];
+	else if (sc->sc_device_family == IWX_DEVICE_FAMILY_AX210 &&
 	    !sc->sc_use_mld_api)
+		ops = &iwx_sae_ops[0];
+	else
 		return;
-	ops = &iwx_sae_ops[atomic_load_relaxed(&iwx_sae_tx_mode)];
 	if (sc->sc_sae_ops == ops)
 		return;
 	ieee80211_sae_detach(ic);

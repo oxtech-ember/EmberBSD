@@ -304,7 +304,24 @@ BIP/MMIE verification and SA Query remain in net80211 and its existing
 supplicant interface. Firmware decrypts with all keys; with a firmware TX
 profile it also encrypts with the pairwise key.
 The adapter is enabled for BZ devices using
-the MLD firmware API; it does not enable the dormant `IWX_HT` implementation.
+the MLD firmware API, and for AX210 and AX211 devices on the MVM firmware
+API with the software TX profile only (see below); it does not enable the
+dormant `IWX_HT` implementation.
+
+AX210 and AX211 on the MVM API (for example the AX211 CNVi 8086:7a70 with
+firmware 77) use the same RX descriptor and CCMP RX contract. Firmware
+without `SEC_KEY_CMD` takes the keys with `ADD_STA_KEY`, as Linux iwlmvm
+does: one key offset for each slot (PTK 0, GTK id N at N + 1) and the MFP
+flag on the PTK. These keys are receive-only, because every TX command of
+the software profile disables firmware encryption. The IGTK is not
+programmed: net80211 verifies BIP with the MMIE that the firmware keeps.
+`hw.iwx.sae_tx` has no effect there. Ran on an HP OMEN 8BAB (AX211)
+against a WPA3-SAE network with PMF required: SAE, association, the 4-way
+handshake and all key sets passed, the controlled port opened, and ping6
+over the link answered 229 of 240 in two minutes. Not yet run there: a
+protected unicast deauthentication or SA Query, and a protected broadcast
+deauthentication without the firmware IGTK. Contract: `legacy_keys()` and
+the AX210 cases of `profiles()` in `ember/tools/iwx-sae-firmware-contract.py`.
 
 ### Firmware receive and key contract
 
