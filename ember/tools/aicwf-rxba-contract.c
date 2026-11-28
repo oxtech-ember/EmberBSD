@@ -48,6 +48,7 @@ struct aicwf_softc {
  uint8_t sc_rx_vif,sc_rx_ap,sc_rx_bssid[6],sc_vif,sc_ap,sc_ptk[16],sc_hwkey[5];
  uint64_t sc_port_serial;
  bool sc_dc,sc_join_accepted,sc_join_open;
+ uint8_t sc_join_response;
  bool sc_rx_active,sc_if_attached,sc_connected,sc_ptk_valid;
  bool sc_connecting,sc_sae_enabled,sc_sae_pending,sc_sae_authenticated,sc_qos;
  uint8_t sc_sae_bssid[6],sc_igtk[2];
@@ -272,8 +273,10 @@ test_dc_association_identity(void)
 {
  aic_reset();aic.sc_dc=true;
  aic.sc_join_accepted=aic.sc_join_open=true;
+ aic.sc_join_response=IEEE80211_FC0_SUBTYPE_ASSOC_RESP;
  aicwf_rx_retire(&aic);
- CHECK(!aic.sc_join_accepted && !aic.sc_join_open && aic.sc_rx_assoc==0);
+ CHECK(!aic.sc_join_accepted && !aic.sc_join_open && aic.sc_rx_assoc==0 &&
+     aic.sc_join_response==0);
  aic.sc_rx_join=aic.sc_rx_serial;
  aic.sc_rx_vif=aic.sc_vif;
  memcpy(aic.sc_rx_bssid,aic_bssid,sizeof(aic.sc_rx_bssid));

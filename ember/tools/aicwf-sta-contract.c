@@ -165,8 +165,11 @@ struct aicwf_softc {
 	uint8_t sc_sae_bssid[6], sc_hwkey[5], sc_vif;
 	uint32_t sc_sae_generation;
 	uint64_t sc_sae_epoch, sc_pmf_rx_pn, sc_join_serial, sc_configure_serial;
-	uint64_t sc_rx_join, sc_rx_serial;
+	uint64_t sc_rx_join, sc_rx_serial, sc_rx_assoc;
 	bool sc_join_accepted, sc_join_open;
+	uint8_t sc_join_response;
+	bool sc_qos;
+	struct { uint8_t bssid[6], r0kh_len; uint16_t mdid; } sc_ft_bss[4];
 	uint8_t sc_rx_bssid[6], sc_rx_vif;
 	uint64_t sc_alive_epoch, sc_alive_join_serial;
 	bool sc_alive_queued; unsigned sc_alive_misses;
@@ -341,8 +344,19 @@ static void __attribute__((unused)) ieee80211_cancel_scan(struct ieee80211com *i
 static void ieee80211_end_scan(struct ieee80211com *ic)
 { (void)ic; notice_failed = sc.sc_survey_result_failed; scans_ended++; }
 static int aicwf_newstate(struct ieee80211com *, enum ieee80211_state, int);
+#define ieee80211_new_state aicwf_newstate
+static int run_subtype, run_calls;
 static int net80211_state(struct ieee80211com *ic, enum ieee80211_state state, int arg)
-{ (void)arg; assert(sc.sc_if.ioctl_locked); state_calls++; ic->ic_state = state; return 0; }
+{
+	assert(sc.sc_if.ioctl_locked);
+	if (state == IEEE80211_S_RUN) {
+		run_subtype = arg;
+		run_calls++;
+	}
+	state_calls++;
+	ic->ic_state = state;
+	return 0;
+}
 static void ieee80211_sta_leave(struct ieee80211com *ic, struct ieee80211_node *node)
 { assert(ic->ic_bss == node); node->ni_assoc_epoch=0; }
 static bool ieee80211_assoc_event_snapshot(struct ieee80211com *ic,
@@ -360,7 +374,20 @@ static bool ieee80211_assoc_event_snapshot(struct ieee80211com *ic,
 static void kpause(const char *name, bool intr, int delay, void *lock)
 { (void)name; (void)intr; (void)delay; (void)lock; }
 static void aicwf_rx_retire(struct aicwf_softc *s)
-{ s->sc_join_accepted = s->sc_join_open = false; }
+{
+	s->sc_rx_serial++;
+	s->sc_rx_assoc = s->sc_rx_join = 0;
+	s->sc_join_response = 0;
+	s->sc_join_accepted = s->sc_join_open = false;
+}
+static bool aicwf_rx_begin(struct aicwf_softc *s)
+{
+	if (s->sc_rx_join == 0 || s->sc_rx_join != s->sc_rx_serial)
+		return false;
+	s->sc_rx_join = 0;
+	s->sc_rx_assoc = ++s->sc_rx_serial;
+	return true;
+}
 static void aicwf_key_set_cb(struct aicwf_softc *s, const struct aicwf_task *t)
 { (void)s; (void)t; assert(0); }
 static void aicwf_key_delete_cb(struct aicwf_softc *s, const struct aicwf_task *t)
@@ -1432,11 +1459,68 @@ dc_channel_checks(void)
 	IFNET_UNLOCK(&sc.sc_if);
 }
 
+enum join_outcome { JOIN_OK, CFM_REJECTED, IND_REJECTED, JOIN_RETIRED };
+static enum join_outcome join_outcome;
+
+static void
+join_indication(void)
+{
+	uint8_t ind[20] = {0};
+
+	if (join_outcome == IND_REJECTED)
+		le16enc(ind, 1);
+	memcpy(ind + 2, ni.ni_bssid, ETHER_ADDR_LEN);
+	ind[9] = sc.sc_vif;
+	aicwf_connect_ind(&sc, ind, sizeof(ind));
+}
+
+static void
+join_notice_checks(bool dc, bool reassoc, bool early, enum join_outcome outcome)
+{
+	reset();
+	sc.sc_dc = dc;
+	sc.sc_fw_version = dc ? 0x06040301 : 0x06090101;
+	sc.sc_connected = reassoc;
+	ni.ni_chan = &sc.sc_ic.ic_channels[6];
+	ni.ni_chan->ic_freq = 2437;
+	setbit(sc.sc_ic.ic_chan_active, 6);
+	run_subtype = run_calls = 0;
+	join_outcome = outcome;
+	reply_status = outcome == CFM_REJECTED;
+	if (early) {
+		reply_len = -1;
+		reply_hook = join_indication;
+	}
+	CHECK(aicwf_newstate(&sc.sc_ic, IEEE80211_S_AUTH, -1) == 0);
+	run_auth_task();
+	CHECK(((le32dec(written + 16 + 48) & AICWF_CONNECT_REASSOC) != 0)
+	    == reassoc);
+	if (!early)
+		join_indication();
+	if (outcome == JOIN_RETIRED)
+		aicwf_sae_advance(&sc);
+	while (tasks_count != 0)
+		run_task();
+	CHECK(run_calls == (outcome == JOIN_OK));
+	if (outcome == JOIN_OK)
+		CHECK(run_subtype == (reassoc ? IEEE80211_FC0_SUBTYPE_REASSOC_RESP :
+		    IEEE80211_FC0_SUBTYPE_ASSOC_RESP));
+}
+
 static void
 reassoc_checks(void)
 {
 	uint8_t ind[6] = {0};
 
+	for (unsigned dc = 0; dc < 2; dc++) {
+		for (unsigned early = 0; early < 2; early++) {
+			join_notice_checks(dc, false, early, JOIN_OK);
+			join_notice_checks(dc, true, early, JOIN_OK);
+			join_notice_checks(dc, true, early, CFM_REJECTED);
+			join_notice_checks(dc, true, early, IND_REJECTED);
+			join_notice_checks(dc, true, early, JOIN_RETIRED);
+		}
+	}
 	reset();
 	CHECK(aicwf_newstate(&sc.sc_ic, IEEE80211_S_AUTH, -1) == 0);
 	CHECK(tasks[0]->t_epoch == 39 && tasks[0]->t_join_serial == 1);

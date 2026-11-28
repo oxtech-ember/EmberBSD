@@ -1394,6 +1394,8 @@ aicwf_connect(struct aicwf_softc *sc)
 		mutex_spin_enter(&sc->sc_epoch_lock);
 		sc->sc_join_accepted = controlled || open;
 		sc->sc_join_open = open;
+		sc->sc_join_response = reassoc ? IEEE80211_FC0_SUBTYPE_REASSOC_RESP :
+		    IEEE80211_FC0_SUBTYPE_ASSOC_RESP;
 		mutex_spin_exit(&sc->sc_epoch_lock);
 		/* New IGTK requests cannot run until IFNET is released. */
 		memset(sc->sc_igtk, AICWF_HWKEY_NONE, sizeof(sc->sc_igtk));
@@ -1533,8 +1535,7 @@ aicwf_connect_ind(struct aicwf_softc *sc, const uint8_t *ind, size_t len)
 			ieee80211_new_state(ic, IEEE80211_S_ASSOC, -1);
 		if (ic->ic_state == IEEE80211_S_AUTH ||
 		    ic->ic_state == IEEE80211_S_ASSOC)
-			ieee80211_new_state(ic, IEEE80211_S_RUN,
-			    IEEE80211_FC0_SUBTYPE_ASSOC_RESP);
+			ieee80211_new_state(ic, IEEE80211_S_RUN, -1);
 	} else {
 		device_printf(sc->sc_dev, "connection refused: status %u\n",
 		    status);
@@ -2536,7 +2537,7 @@ aicwf_state_cb(struct aicwf_softc *sc, const struct aicwf_task *t)
 {
 	struct ifnet * const ifp = &sc->sc_if;
 	bool current;
-	int s;
+	int arg = t->t_arg, s;
 
 	if (!sc->sc_if_attached)
 		return;
@@ -2546,6 +2547,13 @@ aicwf_state_cb(struct aicwf_softc *sc, const struct aicwf_task *t)
 	current = t->t_join_serial == sc->sc_join_serial &&
 	    (t->t_state != IEEE80211_S_AUTH ||
 	    t->t_configure_serial == sc->sc_configure_serial);
+	/* CONNECT_IND can queue these states while AUTH still waits for CFM. */
+	if (t->t_state == IEEE80211_S_ASSOC || t->t_state == IEEE80211_S_RUN) {
+		current = current && t->t_epoch == sc->sc_sae_epoch &&
+		    sc->sc_join_response != 0 && sc->sc_rx_assoc != 0;
+		if (t->t_state == IEEE80211_S_RUN)
+			arg = sc->sc_join_response;
+	}
 	mutex_spin_exit(&sc->sc_epoch_lock);
 	current = current &&
 	    (t->t_state == IEEE80211_S_INIT || (ifp->if_flags & IFF_RUNNING) != 0);
@@ -2557,7 +2565,7 @@ aicwf_state_cb(struct aicwf_softc *sc, const struct aicwf_task *t)
 		splx(s);
 		aicwf_connect(sc);
 	} else if (current)
-		aicwf_newstate_cb(sc, t->t_state, t->t_arg);
+		aicwf_newstate_cb(sc, t->t_state, arg);
 	IFNET_UNLOCK(ifp);
 }
 
@@ -3041,6 +3049,7 @@ aicwf_rx_retire(struct aicwf_softc *sc)
 	aicwf_rx_fence_locked(sc, &out);
 	sc->sc_rx_assoc = 0;
 	sc->sc_join_accepted = sc->sc_join_open = false;
+	sc->sc_join_response = 0;
 	mutex_spin_exit(&sc->sc_epoch_lock);
 	aicwf_rx_discard(&out);
 }

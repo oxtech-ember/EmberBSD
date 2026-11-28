@@ -18,6 +18,8 @@ awk '/^#define[[:space:]]+IEEE80211_(STA|SAE)_/ {print}
     /^struct ieee80211req_(sta_mgmt|sae) / {copy=1}
     copy {print} copy && /^};/ {copy=0}' \
     "$src/sys/net80211/ieee80211_ioctl.h" > "$work/abi.h"
+awk '/^#define[[:space:]]+IEEE80211_FC0_SUBTYPE_(RE)?ASSOC_RESP[[:space:]]/ {print}' \
+    "$src/sys/net80211/ieee80211.h" >> "$work/abi.h"
 (printf '#ifndef AICWF_TEST_IEEE80211_ABI_H\n#define AICWF_TEST_IEEE80211_ABI_H\n';
     cat "$work/abi.h"; printf '\n#endif\n') > "$work/abi.tmp"
 mv "$work/abi.tmp" "$work/abi.h"
@@ -53,7 +55,7 @@ for spec in aicwf_sta_action_valid:bool aicwf_sta_supported:bool \
     aicwf_sae_clear_keys:void aicwf_disconnect:void aicwf_newstate_cb:void aicwf_state_cb:void \
     aicwf_sta_tx_cfm:void aicwf_sta_scan_request:int aicwf_sta_mgmt:int \
     aicwf_sta_mgmt_cb:void aicwf_sta_cancel_scan_cb:void aicwf_scan_done:void \
-    aicwf_sta_assoc:void aicwf_rx:void aicwf_newstate:int \
+    aicwf_assoc_report:void aicwf_sta_assoc:void aicwf_connect_ind:void aicwf_rx:void aicwf_newstate:int \
     aicwf_recover_disconnect:uint64_t aicwf_recover_scan:void aicwf_alive_work:void aicwf_recover_scan_cb:void aicwf_disconnect_ind:void \
     'aicwf_mgmt_body:const uint8_t *' aicwf_sta_rx_event:void \
     aicwf_pmf_rx:void aicwf_mgmt_rx:void aicwf_task:void; do
