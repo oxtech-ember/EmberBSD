@@ -1176,16 +1176,18 @@ uaicfw_u02_rf(device_t self, struct uaicfw_softc *sc,
 	return status;
 }
 
-/* An administrator keeps the passive survey with an aic8800dc/passive file. */
-static bool
-uaicfw_u02_passive_requested(void)
+/* Only the verified Lyra NAND release is approved for station startup. */
+static const char *
+uaicfw_u02_passive_reason(const struct uaicfw_kit *kit)
 {
 	firmware_handle_t fh;
 
+	if (strcmp(kit->release, "g0a86431") != 0)
+		return "for this factory release";
 	if (firmware_open("aic8800dc", "passive", &fh) != 0)
-		return false;
+		return NULL;
 	(void)firmware_close(fh);
-	return true;
+	return "by aic8800dc/passive";
 }
 
 static usbd_status
@@ -1718,9 +1720,10 @@ uaicfw_mountroot(device_t self)
 			    kit.release, kit.wlan_size, kit.rows);
 			aprint_normal_dev(self, "DPD marker before WLAN setup: %s\n",
 			    uaicfw_u02_dpd_marker(sc));
-			if (uaicfw_u02_passive_requested())
-				aprint_normal_dev(self, "station start disabled "
-				    "by aic8800dc/passive\n");
+			const char *reason = uaicfw_u02_passive_reason(&kit);
+			if (reason != NULL)
+				aprint_normal_dev(self, "station start disabled %s\n",
+				    reason);
 			else
 				(void)uaicfw_u02_prepare(self, sc, &kit);
 			uaicfw_kit_release(&kit);

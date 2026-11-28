@@ -9,11 +9,12 @@ On the matched onboard radio, the kernel reads these six files through
 firmload after the root filesystem mounts and all 17 clock and power steps
 succeed. Install them in `/libdata/firmware/aic8800dc`. The kernel checks
 the release digest and table boundaries. It reports the release, WLAN file
-size and patch table row count. It then loads the verified files into the
-radio and starts the station in normal mode. The steps are described in
-[AIC FullMAC station](../../../sys/dev/ic/docs/aicwf-fullmac.md#dc-u02-normal-startup).
-The passive station attaches if the files are unavailable or invalid, or if
-a startup stage fails.
+size and patch table row count. Only the verified NAND release `g0a86431`
+can start the station in normal mode. The verified 261020 release keeps
+the passive survey. Missing or invalid files also select the passive survey
+when the transport is available. See
+[AIC FullMAC station](../../../sys/dev/ic/docs/aicwf-fullmac.md#dc-u02-normal-startup)
+for the startup steps and failure handling.
 
 On the matched Lyra, the driver also samples the radio's DPD marker before
 WLAN setup. It checks that the normal-mode RF descriptor selects the known

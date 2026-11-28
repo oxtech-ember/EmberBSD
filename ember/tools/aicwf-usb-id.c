@@ -22,6 +22,7 @@
 
 typedef FILE *firmware_handle_t;
 static const char *kit_dir;
+static bool passive_file;
 static unsigned kit_opens, kit_allocations, kit_handles;
 
 static void
@@ -38,6 +39,12 @@ firmware_open(const char *driver, const char *name, firmware_handle_t *fh)
 	char path[1024];
 	assert(strcmp(driver, "aic8800dc") == 0 && !kit_handles);
 	kit_opens++;
+	if (passive_file && strcmp(name, "passive") == 0) {
+		*fh = tmpfile();
+		assert(*fh != NULL);
+		kit_handles++;
+		return 0;
+	}
 	if (kit_dir == NULL)
 		return ENOENT;
 	assert((size_t)snprintf(path, sizeof(path), "%s/%s", kit_dir, name)
@@ -622,7 +629,7 @@ u02_request(const uint8_t *b, size_t len)
 	const uint32_t w1 = plen >= 8 ? le32dec(b + 20) : 0;
 	uint32_t value = 0;
 
-	assert(len == 16 + plen && u02_count < __arraycount(u02_log));
+	assert(len == 16U + plen && u02_count < __arraycount(u02_log));
 	u02_log[u02_count].id = id;
 	u02_log[u02_count].w0 = w0;
 	u02_log[u02_count].w1 = w1;
@@ -1854,6 +1861,18 @@ u02_station_checks(void)
 	uint8_t levels[95], tables[12 + 3 * 8], packet[64];
 	struct uaicfw_kit kit = { 0 };
 	size_t len;
+
+	/* Only the NAND release can start, unless the passive file exists. */
+	unsigned opens_before = kit_opens;
+	kit.release = "261020 / g09cea8d";
+	assert(uaicfw_u02_passive_reason(&kit) != NULL);
+	kit.release = "unlisted";
+	assert(uaicfw_u02_passive_reason(&kit) != NULL && kit_opens == opens_before);
+	kit.release = "g0a86431";
+	assert(uaicfw_u02_passive_reason(&kit) == NULL);
+	passive_file = true;
+	assert(uaicfw_u02_passive_reason(&kit) != NULL && !kit_handles);
+	passive_file = false;
 
 	memcpy(text, u02_board_file, sizeof(u02_board_file));
 	kit.buf[U02_USER] = text;

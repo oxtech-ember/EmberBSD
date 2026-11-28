@@ -27,7 +27,9 @@ The passive survey attachment keeps the data OUT endpoint closed.
 ## DC U02 normal startup
 
 On the Lyra Zero W the USB adapter prepares the radio after the root file
-system mounts. It reproduces the normal-mode path of the pinned factory
+system mounts and the NAND release `g0a86431` passes verification. The
+verified 261020 release (`g09cea8d`) keeps the passive survey.
+Normal startup follows the path of the pinned factory
 driver, which the factory build compiles with `CONFIG_START_FROM_BOOTROM`,
 `CONFIG_DPD` and `CONFIG_FORCE_DPD_CALIB`:
 
