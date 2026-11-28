@@ -11,6 +11,8 @@ if [ -n "${HIDMT_SRC_SYS:-}" ]; then
     sys=$HIDMT_SRC_SYS
 fi
 cc=${CC:-cc}
+# glibc hides the BSD types (u_char, struct timespec) under strict C23.
+CFLAGS="-D_DEFAULT_SOURCE ${CFLAGS:-}"
 build=${BUILD_DIR:-$(mktemp -d)}
 mkdir -p "$build"
 if [ -z "${BUILD_DIR:-}" ]; then

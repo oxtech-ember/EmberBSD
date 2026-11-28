@@ -12,6 +12,8 @@ src=$mine
 legacy=
 if [ -n "${LEGACY_SYS:-}" ]; then src=$LEGACY_SYS; legacy=-DLEGACY; fi
 cc=${CC:-cc}
+# glibc hides the BSD types (u_char, struct timespec) under strict C23.
+CFLAGS="-D_DEFAULT_SOURCE ${CFLAGS:-}"
 build=${BUILD_DIR:-$(mktemp -d)}
 mkdir -p "$build"
 [ -n "${BUILD_DIR:-}" ] || trap 'rm -rf "$build"' EXIT HUP INT TERM
