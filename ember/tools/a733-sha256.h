@@ -1,6 +1,5 @@
 /* Origin: EmberBSD; standalone SHA-256 for host-side ember tools.
- * SPDX-License-Identifier: BSD-2-Clause
- * Same compact implementation as ember/tools/aicwf-ft.c. */
+ * SPDX-License-Identifier: BSD-2-Clause */
 #ifndef A733_SHA256_STANDALONE_H
 #define A733_SHA256_STANDALONE_H
 

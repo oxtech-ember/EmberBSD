@@ -163,21 +163,18 @@ miss accounting and single-flight checks.
 
 ## 802.11r groundwork
 
-The mesh advertises fast transitions, so the FT groundwork landed in two
-pieces. The scan parser now records each BSSID's Mobility Domain element
-(element 54): MDID and R0KH-ID land in a small per-softc cache, and the
-driver prints the mobility domain when it associates with an 802.11r-capable
-BSS - the live marker for whether a network actually offers FT. The FT key
-hierarchy (KDF-Hash-256 with labels FT-R0/FT-R1, PMK-R0/R1 and their names
-per 802.11r clause 13) is implemented and verified in
-`ember/tools/aicwf-ft.c` against FIPS 180-2, RFC 4231 and independently
-generated cross-vectors; run `sh ember/tests/aicwf-ft.sh`.
+The host test calls the upstream hostap FT-SAE key derivation functions.
+It checks PMK-R0, PMK-R1 and both names against synthetic known answers.
+Run `sh ember/tests/aicwf-ft.sh` with the in-tree hostap source, or set
+`EMBER_WPA_SOURCE` to the prepared Ports source. `CC` selects the host compiler.
 
-Not implemented yet: SAE-FT authentication on roaming, PMK-R0 derivation
-wired to the live SAE PMK, and the reassociation exchange with the FTIE.
-The vendor firmware advertises SM_FT_AUTH_IND/RSP in its message enum but
-this vendor drop carries no handler or struct for them, so host-side
-control of the exchange is the planned route.
+The BSD station supports ordinary SAE and PMF. FT-SAE requires the station
+to authenticate to the target AP and send the reassociation IEs that the
+supplicant builds after checking the FT response. The AIC FullMAC connect
+request has a single IE buffer. The vendor USB driver maps FT to authentication
+algorithm 2, but its FT IE update callback returns without updating the request.
+Its message enum lists `SM_FT_AUTH_IND` and `SM_FT_AUTH_RSP`. The USB driver
+has no handler for that indication. The BSD station does not advertise FT-SAE.
 
 ## Host-managed 802.11k/v boundary
 
