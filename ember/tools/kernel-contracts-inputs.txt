@@ -69,6 +69,12 @@ ember/tests/acpi-sleep-disabled.sh sys/dev/acpi/acpi.c
 ember/tests/net80211-eapol-protect.sh sys/net80211/ieee80211_output.c
 ember/tests/net80211-eapol-protect.sh sys/net80211/ieee80211_crypto.c
 ember/tests/net80211-eapol-protect.sh sys/net80211/ieee80211_crypto.h
+ember/tests/imt-touchpad.sh sys/dev/hid/
+ember/tests/imt-touchpad.sh sys/dev/hid/tests/**
+ember/tests/imt-touchpad.sh sys/dev/i2c/imt.c
+ember/tests/imt-touchpad.sh sys/dev/i2c/tests/
+ember/tests/imt-touchpad.sh sys/dev/wscons/wsconsio.h
+ember/tests/imt-touchpad.sh sys/dev/wscons/wsmousevar.h
 ember/tests/aicwf-sta.sh sys/dev/ic/aicwf_command.h
 ember/tests/aicwf-sta.sh sys/dev/ic/aicwf_sae.h
 ember/tests/aicwf-sta.sh sys/dev/ic/aicwf_vht.h

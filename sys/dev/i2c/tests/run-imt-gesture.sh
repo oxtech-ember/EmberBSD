@@ -25,6 +25,18 @@ grep -v '^#include' "$src/dev/i2c/imt.c" > "$build/adapter.c"
     "$build/hid.o" "$src/dev/hid/hidmt.c" "$here/t_imt_gesture.c" \
     -o "$build/t_imt_gesture"
 "$build/t_imt_gesture"
+# Random touch sequences on the 347d:7640 descriptor with QBOOK15 settings:
+# no gesture stays open and no button stays down after all fingers lift.
+# IMT_FUZZ_SEQUENCES sets the number of sequences for each loss rate.
+if [ -z "$legacy" ]; then
+    "$cc" -std=c23 -Wall -Wextra -Werror -Wno-unused-parameter \
+        -Wno-unused-function ${CFLAGS:-} "$@" -I"$build" -I"$here" \
+        -I"$hidtests" "$build/hid.o" "$src/dev/hid/hidmt.c" \
+        "$here/t_imt_gesture_fuzz.c" -o "$build/t_imt_gesture_fuzz"
+    for loss in 0 2 20; do
+        "$build/t_imt_gesture_fuzz" "${IMT_FUZZ_SEQUENCES:-20000}" "$loss"
+    done
+fi
 # The stub-based contract test of the adapter (suspend/resume, mode report).
 if [ -z "$legacy" ]; then
     "$cc" -std=c23 -Wall -Wextra -Werror -Wno-unused-parameter \

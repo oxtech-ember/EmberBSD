@@ -47,3 +47,33 @@ CC=clang sh sys/dev/i2c/tests/run-imt-gesture.sh
 # red run against the pre-review sources (a checkout of the sys/ tree):
 LEGACY_SYS=/path/to/old/sys sh sys/dev/i2c/tests/run-imt-gesture.sh
 ```
+
+## Random touch sequences (`t_imt_gesture_fuzz.c`)
+
+`run-imt-gesture.sh` also runs random touch sequences through the real
+`imt.c`, `hid.c` and `hidmt.c`. The reports use the 347d:7640 descriptor of
+`sys/dev/hid/tests/ptp_descriptor.h`: five contacts in one report, no hybrid
+frames. The settings are those of a QBOOK15: tapping, two-finger right tap,
+three-finger drag, scrolling and gestures on, hybrid off.
+
+Half of the sequences are four-finger swipes in all directions. In some of
+them a finger lifts and lands again. The other sequences have one to five
+fingers, palms, clicks of the switch, silent gaps and lost lift reports.
+The callout runs only when the adapter armed it. A model of the
+libopeninput wscons bridge receives the gesture events.
+
+The runner uses three loss rates: 0, 2 and 20 percent of the reports lose
+their first `wsmouse_gesture()` or `wsmouse_pinch()` call (a full event
+queue). After every sequence all fingers are up and the timer has run out.
+Then no swipe or pinch must be open, no button must be down, `hidmt_live()`
+must be false and the timer must not be armed. No UPDATE must arrive
+outside a gesture. A BEGIN must not arrive over an open gesture of the
+other family.
+
+`IMT_FUZZ_SEQUENCES` sets the number of sequences for each loss rate
+(default 20000, about two seconds each). The program takes the number of
+sequences, the loss rate and a seed as arguments.
+
+These mutants of `imt.c` make the test fail: a lost END that is not
+retried, no timer for a pending CANCEL, and no button release when the
+silence timer releases a three-finger drag.

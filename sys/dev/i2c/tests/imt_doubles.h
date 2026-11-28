@@ -310,6 +310,21 @@ hidmt_stall(struct hidmt_pointer *p, struct hidmt_assembler *a,
 	*released = false;
 	return 0;
 }
+/* The rules of the real hidmt.c: a held button, the tap and drag timer. */
+bool
+hidmt_holds(const struct hidmt_pointer *p)
+{
+	return p->click_button != 0 || p->drag_held || p->drag3;
+}
+bool
+hidmt_drag_expire(struct hidmt_pointer *p, uint64_t now)
+{
+	if (!p->drag_held || p->dragging || now < p->drag_deadline)
+		return false;
+	p->drag_held = false;
+	p->drag_deadline = 0;
+	return true;
+}
 #endif
 static int
 ihidev_open(struct ihidev *h)
