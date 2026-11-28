@@ -50,6 +50,7 @@ struct ieee80211_node {
 	int8_t ni_rssi_dbm;
 	bool ni_rssi_dbm_valid;
 	uint32_t ni_scan_epoch;
+	uint8_t ni_mdie[5];
 	struct ieee80211_phy_ies ni_phy_ies;
 	struct ieee80211_ht20_node ni_ht20;
 	struct ieee80211_rxba_state ni_rxba;
@@ -281,6 +282,27 @@ main(void)
 		check(output[req.i_len] == 0xa5,
 		      "copyout respects record length");
 	}
+	/* Keep the full PHY tail at the four/five-byte MDIE boundary. */
+	uint8_t mdie[] = {54, 3, 0, 0, 3};
+	memcpy(ni.ni_mdie, mdie, sizeof(mdie));
+	ni.ni_wpa_ie = wpa;
+	ni.ni_wme_ie = NULL;
+	for (i = 4; i <= 5; i++) {
+		size_t legacy = 255 - sizeof(phy) - i;
+		wpa[1] = legacy - 2;
+		req.i_len = sizeof(output);
+		check(ieee80211_ioctl_getscanresults(&ic, &req) == 0,
+		    "copyout at the mobility domain budget boundary");
+		memcpy(&sr, output, sizeof(sr));
+		const uint8_t *tail = output + sizeof(sr) + legacy;
+		check(memcmp(tail, phy, sizeof(phy)) == 0,
+		    "existing PHY IEs keep their space");
+		check(sr.isr_ie_len == legacy + sizeof(phy) +
+		    (i == 5 ? sizeof(mdie) : 0), "MDIE fits only as a whole");
+		if (i == 5)
+			check(memcmp(tail + sizeof(phy), mdie, sizeof(mdie)) == 0,
+			    "zero domain and advertised capabilities survive copyout");
+	}
 	ni.ni_wpa_ie = ni.ni_wme_ie = NULL;
 	ni.ni_scan_epoch = 0;
 	ic.ic_scan.nt_scan_epoch = 1;
@@ -300,6 +322,7 @@ main(void)
 	sp.sp_chan = 36;
 	sp.sp_wpa = wpa;
 	sp.sp_wme = wme;
+	sp.sp_mdie = mdie;
 	sp.sp_capinfo = 0x0431;
 	ni.ni_flags = 2;
 #ifdef BEACON_IES_TEST
@@ -347,16 +370,25 @@ main(void)
 	check(ieee80211_ioctl_getscanresults(&ic, &req) == 0,
 	      "stored observation reaches native copyout");
 	memcpy(&sr, output, sizeof(sr));
-	check(sr.isr_ie_len == 81 &&
+	check(sr.isr_ie_len == 86 &&
+		  memcmp(output + sizeof(sr) + 1 + 81, mdie, sizeof(mdie)) == 0 &&
 		  memcmp(output + sizeof(sr) + 1 + 8, phy, 73) == 0,
 	      "parsed scan IEs reach the original wire ABI");
+	sp.sp_mdie = NULL;
+	ieee80211_add_scan(&ic, &sp, &wh, 0x50, 42, 124);
+	req.i_len = sizeof(output);
+	check(ieee80211_ioctl_getscanresults(&ic, &req) == 0,
+	    "copyout after a new scan omits the MDIE");
+	memcpy(&sr, output, sizeof(sr));
+	check(ni.ni_mdie[0] == 0 && sr.isr_ie_len == 81,
+	    "a second observation without an MDIE removes the old domain");
 	sp.sp_phy_ies.data[2] ^= 0xff;
 	ic.ic_scan.nt_scan_epoch++;
 	req.i_len = sizeof(output);
 	check(ieee80211_ioctl_getscanresults(&ic, &req) == 0,
 	      "epoch change retains legacy cached entry");
 	memcpy(&sr, output, sizeof(sr));
-	check(sr.isr_ie_len == 8, "new epoch omits only stale PHY bytes");
+	check(sr.isr_ie_len == 8, "new epoch omits stale PHY and mobility domain bytes");
 	ieee80211_add_scan(&ic, &sp, &wh, 0x50, 42, 124);
 	check(ni.ni_scan_epoch == ic.ic_scan.nt_scan_epoch &&
 		  ni.ni_phy_ies.len == 73,

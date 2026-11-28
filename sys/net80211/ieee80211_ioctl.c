@@ -1063,6 +1063,25 @@ ieee80211_ioctl_getstastats(struct ieee80211com *ic, struct ieee80211req *ireq)
 	return error;
 }
 
+/* Append complete optional IEs from the current scan. Keep the PHY bytes first. */
+static size_t
+scan_optional_ies(const struct ieee80211_node *ni, uint8_t *dst, size_t budget)
+{
+	size_t used;
+
+	if (ni->ni_scan_epoch != ni->ni_ic->ic_scan.nt_scan_epoch)
+		return 0;
+	used = ieee80211_phy_ies_size(&ni->ni_phy_ies, budget);
+	if (dst != NULL)
+		memcpy(dst, ni->ni_phy_ies.data, used);
+	if (ni->ni_mdie[0] != 0 && sizeof(ni->ni_mdie) <= budget - used) {
+		if (dst != NULL)
+			memcpy(dst + used, ni->ni_mdie, sizeof(ni->ni_mdie));
+		used += sizeof(ni->ni_mdie);
+	}
+	return used;
+}
+
 static void
 get_scan_result(struct ieee80211req_scan_result *sr,
 	const struct ieee80211_node *ni)
@@ -1083,9 +1102,9 @@ get_scan_result(struct ieee80211req_scan_result *sr,
 	if (ni->ni_rrm_ie != NULL)
 		ielen += 2+ni->ni_rrm_ie[1];
 
-	/* Preserve legacy IE bytes when the bounded PHY tail does not fit. */
-	if (ielen <= 255 && ni->ni_scan_epoch == ic->ic_scan.nt_scan_epoch)
-		ielen += ieee80211_phy_ies_size(&ni->ni_phy_ies, 255 - ielen);
+	/* Preserve legacy IE bytes when optional scan elements do not fit. */
+	if (ielen <= 255)
+		ielen += scan_optional_ies(ni, NULL, 255 - ielen);
 
 	/*
 	 * The value sr->isr_ie_len is defined as a uint8_t, so we
@@ -1179,9 +1198,7 @@ ieee80211_ioctl_getscanresults(struct ieee80211com *ic, struct ieee80211req *ire
 			size_t used = cp - (u_int8_t *)(sr + 1) - ni->ni_esslen;
 
 			if (used <= sr->isr_ie_len)
-				memcpy(cp, ni->ni_phy_ies.data,
-				    ieee80211_phy_ies_size(&ni->ni_phy_ies,
-				    sr->isr_ie_len - used));
+				(void)scan_optional_ies(ni, cp, sr->isr_ie_len - used);
 		}
 		error = copyout(sr, p, sr->isr_len);
 		if (error)

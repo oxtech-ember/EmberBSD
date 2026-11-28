@@ -169,7 +169,6 @@ struct aicwf_softc {
 	bool sc_join_accepted, sc_join_open;
 	uint8_t sc_join_response;
 	bool sc_qos;
-	struct { uint8_t bssid[6], r0kh_len; uint16_t mdid; } sc_ft_bss[4];
 	uint8_t sc_rx_bssid[6], sc_rx_vif;
 	uint64_t sc_alive_epoch, sc_alive_join_serial;
 	bool sc_alive_queued; unsigned sc_alive_misses;

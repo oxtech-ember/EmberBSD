@@ -82,7 +82,7 @@ ieee80211_beacon_ies_parse(struct ieee80211_beacon_ies *ies,
 		case 48: pending.rsn = pending.security = ie; break;
 		case 50: pending.xrates = ie; break;
 		case 54: /* Mobility Domain */
-			if (payload >= 3)
+			if (payload == 3 && pending.mdie == NULL)
 				pending.mdie = ie;
 			pending.unknown++;
 			break;

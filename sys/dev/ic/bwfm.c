@@ -3627,6 +3627,7 @@ if ((int16_t)le16toh(bss->rssi) >= -128 &&
 	scan.sp_wpa = __UNCONST(ies.security);
 	scan.sp_rrm = __UNCONST(ies.rrm);
 	scan.sp_extcap = __UNCONST(ies.extcap_bounded);
+	scan.sp_mdie = ies.mdie;
 	scan.sp_rsnx = __UNCONST(ies.rsnx);
 	scan.sp_erp = ies.erp != NULL ? ies.erp[2] : 0;
 	scan.sp_phy_ies = ies.phy;

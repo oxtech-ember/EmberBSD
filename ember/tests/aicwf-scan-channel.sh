@@ -48,6 +48,7 @@ struct ieee80211_frame { uint8_t i_fc[2], i_dur[2],
 struct ieee80211_scanparams {
     struct ieee80211_phy_ies sp_phy_ies;
     uint8_t *sp_ssid, *sp_rates, *sp_xrates, *sp_country, *sp_tim;
+    const uint8_t *sp_mdie;
     uint8_t *sp_wpa, *sp_rsnx, *sp_tstamp, *sp_extcap, *sp_rrm;
     int8_t sp_rssi_dbm; bool sp_rssi_dbm_valid;
     unsigned sp_bintval, sp_capinfo, sp_chan, sp_bchan, sp_timoff, sp_erp;
@@ -56,14 +57,13 @@ struct ieee80211com {
     struct { unsigned ic_freq; } ic_channels[256];
     unsigned ic_flags; uint8_t ic_chan_active[32];
 };
-struct aicwf_ft_bss { uint8_t bssid[6]; uint16_t mdid;
-    uint8_t r0kh_len; uint8_t r0kh[45]; };
 struct aicwf_softc { struct ieee80211com sc_ic; bool sc_if_attached;
-    struct aicwf_ft_bss sc_ft_bss[4];
+
     int sc_lock; bool sc_scanning, sc_sta_scan_started;
     bool sc_sta_scan_pending, sc_sta_scan_draining; uint8_t sc_vif;
     uint64_t sc_sae_epoch; uint32_t sc_sta_scan_serial;
     struct { uint32_t generation; } sc_sta_scan; };
+static uint8_t got_mdie[5];
 static unsigned got_chan, got_rx, added, got_rrm, got_extcap;
 static void mutex_enter(int *p) { assert(!*p); *p = 1; }
 static void mutex_exit(int *p) { assert(*p); *p = 0; }
@@ -79,6 +79,8 @@ static void ieee80211_add_scan(struct ieee80211com *ic,
 {
     (void)ic; (void)wh; (void)subtype; (void)rssi; (void)stamp;
     assert(sp->sp_rssi_dbm_valid && sp->sp_rssi_dbm == -50);
+    memset(got_mdie, 0, sizeof(got_mdie));
+    if (sp->sp_mdie != NULL) memcpy(got_mdie, sp->sp_mdie, sizeof(got_mdie));
     got_rrm = sp->sp_rrm != NULL; got_extcap = sp->sp_extcap != NULL;
     added++; got_chan=sp->sp_chan; got_rx=sp->sp_bchan;
 }
@@ -129,69 +131,26 @@ int main(void)
     ht[2]=6; check(60,ht,sizeof(ht),0);
     check(60,ds,sizeof(ds),60);
 
-    /* A mobility-domain element lands in the per-BSSID FT cache. */
-    struct aicwf_softc sc;
-    static uint8_t ind[160];
-    size_t o;
+    const uint8_t mdie[] = {54, 3, 0, 0, 3};
+    const uint8_t short_mdie[] = {54, 2, 0, 0};
+    const uint8_t long_mdie[] = {54, 6, 1, 2, 3, 4, 5, 6};
+    check(3, mdie, sizeof(mdie), 3);
+    assert(memcmp(got_mdie, mdie, sizeof(mdie)) == 0);
+    check(3, short_mdie, sizeof(short_mdie), 3);
+    assert(got_mdie[0] == 0);
+    check(3, long_mdie, sizeof(long_mdie), 3);
+    assert(got_mdie[0] == 0);
 
-    memset(&sc, 0, sizeof(sc));
-    sc.sc_if_attached = sc.sc_scanning = true;
-    for (unsigned i = 1; i <= 13; i++) sc.sc_ic.ic_channels[i].ic_freq = 2407 + 5 * i;
+    struct aicwf_softc sc = {.sc_if_attached=true, .sc_scanning=true};
+    uint8_t ind[160] = {0};
+    const uint8_t basic[] = {0,0,1,1,2};
+    size_t o = 48 + sizeof(basic);
     sc.sc_ic.ic_channels[36].ic_freq = 5180;
-    sc.sc_ic.ic_flags = IEEE80211_F_SCAN; memset(sc.sc_ic.ic_chan_active, 255, 32);
-    o = 12;
-    ind[o++] = 0x80; ind[o++] = 0; ind[o++] = 0; ind[o++] = 0;
-    memcpy(ind + o, "\0\0\0\0\0\0", 6); o += 6;
-    memcpy(ind + o, "\x11\x22\x33\x44\x55\x66", 6); o += 6;
-    memcpy(ind + o, "\x11\x22\x33\x44\x55\x66", 6); o += 6;
-    ind[o++] = 0; ind[o++] = 0;
-    memset(ind + o, 0, 8); o += 8;
-    ind[o++] = 100; ind[o++] = 0;
-    ind[o++] = 0x21; ind[o++] = 0x04;
-    ind[o++] = 0; ind[o++] = 4; memcpy(ind + o, "test", 4); o += 4;
-    ind[o++] = 1; ind[o++] = 4; memcpy(ind + o, "\x0b\x16\x2c\x82", 4); o += 4;
-    ind[o++] = 54; ind[o++] = 6;
-    ind[o++] = 0x11; ind[o++] = 0x58;
-    ind[o++] = 3; ind[o++] = 0xaa; ind[o++] = 0xbb; ind[o++] = 0xcc;
-    ind[0] = (o - 12) & 0xff; ind[1] = (o - 12) >> 8;
-    ind[6] = 1; ind[4] = 5180 & 0xff; ind[5] = 5180 >> 8;
-    ind[9] = (uint8_t)-50;
-    aicwf_scan_result(&sc, ind, o);
-    if (sc.sc_ft_bss[0].mdid != 0x5811 || sc.sc_ft_bss[0].r0kh_len != 3 ||
-        sc.sc_ft_bss[0].r0kh[0] != 0xaa) {
-        printf("FT1 fail mdid=%u r0kh_len=%u\n",
-            sc.sc_ft_bss[0].mdid, sc.sc_ft_bss[0].r0kh_len);
-        assert(0);
-    }
-
-    /* A truncated MDIE (two octets only) must be ignored. */
-    memset(&sc, 0, sizeof(sc));
-    sc.sc_if_attached = sc.sc_scanning = true;
-    for (unsigned i = 1; i <= 13; i++) sc.sc_ic.ic_channels[i].ic_freq = 2407 + 5 * i;
-    sc.sc_ic.ic_channels[36].ic_freq = 5180;
-    sc.sc_ic.ic_flags = IEEE80211_F_SCAN; memset(sc.sc_ic.ic_chan_active, 255, 32);
-    o = 12;
-    ind[o++] = 0x80; ind[o++] = 0; ind[o++] = 0; ind[o++] = 0;
-    memcpy(ind + o, "\0\0\0\0\0\0", 6); o += 6;
-    memcpy(ind + o, "\x11\x22\x33\x44\x55\x66", 6); o += 6;
-    memcpy(ind + o, "\x11\x22\x33\x44\x55\x66", 6); o += 6;
-    ind[o++] = 0; ind[o++] = 0;
-    memset(ind + o, 0, 8); o += 8;
-    ind[o++] = 100; ind[o++] = 0;
-    ind[o++] = 0x21; ind[o++] = 0x04;
-    ind[o++] = 0; ind[o++] = 4; memcpy(ind + o, "test", 4); o += 4;
-    ind[o++] = 1; ind[o++] = 4; memcpy(ind + o, "\x0b\x16\x2c\x82", 4); o += 4;
-    ind[o++] = 54; ind[o++] = 2;
-    ind[o++] = 0x11; ind[o++] = 0x58;
-    ind[0] = (o - 12) & 0xff; ind[1] = (o - 12) >> 8;
-    ind[6] = 1; ind[4] = 5180 & 0xff; ind[5] = 5180 >> 8;
-    ind[9] = (uint8_t)-50;
-    aicwf_scan_result(&sc, ind, o);
-    if (sc.sc_ft_bss[0].mdid != 0) {
-        printf("FT2 fail mdid=%u\n", sc.sc_ft_bss[0].mdid);
-        assert(0);
-    }
-
+    sc.sc_ic.ic_flags = IEEE80211_F_SCAN;
+    memset(sc.sc_ic.ic_chan_active, 255, sizeof(sc.sc_ic.ic_chan_active));
+    ind[0] = o - 12; ind[4] = 5180 & 0xff; ind[5] = 5180 >> 8;
+    ind[6] = 1; ind[9] = (uint8_t)-50; ind[12] = 0x80;
+    memcpy(ind + 48, basic, sizeof(basic));
     /* Firmware ownership, VIF and complete TLVs gate cache freshness. */
     added = 0;
     sc.sc_scanning = false; aicwf_scan_result(&sc, ind, o); assert(added == 0);
@@ -212,7 +171,7 @@ int main(void)
     ind[0] = o - 12; ind[1] = (o - 12) >> 8;
     aicwf_scan_result(&sc, ind, o);
     assert(added == 2 && got_rrm && got_extcap);
-    puts("PASS: 30 scan channel, metadata, VIF, epoch and bounds cases");
+    puts("PASS: scan channel, metadata, VIF, epoch and bounds cases");
 
     return 0;
 }

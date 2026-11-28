@@ -21,7 +21,10 @@ awk '/^#define[[:space:]]+IEEE80211_SCAN_(CAPINFO_HI|RSSI_DBM)[[:space:]]/ {prin
     /^struct ieee80211req_scan_result / {copy=1}
     copy {print} copy && /^};/ {exit}' \
     "$src/sys/net80211/ieee80211_ioctl.h" >> "$work/scan-abi.h"
-printf 'static void\n' > "$work/get_scan_result.h"
+awk '/^scan_optional_ies\(/ {copy=1; print "static size_t"}
+    copy {print} copy && /^}/ {exit}' \
+    "$src/sys/net80211/ieee80211_ioctl.c" > "$work/get_scan_result.h"
+printf 'static void\n' >> "$work/get_scan_result.h"
 awk '/^get_scan_result\(/ {copy=1}
     copy {print} copy && /^}/ {exit}' \
     "$src/sys/net80211/ieee80211_ioctl.c" >> "$work/get_scan_result.h"

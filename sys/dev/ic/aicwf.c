@@ -893,8 +893,6 @@ aicwf_scan_result(struct aicwf_softc *sc, const uint8_t *ind, size_t len)
 		return;
 	scan.sp_chan = scan.sp_bchan = chan;
 
-	const uint8_t *mdie = NULL;
-
 	frm += fixed;
 	if (ieee80211_beacon_ies_parse(&ies, frm, efrm - frm) != 0)
 		return;
@@ -906,6 +904,7 @@ aicwf_scan_result(struct aicwf_softc *sc, const uint8_t *ind, size_t len)
 	scan.sp_wpa = __UNCONST(ies.rsn);
 	scan.sp_rrm = __UNCONST(ies.rrm);
 	scan.sp_extcap = __UNCONST(ies.extcap);
+	scan.sp_mdie = ies.mdie;
 	scan.sp_rsnx = __UNCONST(ies.rsnx);
 	scan.sp_erp = ies.erp != NULL ? ies.erp[2] : 0;
 	scan.sp_phy_ies = ies.phy;
@@ -913,7 +912,6 @@ aicwf_scan_result(struct aicwf_softc *sc, const uint8_t *ind, size_t len)
 	scan.sp_timoff = ies.tim != NULL ? fixed + ies.timoff : 0;
 	ds_chan = ies.ds_exact != NULL ? ies.ds_exact[2] : 0;
 	ht_chan = ies.ht != NULL ? ies.ht[2] : 0;
-	mdie = ies.mdie;
 	if (scan.sp_ssid == NULL || scan.sp_rates == NULL)
 		return;
 
@@ -943,23 +941,6 @@ aicwf_scan_result(struct aicwf_softc *sc, const uint8_t *ind, size_t len)
 	    serial == sc->sc_sta_scan_serial &&
 	    (!sc->sc_sta_scan_started || (sc->sc_sta_scan_pending &&
 	    !sc->sc_sta_scan_draining)) && (ic->ic_flags & IEEE80211_F_SCAN) != 0) {
-		if (mdie != NULL) {
-			struct aicwf_ft_bss *ft = NULL;
-			for (u_int k = 0; k < __arraycount(sc->sc_ft_bss); k++) {
-				if (IEEE80211_ADDR_EQ(sc->sc_ft_bss[k].bssid, wh.i_addr3)) {
-					ft = &sc->sc_ft_bss[k];
-					break;
-				}
-				if (ft == NULL && sc->sc_ft_bss[k].mdid == 0)
-					ft = &sc->sc_ft_bss[k];
-			}
-			if (ft != NULL) {
-				memcpy(ft->bssid, wh.i_addr3, ETHER_ADDR_LEN);
-				ft->mdid = le16dec(mdie + 2);
-				ft->r0kh_len = MIN((size_t)mdie[1] - 3, sizeof(ft->r0kh));
-				memcpy(ft->r0kh, mdie + 5, ft->r0kh_len);
-			}
-		}
 		ieee80211_add_scan(ic, &scan, &wh, subtype, rssi, 0);
 	}
 	splx(s);
@@ -1517,16 +1498,6 @@ aicwf_connect_ind(struct aicwf_softc *sc, const uint8_t *ind, size_t len)
 		sc->sc_connected = true;
 		sc->sc_alive_rx = ticks;
 		sc->sc_alive_misses = 0;
-		for (u_int k = 0; k < __arraycount(sc->sc_ft_bss); k++) {
-			if (sc->sc_ft_bss[k].mdid != 0 && IEEE80211_ADDR_EQ(
-			    sc->sc_ft_bss[k].bssid, ic->ic_bss->ni_bssid)) {
-				device_printf(sc->sc_dev,
-				    "802.11r mobility domain 0x%04x, R0KH len %u\n",
-				    sc->sc_ft_bss[k].mdid,
-				    sc->sc_ft_bss[k].r0kh_len);
-				break;
-			}
-		}
 		/*
 		 * net80211 tells the supplicant about the association
 		 * only on the way from ASSOC to RUN.

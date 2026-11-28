@@ -2397,6 +2397,7 @@ ieee80211_scan_parse(struct ieee80211com *ic, const struct ieee80211_frame *wh,
 	sp->sp_wpa = __UNCONST(ies->security);
 	sp->sp_rrm = __UNCONST(ies->rrm);
 	sp->sp_extcap = __UNCONST(ies->extcap);
+	sp->sp_mdie = ies->mdie;
 	sp->sp_rsnx = __UNCONST(ies->rsnx);
 	sp->sp_erp = ies->erp != NULL ? ies->erp[2] : 0;
 	sp->sp_phy_ies = ies->phy;

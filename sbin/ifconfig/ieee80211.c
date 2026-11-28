@@ -1332,7 +1332,7 @@ iename(int elemid)
 static void
 printies(const u_int8_t *vp, int ielen, int maxcols)
 {
-	while (ielen > 0) {
+	while (ielen >= 2 && vp[1] <= ielen - 2) {
 		switch (vp[0]) {
 		case IEEE80211_ELEMID_SSID:
 			if (vflag)
@@ -1365,6 +1365,10 @@ printies(const u_int8_t *vp, int ielen, int maxcols)
 				printwmeparam(" WME", vp, 2+vp[1], maxcols);
 			else if (vflag)
 				printie(" VEN", vp, 2+vp[1], maxcols);
+			break;
+		case IEEE80211_ELEMID_MOBILITY_DOMAIN:
+			if (vflag && vp[1] == 3)
+				printf(" MDIE<%02x%02x>", vp[2], vp[3]);
 			break;
 		case IEEE80211_ELEMID_RSN:
 			printrsnie(" RSN", vp, 2+vp[1], maxcols);

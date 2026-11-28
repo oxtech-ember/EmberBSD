@@ -52,7 +52,6 @@ struct aicwf_softc {
  bool sc_rx_active,sc_if_attached,sc_connected,sc_ptk_valid;
  bool sc_connecting,sc_sae_enabled,sc_sae_pending,sc_sae_authenticated,sc_qos;
  uint8_t sc_sae_bssid[6],sc_igtk[2];
- struct {uint8_t bssid[6],r0kh_len;uint16_t mdid;} sc_ft_bss[4];
  unsigned sc_alive_rx,sc_alive_misses;
  struct { unsigned ev_count; } sc_ev_amsdu,sc_ev_ampdu,sc_ev_gap;
 };

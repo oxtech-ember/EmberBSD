@@ -105,6 +105,7 @@ struct ieee80211_node {
 	struct ieee80211_ht20_node ni_ht20;
 	struct ieee80211_rxba_state ni_rxba;
 	struct ieee80211_phy_ies ni_phy_ies; /* observed, not negotiated */
+	uint8_t			ni_mdie[5];	/* complete IE, or zero if absent */
 	int8_t			ni_rssi_dbm;	/* optional absolute signal level */
 	bool			ni_rssi_dbm_valid;
 	u_int8_t		ni_authmode;	/* authentication algorithm */
@@ -347,6 +348,7 @@ struct ieee80211_scanparams {
 	bool		sp_rssi_dbm_valid;
 	u_int8_t	*sp_rrm;
 	u_int8_t	*sp_extcap;
+	const uint8_t	*sp_mdie;	/* borrowed Mobility Domain IE */
 	u_int8_t	*sp_rsnx;
 	u_int8_t	*sp_wme;
 };

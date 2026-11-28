@@ -126,12 +126,6 @@ struct aicwf_softc {
 	callout_t		sc_rxba_ch;
 	callout_t		sc_alive_ch;
 	struct work		sc_alive_work;
-	struct aicwf_ft_bss {
-		uint8_t		bssid[ETHER_ADDR_LEN];
-		uint16_t	mdid;
-		uint8_t		r0kh_len;
-		uint8_t		r0kh[45];
-	}			sc_ft_bss[4];
 	/* Host-managed 802.11k/v exchange (IEEE80211_IOC_STA_MGMT). */
 	/* Station requests and firmware ownership are protected by sc_lock. */
 	bool			sc_sta_enabled;

@@ -32,6 +32,15 @@ channel against the advertised DS channel, or the HT primary when DS is absent.
 Every pointer in `struct ieee80211_beacon_ies` borrows the input window.
 Keep that window alive until the consumer has copied the required data.
 `ieee80211_add_scan()` copies the data that its cache retains.
+It copies the first Mobility Domain IE with a three-byte payload, including
+domain zero. A fresh observation replaces the old element. The scan ioctl
+appends it after the legacy and PHY IEs if all five bytes fit within the
+255-byte IE limit. `ifconfig -v <interface> list scan` displays the MDID
+in wire order.
+Earlier scan ioctl results omitted this element. Its absence in those results
+cannot establish whether the AP transmitted it. Check RSN AKM and the AP's
+Mobility Domain configuration when evaluating FT-SAE support.
+
 The PHY snapshot owns its bytes and uses `ieee80211_phy_ies_parse()`.
 PHY observations do not negotiate rates, aggregation or channel width.
 
