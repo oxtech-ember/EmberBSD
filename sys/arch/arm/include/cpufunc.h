@@ -393,14 +393,27 @@ cpsid(register_t psw)
 {
 #ifdef _ARM_ARCH_6
 	register_t oldpsw;
+
 	if (!__builtin_constant_p(psw))
 		return disable_interrupts(psw);
 
-	__asm("mrs	%0, cpsr" : "=r"(oldpsw));
-	switch (psw & (I32_bit|F32_bit)) {
-	case I32_bit:		__asm("cpsid\ti"); break;
-	case F32_bit:		__asm("cpsid\tf"); break;
-	case I32_bit|F32_bit:	__asm("cpsid\tif"); break;
+	/* Save the incoming mask before CPSID changes it. */
+	switch (psw & (I32_bit | F32_bit)) {
+	case I32_bit:
+		__asm volatile("mrs\t%0, cpsr\n\tcpsid\ti"
+		    : "=r"(oldpsw) :: "memory");
+		break;
+	case F32_bit:
+		__asm volatile("mrs\t%0, cpsr\n\tcpsid\tf"
+		    : "=r"(oldpsw) :: "memory");
+		break;
+	case I32_bit | F32_bit:
+		__asm volatile("mrs\t%0, cpsr\n\tcpsid\tif"
+		    : "=r"(oldpsw) :: "memory");
+		break;
+	default:
+		__asm volatile("mrs\t%0, cpsr" : "=r"(oldpsw) :: "memory");
+		break;
 	}
 	return oldpsw;
 #else
