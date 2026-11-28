@@ -384,6 +384,12 @@ armgic_irq_handler(void *tf)
 			}
 		}
 
+#ifdef MULTIPROCESSOR
+		/* Read the sender's shared data after acknowledging its SGI. */
+		if (irq < 16)
+			dmb(ish);
+#endif
+
 		KASSERTMSG(old_ipl != IPL_HIGH, "old_ipl %d pmr %#x hppir %#x",
 		    old_ipl, gicc_read(sc, GICC_PMR), gicc_read(sc, GICC_HPPIR));
 
@@ -618,6 +624,8 @@ armgic_ipi_send(struct pic_softc *pic, const kcpuset_t *kcp, u_long ipi)
 		sgir |= GICD_SGIR_TargetListFilter_NotMe;
 	}
 
+	/* Publish shared data before another CPU observes the SGI. */
+	dmb(ishst);
 	gicd_write(sc, GICD_SGIR, sgir);
 }
 #endif
