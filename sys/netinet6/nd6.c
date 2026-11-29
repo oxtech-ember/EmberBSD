@@ -850,6 +850,10 @@ nd6_rtrequest(int req, struct rtentry *rt, const struct rt_addrinfo *info)
 		if ((ifa = info->rti_ifa) == NULL)
 			return;
 
+		/* Like ARP, announce only an address that DAD accepted. */
+		if (ifatoia6(ifa)->ia6_flags &
+		    (IN6_IFF_NOTREADY | IN6_IFF_DETACHED))
+			return;
 		in6 = &ifatoia6(ifa)->ia_addr.sin6_addr;
 		anycast = ifatoia6(ifa)->ia6_flags & IN6_IFF_ANYCAST;
 

@@ -1122,6 +1122,7 @@ struct ifaddr *if_dl_create(const struct ifnet *, const struct sockaddr_dl **);
 void if_activate_sadl(struct ifnet *, struct ifaddr *,
     const struct sockaddr_dl *);
 void	if_set_sadl(struct ifnet *, const void *, u_char, bool);
+void	if_announce_llinfo(struct ifnet *);
 void	if_alloc_sadl(struct ifnet *);
 void	if_free_sadl(struct ifnet *, int);
 void	if_initialize(struct ifnet *);

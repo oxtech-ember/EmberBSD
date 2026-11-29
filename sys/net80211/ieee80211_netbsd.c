@@ -38,6 +38,7 @@ __KERNEL_RCSID(0, "$NetBSD: ieee80211_netbsd.c,v 1.34 2018/12/22 14:28:56 maxv E
  * IEEE 802.11 support (NetBSD-specific code)
  */
 #include <sys/param.h>
+#include <sys/atomic.h>
 #include <sys/kernel.h>
 #include <sys/systm.h>
 #include <sys/mbuf.h>
@@ -246,6 +247,13 @@ ieee80211_sysctl_attach(struct ieee80211com *ic)
 	    CTLFLAG_PERMANENT|CTLFLAG_READWRITE, CTLTYPE_INT,
 	    "bmiss_max", SYSCTL_DESCR("consecutive beacon misses before scanning"),
 	    NULL, 0, &ic->ic_bmiss_max, 0, CTL_CREATE, CTL_EOL)) != 0)
+		goto err;
+	ic->ic_announce_enable = 1;
+	if ((rc = sysctl_createv(&ic->ic_sysctllog, 0, &rnode, &cnode,
+	    CTLFLAG_PERMANENT|CTLFLAG_READWRITE, CTLTYPE_INT,
+	    "announce_on_port",
+	    SYSCTL_DESCR("STA: announce addresses when the data port opens"),
+	    NULL, 0, &ic->ic_announce_enable, 0, CTL_CREATE, CTL_EOL)) != 0)
 		goto err;
 
 	return;
@@ -626,6 +634,9 @@ ieee80211_notify_node_join(struct ieee80211com *ic, struct ieee80211_node *ni,
 			    RTM_IEEE80211_ASSOC : RTM_IEEE80211_REASSOC,
 			    &iev, sizeof(iev));
 		}
+		/* The distribution system learns the new path from our data. */
+		if (ic->ic_opmode == IEEE80211_M_STA)
+			atomic_store_relaxed(&ic->ic_announce, 1);
 		if_link_state_change(ifp, LINK_STATE_UP);
 	} else {
 		IEEE80211_ADDR_COPY(iev.iev_addr, ni->ni_macaddr);
@@ -672,6 +683,25 @@ ieee80211_notify_node_leave(struct ieee80211com *ic, struct ieee80211_node *ni,
 		IEEE80211_ADDR_COPY(iev.iev_addr, ni->ni_macaddr);
 		rt_ieee80211msg(ifp, RTM_IEEE80211_LEAVE, &iev, sizeof(iev));
 	}
+}
+
+/*
+ * The station's data port opened after an association or reassociation.
+ * An access point does not always update the bridges behind it when a
+ * station moves between access points of one network.  Unicast frames
+ * for an idle station then keep going to the previous access point.
+ * Announce the station's addresses once per association so that the
+ * network learns the new path.  A driver calls this in thread context
+ * when its data port opens, serialized with the RUN transition that
+ * reports the join.  Without the call, nothing is announced.
+ */
+void
+ieee80211_notify_port_open(struct ieee80211com *ic)
+{
+	if (ic->ic_opmode == IEEE80211_M_STA &&
+	    atomic_swap_uint(&ic->ic_announce, 0) != 0 &&
+	    atomic_load_relaxed(&ic->ic_announce_enable) != 0)
+		if_announce_llinfo(ic->ic_ifp);
 }
 
 void

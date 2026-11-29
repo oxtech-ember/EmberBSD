@@ -223,7 +223,7 @@ static void	aicwf_sae_event(struct aicwf_softc *, bool,
 static void	aicwf_rx_data(struct aicwf_softc *, const uint8_t *, size_t, uint64_t);
 static void	aicwf_rx_retire(struct aicwf_softc *);
 static bool	aicwf_rx_begin(struct aicwf_softc *);
-static void	aicwf_rx_resume(struct aicwf_softc *, uint64_t);
+static bool	aicwf_rx_resume(struct aicwf_softc *, uint64_t);
 static void	aicwf_rx_fence_locked(struct aicwf_softc *,
 		    struct ieee80211_rxba_output *);
 static void	aicwf_rx_discard(struct ieee80211_rxba_output *);
@@ -2507,7 +2507,7 @@ static void
 aicwf_state_cb(struct aicwf_softc *sc, const struct aicwf_task *t)
 {
 	struct ifnet * const ifp = &sc->sc_if;
-	bool current;
+	bool current, open;
 	int arg = t->t_arg, s;
 
 	if (!sc->sc_if_attached)
@@ -2525,6 +2525,7 @@ aicwf_state_cb(struct aicwf_softc *sc, const struct aicwf_task *t)
 		if (t->t_state == IEEE80211_S_RUN)
 			arg = sc->sc_join_response;
 	}
+	open = sc->sc_join_open;
 	mutex_spin_exit(&sc->sc_epoch_lock);
 	current = current &&
 	    (t->t_state == IEEE80211_S_INIT || (ifp->if_flags & IFF_RUNNING) != 0);
@@ -2538,6 +2539,9 @@ aicwf_state_cb(struct aicwf_softc *sc, const struct aicwf_task *t)
 	} else if (current)
 		aicwf_newstate_cb(sc, t->t_state, arg);
 	IFNET_UNLOCK(ifp);
+	/* An open network passes data once the station reaches RUN. */
+	if (current && open && t->t_state == IEEE80211_S_RUN)
+		ieee80211_notify_port_open(&sc->sc_ic);
 }
 
 /* The interface lock excludes a new ioctl across this sleeping transition. */
@@ -2635,8 +2639,13 @@ aicwf_key_set_cb(struct aicwf_softc *sc, const struct aicwf_task *t)
 		/* The pairwise key is in: let all traffic through. */
 		error = aicwf_cmd_reply(sc, AICWF_ME_SET_CONTROL_PORT_REQ, req, 2,
 		    AICWF_ME_SET_CONTROL_PORT_CFM, NULL, 0, true, t->t_epoch);
-		if (error == 0)
-			aicwf_rx_resume(sc, t->t_rx_serial);
+		/*
+		 * sc_taskq runs this task and the RUN transition that
+		 * reports the join in order, so the announcement belongs
+		 * to the association whose port just opened.
+		 */
+		if (error == 0 && aicwf_rx_resume(sc, t->t_rx_serial))
+			ieee80211_notify_port_open(&sc->sc_ic);
 	}
 }
 
@@ -3054,11 +3063,13 @@ aicwf_rx_begin(struct aicwf_softc *sc)
 }
 
 /* Called only after the bound key and controlled-port firmware commands pass.
- * A later queued key change or disconnect prevents this completion reopening RX. */
-static void
+ * A later queued key change or disconnect prevents this completion reopening RX.
+ * Return whether the data port opened for the current association. */
+static bool
 aicwf_rx_resume(struct aicwf_softc *sc, uint64_t serial)
 {
 	struct ieee80211_rxba_output out = {0};
+	bool open = false;
 
 	mutex_spin_enter(&sc->sc_epoch_lock);
 	if (serial != 0 && serial == sc->sc_rx_serial && sc->sc_rx_assoc != 0) {
@@ -3066,11 +3077,14 @@ aicwf_rx_resume(struct aicwf_softc *sc, uint64_t serial)
 		sc->sc_rx_active = ieee80211_rxba_offload_configure(&sc->sc_rxba,
 		    sc->sc_rx_assoc, sc->sc_rx_serial, AICWF_REORDER_WAIT_MS,
 		    aicwf_rx_now(), &out) == 0;
-		if (sc->sc_rx_active && sc->sc_rx_serial != UINT64_MAX)
+		if (sc->sc_rx_active && sc->sc_rx_serial != UINT64_MAX) {
 			sc->sc_port_serial = sc->sc_rx_serial;
+			open = true;
+		}
 	}
 	mutex_spin_exit(&sc->sc_epoch_lock);
 	aicwf_rx_discard(&out);
+	return open;
 }
 
 static void

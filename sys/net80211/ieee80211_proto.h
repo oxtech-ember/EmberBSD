@@ -280,6 +280,7 @@ int	ieee80211_beacon_update(struct ieee80211com *,
  * Note that while these are defined here, their implementation
  * is OS-specific.
  */
+void	ieee80211_notify_port_open(struct ieee80211com *);
 void	ieee80211_notify_node_join(struct ieee80211com *,
 		struct ieee80211_node *, int newassoc);
 /* bss is captured before cleanup; assoc is the committed STA identity. */

@@ -272,6 +272,9 @@ struct ieee80211com {
 	void			*ic_as;
 	/* Optional STA controlled port; installed by the driver after attach. */
 	int (*ic_sta_set_port)(struct ieee80211com *, bool);
+	/* STA: announce the addresses at the next data port opening. */
+	u_int			ic_announce;
+	int			ic_announce_enable;	/* sysctl announce_on_port */
 };
 
 LIST_HEAD(ieee80211com_head, ieee80211com);

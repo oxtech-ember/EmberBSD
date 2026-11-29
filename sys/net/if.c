@@ -560,6 +560,45 @@ if_deactivate_sadl(struct ifnet *ifp)
 	ifafree(ifa);
 }
 
+/* Ask ARP, NDP and the other address families to announce each address. */
+static void
+if_announce_llinfo_locked(struct ifnet *ifp)
+{
+	struct ifaddr *ifa;
+
+	int ss = pserialize_read_enter();
+	IFADDR_READER_FOREACH(ifa, ifp) {
+		struct psref psref;
+		ifa_acquire(ifa, &psref);
+		pserialize_read_exit(ss);
+
+		rtinit(ifa, RTM_LLINFO_UPD, 0);
+
+		ss = pserialize_read_enter();
+		ifa_release(ifa, &psref);
+	}
+	pserialize_read_exit(ss);
+}
+
+/*
+ * The link-layer address is unchanged, but neighbours may reach it
+ * through another path, for example after a wireless station joined
+ * another access point of its network.  Announce every address again.
+ * The caller runs in thread context.
+ */
+void
+if_announce_llinfo(struct ifnet *ifp)
+{
+	const int bound = curlwp_bind();
+
+	KERNEL_LOCK_UNLESS_NET_MPSAFE();
+	const int s = splsoftnet();
+	if_announce_llinfo_locked(ifp);
+	splx(s);
+	KERNEL_UNLOCK_UNLESS_NET_MPSAFE();
+	curlwp_bindx(bound);
+}
+
 static void
 if_replace_sadl(struct ifnet *ifp, struct ifaddr *ifa)
 {
@@ -581,7 +620,6 @@ void
 if_activate_sadl(struct ifnet *ifp, struct ifaddr *ifa0,
     const struct sockaddr_dl *sdl)
 {
-	struct ifaddr *ifa;
 	const int bound = curlwp_bind();
 
 	KASSERT(ifa_held(ifa0));
@@ -589,19 +627,7 @@ if_activate_sadl(struct ifnet *ifp, struct ifaddr *ifa0,
 	const int s = splsoftnet();
 
 	if_replace_sadl(ifp, ifa0);
-
-	int ss = pserialize_read_enter();
-	IFADDR_READER_FOREACH(ifa, ifp) {
-		struct psref psref;
-		ifa_acquire(ifa, &psref);
-		pserialize_read_exit(ss);
-
-		rtinit(ifa, RTM_LLINFO_UPD, 0);
-
-		ss = pserialize_read_enter();
-		ifa_release(ifa, &psref);
-	}
-	pserialize_read_exit(ss);
+	if_announce_llinfo_locked(ifp);
 
 	splx(s);
 	curlwp_bindx(bound);
