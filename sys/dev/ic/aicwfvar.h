@@ -181,13 +181,15 @@ struct aicwf_softc {
 	uint64_t		sc_sae_epoch;	/* changes on every join/leave */
 	uint8_t			sc_sae_bssid[ETHER_ADDR_LEN];
 	/*
-	 * FT-SAE over the air, under sc_lock. The firmware cannot send FT
+	 * FT-SAE and FT-PSK over the air, under sc_lock. The firmware cannot send FT
 	 * authentication, so an FT join starts as an external authentication:
 	 * the supplicant sends the FT request through it and gets the
 	 * response (sc_ft_pending). The driver then abandons that join and
 	 * asks the firmware to reassociate without authentication (type 2)
-	 * with the supplicant's reassociation elements.
+	 * with the supplicant's reassociation elements. In FT-PSK mode only
+	 * such a transition uses the external authentication channel.
 	 */
+	bool			sc_ft_psk;	/* FT-PSK mode, from CONFIGURE */
 	bool			sc_ft_join;	/* sc_ft_ies hold the FT request */
 	bool			sc_ft_connect;	/* this join is an FT transition */
 	bool			sc_ft_pending;	/* the target accepted FT auth */

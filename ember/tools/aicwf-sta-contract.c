@@ -162,7 +162,7 @@ struct aicwf_softc {
 	uint8_t sc_ptk[16];
 	bool sc_if_attached, sc_connected, sc_sta_enabled;
 	bool sc_sae_enabled, sc_sae_pending, sc_sae_authenticated, sc_ptk_valid;
-	bool sc_ft_join, sc_ft_connect, sc_ft_pending;
+	bool sc_ft_psk, sc_ft_join, sc_ft_connect, sc_ft_pending;
 	uint16_t sc_ft_ies_len;
 	uint8_t sc_ft_ies[256], sc_ft_req[320], sc_ft_abandoned;
 	uint8_t sc_sae_bssid[6], sc_hwkey[5], sc_vif;

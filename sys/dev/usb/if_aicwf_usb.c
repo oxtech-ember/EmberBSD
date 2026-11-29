@@ -80,9 +80,11 @@ aicwf_usb_write(struct aicwf_softc *sc, size_t len, u_int reserve,
 			return EINVAL;
 		const uint16_t flags = le16dec(desc + 26);
 		if ((flags & AICWF_TX_MGMT) != 0) {
-			/* Only external SAE and protected SA Query use this path. */
+			/* Only external SAE or FT-PSK authentication and protected
+			 * SA Query use this path. */
 			const struct ieee80211com * const ic = &sc->sc_ic;
-			if (!sc->sc_sae_enabled || sc->sc_sae_generation == 0 ||
+			if ((!sc->sc_sae_enabled && !sc->sc_ft_psk) ||
+			    sc->sc_sae_generation == 0 ||
 			    ic->ic_bss == NULL || desc[24] != sc->sc_vif ||
 			    memcmp(desc + 8, sc->sc_sae_bssid, ETHER_ADDR_LEN) != 0 ||
 			    memcmp(desc + 8, ic->ic_bss->ni_bssid, ETHER_ADDR_LEN) != 0 ||

@@ -632,11 +632,11 @@ aicwf_station_setup(struct aicwf_softc *sc)
 	    (fw_version.features & AICWF_FEATURE_MFP) != 0)) {
 		sc->sc_sae_caps = IEEE80211_SAE_CAP_EXTERNAL |
 		    IEEE80211_SAE_CAP_PMF | IEEE80211_SAE_CAP_SA_QUERY;
-		/* FT-SAE was checked with the DC U02 firmware only. */
+		/* FT was checked with the DC U02 firmware only. */
 		if (sc->sc_dc)
 			sc->sc_sae_caps |= IEEE80211_SAE_CAP_FT;
 		aprint_normal_dev(sc->sc_dev, "external SAE and firmware PMF available%s\n",
-		    sc->sc_dc ? ", FT-SAE" : "");
+		    sc->sc_dc ? ", FT-SAE and FT-PSK" : "");
 	}
 
 	/* Firmware builds association capabilities from this bounded request. */
@@ -1069,7 +1069,8 @@ aicwf_sae_event(struct aicwf_softc *sc, bool start, const uint8_t *data,
 	struct ieee80211req_sae *req;
 
 	sc->sc_ev_sae_drop.ev_count++;
-	if (!sc->sc_if_attached || !sc->sc_sae_enabled ||
+	if (!sc->sc_if_attached || !AICWF_EXT_AUTH(sc) ||
+	    (sc->sc_ft_psk && !sc->sc_ft_connect) ||
 	    !sc->sc_connecting || ic->ic_state != IEEE80211_S_AUTH ||
 	    ic->ic_bss == NULL ||
 	    !IEEE80211_ADDR_EQ(ic->ic_bss->ni_bssid, sc->sc_sae_bssid))
@@ -1079,9 +1080,9 @@ aicwf_sae_event(struct aicwf_softc *sc, bool start, const uint8_t *data,
 			IEEE80211_DPRINTF(ic, IEEE80211_MSG_STATE,
 			    "external SAE request: len %zu vif %u AKM %02x%02x%02x%02x\n",
 			    len, data[0], data[40], data[41], data[42], data[43]);
-		if (!aicwf_sae_request_valid(data, len, sc->sc_vif,
+		if (!aicwf_ext_auth_request_valid(data, len, sc->sc_vif,
 		    sc->sc_sae_bssid, ic->ic_bss->ni_essid,
-		    ic->ic_bss->ni_esslen))
+		    ic->ic_bss->ni_esslen, sc->sc_ft_psk))
 			return;
 		len = data[1];
 		data += 2;
@@ -1092,7 +1093,7 @@ aicwf_sae_event(struct aicwf_softc *sc, bool start, const uint8_t *data,
 		sc->sc_ft_pending = le16dec(data + 28) == 0;
 		sc->sc_ev_ft.ev_count++;
 	} else {
-		if (!sc->sc_sae_pending ||
+		if (!sc->sc_sae_pending || sc->sc_ft_psk ||
 		    !aicwf_sae_frame_valid(data, len, ic->ic_myaddr,
 		    sc->sc_sae_bssid, sc->sc_sae_bssid))
 			return;
@@ -1161,7 +1162,7 @@ static bool
 aicwf_sae_current(struct aicwf_softc *sc, const struct ieee80211req_sae *req,
     uint64_t epoch)
 {
-	return sc->sc_sae_enabled && sc->sc_sae_epoch == epoch &&
+	return AICWF_EXT_AUTH(sc) && sc->sc_sae_epoch == epoch &&
 	    sc->sc_ic.ic_bss != NULL && req->generation == sc->sc_sae_generation &&
 	    IEEE80211_ADDR_EQ(req->bssid, sc->sc_sae_bssid) &&
 	    IEEE80211_ADDR_EQ(req->bssid, sc->sc_ic.ic_bss->ni_bssid);
@@ -1169,9 +1170,10 @@ aicwf_sae_current(struct aicwf_softc *sc, const struct ieee80211req_sae *req,
 
 /* An RSN element for FT names exactly one PMK-R0 or PMK-R1. */
 static bool
-aicwf_ft_rsn_valid(const uint8_t *rsn, size_t len)
+aicwf_ft_rsn_valid(const uint8_t *rsn, size_t len, bool ft_psk)
 {
-	return ieee80211_ft_sae_rsn_valid(rsn, len) && len >= 24 + 16 &&
+	return (ft_psk ? ieee80211_ft_psk_rsn_valid(rsn, len) :
+	    ieee80211_ft_sae_rsn_valid(rsn, len)) && len >= 24 + 16 &&
 	    rsn[22] == 1 && rsn[23] == 0;
 }
 
@@ -1193,11 +1195,11 @@ aicwf_ft_ies(struct aicwf_softc *sc, const struct ieee80211req_sae *req)
 
 	if ((sc->sc_sae_caps & IEEE80211_SAE_CAP_FT) == 0)
 		return EOPNOTSUPP;
-	if (!sc->sc_sae_enabled || req->generation != sc->sc_sae_generation ||
+	if (!AICWF_EXT_AUTH(sc) || req->generation != sc->sc_sae_generation ||
 	    !IEEE80211_ADDR_EQ(req->bssid, sc->sc_sae_bssid))
 		return ESTALE;
 	if (!aicwf_ft_ies_parse(req->data, req->len, &rsn, &rsn_len) ||
-	    !aicwf_ft_rsn_valid(rsn, rsn_len))
+	    !aicwf_ft_rsn_valid(rsn, rsn_len, sc->sc_ft_psk))
 		return EINVAL;
 	if (!sc->sc_ft_pending) {
 		/* A transition starts only from a current association. */
@@ -1258,13 +1260,17 @@ aicwf_sae(struct ieee80211com *ic, const struct ieee80211req_sae *req)
 	if (req->op == IEEE80211_SAE_CONFIGURE) {
 		error = ieee80211_sae_configure_check(ic, sc->sc_sae_caps,
 		    req->data[0] != 0);
+		if (error == 0 && req->data[0] == IEEE80211_SAE_MODE_FT_PSK &&
+		    (sc->sc_sae_caps & IEEE80211_SAE_CAP_FT) == 0)
+			error = EOPNOTSUPP;
 		if (error != 0)
 			goto out;
 		aicwf_sae_advance(sc);
 		mutex_spin_enter(&sc->sc_epoch_lock);
 		sc->sc_configure_serial++;
 		mutex_spin_exit(&sc->sc_epoch_lock);
-		sc->sc_sae_enabled = req->data[0] != 0;
+		sc->sc_sae_enabled = req->data[0] == 1;
+		sc->sc_ft_psk = req->data[0] == IEEE80211_SAE_MODE_FT_PSK;
 		sc->sc_sae_pending = false;
 		sc->sc_sae_authenticated = false;
 		sc->sc_ft_join = sc->sc_ft_connect = sc->sc_ft_pending = false;
@@ -1278,11 +1284,18 @@ aicwf_sae(struct ieee80211com *ic, const struct ieee80211req_sae *req)
 		error = aicwf_ft_ies(sc, req);
 		goto out;
 	}
-	if (!sc->sc_sae_enabled || ic->ic_bss == NULL ||
+	if (!AICWF_EXT_AUTH(sc) || ic->ic_bss == NULL ||
 	    req->generation != sc->sc_sae_generation ||
 	    !IEEE80211_ADDR_EQ(req->bssid, sc->sc_sae_bssid) ||
 	    !IEEE80211_ADDR_EQ(req->bssid, ic->ic_bss->ni_bssid)) {
 		error = ESTALE;
+		goto out;
+	}
+	/* FT-PSK uses the channel only to send FT frames or to give up. */
+	if (sc->sc_ft_psk && !(req->op == IEEE80211_SAE_TX_FRAME ||
+	    (req->op == IEEE80211_SAE_AUTH_STATUS && req->len == 2 &&
+	    le16dec(req->data) != 0))) {
+		error = EINVAL;
 		goto out;
 	}
 	epoch = sc->sc_sae_epoch;
@@ -1307,8 +1320,9 @@ aicwf_sae(struct ieee80211com *ic, const struct ieee80211req_sae *req)
 	case IEEE80211_SAE_TX_FRAME:
 		if (!sc->sc_sae_pending || !sc->sc_connecting ||
 		    ic->ic_state != IEEE80211_S_AUTH ||
-		    (!aicwf_sae_frame_valid(req->data, req->len, req->bssid,
-		    ic->ic_myaddr, req->bssid) && !(sc->sc_ft_connect &&
+		    ((sc->sc_ft_psk || !aicwf_sae_frame_valid(req->data,
+		    req->len, req->bssid, ic->ic_myaddr, req->bssid)) &&
+		    !(sc->sc_ft_connect &&
 		    aicwf_ft_auth_frame_valid(req->data, req->len, req->bssid,
 		    ic->ic_myaddr, req->bssid, 1))))
 			break;
@@ -1416,6 +1430,12 @@ aicwf_connect(struct aicwf_softc *sc)
 			memcpy(req + 64, ic->ic_opt_ie, ic->ic_opt_ie_len);
 		}
 	}
+	if (sc->sc_ft_psk && (ic->ic_opt_ie == NULL ||
+	    !ieee80211_ft_psk_rsn_valid(ic->ic_opt_ie, ic->ic_opt_ie_len) ||
+	    !IEEE80211_ADDR_EQ(sc->sc_sae_bssid, ni->ni_bssid))) {
+		device_printf(sc->sc_dev, "FT-PSK requires CCMP without PMF and the selected peer\n");
+		return;
+	}
 	if (sc->sc_sae_enabled) {
 		if (ic->ic_opt_ie == NULL ||
 		    (!ieee80211_sae_rsn_valid(ic->ic_opt_ie, ic->ic_opt_ie_len) &&
@@ -1427,16 +1447,21 @@ aicwf_connect(struct aicwf_softc *sc)
 		}
 		flags |= AICWF_CONNECT_MFP;
 	}
-	req[59] = sc->sc_sae_enabled ? AICWF_AUTH_SAE : IEEE80211_AUTH_ALG_OPEN;
 	req[61] = sc->sc_vif;
 
 	mutex_enter(&sc->sc_lock);
 	reassoc = sc->sc_connected;
 	/* The supplicant offered FT for this move within its domain. */
-	ft = sc->sc_sae_enabled && sc->sc_ft_join && reassoc &&
+	ft = AICWF_EXT_AUTH(sc) && sc->sc_ft_join && reassoc &&
 	    IEEE80211_ADDR_EQ(sc->sc_sae_bssid, ni->ni_bssid);
 	sc->sc_ft_join = false;
 	mutex_exit(&sc->sc_lock);
+	/*
+	 * Only an SAE join makes the firmware ask for external authentication,
+	 * which carries the FT frames. An FT-PSK transition starts as one too.
+	 */
+	req[59] = sc->sc_sae_enabled || ft ? AICWF_AUTH_SAE :
+	    IEEE80211_AUTH_ALG_OPEN;
 	/* The native firmware protocol retains the old AP until reassociation. */
 	if (reassoc)
 		flags |= AICWF_CONNECT_REASSOC;
@@ -1581,7 +1606,7 @@ aicwf_connect_ind(struct aicwf_softc *sc, const uint8_t *ind, size_t len)
 	}
 	if (!sc->sc_connecting || ic->ic_bss == NULL ||
 	    !IEEE80211_ADDR_EQ(ind + 2, ic->ic_bss->ni_bssid) ||
-	    (sc->sc_sae_enabled && !IEEE80211_ADDR_EQ(ind + 2, sc->sc_sae_bssid)))
+	    (AICWF_EXT_AUTH(sc) && !IEEE80211_ADDR_EQ(ind + 2, sc->sc_sae_bssid)))
 		return;
 	/* The abandoned external authentication of an FT join reports failure. */
 	if (sc->sc_ft_connect && sc->sc_ft_abandoned != 0 && le16dec(ind) != 0) {
@@ -1667,7 +1692,9 @@ aicwf_sta_security(struct aicwf_softc *sc)
 	    (ieee80211_sta_rsn_valid(ic->ic_opt_ie, ic->ic_opt_ie_len,
 	    sc->sc_sae_enabled, true) ||
 	    (sc->sc_sae_enabled && (sc->sc_sae_caps & IEEE80211_SAE_CAP_FT) &&
-	    ieee80211_sta_rsn_ft_valid(ic->ic_opt_ie, ic->ic_opt_ie_len, true)));
+	    ieee80211_sta_rsn_ft_valid(ic->ic_opt_ie, ic->ic_opt_ie_len, true)) ||
+	    (sc->sc_ft_psk &&
+	    ieee80211_sta_rsn_ft_psk_valid(ic->ic_opt_ie, ic->ic_opt_ie_len, true)));
 }
 
 static bool

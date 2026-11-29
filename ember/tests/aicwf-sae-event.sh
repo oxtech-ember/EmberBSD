@@ -32,7 +32,7 @@ struct evcnt {unsigned ev_count;};
 struct aicwf_softc {
     struct ieee80211com sc_ic;
     bool sc_if_attached, sc_sae_enabled, sc_connecting, sc_sae_pending;
-    bool sc_ft_connect, sc_ft_pending;
+    bool sc_ft_psk, sc_ft_connect, sc_ft_pending;
     uint8_t sc_vif, sc_sae_bssid[6];
     uint32_t sc_sae_generation;
     struct evcnt sc_ev_sae_drop, sc_ev_sae_start, sc_ev_sae_rx, sc_ev_ft;

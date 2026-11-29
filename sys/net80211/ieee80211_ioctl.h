@@ -536,6 +536,7 @@ struct ieee80211req {
 #define IEEE80211_SAE_DELETE_KEY		8
 #define IEEE80211_SAE_SET_PORT		9
 #define IEEE80211_SAE_FT_IES		10
+#define IEEE80211_SAE_MODE_FT_PSK	2	/* CONFIGURE data, needs CAP_FT */
 #define IEEE80211_SAE_START		0x100
 #define IEEE80211_SAE_RX_FRAME		0x101
 #define IEEE80211_SAE_RX_SA_QUERY	0x102
@@ -553,7 +554,9 @@ struct ieee80211req_sae {
 };
 int ieee80211_sae_auth_frame_validate(const uint8_t *, size_t,
 	    const uint8_t *, const uint8_t *, const uint8_t *, uint16_t);
-/* CONFIGURE data: one byte, 0=disabled, 1=SAE/CCMP with required PMF.
+/* CONFIGURE data: one byte, 0=disabled, 1=SAE/CCMP with required PMF,
+ * 2=FT-PSK (CAP_FT only): joins use the WPA2 path, and only an FT transition
+ * uses the external authentication channel, for its FT frames.
  * AUTH_STATUS data: two-byte little-endian IEEE 802.11 status.
  * TX_FRAME/RX_FRAME data: complete authentication frame, including MAC header.
  * START data: SSID bytes. IGTK data: little-endian index (4/5), six-byte IPN,

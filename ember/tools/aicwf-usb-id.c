@@ -359,7 +359,7 @@ struct aicwf_softc {
 	void *sc_bus;
 	uint8_t *sc_txbuf;
 	struct ieee80211com sc_ic;
-	bool sc_sae_enabled, sc_sae_pending, sc_connecting, sc_sae_authenticated;
+	bool sc_sae_enabled, sc_ft_psk, sc_sae_pending, sc_connecting, sc_sae_authenticated;
 	uint8_t sc_vif, sc_ap, sc_sae_bssid[6];
 	unsigned sc_sae_generation;
 	bool sc_receive_only, sc_connected, sc_ptk_valid, sc_rx_active;

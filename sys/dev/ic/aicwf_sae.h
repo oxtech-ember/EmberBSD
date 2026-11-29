@@ -10,18 +10,37 @@ aicwf_sae_peer_valid(const uint8_t *peer, uint32_t generation)
 	    (peer[0] | peer[1] | peer[2] | peer[3] | peer[4] | peer[5]) != 0;
 }
 
+/* The external authentication channel is configured for SAE or FT-PSK. */
+#define	AICWF_EXT_AUTH(sc)	((sc)->sc_sae_enabled || (sc)->sc_ft_psk)
+
+/* The AKM selector at p + 40, in either byte order (legacy firmware swaps it). */
+static inline bool
+aicwf_ext_auth_akm(const uint8_t *p, uint8_t akm)
+{
+	return (p[40] == akm && memcmp(p + 41, "\xac\x0f\x00", 3) == 0) ||
+	    (memcmp(p + 40, "\x00\x0f\xac", 3) == 0 && p[43] == akm);
+}
+
+/*
+ * vif, mac_ssid, mac_addr and the AKM. The DC U02 firmware names SAE for any
+ * join with SAE authentication, so the FT-PSK transition request carries it.
+ */
+static inline bool
+aicwf_ext_auth_request_valid(const uint8_t *p, size_t len, uint8_t vif,
+    const uint8_t *peer, const uint8_t *ssid, size_t ssid_len, bool ft_psk)
+{
+	return len >= 44 && ssid_len <= 32 && p[0] == vif &&
+	    p[1] == ssid_len && memcmp(p + 2, ssid, ssid_len) == 0 &&
+	    memcmp(p + 34, peer, 6) == 0 && (aicwf_ext_auth_akm(p, 8) ||
+	    (ft_psk ? aicwf_ext_auth_akm(p, 4) : aicwf_ext_auth_akm(p, 9)));
+}
+
 static inline bool
 aicwf_sae_request_valid(const uint8_t *p, size_t len, uint8_t vif,
     const uint8_t *peer, const uint8_t *ssid, size_t ssid_len)
 {
-	/* vif, mac_ssid, mac_addr, SAE selector (legacy firmware swaps it). */
-	return len >= 44 && ssid_len <= 32 && p[0] == vif &&
-	    p[1] == ssid_len && memcmp(p + 2, ssid, ssid_len) == 0 &&
-	    memcmp(p + 34, peer, 6) == 0 &&
-	    (memcmp(p + 40, "\x08\xac\x0f\x00", 4) == 0 ||
-	    memcmp(p + 40, "\x00\x0f\xac\x08", 4) == 0 ||
-	    memcmp(p + 40, "\x09\xac\x0f\x00", 4) == 0 ||
-	    memcmp(p + 40, "\x00\x0f\xac\x09", 4) == 0);
+	return aicwf_ext_auth_request_valid(p, len, vif, peer, ssid, ssid_len,
+	    false);
 }
 
 #define	AICWF_FT_IES_MAX	256	/* connect request element buffer */

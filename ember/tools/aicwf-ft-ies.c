@@ -100,6 +100,24 @@ main(void)
 	CHECK(aicwf_sae_request_valid(ext, 44, 2, ap, (const uint8_t *)"abc", 3));
 	memcpy(ext + 40, "\x00\x0f\xac\x02", 4);
 	CHECK(!aicwf_sae_request_valid(ext, 44, 2, ap, (const uint8_t *)"abc", 3));
+	/* FT-PSK mode accepts FT-PSK or the SAE the firmware names; SAE mode
+	 * never accepts FT-PSK. */
+	memcpy(ext + 40, "\x00\x0f\xac\x08", 4);
+	CHECK(aicwf_ext_auth_request_valid(ext, 44, 2, ap,
+	    (const uint8_t *)"abc", 3, true));
+	memcpy(ext + 40, "\x00\x0f\xac\x04", 4);
+	CHECK(aicwf_ext_auth_request_valid(ext, 44, 2, ap,
+	    (const uint8_t *)"abc", 3, true));
+	CHECK(!aicwf_sae_request_valid(ext, 44, 2, ap, (const uint8_t *)"abc", 3));
+	memcpy(ext + 40, "\x04\xac\x0f\x00", 4);
+	CHECK(aicwf_ext_auth_request_valid(ext, 44, 2, ap,
+	    (const uint8_t *)"abc", 3, true));
+	memcpy(ext + 40, "\x00\x0f\xac\x09", 4);
+	CHECK(!aicwf_ext_auth_request_valid(ext, 44, 2, ap,
+	    (const uint8_t *)"abc", 3, true));
+	memcpy(ext + 40, "\x00\x0f\xac\x02", 4);
+	CHECK(!aicwf_ext_auth_request_valid(ext, 44, 2, ap,
+	    (const uint8_t *)"abc", 3, true));
 
 	printf("aicwf FT IEs: %d checks, %d failures\n", checks, failures);
 	return failures != 0;

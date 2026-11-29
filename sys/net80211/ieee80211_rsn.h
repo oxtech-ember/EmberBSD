@@ -140,6 +140,13 @@ ieee80211_ft_sae_rsn_valid(const uint8_t *p, size_t len)
 	return ieee80211_rsn_ccmp_valid(p, len, 9, 0xc0);
 }
 
+/* FT-PSK (AKM 00-0F-AC:4) has the WPA2 profile: CCMP, no PMF. */
+static inline bool
+ieee80211_ft_psk_rsn_valid(const uint8_t *p, size_t len)
+{
+	return ieee80211_rsn_ccmp_valid(p, len, 4, 0);
+}
+
 /* Validate the complete selected stream before station management admission.
  * rsn_first restricts streams for firmware consumers that require RSN first.
  * Firmware PMF capability and peer authorization remain caller requirements.
@@ -167,6 +174,18 @@ ieee80211_sta_rsn_ft_valid(const uint8_t *ies, size_t len, bool rsn_first)
 	return ieee80211_assoc_rsn_parse(ies, len, &rsn, &rsn_len, &offset) &&
 	    (!rsn_first || offset == 0) &&
 	    ieee80211_ft_sae_rsn_valid(rsn, rsn_len);
+}
+
+/* The same stream check for a provider that admits FT-PSK besides PSK. */
+static inline bool
+ieee80211_sta_rsn_ft_psk_valid(const uint8_t *ies, size_t len, bool rsn_first)
+{
+	const uint8_t *rsn;
+	size_t rsn_len, offset;
+
+	return ieee80211_assoc_rsn_parse(ies, len, &rsn, &rsn_len, &offset) &&
+	    (!rsn_first || offset == 0) &&
+	    ieee80211_ft_psk_rsn_valid(rsn, rsn_len);
 }
 
 #endif

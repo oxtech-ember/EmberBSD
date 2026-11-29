@@ -1509,7 +1509,7 @@ ieee80211_sae_request_valid(const struct ieee80211req_sae *req)
 	    req->len > sizeof(req->data))
 		return EINVAL;
 	if (req->op == IEEE80211_SAE_CONFIGURE) {
-		if (req->len != 1 || req->data[0] > 1 ||
+		if (req->len != 1 || req->data[0] > IEEE80211_SAE_MODE_FT_PSK ||
 		    (req->data[0] && (req->generation == 0 ||
 		    IEEE80211_IS_MULTICAST(req->bssid) ||
 		    memcmp(req->bssid, "\0\0\0\0\0\0", IEEE80211_ADDR_LEN) == 0)))
@@ -1585,6 +1585,11 @@ ieee80211_ioctl_sae(struct ieee80211com *ic, u_long cmd,
 	error = copyin(ireq->i_data, req, sizeof(*req));
 	if (error == 0)
 		error = ieee80211_sae_request_valid(req);
+	/* Only a provider that advertises FT knows the FT-PSK mode. */
+	if (error == 0 && req->op == IEEE80211_SAE_CONFIGURE &&
+	    req->data[0] == IEEE80211_SAE_MODE_FT_PSK &&
+	    (caps & IEEE80211_SAE_CAP_FT) == 0)
+		error = EOPNOTSUPP;
 	if (error == 0 && callback == ieee80211_sae_request &&
 	    serial != ieee80211_sae_serial(ic))
 		error = ESTALE;

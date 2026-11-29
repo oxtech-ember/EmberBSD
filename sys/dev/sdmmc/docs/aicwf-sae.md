@@ -37,8 +37,8 @@ path before replacing the only network connection. Keep credentials and
 unredacted logs outside source control. `vmstat -e` shows the driver's SAE
 start, received, sent and rejected counters without displaying credentials.
 
-This SAE path does not add 802.11ax or host AP mode. FT-SAE (802.11r over the
-air) is available on the AIC8800DC U02 only; see below.
+This SAE path does not add 802.11ax or host AP mode. FT-SAE and FT-PSK
+(802.11r over the air) are available on the AIC8800DC U02 only; see below.
 Host-managed Neighbor Reports and BSS transitions use the separate
 [station transport](aicwf-kv.md). VHT80 has a separate WPA2 check. The [Zero 3W board page](https://github.com/oxtech-ember/EmberBSD-DevBoards/blob/main/boards/a733-zero3w/README.md)
 records actual physical results separately.
@@ -162,7 +162,7 @@ cannot tear down a replacement association.
 Run `sh ember/tests/aicwf-alive.sh` for the decision math,
 miss accounting and single-flight checks.
 
-## 802.11r FT-SAE
+## 802.11r FT-SAE and FT-PSK
 
 The host test calls the upstream hostap FT-SAE key derivation functions.
 It checks PMK-R0, PMK-R1 and both names against synthetic known answers.
@@ -194,7 +194,15 @@ The transition therefore runs as follows:
    no four-way handshake.
 
 If the target refuses FT authentication, the supplicant reports the status and
-falls back to a full SAE association. A mesh controller must share FT keys
+falls back to a full association.
+
+FT-PSK uses the same transition. The supplicant configures the channel with
+`IEEE80211_SAE_MODE_FT_PSK`, which only a driver with `CAP_FT` accepts. Joins
+then use the WPA2 path with open authentication; the RSN element must name
+FT-PSK with CCMP and no PMF, like the WPA2 profile. Only an FT transition
+starts as an SAE join, because only SAE makes the firmware ask for external
+authentication. In this mode the channel carries FT authentication frames and
+a failure status, and nothing else. A mesh controller must share FT keys
 between nodes (Keenetic: `ft iapp key`); otherwise the target answers status 53.
 Route messages longer than an mbuf use a cluster: an FT response did not fit
 in a plain mbuf, and its PMK-R0 name was overwritten.
