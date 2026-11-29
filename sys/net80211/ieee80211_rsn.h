@@ -133,6 +133,13 @@ ieee80211_sae_rsn_valid(const uint8_t *p, size_t len)
 	return ieee80211_rsn_ccmp_valid(p, len, 8, 0xc0);
 }
 
+/* FT-SAE (AKM 00-0F-AC:9) has the SAE cipher and PMF requirements. */
+static inline bool
+ieee80211_ft_sae_rsn_valid(const uint8_t *p, size_t len)
+{
+	return ieee80211_rsn_ccmp_valid(p, len, 9, 0xc0);
+}
+
 /* Validate the complete selected stream before station management admission.
  * rsn_first restricts streams for firmware consumers that require RSN first.
  * Firmware PMF capability and peer authorization remain caller requirements.
@@ -148,6 +155,18 @@ ieee80211_sta_rsn_valid(const uint8_t *ies, size_t len, bool sae,
 	    (!rsn_first || offset == 0) &&
 	    ieee80211_rsn_ccmp_valid(rsn, rsn_len, sae ? 8 : 2,
 	    sae ? 0xc0 : 0);
+}
+
+/* The same stream check for a provider that admits FT-SAE besides SAE. */
+static inline bool
+ieee80211_sta_rsn_ft_valid(const uint8_t *ies, size_t len, bool rsn_first)
+{
+	const uint8_t *rsn;
+	size_t rsn_len, offset;
+
+	return ieee80211_assoc_rsn_parse(ies, len, &rsn, &rsn_len, &offset) &&
+	    (!rsn_first || offset == 0) &&
+	    ieee80211_ft_sae_rsn_valid(rsn, rsn_len);
 }
 
 #endif

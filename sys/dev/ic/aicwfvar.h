@@ -180,6 +180,22 @@ struct aicwf_softc {
 	uint32_t		sc_sae_generation;
 	uint64_t		sc_sae_epoch;	/* changes on every join/leave */
 	uint8_t			sc_sae_bssid[ETHER_ADDR_LEN];
+	/*
+	 * FT-SAE over the air, under sc_lock. The firmware cannot send FT
+	 * authentication, so an FT join starts as an external authentication:
+	 * the supplicant sends the FT request through it and gets the
+	 * response (sc_ft_pending). The driver then abandons that join and
+	 * asks the firmware to reassociate without authentication (type 2)
+	 * with the supplicant's reassociation elements.
+	 */
+	bool			sc_ft_join;	/* sc_ft_ies hold the FT request */
+	bool			sc_ft_connect;	/* this join is an FT transition */
+	bool			sc_ft_pending;	/* the target accepted FT auth */
+	uint8_t			sc_ft_abandoned; /* failure reports to ignore */
+	uint16_t		sc_ft_ies_len;
+	uint8_t			sc_ft_ies[256];
+	uint8_t			sc_ft_req[320];	/* the FT join's connect request */
+	struct evcnt		sc_ev_ft;
 	uint8_t			sc_igtk[2];
 	/* Protected by sc_lock; valid only after a complete key confirmation. */
 	bool			sc_ptk_valid;

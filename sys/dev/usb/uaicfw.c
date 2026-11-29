@@ -1620,9 +1620,12 @@ uaicfw_data(void *arg, enum uaicfw_data_kind kind, const uint8_t *packet,
 	case UAICFW_SAE_AUTH:
 		if (flags != AICWF_TX_MGMT || le16dec(desc + 20) != 0 ||
 		    desc[25] != 0xff ||
-		    !aicwf_sae_frame_valid(packet + hdr, len - hdr, desc + 8,
+		    ((!aicwf_sae_frame_valid(packet + hdr, len - hdr, desc + 8,
 		    desc + 14, desc + 8) || le16dec(packet + hdr + 26) < 1 ||
-		    le16dec(packet + hdr + 26) > 2)
+		    le16dec(packet + hdr + 26) > 2) &&
+		    /* FT authentication request for an FT transition. */
+		    !aicwf_ft_auth_frame_valid(packet + hdr, len - hdr,
+		    desc + 8, desc + 14, desc + 8, 1)))
 			return EINVAL;
 		confirm = false;
 		break;

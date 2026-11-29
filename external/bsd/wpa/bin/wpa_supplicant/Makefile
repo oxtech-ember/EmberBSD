@@ -184,6 +184,9 @@ CPPFLAGS+=-DEAP_TLS_OPENSSL
 CPPFLAGS+=-DCONFIG_SAE -DCONFIG_SME -DCONFIG_ECC -DCONFIG_SHA256
 CPPFLAGS+=-DCONFIG_HMAC_SHA256_KDF
 SRCS+=sae.c dragonfly.c sme.c dh_groups.c sha256-kdf.c
+# FT-SAE (802.11r) for full-MAC drivers that authenticate FT in firmware.
+CPPFLAGS+=-DCONFIG_IEEE80211R
+SRCS+=wpa_ft.c
 # CONFIG_SHA256 uses the selected backend HMAC, avoiding duplicate internal symbols.
 SRCS:= ${SRCS:Nsha256.c}
 .if ${EMBER_WPA_CRYPTO_BACKEND} == "openssl"

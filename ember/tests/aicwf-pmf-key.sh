@@ -31,7 +31,6 @@ typedef unsigned u_int;
 #define device_printf(...) ((void)0)
 enum aicwf_task_cmd { AICWF_TASK_KEY_SET, AICWF_TASK_KEY_DELETE };
 struct aicwf_task { int t_work; enum aicwf_task_cmd t_cmd; bool t_group; unsigned t_keyix,t_cipher,t_keylen; uint64_t t_epoch,t_rx_serial; uint8_t t_key[32];};
-struct aicwf_softc { bool sc_receive_only, sc_dying;int sc_lock,sc_dev,sc_epoch_lock,sc_taskpool,sc_taskq; bool sc_connected,sc_ptk_valid,sc_rx_active; uint64_t sc_sae_epoch,sc_pmf_rx_pn,sc_rx_serial; uint8_t sc_ptk[16],sc_hwkey[5],sc_ap,sc_vif;};
 static bool node_spin_held;
 static void mutex_enter(int *p) {assert(!node_spin_held);assert(!*p);*p=1;}
 static void mutex_exit(int *p) {assert(*p);*p=0;}
@@ -41,6 +40,7 @@ struct cipher {unsigned ic_cipher;};
 struct ieee80211_key {struct cipher *wk_cipher;unsigned wk_keyix,wk_flags,wk_keylen;uint8_t wk_key[32];};
 struct ifnet {void *if_softc;};
 struct ieee80211com {struct ifnet *ic_ifp;};
+struct aicwf_softc { struct ieee80211com sc_ic; bool sc_receive_only, sc_dying, sc_ft_connect;int sc_lock,sc_dev,sc_epoch_lock,sc_taskpool,sc_taskq; bool sc_connected,sc_ptk_valid,sc_rx_active; uint64_t sc_sae_epoch,sc_pmf_rx_pn,sc_rx_serial; uint8_t sc_ptk[16],sc_hwkey[5],sc_ap,sc_vif;};
 #define IEEE80211_KEY_GROUP 1
 #define PR_NOWAIT 0
 static struct aicwf_task queued;
@@ -51,7 +51,8 @@ struct ieee80211_rxba_output { int unused; };
 static void aicwf_rx_fence_locked(struct aicwf_softc *sc,struct ieee80211_rxba_output *out)
 { assert(sc->sc_epoch_lock);(void)out;sc->sc_rx_serial++; }
 static void aicwf_rx_discard(struct ieee80211_rxba_output *out) { (void)out; }
-static void aicwf_rx_resume(struct aicwf_softc *sc,uint64_t serial) { (void)sc;(void)serial; }
+static bool aicwf_rx_resume(struct aicwf_softc *sc,uint64_t serial) { (void)sc;(void)serial; return false; }
+static void ieee80211_notify_port_open(struct ieee80211com *ic) { (void)ic; }
 
 
 static int aicwf_cmd_reply(struct aicwf_softc *sc, unsigned id,const void *p,size_t n,unsigned cid,void *reply,size_t len,bool strict,uint64_t epoch)

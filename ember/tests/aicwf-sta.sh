@@ -31,7 +31,7 @@ awk '/^#define WLAN_ACTION_(WNM|RADIO_MEASUREMENT) / {print}
         gsub(/[,=]/, ""); print "#define " $1 " " $2
     }' "$defs" \
     > "$work/actions.h"
-awk '/^#define[[:space:]]+AICWF_(IF_STA|MM_(ADD|REMOVE)_IF_CFM|RXHDR_|RX_FLAG_UPLOAD|RX_DECR[[:space:]]|KEY_SLOT_PAIRWISE|HWKEY_NONE|SM_(CONNECT|DISCONNECT)|CONNECT_|AUTH_SAE|BAND_)/ {print}' \
+awk '/^#define[[:space:]]+AICWF_(IF_STA|MM_(ADD|REMOVE)_IF_CFM|RXHDR_|RX_FLAG_UPLOAD|RX_DECR[[:space:]]|KEY_SLOT_PAIRWISE|HWKEY_NONE|SM_(CONNECT|DISCONNECT)|CONNECT_|AUTH_(SAE|FT)|BAND_)/ {print}' \
     "$driver" > "$work/aicwf-defs.h"
 cp "$src/sys/dev/ic/aicwf_command.h" "$src/sys/dev/ic/aicwf_sae.h" "$src/sys/dev/ic/aicwf_vht.h" "$src/sys/dev/ic/aicwf_sta.h" "$src/sys/net80211/ieee80211_rsn.h" "$src/sys/net80211/ieee80211_sta.h" "$work/"
 mkdir -p "$work/net80211" "$work/sys"

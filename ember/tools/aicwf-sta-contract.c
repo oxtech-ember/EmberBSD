@@ -162,6 +162,9 @@ struct aicwf_softc {
 	uint8_t sc_ptk[16];
 	bool sc_if_attached, sc_connected, sc_sta_enabled;
 	bool sc_sae_enabled, sc_sae_pending, sc_sae_authenticated, sc_ptk_valid;
+	bool sc_ft_join, sc_ft_connect, sc_ft_pending;
+	uint16_t sc_ft_ies_len;
+	uint8_t sc_ft_ies[256], sc_ft_req[320], sc_ft_abandoned;
 	uint8_t sc_sae_bssid[6], sc_hwkey[5], sc_vif;
 	uint32_t sc_sae_generation;
 	uint64_t sc_sae_epoch, sc_pmf_rx_pn, sc_join_serial, sc_configure_serial;
@@ -487,6 +490,7 @@ static int cv_timedwait(int *cv, int *lock, int delay)
 	return ETIMEDOUT;
 }
 static void cv_broadcast(int *cv) { (void)cv; }
+static void ieee80211_notify_port_open(struct ieee80211com *ic) { (void)ic; }
 static void aicwf_rx_data(struct aicwf_softc *, const uint8_t *, size_t, uint64_t);
 static void aicwf_scan_done(struct aicwf_softc *, const uint8_t *, size_t);
 static void aicwf_rx_msg(struct aicwf_softc *s, const uint8_t *msg, size_t len)

@@ -126,6 +126,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #define	 AICWF_CONNECT_REASSOC		__BIT(5)
 #define	 AICWF_FEATURE_MFP		__BIT(13)
 #define	 AICWF_AUTH_SAE			3
+#define	 AICWF_AUTH_FT			2	/* reassociation, no authentication */
 #define	 AICWF_CONNECT_PORT_HOST	__BIT(0) /* the host opens the port */
 #define	 AICWF_CONNECT_WPA		__BIT(3)
 
@@ -631,7 +632,11 @@ aicwf_station_setup(struct aicwf_softc *sc)
 	    (fw_version.features & AICWF_FEATURE_MFP) != 0)) {
 		sc->sc_sae_caps = IEEE80211_SAE_CAP_EXTERNAL |
 		    IEEE80211_SAE_CAP_PMF | IEEE80211_SAE_CAP_SA_QUERY;
-		aprint_normal_dev(sc->sc_dev, "external SAE and firmware PMF available\n");
+		/* FT-SAE was checked with the DC U02 firmware only. */
+		if (sc->sc_dc)
+			sc->sc_sae_caps |= IEEE80211_SAE_CAP_FT;
+		aprint_normal_dev(sc->sc_dev, "external SAE and firmware PMF available%s\n",
+		    sc->sc_dc ? ", FT-SAE" : "");
 	}
 
 	/* Firmware builds association capabilities from this bounded request. */
@@ -1080,6 +1085,12 @@ aicwf_sae_event(struct aicwf_softc *sc, bool start, const uint8_t *data,
 			return;
 		len = data[1];
 		data += 2;
+	} else if (sc->sc_ft_connect && sc->sc_sae_pending &&
+	    aicwf_ft_auth_frame_valid(data, len, ic->ic_myaddr,
+	    sc->sc_sae_bssid, sc->sc_sae_bssid, 2)) {
+		/* The supplicant answers a successful response with FT_IES. */
+		sc->sc_ft_pending = le16dec(data + 28) == 0;
+		sc->sc_ev_ft.ev_count++;
 	} else {
 		if (!sc->sc_sae_pending ||
 		    !aicwf_sae_frame_valid(data, len, ic->ic_myaddr,
@@ -1156,6 +1167,85 @@ aicwf_sae_current(struct aicwf_softc *sc, const struct ieee80211req_sae *req,
 	    IEEE80211_ADDR_EQ(req->bssid, sc->sc_ic.ic_bss->ni_bssid);
 }
 
+/* An RSN element for FT names exactly one PMK-R0 or PMK-R1. */
+static bool
+aicwf_ft_rsn_valid(const uint8_t *rsn, size_t len)
+{
+	return ieee80211_ft_sae_rsn_valid(rsn, len) && len >= 24 + 16 &&
+	    rsn[22] == 1 && rsn[23] == 0;
+}
+
+/*
+ * FT_IES: the FT authentication request before an FT join, or, after the
+ * target accepted it, the reassociation elements. The firmware keeps the
+ * connect request's elements for the reassociation that follows an external
+ * authentication, so abandon that join and ask for an FT reassociation.
+ */
+static int
+aicwf_ft_ies(struct aicwf_softc *sc, const struct ieee80211req_sae *req)
+{
+	struct ieee80211com * const ic = &sc->sc_ic;
+	const uint8_t *rsn;
+	uint8_t wire[320], st[4] = { 0 }, cfm[1] = { 0xff };
+	size_t rsn_len, n;
+	uint64_t epoch;
+	int error;
+
+	if ((sc->sc_sae_caps & IEEE80211_SAE_CAP_FT) == 0)
+		return EOPNOTSUPP;
+	if (!sc->sc_sae_enabled || req->generation != sc->sc_sae_generation ||
+	    !IEEE80211_ADDR_EQ(req->bssid, sc->sc_sae_bssid))
+		return ESTALE;
+	if (!aicwf_ft_ies_parse(req->data, req->len, &rsn, &rsn_len) ||
+	    !aicwf_ft_rsn_valid(rsn, rsn_len))
+		return EINVAL;
+	if (!sc->sc_ft_pending) {
+		/* A transition starts only from a current association. */
+		if (sc->sc_connecting || !sc->sc_connected)
+			return EBUSY;
+		memcpy(sc->sc_ft_ies, req->data, req->len);
+		sc->sc_ft_ies_len = req->len;
+		sc->sc_ft_join = true;
+		return 0;
+	}
+	if (!sc->sc_ft_connect || !sc->sc_connecting ||
+	    ic->ic_state != IEEE80211_S_AUTH || ic->ic_bss == NULL ||
+	    !IEEE80211_ADDR_EQ(ic->ic_bss->ni_bssid, req->bssid))
+		return ESTALE;
+	memcpy(wire, sc->sc_ft_req, sizeof(wire));
+	memset(wire + 64, 0, sizeof(wire) - 64);
+	n = aicwf_ft_reassoc_ies(wire + 64, req->data, req->len,
+	    sc->sc_ft_req + 64, MIN(le16dec(sc->sc_ft_req + 54), 256));
+	if (n == 0)
+		return EMSGSIZE;
+	le16enc(wire + 54, n);
+	wire[59] = AICWF_AUTH_FT;
+	epoch = sc->sc_sae_epoch;
+	sc->sc_ft_pending = false;
+	sc->sc_sae_pending = false;
+	/* FT authentication completed the authentication of this join. */
+	sc->sc_sae_authenticated = true;
+	st[0] = sc->sc_vif;
+	le16enc(st + 2, IEEE80211_STATUS_UNSPECIFIED);
+	sc->sc_ft_abandoned = 1;
+	error = aicwf_cmd_reply(sc, AICWF_SM_EXTERNAL_AUTH_RSP, st, sizeof(st),
+	    AICWF_SM_EXTERNAL_AUTH_CFM, NULL, 0, true, epoch);
+	if (error == 0)
+		error = aicwf_cmd_reply(sc, AICWF_SM_CONNECT_REQ, wire,
+		    sizeof(wire), AICWF_SM_CONNECT_CFM, cfm, sizeof(cfm), true,
+		    epoch);
+	explicit_memset(wire, 0, sizeof(wire));
+	if (error == 0 && cfm[0] != 0)
+		error = EIO;
+	if (error != 0) {
+		device_printf(sc->sc_dev, "FT reassociation request failed: %d, %u\n",
+		    error, cfm[0]);
+		if (epoch == sc->sc_sae_epoch)
+			sc->sc_sae_authenticated = false;
+	}
+	return error;
+}
+
 static int
 aicwf_sae(struct ieee80211com *ic, const struct ieee80211req_sae *req)
 {
@@ -1177,9 +1267,15 @@ aicwf_sae(struct ieee80211com *ic, const struct ieee80211req_sae *req)
 		sc->sc_sae_enabled = req->data[0] != 0;
 		sc->sc_sae_pending = false;
 		sc->sc_sae_authenticated = false;
+		sc->sc_ft_join = sc->sc_ft_connect = sc->sc_ft_pending = false;
 		sc->sc_sae_generation = req->generation;
 		memcpy(sc->sc_sae_bssid, req->bssid, ETHER_ADDR_LEN);
 		error = 0;
+		goto out;
+	}
+	/* The FT request precedes the join, while ic_bss is the current AP. */
+	if (req->op == IEEE80211_SAE_FT_IES) {
+		error = aicwf_ft_ies(sc, req);
 		goto out;
 	}
 	if (!sc->sc_sae_enabled || ic->ic_bss == NULL ||
@@ -1211,8 +1307,10 @@ aicwf_sae(struct ieee80211com *ic, const struct ieee80211req_sae *req)
 	case IEEE80211_SAE_TX_FRAME:
 		if (!sc->sc_sae_pending || !sc->sc_connecting ||
 		    ic->ic_state != IEEE80211_S_AUTH ||
-		    !aicwf_sae_frame_valid(req->data, req->len, req->bssid,
-		    ic->ic_myaddr, req->bssid))
+		    (!aicwf_sae_frame_valid(req->data, req->len, req->bssid,
+		    ic->ic_myaddr, req->bssid) && !(sc->sc_ft_connect &&
+		    aicwf_ft_auth_frame_valid(req->data, req->len, req->bssid,
+		    ic->ic_myaddr, req->bssid, 1))))
 			break;
 		error = aicwf_sae_tx(sc, req->data, req->len, epoch, false);
 		break;
@@ -1291,7 +1389,7 @@ aicwf_connect(struct aicwf_softc *sc)
 	uint8_t req[320], cfm[1] = { 0xff };
 	uint32_t flags = 0;
 	uint64_t epoch;
-	bool reassoc, open, controlled;
+	bool reassoc, open, controlled, ft;
 	int error;
 
 	KASSERT(IFNET_LOCKED(&sc->sc_if));
@@ -1320,7 +1418,9 @@ aicwf_connect(struct aicwf_softc *sc)
 	}
 	if (sc->sc_sae_enabled) {
 		if (ic->ic_opt_ie == NULL ||
-		    !ieee80211_sae_rsn_valid(ic->ic_opt_ie, ic->ic_opt_ie_len) ||
+		    (!ieee80211_sae_rsn_valid(ic->ic_opt_ie, ic->ic_opt_ie_len) &&
+		    ((sc->sc_sae_caps & IEEE80211_SAE_CAP_FT) == 0 ||
+		    !ieee80211_ft_sae_rsn_valid(ic->ic_opt_ie, ic->ic_opt_ie_len))) ||
 		    !IEEE80211_ADDR_EQ(sc->sc_sae_bssid, ni->ni_bssid)) {
 			device_printf(sc->sc_dev, "SAE requires CCMP, required PMF and the selected peer\n");
 			return;
@@ -1332,6 +1432,10 @@ aicwf_connect(struct aicwf_softc *sc)
 
 	mutex_enter(&sc->sc_lock);
 	reassoc = sc->sc_connected;
+	/* The supplicant offered FT for this move within its domain. */
+	ft = sc->sc_sae_enabled && sc->sc_ft_join && reassoc &&
+	    IEEE80211_ADDR_EQ(sc->sc_sae_bssid, ni->ni_bssid);
+	sc->sc_ft_join = false;
 	mutex_exit(&sc->sc_lock);
 	/* The native firmware protocol retains the old AP until reassociation. */
 	if (reassoc)
@@ -1351,6 +1455,11 @@ aicwf_connect(struct aicwf_softc *sc)
 	}
 	sc->sc_sae_pending = false;
 	sc->sc_sae_authenticated = false;
+	sc->sc_ft_connect = ft;
+	sc->sc_ft_pending = false;
+	sc->sc_ft_abandoned = 0;
+	if (ft)
+		memcpy(sc->sc_ft_req, req, sizeof(req));
 	sc->sc_connecting = true;
 	mutex_spin_enter(&sc->sc_epoch_lock);
 	sc->sc_rx_join = sc->sc_rx_serial;
@@ -1370,6 +1479,7 @@ aicwf_connect(struct aicwf_softc *sc)
 		device_printf(sc->sc_dev, "connect request failed: %d, %u\n",
 		    error, cfm[0]);
 		sc->sc_connecting = false;
+		sc->sc_ft_connect = false;
 		aicwf_rx_retire(sc);
 	} else {
 		mutex_spin_enter(&sc->sc_epoch_lock);
@@ -1473,9 +1583,17 @@ aicwf_connect_ind(struct aicwf_softc *sc, const uint8_t *ind, size_t len)
 	    !IEEE80211_ADDR_EQ(ind + 2, ic->ic_bss->ni_bssid) ||
 	    (sc->sc_sae_enabled && !IEEE80211_ADDR_EQ(ind + 2, sc->sc_sae_bssid)))
 		return;
+	/* The abandoned external authentication of an FT join reports failure. */
+	if (sc->sc_ft_connect && sc->sc_ft_abandoned != 0 && le16dec(ind) != 0) {
+		sc->sc_ft_abandoned--;
+		return;
+	}
 	sc->sc_connecting = false;
 
 	const u_int status = le16dec(ind);
+	if (sc->sc_ft_connect)
+		device_printf(sc->sc_dev, "FT reassociation status %u\n", status);
+	sc->sc_ft_connect = sc->sc_ft_pending = false;
 	s = splnet();
 	if (status == 0 && sc->sc_sae_enabled && !sc->sc_sae_authenticated) {
 		device_printf(sc->sc_dev, "association before SAE completion rejected\n");
@@ -1546,8 +1664,10 @@ aicwf_sta_security(struct aicwf_softc *sc)
 		return false;
 	return (sc->sc_sae_enabled ||
 	    (ic->ic_flags & IEEE80211_F_WPA) == IEEE80211_F_WPA2) &&
-	    ieee80211_sta_rsn_valid(ic->ic_opt_ie, ic->ic_opt_ie_len,
-	    sc->sc_sae_enabled, true);
+	    (ieee80211_sta_rsn_valid(ic->ic_opt_ie, ic->ic_opt_ie_len,
+	    sc->sc_sae_enabled, true) ||
+	    (sc->sc_sae_enabled && (sc->sc_sae_caps & IEEE80211_SAE_CAP_FT) &&
+	    ieee80211_sta_rsn_ft_valid(ic->ic_opt_ie, ic->ic_opt_ie_len, true)));
 }
 
 static bool
@@ -2330,6 +2450,7 @@ aicwf_disconnect_ind(struct aicwf_softc *sc, const uint8_t *ind, size_t len)
 	sc->sc_connecting = false;
 	sc->sc_sae_pending = false;
 	sc->sc_sae_authenticated = false;
+	sc->sc_ft_join = sc->sc_ft_connect = sc->sc_ft_pending = false;
 	memset(sc->sc_igtk, AICWF_HWKEY_NONE, sizeof(sc->sc_igtk));
 	recover = ic->ic_state == IEEE80211_S_RUN;
 	mutex_exit(&sc->sc_lock);
@@ -2381,6 +2502,7 @@ aicwf_recover_disconnect(struct aicwf_softc *sc, uint64_t expected)
 	disconnect = sc->sc_connected || sc->sc_connecting;
 	sc->sc_connected = sc->sc_connecting = false;
 	sc->sc_sae_pending = sc->sc_sae_authenticated = false;
+	sc->sc_ft_join = sc->sc_ft_connect = sc->sc_ft_pending = false;
 	sc->sc_alive_misses = 0;
 	mutex_exit(&sc->sc_lock);
 	aicwf_rx_retire(sc);
@@ -2414,6 +2536,7 @@ aicwf_disconnect(struct aicwf_softc *sc)
 
 	sc->sc_sae_pending = false;
 	sc->sc_sae_authenticated = false;
+	sc->sc_ft_join = sc->sc_ft_connect = sc->sc_ft_pending = false;
 	aicwf_sae_clear_keys(sc);
 	/* CONNECT shares this workqueue; a new CONFIGURE cannot cancel leave. */
 	memset(sc->sc_igtk, AICWF_HWKEY_NONE, sizeof(sc->sc_igtk));
@@ -2780,6 +2903,13 @@ aicwf_key_task(struct ieee80211com *ic, const struct ieee80211_key *wk,
 	uint64_t serial = 0, epoch;
 
 	if (sc->sc_receive_only || atomic_load_relaxed(&sc->sc_dying))
+		return 0;
+	/*
+	 * During an FT transition the firmware still holds the old AP entry.
+	 * Refuse keys until the reassociation response; the supplicant then
+	 * installs them for the new AP.
+	 */
+	if (cmd == AICWF_TASK_KEY_SET && atomic_load_relaxed(&sc->sc_ft_connect))
 		return 0;
 
 	/* Pairwise firmware key changes retire the decrypt/reorder lifetime at
@@ -3683,6 +3813,8 @@ aicwf_ifattach(struct aicwf_softc *sc)
 	    device_xname(sc->sc_dev), "SAE sent");
 	evcnt_attach_dynamic(&sc->sc_ev_sae_drop, EVCNT_TYPE_MISC, NULL,
 	    device_xname(sc->sc_dev), "SAE rejected");
+	evcnt_attach_dynamic(&sc->sc_ev_ft, EVCNT_TYPE_MISC, NULL,
+	    device_xname(sc->sc_dev), "FT authentication responses");
 	sc->sc_if_attached = true;
 	callout_schedule(&sc->sc_alive_ch, mstohz(AICWF_ALIVE_PERIOD_MS));
 	return 0;
@@ -3755,6 +3887,7 @@ aicwf_release(struct aicwf_softc *sc)
 		evcnt_detach(&sc->sc_ev_sae_rx);
 		evcnt_detach(&sc->sc_ev_sae_tx);
 		evcnt_detach(&sc->sc_ev_sae_drop);
+		evcnt_detach(&sc->sc_ev_ft);
 	}
 	if (sc->sc_taskq != NULL)
 		workqueue_destroy(sc->sc_taskq);

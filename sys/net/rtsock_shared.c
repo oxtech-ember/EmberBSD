@@ -1650,6 +1650,16 @@ COMPATNAME(rt_ieee80211msg)(struct ifnet *ifp, int what, void *data,
 			m_freem(m);
 			return;
 		}
+		/* Station frames can exceed a plain mbuf. */
+		if (data_len > MLEN) {
+			if (data_len <= MCLBYTES)
+				MCLGET(n, M_NOWAIT);
+			if ((n->m_flags & M_EXT) == 0) {
+				m_freem(n);
+				m_freem(m);
+				return;
+			}
+		}
 		(void)memcpy(mtod(n, void *), data, data_len);
 		n->m_len = data_len;
 		m->m_next = n;

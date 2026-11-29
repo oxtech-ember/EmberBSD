@@ -37,7 +37,8 @@ path before replacing the only network connection. Keep credentials and
 unredacted logs outside source control. `vmstat -e` shows the driver's SAE
 start, received, sent and rejected counters without displaying credentials.
 
-This SAE path does not add 802.11r fast transition, 802.11ax or host AP mode.
+This SAE path does not add 802.11ax or host AP mode. FT-SAE (802.11r over the
+air) is available on the AIC8800DC U02 only; see below.
 Host-managed Neighbor Reports and BSS transitions use the separate
 [station transport](aicwf-kv.md). VHT80 has a separate WPA2 check. The [Zero 3W board page](https://github.com/oxtech-ember/EmberBSD-DevBoards/blob/main/boards/a733-zero3w/README.md)
 records actual physical results separately.
@@ -161,20 +162,42 @@ cannot tear down a replacement association.
 Run `sh ember/tests/aicwf-alive.sh` for the decision math,
 miss accounting and single-flight checks.
 
-## 802.11r groundwork
+## 802.11r FT-SAE
 
 The host test calls the upstream hostap FT-SAE key derivation functions.
 It checks PMK-R0, PMK-R1 and both names against synthetic known answers.
 Run `sh ember/tests/aicwf-ft.sh` with the in-tree hostap source, or set
 `EMBER_WPA_SOURCE` to the prepared Ports source. `CC` selects the host compiler.
+`sh ember/tests/aicwf-ft-ies.sh` checks the kernel element and frame checks.
 
-The BSD station supports ordinary SAE and PMF. FT-SAE requires the station
-to authenticate to the target AP and send the reassociation IEs that the
-supplicant builds after checking the FT response. The AIC FullMAC connect
-request has a single IE buffer. The vendor USB driver maps FT to authentication
-algorithm 2, but its FT IE update callback returns without updating the request.
-Its message enum lists `SM_FT_AUTH_IND` and `SM_FT_AUTH_RSP`. The USB driver
-has no handler for that indication. The BSD station does not advertise FT-SAE.
+The AIC8800DC U02 advertises `IEEE80211_SAE_CAP_FT` (attach prints
+`FT-SAE`). Other firmware does not, so the supplicant filters FT key
+management out for them. The firmware cannot send FT authentication itself:
+the vendor FT IE update callback is empty and `SM_FT_AUTH_RSP` does not change
+the reassociation elements. A reassociation with authentication type 2 skips
+authentication, sends the connect request elements and appends its own MDE.
+The transition therefore runs as follows:
+
+1. Before a reassociation within the mobility domain, the supplicant passes
+   the FT authentication request (RSN with one PMK-R0 name, MDE, FTE) with
+   `IEEE80211_SAE_FT_IES`. The kernel accepts it only while associated.
+2. The join starts as an ordinary SAE join. The firmware raises external
+   authentication; the supplicant sends the FT authentication request as
+   `TX_FRAME` and receives the target's response as `RX_FRAME`.
+3. After a successful response the supplicant passes the reassociation
+   elements with `FT_IES`. The kernel abandons the external authentication,
+   ignores its failure report, and sends a type 2 connect request with those
+   elements, without the MDE and with the RSNX element of the original
+   request, because the FTE MIC covers RSNXE.
+4. The connect indication completes the transition. Key installation is
+   refused until then; the supplicant installs the FT keys afterwards, with
+   no four-way handshake.
+
+If the target refuses FT authentication, the supplicant reports the status and
+falls back to a full SAE association. A mesh controller must share FT keys
+between nodes (Keenetic: `ft iapp key`); otherwise the target answers status 53.
+Route messages longer than an mbuf use a cluster: an FT response did not fit
+in a plain mbuf, and its PMK-R0 name was overwritten.
 
 ## Host-managed 802.11k/v boundary
 

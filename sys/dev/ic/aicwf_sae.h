@@ -19,7 +19,119 @@ aicwf_sae_request_valid(const uint8_t *p, size_t len, uint8_t vif,
 	    p[1] == ssid_len && memcmp(p + 2, ssid, ssid_len) == 0 &&
 	    memcmp(p + 34, peer, 6) == 0 &&
 	    (memcmp(p + 40, "\x08\xac\x0f\x00", 4) == 0 ||
-	    memcmp(p + 40, "\x00\x0f\xac\x08", 4) == 0);
+	    memcmp(p + 40, "\x00\x0f\xac\x08", 4) == 0 ||
+	    memcmp(p + 40, "\x09\xac\x0f\x00", 4) == 0 ||
+	    memcmp(p + 40, "\x00\x0f\xac\x09", 4) == 0);
+}
+
+#define	AICWF_FT_IES_MAX	256	/* connect request element buffer */
+#define	AICWF_EID_RSN		48
+#define	AICWF_EID_MDE		54
+#define	AICWF_EID_FTE		55
+#define	AICWF_EID_RSNX		244
+
+/*
+ * FT elements from the supplicant: an exact element chain with one RSN
+ * element, one three-octet Mobility Domain element and one Fast BSS
+ * Transition element with its MIC control, MIC, ANonce and SNonce fields.
+ * Only RSNX may accompany them. The caller checks the RSN contents.
+ */
+static inline bool
+aicwf_ft_ies_parse(const uint8_t *p, size_t len, const uint8_t **rsn,
+    size_t *rsn_len)
+{
+	size_t pos = 0, n;
+	unsigned seen = 0;
+
+	if (p == NULL || len == 0 || len > AICWF_FT_IES_MAX)
+		return false;
+	*rsn = NULL;
+	*rsn_len = 0;
+	while (pos < len) {
+		if (len - pos < 2 || p[pos + 1] > len - pos - 2)
+			return false;
+		n = p[pos + 1];
+		switch (p[pos]) {
+		case AICWF_EID_RSN:
+			if (seen & 1)
+				return false;
+			seen |= 1;
+			*rsn = p + pos;
+			*rsn_len = n + 2;
+			break;
+		case AICWF_EID_MDE:
+			if ((seen & 2) || n != 3)
+				return false;
+			seen |= 2;
+			break;
+		case AICWF_EID_FTE:
+			if ((seen & 4) || n < 82)
+				return false;
+			seen |= 4;
+			break;
+		case AICWF_EID_RSNX:
+			if (seen & 8)
+				return false;
+			seen |= 8;
+			break;
+		default:
+			return false;
+		}
+		pos += n + 2;
+	}
+	return (seen & 7) == 7;
+}
+
+/*
+ * Reassociation elements for the firmware: the supplicant's elements
+ * without the MDE, which the firmware adds itself, and the RSNX element of
+ * the association elements, which the FTE MIC covers. Returns the length
+ * written to out (at most AICWF_FT_IES_MAX), or 0 if it does not fit.
+ */
+static inline size_t
+aicwf_ft_reassoc_ies(uint8_t *out, const uint8_t *ft, size_t ft_len,
+    const uint8_t *assoc, size_t assoc_len)
+{
+	size_t pos = 0, n = 0, e;
+	bool rsnx = false;
+
+	while (pos + 2 <= ft_len && ft[pos + 1] <= ft_len - pos - 2) {
+		e = (size_t)ft[pos + 1] + 2;
+		if (ft[pos] == AICWF_EID_RSNX)
+			rsnx = true;
+		if (ft[pos] != AICWF_EID_MDE) {
+			if (n + e > AICWF_FT_IES_MAX)
+				return 0;
+			memcpy(out + n, ft + pos, e);
+			n += e;
+		}
+		pos += e;
+	}
+	for (pos = 0; !rsnx && pos + 2 <= assoc_len &&
+	    assoc[pos + 1] <= assoc_len - pos - 2; pos += e) {
+		e = (size_t)assoc[pos + 1] + 2;
+		if (assoc[pos] == AICWF_EID_RSNX) {
+			if (n + e > AICWF_FT_IES_MAX)
+				return 0;
+			memcpy(out + n, assoc + pos, e);
+			n += e;
+			rsnx = true;
+		}
+	}
+	return n;
+}
+
+/* FT authentication frame (algorithm 2) of the given transaction. */
+static inline bool
+aicwf_ft_auth_frame_valid(const uint8_t *p, size_t len, const uint8_t *dest,
+    const uint8_t *source, const uint8_t *peer, unsigned transaction)
+{
+	return len >= 30 && len <= 1536 && p[0] == 0xb0 &&
+	    (p[1] & ~0x08) == 0 && (p[22] & 0x0f) == 0 &&
+	    p[24] == 2 && p[25] == 0 && p[26] == transaction && p[27] == 0 &&
+	    memcmp(p + 4, dest, 6) == 0 &&
+	    memcmp(p + 10, source, 6) == 0 &&
+	    memcmp(p + 16, peer, 6) == 0;
 }
 
 static inline bool

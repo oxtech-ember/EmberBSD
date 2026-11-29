@@ -525,6 +525,7 @@ struct ieee80211req {
 #define IEEE80211_SAE_CAP_PMF		0x0002
 #define IEEE80211_SAE_CAP_SA_QUERY	0x0004
 #define IEEE80211_SAE_CAP_KEY_EPOCH	0x0008
+#define IEEE80211_SAE_CAP_FT		0x0010
 #define IEEE80211_SAE_CONFIGURE		1
 #define IEEE80211_SAE_AUTH_STATUS	2
 #define IEEE80211_SAE_TX_FRAME		3
@@ -534,6 +535,7 @@ struct ieee80211req {
 #define IEEE80211_SAE_SET_KEY		7
 #define IEEE80211_SAE_DELETE_KEY		8
 #define IEEE80211_SAE_SET_PORT		9
+#define IEEE80211_SAE_FT_IES		10
 #define IEEE80211_SAE_START		0x100
 #define IEEE80211_SAE_RX_FRAME		0x101
 #define IEEE80211_SAE_RX_SA_QUERY	0x102
@@ -566,6 +568,13 @@ int ieee80211_sae_auth_frame_validate(const uint8_t *, size_t,
  * association alone never authorizes this port; it is opened only after
  * the supplicant completes the key exchange for this generation.
  * Route events contain the fixed header followed by exactly len data bytes.
+ * CAP_FT: FT-SAE over the air (802.11r). FT_IES data: the RSN, Mobility
+ * Domain and Fast BSS Transition elements (RSNX optional). Before a
+ * reassociation to the configured BSSID while the station is associated,
+ * they are the FT authentication request. The join then starts as an
+ * external authentication: START, then TX_FRAME and RX_FRAME carry FT
+ * authentication frames (algorithm 2) instead of SAE. After a successful
+ * response they are the reassociation elements.
  */
 
 /*

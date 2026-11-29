@@ -24,6 +24,7 @@ cat > "$work/check.c" <<'C'
 #define KM_SLEEP 0
 #define KM_NOSLEEP 1
 #define kmem_free(p,n) free(p)
+#define le16dec(p) ((uint16_t)(((const uint8_t *)(p))[0] | ((const uint8_t *)(p))[1] << 8))
 struct ieee80211_node {uint8_t ni_bssid[6], ni_essid[32]; size_t ni_esslen;};
 struct ieee80211com {void *ic_ifp; int ic_state; struct ieee80211_node *ic_bss; uint8_t ic_myaddr[6];};
 struct ieee80211req_sae {uint32_t generation; uint16_t version, op, len, reserved[2]; uint8_t bssid[6], data[1536];};
@@ -31,9 +32,10 @@ struct evcnt {unsigned ev_count;};
 struct aicwf_softc {
     struct ieee80211com sc_ic;
     bool sc_if_attached, sc_sae_enabled, sc_connecting, sc_sae_pending;
+    bool sc_ft_connect, sc_ft_pending;
     uint8_t sc_vif, sc_sae_bssid[6];
     uint32_t sc_sae_generation;
-    struct evcnt sc_ev_sae_drop, sc_ev_sae_start, sc_ev_sae_rx;
+    struct evcnt sc_ev_sae_drop, sc_ev_sae_start, sc_ev_sae_rx, sc_ev_ft;
 };
 static bool allocation_failure;
 static unsigned deliveries;
