@@ -121,6 +121,34 @@ These host checks do not qualify target kernel integration, firmware cryptograph
 Valgrind does not support the macOS arm64 host; use SDK Clang ASan/UBSan there.
 Implementation and contract changes are AI-assisted.
 
+## SDIO transfer path
+
+The D80 SDIO bus runs 4-bit at 50 MHz on Zero 4 (the board tree sets
+`max-frequency`), so each bus command, not the data, sets most of the cost:
+NetBSD's sdmmc layer completes every command with an interrupt and a thread
+switch. The driver therefore keeps commands per frame low:
+
+- Flow control. `AICWF_FLOW_CTRL` reports the free firmware buffers. The
+  driver remembers the count less the buffers it has used since, and reads
+  the register again only when the count is too small. The chip only frees
+  buffers, so the remembered count never exceeds the real one.
+- Transmit. As in the vendor driver, one transfer carries several data
+  frames: each has its own four-byte header and CRC8 and starts on a word
+  boundary, and each takes one firmware buffer. A transfer that does not end
+  on a 512-byte block gets a zero word and then block padding. The batch is
+  at most `AICWF_TX_AGGR_MAX` bytes, so it fits the 8 KB sunximmc bounce
+  buffer in one command. Commands still use single transfers.
+- Receive. The interrupt handler reads up to 16 batches before it returns,
+  instead of waiting for a new card interrupt after each one.
+
+On a Zero 4 on 5300 MHz (VHT80, -23 dBm), with a Mac on the same channel as
+the peer, these changes cut sunximmc1 interrupts per 50 MB from about 113000
+to 22000 for TCP transmit and from about 89000 to 31000 for receive. TCP
+throughput stayed at 93 and 58 Mbit/s: two wireless hops on one channel
+limit it. A wired peer is needed to measure the bus limit.
+`sh ember/tests/aicwf-flow-control.sh` and `sh ember/tests/aicwf-tx-aggr.sh`
+check the buffer accounting and the transfer layout.
+
 ## Software validation
 
 The management-frame fix in `8a3e2338d` passes 79 source-derived checks with

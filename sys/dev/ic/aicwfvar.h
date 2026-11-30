@@ -62,6 +62,13 @@ struct aicwf_softc;
  * and management confirmations through aicwf_rx.
  * Return a BSD errno on rejection, timeout, or transfer failure.
  *
+ * write_aggr is optional. It writes nframes data frames from sc_txbuf in
+ * one bus transfer. Each frame starts on a four-byte boundary with its own
+ * AICWF_HDR_LEN header, whose length field counts the bytes after it; len
+ * ends at the last frame, rounded to four bytes, and is at most tx_aggr_max.
+ * sc_txbuf then holds tx_aggr_max + AICWF_TX_MAX bytes, which leaves room
+ * for the bus padding. Other rules are those of write.
+ *
  * verify is optional. A bus that sets sc_fw_bip_pending must provide it.
  * The core calls it after ADD_IF in sleepable context with sc_lock free.
  * It checks the selected BIP firmware readback. Return EPROTO on a
@@ -71,6 +78,9 @@ struct aicwf_softc;
 struct aicwf_bus_ops {
 	int (*write)(struct aicwf_softc *, size_t, unsigned int, bool *);
 	int (*verify)(struct aicwf_softc *);
+	int (*write_aggr)(struct aicwf_softc *, size_t, unsigned int,
+	    unsigned int);
+	size_t tx_aggr_max;
 };
 
 struct aicwf_softc {
@@ -91,6 +101,7 @@ struct aicwf_softc {
 	kcondvar_t		sc_cv;
 
 	uint8_t			*sc_txbuf;
+	size_t			sc_txbuf_size;
 
 	/* The confirmation the sender of a request waits for. */
 	uint16_t		sc_cfm_id;

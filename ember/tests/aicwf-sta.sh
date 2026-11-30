@@ -43,8 +43,9 @@ sed '/^#include/,$d' "$src/sys/net80211/ieee80211_ioctl.c" > "$work/driver.h"
 awk '/^ieee80211_sta_request_validate\(/ {copy=1; print "static int"}
     copy {print} copy && /^}/ {exit}' \
     "$src/sys/net80211/ieee80211_ioctl.c" >> "$work/driver.h"
-awk '/^aicwf_sdio_write\(/ { copy=1; print "static int" }
-    copy {print} copy && /^}/ {exit}' "$src/sys/dev/sdmmc/if_aicwf.c" >> "$work/driver.h"
+awk '/^aicwf_tx_pad\(/ { copy=1; print "static size_t" }
+    /^aicwf_sdio_write\(/ { copy=1; print "static int" }
+    copy {print} copy && /^}/ {copy=0; if (++done == 2) exit}' "$src/sys/dev/sdmmc/if_aicwf.c" >> "$work/driver.h"
 for spec in aicwf_sta_action_valid:bool aicwf_sta_supported:bool \
     aicwf_sta_security:bool aicwf_sta_ready:bool aicwf_write_attempted:int \
     aicwf_write:int aicwf_survey_add_reply:int aicwf_cmd_reply:int aicwf_cmd:int aicwf_fw_cmd:int aicwf_confirm:void \

@@ -632,7 +632,11 @@ aicwf_station_setup(struct aicwf_softc *sc)
 	    (fw_version.features & AICWF_FEATURE_MFP) != 0)) {
 		sc->sc_sae_caps = IEEE80211_SAE_CAP_EXTERNAL |
 		    IEEE80211_SAE_CAP_PMF | IEEE80211_SAE_CAP_SA_QUERY;
-		/* FT was checked with the DC U02 firmware only. */
+		/*
+		 * FT works with the DC U02 firmware only. The D80 0x06090101
+		 * firmware completes FT authentication, then acknowledges the
+		 * reassociation request without sending it or reporting a result.
+		 */
 		if (sc->sc_dc)
 			sc->sc_sae_caps |= IEEE80211_SAE_CAP_FT;
 		aprint_normal_dev(sc->sc_dev, "external SAE and firmware PMF available%s\n",
@@ -1239,6 +1243,9 @@ aicwf_ft_ies(struct aicwf_softc *sc, const struct ieee80211req_sae *req)
 	explicit_memset(wire, 0, sizeof(wire));
 	if (error == 0 && cfm[0] != 0)
 		error = EIO;
+	IEEE80211_DPRINTF(ic, IEEE80211_MSG_STATE,
+	    "FT: reassociation requested with %zu element bytes: %d, %u\n",
+	    n, error, cfm[0]);
 	if (error != 0) {
 		device_printf(sc->sc_dev, "FT reassociation request failed: %d, %u\n",
 		    error, cfm[0]);
@@ -1610,6 +1617,9 @@ aicwf_connect_ind(struct aicwf_softc *sc, const uint8_t *ind, size_t len)
 		return;
 	/* The abandoned external authentication of an FT join reports failure. */
 	if (sc->sc_ft_connect && sc->sc_ft_abandoned != 0 && le16dec(ind) != 0) {
+		IEEE80211_DPRINTF(ic, IEEE80211_MSG_STATE,
+		    "FT: abandoned authentication reported status %u\n",
+		    le16dec(ind));
 		sc->sc_ft_abandoned--;
 		return;
 	}
@@ -2442,6 +2452,9 @@ aicwf_disconnect_ind(struct aicwf_softc *sc, const uint8_t *ind, size_t len)
 	/* reason (u16), VIF, FT-over-DS, reassociation, alignment byte. */
 	if (len < 6 || ind[2] != sc->sc_vif || !sc->sc_if_attached)
 		return;
+	IEEE80211_DPRINTF(ic, IEEE80211_MSG_STATE,
+	    "disconnect indication: reason %u FT-over-DS %u reassociation %u\n",
+	    le16dec(ind), ind[3], ind[4]);
 	mutex_enter(&sc->sc_lock);
 	/* An old AP departure does not terminate the configured join. */
 	if (ind[4] != 0 || sc->sc_connecting) {
@@ -3015,20 +3028,29 @@ aicwf_media_change(struct ifnet *ifp)
 	return 0;
 }
 
-/* Hand an Ethernet frame to the firmware. */
-static int
-aicwf_tx_data(struct aicwf_softc *sc, struct mbuf *m)
+static bool
+aicwf_tx_len_valid(const struct mbuf *m)
 {
-	uint8_t * const buf = sc->sc_txbuf;
+	return m->m_pkthdr.len >= ETHER_HDR_LEN &&
+	    m->m_pkthdr.len <= ETHER_HDR_LEN + ETHERMTU;
+}
+
+/* The firmware frame for an Ethernet frame, header included. */
+static size_t
+aicwf_tx_frame_len(const struct mbuf *m)
+{
+	return AICWF_HDR_LEN + AICWF_TXDESC_LEN + m->m_pkthdr.len -
+	    ETHER_HDR_LEN;
+}
+
+/* Encode a checked Ethernet frame at buf and return the frame length. */
+static size_t
+aicwf_tx_encode(struct aicwf_softc *sc, uint8_t *buf, struct mbuf *m)
+{
 	uint8_t * const desc = buf + AICWF_HDR_LEN;
-	const size_t len = m->m_pkthdr.len;
-	int error;
+	const size_t payload = m->m_pkthdr.len - ETHER_HDR_LEN;
 
-	if (len < ETHER_HDR_LEN || len > ETHER_HDR_LEN + ETHERMTU)
-		return EINVAL;
-	const size_t payload = len - ETHER_HDR_LEN;
-
-	mutex_enter(&sc->sc_lock);
+	KASSERT(mutex_owned(&sc->sc_lock));
 	le16enc(buf, AICWF_TXDESC_LEN + payload);
 	buf[2] = AICWF_TYPE_DATA;
 	memset(desc, 0, AICWF_TXDESC_LEN);
@@ -3039,11 +3061,75 @@ aicwf_tx_data(struct aicwf_softc *sc, struct mbuf *m)
 	desc[24] = sc->sc_vif;
 	desc[25] = sc->sc_ap;
 	m_copydata(m, ETHER_HDR_LEN, payload, desc + AICWF_TXDESC_LEN);
-	error = aicwf_write(sc, AICWF_HDR_LEN + AICWF_TXDESC_LEN + payload,
-	    AICWF_TX_RESERVE);
+	return aicwf_tx_frame_len(m);
+}
+
+/* Hand an Ethernet frame to the firmware. */
+static int
+aicwf_tx_data(struct aicwf_softc *sc, struct mbuf *m)
+{
+	size_t len;
+	int error;
+
+	if (!aicwf_tx_len_valid(m))
+		return EINVAL;
+	mutex_enter(&sc->sc_lock);
+	len = aicwf_tx_encode(sc, sc->sc_txbuf, m);
+	error = aicwf_write(sc, len, AICWF_TX_RESERVE);
 	mutex_exit(&sc->sc_lock);
 
 	return error;
+}
+
+/*
+ * Send the queue in batches on a bus that takes several frames in one
+ * transfer. Each transfer costs a command and its completion, which bound
+ * throughput more than the bytes do.
+ */
+#define	AICWF_TX_AGGR_FRAMES	16
+
+static void
+aicwf_tx_aggr(struct aicwf_softc *sc)
+{
+	struct ifnet * const ifp = &sc->sc_if;
+	struct mbuf *batch[AICWF_TX_AGGR_FRAMES], *m;
+	const size_t max = sc->sc_ops->tx_aggr_max;
+	size_t off, flen;
+	u_int n, i;
+	int error;
+
+	for (;;) {
+		for (n = 0, off = 0; n < AICWF_TX_AGGR_FRAMES;) {
+			IFQ_POLL(&ifp->if_snd, m);
+			if (m == NULL)
+				break;
+			flen = roundup(aicwf_tx_frame_len(m), 4);
+			if (n != 0 && aicwf_tx_len_valid(m) && off + flen > max)
+				break;
+			IFQ_DEQUEUE(&ifp->if_snd, m);
+			if (!sc->sc_connected || !aicwf_tx_len_valid(m)) {
+				if_statinc(ifp, if_oerrors);
+				m_freem(m);
+				continue;
+			}
+			bpf_mtap(ifp, m, BPF_D_OUT);
+			batch[n++] = m;
+			off += flen;
+		}
+		if (n == 0)
+			break;
+		mutex_enter(&sc->sc_lock);
+		for (i = 0, off = 0; i < n; i++)
+			off = roundup(off + aicwf_tx_encode(sc, sc->sc_txbuf + off,
+			    batch[i]), 4);
+		error = atomic_load_relaxed(&sc->sc_dying) ? ENXIO :
+		    sc->sc_ops->write_aggr(sc, off, n, AICWF_TX_RESERVE);
+		mutex_exit(&sc->sc_lock);
+		for (i = 0; i < n; i++) {
+			if_statinc(ifp, error != 0 ? if_oerrors : if_opackets);
+			m_freem(batch[i]);
+		}
+	}
 }
 
 static void
@@ -3056,6 +3142,10 @@ aicwf_tx_task(struct work *wk, void *arg)
 
 	atomic_swap_uint(&sc->sc_txqueued, 0);
 
+	if (sc->sc_ops->write_aggr != NULL) {
+		aicwf_tx_aggr(sc);
+		return;
+	}
 	for (;;) {
 		IFQ_DEQUEUE(&ifp->if_snd, m);
 		if (m == NULL)
@@ -3870,7 +3960,9 @@ aicwf_prepare(struct aicwf_softc *sc, device_t self,
 	evcnt_attach_dynamic(&sc->sc_ev_gap, EVCNT_TYPE_MISC, NULL,
 	    device_xname(self), "A-MPDU gaps");
 	cv_init(&sc->sc_cv, "aicwfcmd");
-	sc->sc_txbuf = kmem_alloc(AICWF_TX_MAX, KM_SLEEP);
+	sc->sc_txbuf_size = AICWF_TX_MAX + (sc->sc_ops->write_aggr != NULL ?
+	    sc->sc_ops->tx_aggr_max : 0);
+	sc->sc_txbuf = kmem_alloc(sc->sc_txbuf_size, KM_SLEEP);
 }
 
 /* The bus stops receive producers before freeing station state. */
@@ -3927,8 +4019,8 @@ aicwf_release(struct aicwf_softc *sc)
 	evcnt_detach(&sc->sc_ev_gap);
 	callout_destroy(&sc->sc_alive_ch);
 	callout_destroy(&sc->sc_rxba_ch);
-	explicit_memset(sc->sc_txbuf, 0, AICWF_TX_MAX);
-	kmem_free(sc->sc_txbuf, AICWF_TX_MAX);
+	explicit_memset(sc->sc_txbuf, 0, sc->sc_txbuf_size);
+	kmem_free(sc->sc_txbuf, sc->sc_txbuf_size);
 	cv_destroy(&sc->sc_cv);
 	mutex_destroy(&sc->sc_lock);
 	mutex_destroy(&sc->sc_rx_lock);

@@ -50,6 +50,7 @@ enum ieee80211_state {
 #define AICWF_TID_NONE 255
 #define AICWF_TX_RESERVE 2
 #define AICWF_BLOCK_SIZE 512
+#define AICWF_TX_BUFFER_SIZE 1536
 #define AICWF_CHAN_MAX 42
 #define AICWF_CHAN_LEN 6
 #define AICWF_MSG_MAX_PARAM 1032
@@ -401,11 +402,26 @@ static void workqueue_enqueue(void *q, struct work *w, void *arg)
 { (void)q;(void)arg;assert(tasks_count<__arraycount(tasks));tasks[tasks_count++]=(void *)w; }
 static uint8_t aicwf_crc8(const void *p, size_t n)
 { (void)p;(void)n;return 0; }
-static int aicwf_tx_wait(struct aicwf_softc *s, size_t n, unsigned reserve)
+static int aicwf_fifo(struct aicwf_softc *, bool, uint8_t *, size_t);
+/* The SDIO transfer: one padded block for these short frames. */
+static int aicwf_tx_fifo(struct aicwf_softc *s, uint8_t *buf, size_t n,
+    unsigned need, unsigned reserve, bool *attempted)
 {
-	assert(s == &sc && s->sc_lock && n == 512);
+	int error;
+
+	assert(s == &sc && s->sc_lock && buf == s->sc_txbuf && n == 512 &&
+	    need == 1);
 	assert(reserve == (s->sc_txbuf[2] == AICWF_TYPE_MSG ? 0 : 2));
-	return pre_fifo_error;
+	if (attempted != NULL)
+		*attempted = false;
+	if (pre_fifo_error != 0)
+		return pre_fifo_error;
+	if (attempted != NULL)
+		*attempted = true;
+	s->sc_bus_lock = 1;
+	error = aicwf_fifo(s, true, buf, n);
+	s->sc_bus_lock = 0;
+	return error;
 }
 static unsigned survey_out[8], survey_count;
 enum survey_fault {

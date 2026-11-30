@@ -204,6 +204,12 @@ struct aicwf_sdio_softc {
 	kmutex_t sc_bus_lock;
 	size_t sc_io_max;
 	uint8_t *sc_rxbuf;
+	/*
+	 * Free transmit buffers at the last AICWF_FLOW_CTRL read, less those
+	 * written since, under sc_bus_lock. The chip only frees buffers, so
+	 * this count never exceeds the real one.
+	 */
+	u_int sc_tx_credits;
 };
 
 static int	aicwf_match(device_t, cfdata_t, void *);
@@ -265,28 +271,78 @@ aicwf_fifo(struct aicwf_sdio_softc *sc, bool write, uint8_t *buf, size_t len)
 	return error;
 }
 
-/* Wait until the chip has room for a frame of this many bytes. */
+static bool
+aicwf_tx_room(u_int buffers, u_int need, u_int reserve)
+{
+	return buffers > reserve && need <= buffers - reserve;
+}
+
+/*
+ * Wait until the chip has need free buffers besides reserve, and count
+ * them as taken. A register read costs a bus command, so read the register
+ * only when the remembered count is too small.
+ */
 static int
-aicwf_tx_wait(struct aicwf_sdio_softc *sc, size_t len, u_int reserve)
+aicwf_tx_wait(struct aicwf_sdio_softc *sc, u_int need, u_int reserve)
 {
 	u_int tries, buffers = 0;
 
+	KASSERT(mutex_owned(&sc->sc_bus_lock));
+	if (aicwf_tx_room(sc->sc_tx_credits, need, reserve)) {
+		sc->sc_tx_credits -= need;
+		return 0;
+	}
 	for (tries = 0; tries < 50; tries++) {
-		mutex_enter(&sc->sc_bus_lock);
 		/* D80 uses all eight bits, unlike the older 8801/DC/DW. */
 		buffers = sdmmc_io_read_1(sc->sc_sf, AICWF_FLOW_CTRL);
-		mutex_exit(&sc->sc_bus_lock);
-
-		if (buffers > reserve &&
-		    len <= (buffers - reserve) * AICWF_TX_BUFFER_SIZE)
+		if (aicwf_tx_room(buffers, need, reserve)) {
+			sc->sc_tx_credits = buffers - need;
 			return 0;
+		}
+		sc->sc_tx_credits = buffers;
+		mutex_exit(&sc->sc_bus_lock);
 		sdmmc_pause(tries < 30 ? 200 : 10000, NULL);
+		mutex_enter(&sc->sc_bus_lock);
 	}
 
 	IEEE80211_DPRINTF(&sc->sc_common.sc_ic, IEEE80211_MSG_STATE,
-	    "SDIO transmit busy: buffers %u reserve %u length %zu\n",
-	    buffers, reserve, len);
+	    "SDIO transmit busy: buffers %u reserve %u need %u\n",
+	    buffers, reserve, need);
 	return EBUSY;
+}
+
+/* A block-aligned transfer ends without padding; others get a zero word. */
+static size_t
+aicwf_tx_pad(uint8_t *buf, size_t len)
+{
+	size_t total = roundup(len, 4);
+
+	if (total % AICWF_BLOCK_SIZE != 0)
+		total = roundup(total + AICWF_HDR_LEN, AICWF_BLOCK_SIZE);
+	memset(buf + len, 0, total - len);
+	return total;
+}
+
+static int
+aicwf_tx_fifo(struct aicwf_sdio_softc *sc, uint8_t *buf, size_t total,
+    u_int need, u_int reserve, bool *attempted)
+{
+	int error;
+
+	if (attempted != NULL)
+		*attempted = false;
+	mutex_enter(&sc->sc_bus_lock);
+	error = aicwf_tx_wait(sc, need, reserve);
+	if (error == 0) {
+		if (attempted != NULL)
+			*attempted = true;
+		error = aicwf_fifo(sc, true, buf, total);
+		/* After a failed write the chip state is unknown. */
+		if (error != 0)
+			sc->sc_tx_credits = 0;
+	}
+	mutex_exit(&sc->sc_bus_lock);
+	return error;
 }
 
 /*
@@ -300,34 +356,76 @@ aicwf_sdio_write(struct aicwf_softc *common, size_t len, u_int reserve,
 	struct aicwf_sdio_softc * const sc = common->sc_bus;
 	uint8_t * const buf = common->sc_txbuf;
 	size_t total;
-	int error;
 
 	KASSERT(mutex_owned(&common->sc_lock));
 	buf[3] = aicwf_crc8(buf, 3);
-
-	total = roundup(len, 4);
-	if (total % AICWF_BLOCK_SIZE != 0)
-		total = roundup(total + AICWF_HDR_LEN, AICWF_BLOCK_SIZE);
-	memset(buf + len, 0, total - len);
-
-	if (attempted != NULL)
-		*attempted = false;
-	error = aicwf_tx_wait(sc, total, reserve);
-	if (error == 0) {
-		mutex_enter(&sc->sc_bus_lock);
-		if (attempted != NULL)
-			*attempted = true;
-		error = aicwf_fifo(sc, true, buf, total);
-		mutex_exit(&sc->sc_bus_lock);
-	}
-
-	return error;
+	total = aicwf_tx_pad(buf, len);
+	return aicwf_tx_fifo(sc, buf, total,
+	    howmany(total, AICWF_TX_BUFFER_SIZE), reserve, attempted);
 }
+
+/*
+ * Write several data frames in one transfer, as the vendor driver does:
+ * each frame has its own header and CRC and starts on a word boundary, and
+ * each takes one firmware buffer.
+ */
+#define	AICWF_TX_AGGR_MAX	(8192 - AICWF_BLOCK_SIZE)
+
+static int
+aicwf_sdio_write_aggr(struct aicwf_softc *common, size_t len,
+    u_int nframes, u_int reserve)
+{
+	struct aicwf_sdio_softc * const sc = common->sc_bus;
+	uint8_t * const buf = common->sc_txbuf;
+	size_t pos, flen;
+	u_int n = 0;
+
+	KASSERT(mutex_owned(&common->sc_lock));
+	if (len > AICWF_TX_AGGR_MAX)
+		return EMSGSIZE;
+	for (pos = 0; pos < len; pos = roundup(pos + flen, 4)) {
+		if (len - pos < AICWF_HDR_LEN)
+			return EINVAL;
+		flen = AICWF_HDR_LEN + (le16dec(buf + pos) & 0x0fff);
+		if (flen > len - pos || flen > AICWF_TX_BUFFER_SIZE)
+			return EINVAL;
+		buf[pos + 3] = aicwf_crc8(buf + pos, 3);
+		n++;
+	}
+	if (n == 0 || n != nframes || pos != len)
+		return EINVAL;
+	return aicwf_tx_fifo(sc, buf, aicwf_tx_pad(buf, len), n, reserve,
+	    NULL);
+}
+
+/*
+ * Read what the chip has queued. It raises the card interrupt again only
+ * after the host returns, so drain several batches here: each new
+ * interrupt costs a round trip through the SDIO interrupt thread.
+ */
+#define	AICWF_RX_BATCHES	16
+
+static int aicwf_rx_batch(struct aicwf_sdio_softc *);
 
 static int
 aicwf_intr(void *arg)
 {
 	struct aicwf_sdio_softc * const sc = arg;
+	u_int n;
+	int handled = 0;
+
+	for (n = 0; n < AICWF_RX_BATCHES; n++) {
+		if (!aicwf_rx_batch(sc))
+			break;
+		handled = 1;
+	}
+	return handled;
+}
+
+/* Returns 0 when the chip has nothing more to report. */
+static int
+aicwf_rx_batch(struct aicwf_sdio_softc *sc)
+{
 	struct aicwf_softc * const common = &sc->sc_common;
 	struct sdmmc_function * const sf = sc->sc_sf;
 	uint8_t status, pending;
@@ -355,7 +453,7 @@ aicwf_intr(void *arg)
 		len = status * AICWF_BLOCK_SIZE;
 	if (len == 0 || len > AICWF_RX_MAX) {
 		mutex_exit(&sc->sc_bus_lock);
-		return 1;
+		return 0;
 	}
 	/* An entire FIFO read belongs to this host lifetime. A connection/key
 	 * event inside the batch can retire it, but cannot relabel its data. */
@@ -367,7 +465,7 @@ aicwf_intr(void *arg)
 
 	if (error != 0) {
 		device_printf(common->sc_dev, "read of %zu bytes failed\n", len);
-		return 1;
+		return 0;
 	}
 	aicwf_rx(common, sc->sc_rxbuf, len, serial);
 
@@ -876,6 +974,8 @@ aicwf_attach(device_t parent, device_t self, void *aux)
 	static const struct aicwf_bus_ops ops = {
 		.write = aicwf_sdio_write,
 		.verify = aicwf_fw_bip_runtime_verify,
+		.write_aggr = aicwf_sdio_write_aggr,
+		.tx_aggr_max = AICWF_TX_AGGR_MAX,
 	};
 	struct sdmmc_attach_args * const saa = aux;
 	struct sdmmc_function * const sf = saa->sf;

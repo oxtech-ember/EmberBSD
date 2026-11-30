@@ -38,7 +38,8 @@ unredacted logs outside source control. `vmstat -e` shows the driver's SAE
 start, received, sent and rejected counters without displaying credentials.
 
 This SAE path does not add 802.11ax or host AP mode. FT-SAE and FT-PSK
-(802.11r over the air) are available on the AIC8800DC U02 only; see below.
+(802.11r over the air) are available on the AIC8800DC U02 only; the D80 does
+not complete the FT reassociation (see below).
 Host-managed Neighbor Reports and BSS transitions use the separate
 [station transport](aicwf-kv.md). VHT80 has a separate WPA2 check. The [Zero 3W board page](https://github.com/oxtech-ember/EmberBSD-DevBoards/blob/main/boards/a733-zero3w/README.md)
 records actual physical results separately.
@@ -195,6 +196,13 @@ The transition therefore runs as follows:
 
 If the target refuses FT authentication, the supplicant reports the status and
 falls back to a full association.
+
+The D80 firmware 0x06090101 takes the same FT authentication: the target
+answers with status 0. It then acknowledges the abandoned authentication and
+the type 2 connect request, but sends no reassociation and reports no result,
+also with a disconnect before the request, a pause, the MDE kept or the
+reassociation flag cleared. A type 2 request without the abandonment is
+refused as busy. The D80 therefore does not advertise `CAP_FT`.
 
 FT-PSK uses the same transition. The supplicant configures the channel with
 `IEEE80211_SAE_MODE_FT_PSK`, which only a driver with `CAP_FT` accepts. Joins

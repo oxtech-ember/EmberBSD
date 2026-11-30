@@ -13,6 +13,8 @@ cat > "$work/check.c" <<'C'
 #ifndef atomic_load_relaxed
 #define atomic_load_relaxed(p) (*(p))
 #endif
+#define IEEE80211_DPRINTF(...) ((void)0)
+#define IEEE80211_MSG_STATE 0
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
