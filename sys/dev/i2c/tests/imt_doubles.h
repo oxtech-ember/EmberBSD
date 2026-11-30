@@ -244,6 +244,11 @@ hid_report_size(const void *d, int n, enum hid_kind k, uint8_t r)
 	return 0;
 }
 int
+hidmt_height(const struct hidmt_config *c)
+{
+	return c->maxy - c->miny;
+}
+int
 hidmt_parse(const void *d, int n, struct hidmt_config *c)
 {
 	*c = (struct hidmt_config){.config_size = 1, .config_id = 3,

@@ -72,3 +72,9 @@ the first report of a frame carries Contact Count N, the following ones carry
 0 and the same Scan Time (Microsoft Precision Touchpad); a touchpad keeps
 reporting while a finger rests. Only the ELAN descriptor is available so
 far, no raw sequences with touches.
+
+`t_hidmt_scale.c` runs the real Synaptics SYNA32E2 descriptor (12 units/mm).
+`hidmt_decode()` converts the contacts of a pad below
+`HIDMT_MIN_UNITS_PER_MM` to `HIDMT_UNITS_PER_MM`, so pointer motion and the
+tap, scroll and gesture thresholds keep their physical distances. Pads above
+the limit, and pads without a usable physical size, keep their coordinates.

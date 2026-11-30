@@ -7,6 +7,15 @@
 
 #define HIDMT_MAX_CONTACTS 10
 
+/*
+ * Resolution of the contact policy.  Pointer motion (contact units / 8) and
+ * the tap, scroll and gesture thresholds are set for the ELAN 04f3:31fd pad
+ * (31 units/mm).  A pad with a lower resolution than HIDMT_MIN_UNITS_PER_MM
+ * is converted when its contacts are decoded; other pads are unchanged.
+ */
+#define HIDMT_UNITS_PER_MM	31
+#define HIDMT_MIN_UNITS_PER_MM	24
+
 struct hidmt_slot {
 	struct hid_location x, y, tip, confidence, id;
 };
@@ -16,6 +25,12 @@ struct hidmt_config {
 	unsigned input_size, config_size, nslots;
 	bool config_mode_only;
 	int minx, maxx, miny, maxy;
+	/*
+	 * Conversion of a low-resolution pad to HIDMT_UNITS_PER_MM, the unit
+	 * of the contact policy: (x - minx) * xnum / xden.  Zero xden: the
+	 * reported coordinates are the contact units.
+	 */
+	int xnum, xden, ynum, yden;
 	struct hid_location mode, count, button;
 	/* Optional Scan Time; size is zero when the descriptor has none. */
 	struct hid_location scantime;
@@ -205,6 +220,7 @@ struct hidmt_gstate {
  */
 #define HIDMT_DRAG_STALL_US	2000000
 
+int	hidmt_height(const struct hidmt_config *);
 int hidmt_parse(const void *, int, struct hidmt_config *);
 int hidmt_decode(const struct hidmt_config *, const uint8_t *, unsigned,
     struct hidmt_frame *);

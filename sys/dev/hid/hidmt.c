@@ -33,11 +33,76 @@ hidmt_location_valid(const struct hid_location *loc, unsigned bytes)
 	    loc->pos <= bytes * 8 && loc->size <= bytes * 8 - loc->pos;
 }
 
+/*
+ * Physical extent of one axis in 1/10 mm, zero when its HID item gives no
+ * usable extent.
+ */
+static int
+hidmt_axis_extent(const struct hid_item *h)
+{
+	int64_t tenths;
+	unsigned exponent;
+
+	tenths = (int64_t)h->physical_maximum - h->physical_minimum;
+	if (tenths <= 0)
+		return 0;
+	/* Centimetres or inches, 10^0 to 10^-4. */
+	if (h->unit == 0x11)
+		tenths *= 100;
+	else if (h->unit == 0x13)
+		tenths *= 254;
+	else
+		return 0;
+	exponent = h->unit_exponent & 0xf;
+	if (exponent != 0 && exponent < 12)
+		return 0;
+	for (; exponent != 0 && exponent < 16; exponent++)
+		tenths /= 10;
+	/* No touchpad is smaller than 1 cm or larger than 50 cm. */
+	return tenths < 100 || tenths > 5000 ? 0 : (int)tenths;
+}
+
+/*
+ * Convert both axes of a low-resolution pad, or neither: one converted axis
+ * would skew directions and distances.
+ */
+static void
+hidmt_select_scale(struct hidmt_config *cfg, int xext, int yext)
+{
+	int xrange = cfg->maxx - cfg->minx, yrange = cfg->maxy - cfg->miny;
+
+	cfg->xnum = cfg->xden = cfg->ynum = cfg->yden = 0;
+	if (xext == 0 || yext == 0)
+		return;
+	if (xrange * 10 >= xext * HIDMT_MIN_UNITS_PER_MM &&
+	    yrange * 10 >= yext * HIDMT_MIN_UNITS_PER_MM)
+		return;
+	cfg->xnum = xext * HIDMT_UNITS_PER_MM;
+	cfg->xden = xrange * 10;
+	cfg->ynum = yext * HIDMT_UNITS_PER_MM;
+	cfg->yden = yrange * 10;
+}
+
+static int
+hidmt_scale(int v, int min, int num, int den)
+{
+	return den == 0 ? v : (int)((int64_t)(v - min) * num / den);
+}
+
+/* Pad height in contact units. */
+int
+hidmt_height(const struct hidmt_config *cfg)
+{
+	return cfg->yden == 0 ? cfg->maxy - cfg->miny :
+	    hidmt_scale(cfg->maxy, cfg->miny, cfg->ynum, cfg->yden);
+}
+
 int
 hidmt_parse(const void *desc, int len, struct hidmt_config *cfg)
 {
 	struct hid_data *hd;
 	struct hid_item h;
+	int xext = 0, yext = 0;
 	struct hidmt_slot *slot = NULL;
 	int touchlevel = 0, fingerlevel = 0, configlevel = 0;
 	unsigned i;
@@ -88,6 +153,7 @@ hidmt_parse(const void *desc, int len, struct hidmt_config *cfg)
 				slot->x = h.loc;
 				cfg->minx = h.logical_minimum;
 				cfg->maxx = h.logical_maximum;
+				xext = hidmt_axis_extent(&h);
 				break;
 			case HID_USAGE2(HUP_GENERIC_DESKTOP, HUG_Y):
 				if (h.flags & HIO_RELATIVE)
@@ -95,6 +161,7 @@ hidmt_parse(const void *desc, int len, struct hidmt_config *cfg)
 				slot->y = h.loc;
 				cfg->miny = h.logical_minimum;
 				cfg->maxy = h.logical_maximum;
+				yext = hidmt_axis_extent(&h);
 				break;
 			case HID_USAGE2(HUP_DIGITIZERS, HUD_TIP_SWITCH):
 				slot->tip = h.loc;
@@ -138,6 +205,7 @@ hidmt_parse(const void *desc, int len, struct hidmt_config *cfg)
 	    cfg->minx < 0 || cfg->miny < 0 || cfg->maxx <= cfg->minx ||
 	    cfg->maxy <= cfg->miny || cfg->maxx > 65535 || cfg->maxy > 65535)
 		return 1;
+	hidmt_select_scale(cfg, xext, yext);
 	cfg->input_size = hid_report_size(desc, len, hid_input, cfg->input_id);
 	cfg->config_size = hid_report_size(desc, len, hid_feature, cfg->config_id);
 	if (cfg->input_size > 1024 || cfg->config_size > 1024 ||
@@ -236,6 +304,10 @@ hidmt_decode_slots(const struct hidmt_config *cfg, const uint8_t *data,
 		for (j = 0; j < frame->ncontacts; j++)
 			if (frame->contacts[j].id == contact->id)
 				return 1;
+		contact->x = hidmt_scale(contact->x, cfg->minx, cfg->xnum,
+		    cfg->xden);
+		contact->y = hidmt_scale(contact->y, cfg->miny, cfg->ynum,
+		    cfg->yden);
 		frame->ncontacts++;
 	}
 	return 0;

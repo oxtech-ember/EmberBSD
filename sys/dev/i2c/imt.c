@@ -620,7 +620,7 @@ imt_intr(struct ihidev *hdev, void *buf, u_int len)
 		scroll.enable = true;
 		scroll.natural = sc->sc_scroll_natural != 0;
 		scroll.scale = sc->sc_scroll_scale;
-		scroll.range = sc->sc_config.maxy - sc->sc_config.miny;
+		scroll.range = hidmt_height(&sc->sc_config);
 		hidmt_pointer_update_scroll(&sc->sc_pointer, &frame, usec,
 		    taps, &scroll, &motion);
 	} else
@@ -696,6 +696,8 @@ imt_sysctl_dump_desc(SYSCTLFN_ARGS)
 	    cfg->config_size, cfg->config_mode_only);
 	log(LOG_INFO, "%s: cfg minx=%d maxx=%d miny=%d maxy=%d\n", dev,
 	    cfg->minx, cfg->maxx, cfg->miny, cfg->maxy);
+	log(LOG_INFO, "%s: cfg scale x=%d/%d y=%d/%d\n", dev,
+	    cfg->xnum, cfg->xden, cfg->ynum, cfg->yden);
 	imt_log_loc("count", &cfg->count, dev);
 	imt_log_loc("button", &cfg->button, dev);
 	imt_log_loc("mode", &cfg->mode, dev);
