@@ -8,6 +8,8 @@ trap 'rm -rf "$work"' EXIT HUP INT TERM
 flags=${IWX_TEST_CFLAGS:-${SAE_TEST_CFLAGS:-${CFLAGS:-}}}
 CFLAGS="$flags" sh "$src/ember/tools/iwx-width-contract.sh"
 CFLAGS="$flags" sh "$src/ember/tools/iwx-ht-contract.sh"
+"${PYTHON:-python3}" "$src/ember/tools/iwx-leave-contract.py" \
+    --cc "$CC" --cflags="$flags"
 "${PYTHON:-python3}" "$src/ember/tools/iwx-sae-contract.py" \
     --cc "$CC" --cflags="$flags" --build-dir "$work/management"
 "${PYTHON:-python3}" "$src/ember/tools/iwx-sae-firmware-contract.py" \

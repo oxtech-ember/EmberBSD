@@ -926,6 +926,18 @@ test_leave_notify(void)
 	CHECK(!iwx_ht_leave_wait(0, 0, 0));
 	CHECK(!iwx_ht_leave_wait(1, 1, IWX_HT_LEAVE_TRIES));
 
+	/* A request waits only while a native SAE station goes to INIT. */
+	CHECK(iwx_ht_leave_pending(1, 1, 1, 0, 0));
+	CHECK(iwx_ht_leave_pending(1, 1, 1, 0, IWX_HT_LEAVE_WAIT_TRIES - 1));
+	CHECK(!iwx_ht_leave_pending(0, 1, 1, 0, 0));
+	CHECK(!iwx_ht_leave_pending(1, 0, 1, 0, 0));
+	CHECK(!iwx_ht_leave_pending(1, 1, 0, 0, 0));
+	CHECK(!iwx_ht_leave_pending(1, 1, 1, 1, 0));
+	CHECK(!iwx_ht_leave_pending(1, 1, 1, 0, IWX_HT_LEAVE_WAIT_TRIES));
+	/* It outlasts the wait for the frame. */
+	CHECK(IWX_HT_LEAVE_WAIT_TRIES > IWX_HT_LEAVE_TRIES +
+	    3000 / IWX_HT_LEAVE_STEP_MS);
+
 	/* A frame goes to the firmware only through a station it knows. */
 	CHECK(iwx_ht_tx_drop(0));
 	CHECK(!iwx_ht_tx_drop(1));

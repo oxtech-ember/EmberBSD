@@ -557,7 +557,9 @@ int	iwx_phy_ctxt_update(struct iwx_softc *, struct iwx_phy_ctxt *,
 int	iwx_auth(struct iwx_softc *);
 int	iwx_deauth(struct iwx_softc *);
 int	iwx_run(struct iwx_softc *);
+void	iwx_leave_finish(struct iwx_softc *);
 void	iwx_leave_notify(struct iwx_softc *, int);
+int	iwx_leave_send(struct iwx_softc *, int);
 int	iwx_run_stop(struct iwx_softc *);
 struct ieee80211_node *iwx_node_alloc(struct ieee80211_node_table *);
 int	iwx_set_key(struct ieee80211com *, struct ieee80211_node *,
@@ -10974,9 +10976,27 @@ iwx_run(struct iwx_softc *sc)
 }
 
 /*
- * Tell the AP that this station leaves, while the firmware still has the
- * station to send through; see iwx_ht_leave_notify().  Waits a short time
- * for the frame to go out: the teardown that follows drops what is queued.
+ * Queue the frame that tells the AP that this station leaves, while the
+ * firmware still has the station to send through; see
+ * iwx_ht_leave_notify().
+ */
+int
+iwx_leave_send(struct iwx_softc *sc, int to_init)
+{
+	struct ieee80211com *ic = &sc->sc_ic;
+
+	return iwx_ht_leave_notify(ic->ic_opmode == IEEE80211_M_STA,
+	    ic->ic_state == IEEE80211_S_RUN, to_init,
+	    (sc->sc_flags & IWX_FLAG_STA_ACTIVE) != 0,
+	    (sc->sc_flags & (IWX_FLAG_HW_ERR | IWX_FLAG_RFKILL)) != 0) &&
+	    IEEE80211_SEND_MGMT(ic, ic->ic_bss, IEEE80211_FC0_SUBTYPE_DEAUTH,
+	    IEEE80211_REASON_AUTH_LEAVE) == 0;
+}
+
+/*
+ * Tell the AP that this station leaves, unless iwx_newstate() did, and
+ * wait a short time for the frame to go out: the teardown that follows
+ * drops what is queued.
  */
 void
 iwx_leave_notify(struct iwx_softc *sc, int to_init)
@@ -10985,14 +11005,11 @@ iwx_leave_notify(struct iwx_softc *sc, int to_init)
 	struct iwx_tx_ring *ring = &sc->txq[sc->first_data_qid];
 	int n;
 
-	if (!iwx_ht_leave_notify(ic->ic_opmode == IEEE80211_M_STA,
-	    ic->ic_state == IEEE80211_S_RUN, to_init,
-	    (sc->sc_flags & IWX_FLAG_STA_ACTIVE) != 0,
-	    (sc->sc_flags & (IWX_FLAG_HW_ERR | IWX_FLAG_RFKILL)) != 0))
+	if (!sc->sc_leave_sent && !iwx_leave_send(sc, to_init))
 		return;
-
-	if (IEEE80211_SEND_MGMT(ic, ic->ic_bss, IEEE80211_FC0_SUBTYPE_DEAUTH,
-	    IEEE80211_REASON_AUTH_LEAVE) != 0)
+	sc->sc_leave_sent = 0;
+	/* The firmware can have died after the frame was queued. */
+	if (sc->sc_flags & (IWX_FLAG_HW_ERR | IWX_FLAG_RFKILL))
 		return;
 
 	for (n = 0; iwx_ht_leave_wait(!IF_IS_EMPTY(&ic->ic_mgtq),
@@ -11002,6 +11019,29 @@ iwx_leave_notify(struct iwx_softc *sc, int to_init)
 	if (IC2IFP(ic)->if_flags & IFF_DEBUG)
 		printf("%s: told the AP that the station leaves (%d ms)\n",
 		    device_xname(sc->sc_dev), n * IWX_HT_LEAVE_STEP_MS);
+}
+
+/*
+ * A supplicant that leaves a native SAE session disables SAE right after.
+ * That starts a new session serial, and a state change queued under the
+ * old one is cancelled: the association would stay in the firmware.  Let
+ * the change to INIT finish before the request returns.  The caller holds
+ * ioctl_rwl, so no other request comes between; the recovery of a dead
+ * device needs that lock, so do not wait for a change that cannot finish.
+ */
+void
+iwx_leave_finish(struct iwx_softc *sc)
+{
+	struct ieee80211com *ic = &sc->sc_ic;
+	int n;
+
+	for (n = 0; iwx_ht_leave_pending(ic->ic_state == IEEE80211_S_RUN,
+	    sc->ns_nstate == IEEE80211_S_INIT, ieee80211_sae_active(ic),
+	    (sc->sc_flags & (IWX_FLAG_HW_ERR | IWX_FLAG_RFKILL |
+	    IWX_FLAG_SHUTDOWN)) != 0 ||
+	    sc->sc_ns_sae_serial != ieee80211_sae_serial(ic), n); n++)
+		tsleep_nsec(&sc->sc_leave_sent, 0, "iwxlvw",
+		    MSEC_TO_NSEC(IWX_HT_LEAVE_STEP_MS));
 }
 
 int
@@ -12041,6 +12081,16 @@ iwx_newstate_task(void *psc)
 		break;
 
 	case IEEE80211_S_SCAN:
+		/*
+		 * iwx_scan() sets the state itself, and net80211 does not
+		 * see the BSS being left: tell user space that it is gone.
+		 * The teardown slept: another request can own ic_bss now.
+		 */
+		if (ostate == IEEE80211_S_RUN && !join &&
+		    ic->ic_state == IEEE80211_S_RUN &&
+		    sc->ns_nstate == nstate &&
+		    ic->ic_opmode == IEEE80211_M_STA)
+			ieee80211_sta_leave(ic, ic->ic_bss);
 next_scan:
 		err = iwx_scan(sc);
 		if (err)
@@ -12093,6 +12143,18 @@ iwx_newstate(struct ieee80211com *ic, enum ieee80211_state nstate, int arg)
 	struct ifnet *ifp = IC2IFP(ic);
 	struct iwx_softc *sc = ifp->if_softc;
 
+	/*
+	 * The request retires a native SAE session, and the pairwise key
+	 * with it.  The AP takes the frame only under that key: an AP that
+	 * hears nothing keeps the association and refuses the next one
+	 * until its SA Query times out.
+	 */
+	if (nstate == IEEE80211_S_RUN)
+		sc->sc_leave_sent = 0;
+	else if (nstate == IEEE80211_S_INIT &&
+	    sc->ns_nstate == IEEE80211_S_RUN &&
+	    ieee80211_sae_active(ic) && iwx_leave_send(sc, 1))
+		sc->sc_leave_sent = 1;
 	ieee80211_sae_state_request(ic, nstate);
 
 	/*
@@ -12844,6 +12906,9 @@ iwx_stop(struct ifnet *ifp, int disable __unused)
 	int i, s = splnet();
 
 	rw_assert_wrlock(&sc->ioctl_rwl);
+	/* As in iwx_newstate(): the frame needs the key of the session. */
+	if (ieee80211_sae_active(ic) && iwx_leave_send(sc, 1))
+		sc->sc_leave_sent = 1;
 	ieee80211_sae_retire(ic);
 
 	sc->sc_flags |= IWX_FLAG_SHUTDOWN; /* Disallow new tasks. */
@@ -12912,6 +12977,7 @@ iwx_stop(struct ifnet *ifp, int disable __unused)
 
 	sc->sc_newstate(ic, IEEE80211_S_INIT, -1);
 	sc->ns_nstate = IEEE80211_S_INIT;
+	sc->sc_leave_sent = 0;
 
 	/* No firmware context is left, so no node owns any. */
 	iwx_bss_disown(sc, 0);
@@ -12968,6 +13034,7 @@ iwx_ioctl(struct ifnet *ifp, u_long cmd, void *data)
 {
 	struct iwx_softc *sc = ifp->if_softc;
 	struct ieee80211com *ic = &sc->sc_ic;
+	enum ieee80211_state nstate;
 	int s, err = 0, generation = sc->sc_generation;
 	/*
 	 * NetBSD re-enters if_ioctl from the same thread (for example
@@ -13039,7 +13106,10 @@ iwx_ioctl(struct ifnet *ifp, u_long cmd, void *data)
 	case SIOCS80211:
 		if (iwx_scan_assoc_req(sc, cmd, data, &err))
 			break;
+		nstate = sc->ns_nstate;
 		err = ieee80211_ioctl(ic, cmd, data);
+		if (nstate != IEEE80211_S_INIT)
+			iwx_leave_finish(sc);
 		break;
 
 	default:

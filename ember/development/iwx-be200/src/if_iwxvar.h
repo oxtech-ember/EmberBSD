@@ -654,6 +654,7 @@ struct iwx_softc {
 	    struct ieee80211_node *, int, int, uint32_t);
 	int sc_newstate_pending;
 	uint64_t sc_ns_sae_serial;
+	int sc_leave_sent;	/* the AP was told that we leave */
 	uint64_t sc_ba_sae_serial;
 	uint64_t sc_sae_epoch;
 	uint64_t sc_sae_rx_cookie;

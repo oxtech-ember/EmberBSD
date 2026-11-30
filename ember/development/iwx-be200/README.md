@@ -580,8 +580,25 @@ uplink ran VHT MCS 9, and an HE-only one was sent EHT frames. Ran on the
 MSI: the AP logs the deauthentication and drops the entry, no firmware
 error, and `hw.iwx.ht` 2 to 7 each get the mode they ask for in both
 directions (VHT MCS 9 at 80 and 160 MHz, HE MCS 11, EHT MCS 11 at
-160 MHz). Not done: a protected deauthentication for an association with
-management frame protection has not been run.
+160 MHz).
+
+Native SAE. A request for INIT retires the session, and the pairwise key
+with it, before `iwx_newstate_task()` runs. The frame was then refused
+and the AP kept the association: on an HP OMEN 8BAB each return to the
+AP after `wpa_cli disconnect` got status 30 to the SAE confirm, and the
+new association took 34 s (five of five). Then `wpa_supplicant` turns
+SAE off, which starts a new session serial and cancelled the queued
+change to INIT. `iwx_newstate()` and `iwx_stop()` now queue the
+protected frame before the session ends, and the request waits for the
+change to INIT (`iwx_leave_finish()`, at most 5 s). No frame goes out
+before the pairwise key is installed or while the hardware keys change.
+A change from RUN to SCAN, for example after a protected
+deauthentication by the AP, did not go through net80211: user space kept
+its association without any event. It now gets the usual leave
+notification, with WPA2 and open networks as well. **Not yet run on
+hardware.** Contracts: `ember/tools/iwx-leave-contract.py`,
+`test_leave()` in `ember/tools/iwx-width-contract.c`. `rtw88` and
+`rtw89` retire the session in the same order and are not changed here.
 
 ## Target
 

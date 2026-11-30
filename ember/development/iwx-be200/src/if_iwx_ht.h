@@ -1424,6 +1424,23 @@ iwx_ht_leave_wait(int mgt_queued, int ring_queued, int tries)
 }
 
 /*
+ * The wait of a request that leaves a native SAE session (`sae'): while
+ * the station is still associated (`run'), the change to INIT is the last
+ * one asked for (`to_init'), and that change can still finish (not
+ * `stopped'), for at most IWX_HT_LEAVE_WAIT_TRIES steps of
+ * IWX_HT_LEAVE_STEP_MS.  That is more than the wait above plus the longest
+ * wait for Block Ack setup in iwx_run_stop(), 3 s.
+ */
+#define IWX_HT_LEAVE_WAIT_TRIES	500
+
+static inline int
+iwx_ht_leave_pending(int run, int to_init, int sae, int stopped, int tries)
+{
+	return run && to_init && sae && !stopped &&
+	    tries < IWX_HT_LEAVE_WAIT_TRIES;
+}
+
+/*
  * A frame goes to the firmware only through a station it knows.  One
  * sent after the station is removed, as the frame net80211 sends on its
  * way to INIT, ends in a firmware assertion.

@@ -259,8 +259,16 @@ static void iwx_ba_stop(struct iwx_softc *sc, int tid, int force)
 { (void)sc; (void)tid; (void)force; }
 static int iwx_sf_config(struct iwx_softc *sc, int state)
 { (void)sc; (void)state; return 0; }
+/* Another request, or a state set by hand, while the teardown sleeps. */
+static int request_state = -1, hand_state = -1;
 static int iwx_disable_beacon_filter(struct iwx_softc *sc)
-{ (void)sc; return 0; }
+{
+	if (request_state >= 0)
+		sc->ns_nstate = request_state;
+	if (hand_state >= 0)
+		sc->sc_ic.ic_state = hand_state;
+	return 0;
+}
 static int iwx_mac_ctxt_cmd(struct iwx_softc *sc, struct iwx_node *in,
     int action, int assoc)
 {
@@ -358,7 +366,20 @@ static void splx(int s) { (void)s; }
 static void refcnt_rele_wake(int *refs) { (void)refs; task_releases++; }
 static void task_add(int queue, int *task)
 { (void)queue; (void)task; recovery_count++; }
-static int iwx_scan(struct iwx_softc *sc) { (void)sc; return 0; }
+static int scan_sequence;
+static int iwx_scan(struct iwx_softc *sc)
+{ (void)sc; scan_sequence = ++sequence; return 0; }
+/* net80211 ends the association and tells user space. */
+static int sta_leave_sequence, sta_leaves;
+static void *sta_left;
+static void
+ieee80211_sta_leave(struct ieee80211com *ic, void *ni)
+{
+	(void)ic;
+	sta_leave_sequence = ++sequence;
+	sta_leaves++;
+	sta_left = ni;
+}
 static int iwx_run(struct iwx_softc *sc) { (void)sc; return 0; }
 /* This existing width fixture models a station without a native SAE owner. */
 static uint64_t ieee80211_sae_serial(struct ieee80211com *ic)
@@ -438,6 +459,8 @@ reset_transport(int version, int width)
 	remove_sequence = phy_remove_sequence = phy_add_sequence = 0;
 	binding_remove_sequence = mac_remove_sequence = disassoc_sequence = 0;
 	leave_sequence = leave_to_init = 0;
+	scan_sequence = sta_leave_sequence = sta_leaves = 0;
+	sta_left = NULL;
 	recovery_count = task_releases = 0;
 	sent_width = sent_mode = -1;
 }
@@ -562,10 +585,20 @@ test_leave(enum ieee80211_state next, int arg, int bgscan, int join, int sae,
 		CHECK(node_cleanups == 0 && sc.sc_fw_in == &in);
 		CHECK(in.in_phyctxt == &sc.sc_phyctxt[0] && in.in_ht == 1);
 		/* A restart tells the AP from iwx_stop(), not from here. */
-		CHECK(leave_sequence == 0);
+		CHECK(leave_sequence == 0 && sta_leaves == 0);
 		return;
 	}
 	CHECK(recovery_count == 0);
+	/*
+	 * A scan does not go through net80211.  The driver ends the
+	 * association there, after the teardown and before the scan.  The
+	 * other states go through net80211, which does it itself.
+	 */
+	CHECK(sta_leaves == (next == IEEE80211_S_SCAN && !join ? 1 : 0));
+	if (sta_leaves != 0) {
+		CHECK(sta_left == &in && sta_leave_sequence > remove_sequence);
+		CHECK(sta_leave_sequence < scan_sequence);
+	}
 	/*
 	 * The AP is told before anything is taken down, and only on the
 	 * way to INIT is it this station's own decision.
@@ -683,8 +716,33 @@ test_stale(int assoc, int join)
 	CHECK(rm_in == &in && mac_in == &in);
 	CHECK(phy_add_sequence == 0 && sc.sc_fw_in == NULL);
 	CHECK(sc.sc_fw_assoc == 0 && node_frees == 1 && node_cleanups == 0);
+	/* net80211 left that BSS by hand. */
+	CHECK(sta_leaves == 0 && scan_sequence > 0);
 	CHECK((sc.sc_flags & (IWX_FLAG_STA_ACTIVE | IWX_FLAG_BINDING_ACTIVE |
 	    IWX_FLAG_MAC_ACTIVE | IWX_FLAG_PHY_ACTIVE)) == 0);
+}
+
+/* A newer request owns the BSS: the scan must not end its association. */
+static void
+test_leave_superseded(void)
+{
+	struct iwx_softc sc;
+	struct iwx_node in;
+	int i;
+
+	for (i = 0; i < 2; i++) {
+		setup(&sc, &in, 2, 0);
+		reset_transport(4, 2);
+		sc.ns_nstate = IEEE80211_S_SCAN;
+		sc.ns_arg = 0;
+		if (i == 0)
+			request_state = IEEE80211_S_AUTH;
+		else
+			hand_state = IEEE80211_S_INIT;
+		iwx_newstate_task(&sc);
+		request_state = hand_state = -1;
+		CHECK(disassoc_sequence > 0 && sta_leaves == 0);
+	}
 }
 
 /* Who owns the firmware contexts. */
@@ -1030,6 +1088,8 @@ main(void)
 	test_leave(IEEE80211_S_AUTH, 0xc0, 0, 0, 0, 0);
 	test_leave(IEEE80211_S_ASSOC, -1, 0, 0, 0, 0);
 	test_leave(IEEE80211_S_SCAN, -1, 0, 0, 0, 0);
+	test_leave(IEEE80211_S_SCAN, 0, 0, 0, 1, 0);
+	test_leave_superseded();
 	test_leave(IEEE80211_S_INIT, -1, 0, 0, 0, 0);
 	/* A join followed by a deauthentication request from user space. */
 	test_leave(IEEE80211_S_INIT, -1, 0, 1, 0, 0);
