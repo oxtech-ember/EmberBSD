@@ -41,6 +41,7 @@ struct bsd_driver_data {
 	uintptr_t sta_scan_generation;
 	u8 sae_bssid[ETH_ALEN], sta_scan_bssid[ETH_ALEN];
 	int sae_active;
+	int sae_ft_akm;
 	uint64_t sta_assoc_epoch, sta_assoc_retired_epoch;
 	u8 sta_assoc_bssid[ETH_ALEN];
 	int sta_assoc_versioned;
@@ -252,10 +253,10 @@ bsd_sae_prepare_iface(struct bsd_driver_data *drv)
 }
 
 static int
-bsd_sae_enable(struct bsd_driver_data *drv, const u8 *bssid)
+bsd_sae_enable(struct bsd_driver_data *drv, const u8 *bssid, u8 mode)
 {
 	u32 generation = drv->sae_generation + 1;
-	u8 enabled = 1;
+	u8 enabled = mode;
 
 	if (generation == 0)
 		generation++;

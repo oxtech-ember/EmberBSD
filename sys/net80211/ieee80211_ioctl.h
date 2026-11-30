@@ -593,6 +593,10 @@ int ieee80211_sae_auth_frame_validate(const uint8_t *, size_t,
  * CANCEL_SCAN has freq 0; its completion reports the original SCAN frequency.
  * SCAN data contains uint16_t frequencies (MHz); an empty list means all
  * channels.
+ * A GET request may set SIGNAL in flags; other request fields are ignored.
+ * A driver that supports it then sets SIGNAL in the reply and appends a
+ * struct ieee80211_sta_signal as the last bytes of data (after the IEs).
+ * Without SIGNAL in the request the reply is unchanged.
  */
 #define IEEE80211_IOC_STA_MGMT           75
 /*
@@ -621,6 +625,27 @@ int ieee80211_sae_auth_frame_validate(const uint8_t *, size_t,
 #define IEEE80211_STA_CAP_NR             0x0080
 #define IEEE80211_STA_CAP_RM_REQUEST_RX  0x0100
 #define IEEE80211_STA_CAP_RM_REPORT_TX   0x0200
+#define IEEE80211_STA_SIGNAL             0x0400
+/* Station signal block, host byte order; flags tell which fields are known. */
+struct ieee80211_sta_signal {
+	uint8_t flags;
+	int8_t rssi;		/* dBm, smoothed over received frames */
+	int8_t last_rssi;	/* dBm, last frame from the peer */
+	uint8_t width;		/* IEEE80211_STA_WIDTH_* */
+	uint16_t center_freq1;	/* MHz */
+	uint16_t center_freq2;	/* MHz, 80+80 only */
+	uint32_t tx_rate;	/* kbit/s */
+	uint32_t reserved;
+};
+#define IEEE80211_STA_SIGNAL_RSSI        0x01
+#define IEEE80211_STA_SIGNAL_WIDTH       0x02
+#define IEEE80211_STA_SIGNAL_TX_RATE     0x04
+#define IEEE80211_STA_WIDTH_20_NOHT      1
+#define IEEE80211_STA_WIDTH_20           2
+#define IEEE80211_STA_WIDTH_40           3
+#define IEEE80211_STA_WIDTH_80           4
+#define IEEE80211_STA_WIDTH_80P80        5
+#define IEEE80211_STA_WIDTH_160          6
 struct ieee80211req_sta_mgmt {
 	uint16_t version;
 	uint16_t op;

@@ -15,7 +15,7 @@ else
 fi
 awk '/^#define[[:space:]]+IEEE80211_(STA|SAE)_/ {print}
     /^#define[[:space:]]+IEEE80211_IOC_(WPA|MLME|SCAN_REQ|SCAN_RESULTS|CHANLIST)[[:space:]]/ {print}
-    /^struct ieee80211req_(sta_mgmt|sae) / {copy=1}
+    /^struct ieee80211(req_(sta_mgmt|sae)|_sta_signal) / {copy=1}
     copy {print} copy && /^};/ {copy=0}' \
     "$src/sys/net80211/ieee80211_ioctl.h" > "$work/abi.h"
 awk '/^#define[[:space:]]+IEEE80211_FC0_SUBTYPE_(RE)?ASSOC_RESP[[:space:]]/ {print}' \
@@ -56,6 +56,7 @@ for spec in aicwf_sta_action_valid:bool aicwf_sta_supported:bool \
     aicwf_sae_clear_keys:void aicwf_disconnect:void aicwf_newstate_cb:void aicwf_state_cb:void \
     aicwf_sta_tx_cfm:void aicwf_sta_scan_request:int aicwf_sta_mgmt:int \
     aicwf_sta_mgmt_cb:void aicwf_sta_cancel_scan_cb:void aicwf_scan_done:void \
+    aicwf_sig_ht:bool aicwf_sig_width:uint8_t \
     aicwf_assoc_report:void aicwf_sta_assoc:void aicwf_connect_ind:void aicwf_rx:void aicwf_newstate:int \
     aicwf_recover_disconnect:uint64_t aicwf_recover_scan:void aicwf_alive_work:void aicwf_recover_scan_cb:void aicwf_disconnect_ind:void \
     'aicwf_mgmt_body:const uint8_t *' aicwf_sta_rx_event:void \

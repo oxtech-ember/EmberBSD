@@ -1634,8 +1634,16 @@ ieee80211_ioctl_sta_mgmt(struct ieee80211com *ic, struct ieee80211req *ireq,
 			goto out;
 		}
 	} else {
+		uint32_t want = 0;
+
+		/* A request may ask for the signal block; older callers clear it. */
+		if (copyin((const uint8_t *)ireq->i_data +
+		    offsetof(struct ieee80211req_sta_mgmt, flags), &want,
+		    sizeof(want)) != 0)
+			want = 0;
 		req->version = IEEE80211_STA_VERSION;
 		req->op = IEEE80211_STA_GET;
+		req->flags = want & IEEE80211_STA_SIGNAL;
 	}
 	error = ic->ic_sta_mgmt(ic, req);
 	if (!error && !set)

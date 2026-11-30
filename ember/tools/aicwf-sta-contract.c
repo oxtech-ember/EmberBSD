@@ -8,6 +8,9 @@
 #ifndef atomic_load_relaxed
 #define atomic_load_relaxed(p) (*(p))
 #endif
+#ifndef atomic_store_relaxed
+#define atomic_store_relaxed(p, v) (*(p) = (v))
+#endif
 #include <stdint.h>
 #include <stdarg.h>
 #include <stddef.h>
@@ -89,6 +92,7 @@ static void device_printf(void *dev, const char *fmt, ...)
 #define IEEE80211_FC0_SUBTYPE_DEAUTH 0xc0
 #define IEEE80211_FC0_SUBTYPE_DISASSOC 0xa0
 #define IEEE80211_FC0_SUBTYPE_AUTH 0xb0
+#define IEEE80211_ELEMID_HTCAP 45
 #ifndef __BITS
 #define __BITS(hi, lo) (((1u << ((hi) - (lo) + 1)) - 1) << (lo))
 #endif
@@ -184,6 +188,9 @@ struct aicwf_softc {
 	uint32_t sc_sta_cookie, sc_sta_generation;
 	uint32_t sc_fw_version, sc_sta_token, sc_sta_scan_serial;
 	uint16_t sc_sae_caps, sc_sta_assoc_len;
+	int sc_sig_avg, sc_sig_last;
+	uint8_t sc_sig_width;
+	uint16_t sc_sig_center1, sc_sig_center2;
 	uint8_t sc_sta_assoc[804], sc_ap, sc_txbuf[2048];
 	bool sc_connecting, sc_scanning, sc_sta_tx_sent, sc_sta_tx_mismatch_reported;
 	bool sc_sta_scan_pending, sc_sta_scan_started, sc_scan_published;
@@ -602,6 +609,26 @@ abi_checks(void)
     CHECK(req.flags==(caps|IEEE80211_STA_ASSOCIATED|IEEE80211_STA_ASSOC_IES));
     CHECK(req.freq==5180 && memcmp(req.bssid,ni.ni_bssid,6)==0);
     CHECK(le16dec(req.data+6)==2 && le16dec(req.data+8)==2);
+    {
+	struct ieee80211_sta_signal sig;
+	sc.sc_sig_width=IEEE80211_STA_WIDTH_80;
+	sc.sc_sig_center1=5210;
+	memset(&req,0,sizeof(req));req.version=IEEE80211_STA_VERSION;
+	req.op=IEEE80211_STA_GET;req.flags=IEEE80211_STA_SIGNAL;
+	CHECK(aicwf_sta_mgmt(&sc.sc_ic,&req)==0 && req.len==14+sizeof(sig));
+	CHECK(req.flags==(caps|IEEE80211_STA_ASSOCIATED|IEEE80211_STA_ASSOC_IES|
+	    IEEE80211_STA_SIGNAL));
+	memcpy(&sig,req.data+14,sizeof(sig));
+	CHECK(sig.flags==IEEE80211_STA_SIGNAL_WIDTH && sig.width==IEEE80211_STA_WIDTH_80);
+	CHECK(sig.center_freq1==5210 && sig.center_freq2==0);
+	sc.sc_sig_avg=-50*16;sc.sc_sig_last=-53;
+	req.flags=IEEE80211_STA_SIGNAL;
+	CHECK(aicwf_sta_mgmt(&sc.sc_ic,&req)==0);
+	memcpy(&sig,req.data+14,sizeof(sig));
+	CHECK(sig.flags==(IEEE80211_STA_SIGNAL_RSSI|IEEE80211_STA_SIGNAL_WIDTH));
+	CHECK(sig.rssi==-50 && sig.last_rssi==-53);
+	sc.sc_sig_avg=sc.sc_sig_last=0;sc.sc_sig_width=0;sc.sc_sig_center1=0;
+    }
     bsd_sta_init(&drv);
 	CHECK(drv.sta_btm && drv.sta_rrm && drv.sta_scan && drv.capa.rrm_flags);
     CHECK(memcmp(drv.sta_addr,sc.sc_ic.ic_myaddr,6)==0);
@@ -1215,8 +1242,18 @@ assoc_checks(void)
 	ind[20] = 0; ind[21] = 2; ind[22] = 'a'; ind[23] = 'b';
 	ind[24] = 1; ind[25] = 0;
 	le16enc(ind + 824, 5200); ind[822] = 1;
+	ind[826] = 2; le32enc(ind + 828, 5210);
+	sc.sc_sig_avg = -800;
 	aicwf_sta_assoc(&sc, ind, sizeof(ind));
 	CHECK(sc.sc_sta_assoc_len == 10 && le16dec(sc.sc_sta_assoc) == 4);
+	CHECK(sc.sc_sig_width == IEEE80211_STA_WIDTH_80 &&
+	    sc.sc_sig_center1 == 5210 && sc.sc_sig_avg == 0);
+	/* 20 MHz is HT only with HT capabilities in the response. */
+	ind[826] = 0; aicwf_sta_assoc(&sc, ind, sizeof(ind));
+	CHECK(sc.sc_sig_width == IEEE80211_STA_WIDTH_20_NOHT);
+	ind[24] = IEEE80211_ELEMID_HTCAP; aicwf_sta_assoc(&sc, ind, sizeof(ind));
+	CHECK(sc.sc_sig_width == IEEE80211_STA_WIDTH_20);
+	ind[24] = 1; ind[826] = 2; aicwf_sta_assoc(&sc, ind, sizeof(ind));
 	CHECK(le16dec(sc.sc_sta_assoc + 2) == 2 && memcmp(sc.sc_sta_assoc + 4, ind + 20, 6) == 0);
 	CHECK(ni.ni_chan == &sc.sc_ic.ic_channels[40]);
 	ind[9] = 2; aicwf_sta_assoc(&sc, ind, sizeof(ind)); CHECK(sc.sc_sta_assoc_len == 0);

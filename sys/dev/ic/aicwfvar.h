@@ -150,6 +150,16 @@ struct aicwf_softc {
 	uint32_t		sc_sta_scan_serial;
 	struct ieee80211req_sta_mgmt sc_sta_scan;
 	uint16_t		sc_sta_assoc_len;
+	/*
+	 * Signal of the current peer. The receive path updates the RSSI
+	 * fields with relaxed atomics: 1/16 dBm smoothed and dBm last, 0 when
+	 * unknown. The width and centres come from the association, under
+	 * sc_lock.
+	 */
+	int			sc_sig_avg;
+	int			sc_sig_last;
+	uint8_t			sc_sig_width;
+	uint16_t		sc_sig_center1, sc_sig_center2;
 	uint8_t			sc_sta_assoc[804];
 	volatile u_int		sc_alive_rx;	/* ticks of last RX frame */
 	u_int			sc_alive_misses;

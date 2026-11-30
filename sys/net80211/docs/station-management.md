@@ -209,6 +209,29 @@ deauthentication or disassociation frames keep the flag. A transition to
 INIT, SCAN or RUN, or a new `ieee80211_sta_join()`, clears it.
 `tests/scan-setup-contract.c` and `tests/sta-left.py` check these cases.
 
+## Station signal
+
+A STA GET request may set `IEEE80211_STA_SIGNAL` in `flags`. The kernel
+copies only that bit from the caller; every other request field is ignored,
+so older callers that clear the request get the unchanged reply. A driver that
+supports the request and is associated sets `IEEE80211_STA_SIGNAL` in the
+reply and appends a 16-byte `struct ieee80211_sta_signal` as the last bytes of
+`data`, after the MAC and the optional association IEs. Its `flags` say which
+fields are known:
+
+| Signal flag | Fields |
+| --- | --- |
+| `IEEE80211_STA_SIGNAL_RSSI` | `rssi` (smoothed dBm) and `last_rssi` (dBm) |
+| `IEEE80211_STA_SIGNAL_WIDTH` | `width` (`IEEE80211_STA_WIDTH_*`), `center_freq1`, `center_freq2` (MHz) |
+| `IEEE80211_STA_SIGNAL_TX_RATE` | `tx_rate` (kbit/s) |
+
+The wpa_supplicant BSD adapter reports these through `signal_poll`. Without
+the block it reports an unknown width and no signal instead of a 20 MHz
+non-HT channel at 0 dBm. AIC takes the RSSI from the receive vector of data
+frames and beacons of the current BSS and the width and centre frequencies
+from the firmware association indication. BWFM, ESP and the software station
+do not append the block yet.
+
 ## Association lifecycle ABI
 
 The versioned MLME request and BSS ASSOC/REASSOC/DISASSOC epoch payload are

@@ -151,6 +151,8 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #define	  AICWF_RX_DECR_TKIP		2
 #define	  AICWF_RX_DECR_WAPI		7
 #define	AICWF_RXHDR_FLAGS		48
+#define	AICWF_RXHDR_RSSI_LEG		14	/* rx_vector_1 rssi_leg, dBm */
+#define	AICWF_RXHDR_RSSI		17	/* rx_vector_1 rssi1, dBm */
 #define	 AICWF_RX_FLAG_UPLOAD		__BIT(6)
 #define	 AICWF_RX_FLAG_REORDER		__BIT(5)	/* part of an A-MPDU */
 #define	 AICWF_RX_FLAG_AMSDU		__BIT(0)
@@ -1526,6 +1528,65 @@ aicwf_connect(struct aicwf_softc *sc)
 	mutex_exit(&sc->sc_lock);
 }
 
+/* Smooth the RSSI in 1/16 dB; 0 means no frame yet. */
+static int
+aicwf_sig_avg(int avg, int rssi)
+{
+	if (avg == 0)
+		avg = rssi * 16;
+	else
+		avg += (rssi * 16 - avg) / 8;
+	return avg != 0 ? avg : -1;
+}
+
+/* Whether association response IEs carry HT capabilities. */
+static bool
+aicwf_sig_ht(const uint8_t *ies, size_t len)
+{
+	while (len >= 2 && ies[1] <= len - 2) {
+		if (ies[0] == IEEE80211_ELEMID_HTCAP)
+			return true;
+		len -= 2 + ies[1];
+		ies += 2 + ies[1];
+	}
+	return false;
+}
+
+/* The firmware channel width code as IEEE80211_STA_WIDTH_*; 0 if unknown. */
+static uint8_t
+aicwf_sig_width(uint8_t code, bool ht)
+{
+	switch (code) {
+	case 0:
+		return ht ? IEEE80211_STA_WIDTH_20 : IEEE80211_STA_WIDTH_20_NOHT;
+	case 1:
+		return IEEE80211_STA_WIDTH_40;
+	case 2:
+		return IEEE80211_STA_WIDTH_80;
+	case 3:
+		return IEEE80211_STA_WIDTH_160;
+	case 4:
+		return IEEE80211_STA_WIDTH_80P80;
+	default:
+		return 0;
+	}
+}
+
+/* Take the RSSI of a frame from the current peer from its receive vector. */
+static void
+aicwf_sig_rx(struct aicwf_softc *sc, const uint8_t *pkt)
+{
+	int rssi = (int8_t)pkt[AICWF_RXHDR_RSSI];
+
+	if (rssi == 0)
+		rssi = (int8_t)pkt[AICWF_RXHDR_RSSI_LEG];
+	if (rssi >= 0 || rssi < -110)
+		return;
+	atomic_store_relaxed(&sc->sc_sig_last, rssi);
+	atomic_store_relaxed(&sc->sc_sig_avg,
+	    aicwf_sig_avg(atomic_load_relaxed(&sc->sc_sig_avg), rssi));
+}
+
 /* Print only protocol metadata from the successful current-peer indication. */
 static void
 aicwf_assoc_report(struct aicwf_softc *sc, const uint8_t *ind, size_t len)
@@ -1569,6 +1630,10 @@ aicwf_sta_assoc(struct aicwf_softc *sc, const uint8_t *ind, size_t len)
 
 	mutex_enter(&sc->sc_lock);
 	sc->sc_sta_assoc_len = 0;
+	sc->sc_sig_width = 0;
+	sc->sc_sig_center1 = sc->sc_sig_center2 = 0;
+	atomic_store_relaxed(&sc->sc_sig_avg, 0);
+	atomic_store_relaxed(&sc->sc_sig_last, 0);
 	if (len < 20 || ind[9] != sc->sc_vif || le16dec(ind) != 0 ||
 	    ic->ic_bss == NULL || !IEEE80211_ADDR_EQ(ind + 2, ic->ic_bss->ni_bssid) ||
 	    !aicwf_assoc_parse(ind, len, &info))
@@ -1581,6 +1646,12 @@ aicwf_sta_assoc(struct aicwf_softc *sc, const uint8_t *ind, size_t len)
 	le16enc(sc->sc_sta_assoc + 2, response);
 	memcpy(sc->sc_sta_assoc + 4, ind + 20, request + response);
 	sc->sc_sta_assoc_len = 4 + request + response;
+	if (info.channel) {
+		sc->sc_sig_width = aicwf_sig_width(info.width,
+		    aicwf_sig_ht(ind + 20 + request, response));
+		sc->sc_sig_center1 = MIN(info.center1, UINT16_MAX);
+		sc->sc_sig_center2 = MIN(info.center2, UINT16_MAX);
+	}
 	if (info.channel && info.band <= 1 &&
 	    (info.band == 0 ? info.primary < 3000 : info.primary >= 4000)) {
 		channel = ieee80211_mhz2ieee(info.primary, 0);
@@ -1879,6 +1950,8 @@ static int
 aicwf_sta_mgmt(struct ieee80211com *ic, struct ieee80211req_sta_mgmt *req)
 {
 	struct aicwf_softc * const sc = ic->ic_ifp->if_softc;
+	struct ieee80211_sta_signal sig;
+	bool want_signal = false;
 	struct aicwf_task *t;
 	struct ieee80211req_sta_mgmt scan_req;
 	uint8_t event[AICWF_STA_NOTICE_LEN];
@@ -1913,6 +1986,7 @@ aicwf_sta_mgmt(struct ieee80211com *ic, struct ieee80211req_sta_mgmt *req)
 	}
 	switch (req->op) {
 	case IEEE80211_STA_GET:
+		want_signal = (req->flags & IEEE80211_STA_SIGNAL) != 0;
 		if (sc->sc_sae_epoch > UINT32_MAX) {
 			error = EOVERFLOW;
 			break;
@@ -1936,6 +2010,27 @@ aicwf_sta_mgmt(struct ieee80211com *ic, struct ieee80211req_sta_mgmt *req)
 				req->flags |= IEEE80211_STA_ASSOC_IES;
 				memcpy(req->data + 6, sc->sc_sta_assoc, sc->sc_sta_assoc_len);
 				req->len += sc->sc_sta_assoc_len;
+			}
+			if (want_signal &&
+			    req->len + sizeof(sig) <= sizeof(req->data)) {
+				const int avg = atomic_load_relaxed(&sc->sc_sig_avg);
+
+				memset(&sig, 0, sizeof(sig));
+				if (avg != 0) {
+					sig.flags |= IEEE80211_STA_SIGNAL_RSSI;
+					sig.rssi = (avg - 8) / 16;
+					sig.last_rssi =
+					    atomic_load_relaxed(&sc->sc_sig_last);
+				}
+				if (sc->sc_sig_width != 0) {
+					sig.flags |= IEEE80211_STA_SIGNAL_WIDTH;
+					sig.width = sc->sc_sig_width;
+					sig.center_freq1 = sc->sc_sig_center1;
+					sig.center_freq2 = sc->sc_sig_center2;
+				}
+				memcpy(req->data + req->len, &sig, sizeof(sig));
+				req->len += sizeof(sig);
+				req->flags |= IEEE80211_STA_SIGNAL;
 			}
 		}
 		break;
@@ -3634,6 +3729,17 @@ aicwf_rx_data(struct aicwf_softc *sc, const uint8_t *pkt, size_t mpdu_len,
 		return;
 	}
 	/* Beacons and data frames without a body come up too. */
+	/* Beacons of the current peer keep its signal current when idle. */
+	if (mpdu_len >= sizeof(struct ieee80211_frame) &&
+	    wh[0] == IEEE80211_FC0_SUBTYPE_BEACON) {
+		mutex_spin_enter(&sc->sc_epoch_lock);
+		current = sc->sc_rx_active && serial == sc->sc_rx_serial &&
+		    IEEE80211_ADDR_EQ(wh + 16, sc->sc_rx_bssid);
+		mutex_spin_exit(&sc->sc_epoch_lock);
+		if (current)
+			aicwf_sig_rx(sc, pkt);
+		return;
+	}
 	if (mpdu_len < sizeof(struct ieee80211_frame) + 8 ||
 	    (wh[0] & (IEEE80211_FC0_TYPE_MASK |
 	    IEEE80211_FC0_SUBTYPE_NODATA)) != IEEE80211_FC0_TYPE_DATA)
@@ -3657,6 +3763,7 @@ aicwf_rx_data(struct aicwf_softc *sc, const uint8_t *pkt, size_t mpdu_len,
 	mutex_spin_exit(&sc->sc_epoch_lock);
 	if (!current)
 		goto drop;
+	aicwf_sig_rx(sc, pkt);
 
 	hdr = sizeof(struct ieee80211_frame);
 	if ((wh[0] & IEEE80211_FC0_SUBTYPE_QOS) != 0) {
