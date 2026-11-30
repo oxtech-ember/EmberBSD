@@ -600,3 +600,11 @@ ember/tools/firmload-contract.py sys/dev/firmload.h
 ember/tools/firmload-contract.py sys/dev/ic/bwfm.c
 ember/tools/firmload-contract.py sys/dev/sdmmc/if_aicwf.c
 ember/tools/firmload-contract.py sys/kern/vfs_vnops.c
+ember/tests/amd64-intr-stack.sh ember/tools/amd64-intr-stack-contract.S
+ember/tests/amd64-intr-stack.sh ember/tools/amd64-intr-stack-contract.c
+ember/tests/amd64-intr-stack.sh ember/tools/amd64-intr-stack-offsets.c
+ember/tests/amd64-intr-stack.sh ember/tools/amd64-intr-stack-offsets.h
+ember/tests/amd64-intr-stack.sh sys/arch/amd64/amd64/spl.S
+ember/tests/amd64-intr-stack.sh sys/arch/amd64/amd64/vector.S
+ember/tests/amd64-intr-stack.sh sys/arch/amd64/include/frame_regs.h
+ember/tests/amd64-intr-stack.sh sys/arch/amd64/include/frameasm.h

@@ -108,6 +108,19 @@
  * segment registers.
  */
 
+/*
+ * Origin: EmberBSD (AI-assisted), stack alignment of interrupt handlers.
+ *
+ * The trapframe is 16-byte aligned, but the old priority level pushed below
+ * it for Xdoreti() moves %rsp by 8.  Call C code with the stack alignment of
+ * the ABI: the compiler relies on it for aligned locals, such as an AES key
+ * schedule that AES-NI stores with aligned moves.
+ */
+#define	INTR_CALL(func)							\
+	subq	$8,%rsp							;\
+	call	func							;\
+	addq	$8,%rsp
+
 #ifndef XENPV
 #if NLAPIC > 0
 #ifdef MULTIPROCESSOR
@@ -142,7 +155,7 @@ IDTVEC(resume_lapic_ipi)
 	movb	$IPL_HIGH,CPUVAR(ILEVEL)
 	sti
 	pushq	%rbx
-	call	_C_LABEL(x86_ipi_handler)
+	INTR_CALL(_C_LABEL(x86_ipi_handler))
 	jmp	_C_LABEL(Xdoreti)
 2:
 	btsq	$LIR_IPI,CPUVAR(IPENDING)
@@ -244,7 +257,7 @@ IDTVEC(resume_lapic_ltimer)
 	pushq	%rbx
 	movq	%rsp,%rsi
 	xorq	%rdi,%rdi
-	call	_C_LABEL(lapic_clockintr)
+	INTR_CALL(_C_LABEL(lapic_clockintr))
 	jmp	_C_LABEL(Xdoreti)
 2:
 	btsq	$LIR_TIMER,CPUVAR(IPENDING)
@@ -291,7 +304,7 @@ IDTVEC(resume_hyperv_hypercall)
 	sti
 	pushq	%rbx
 	movq	%rsp,%rsi
-	call	_C_LABEL(hyperv_hypercall_intr)
+	INTR_CALL(_C_LABEL(hyperv_hypercall_intr))
 	jmp	_C_LABEL(Xdoreti)
 2:
 	btsq	$LIR_HV,CPUVAR(IPENDING)
@@ -400,7 +413,7 @@ IDTVEC(handle_ ## name ## num)						;\
 	movq	%rsp,%rsi						;\
 	movq	IH_ARG(%rbx),%rdi					;\
 	movb	%r12b,CPUVAR(ILEVEL)					;\
-	call	*IH_FUN(%rbx)		/* call it */			;\
+	INTR_CALL(*IH_FUN(%rbx))	/* call it */			;\
 	movq	IH_NEXT(%rbx),%rbx	/* next handler in chain */	;\
 	testq	%rbx,%rbx						;\
 	jnz	6b							;\
@@ -673,7 +686,7 @@ IDTVEC(resume_ ## name ## sir)						\
 	movl	$0, IH_PENDING(%rbx)					;\
 	movq	IH_ARG(%rbx),%rdi					;\
 	movq	%rsp,%rsi						;\
-	call	*IH_FUN(%rbx)		/* call it */			;\
+	INTR_CALL(*IH_FUN(%rbx))	/* call it */			;\
 7:									\
 	movq	IH_NEXT(%rbx),%rbx	/* next handler in chain */	;\
 	testq	%rbx,%rbx						;\
@@ -687,7 +700,7 @@ IDTVEC(resume_ ## name ## sir)						\
 /* The unmask func for Xen events */
 #define hypervisor_asm_unmask(sir)			\
 	movq	$sir,%rdi				;\
-	call	_C_LABEL(hypervisor_enable_sir)
+	INTR_CALL(_C_LABEL(hypervisor_enable_sir))
 
 XENINTRSTUB(xenev,SIR_XENIPL_VM,IPL_VM,hypervisor_asm_unmask)
 XENINTRSTUB(xenev,SIR_XENIPL_SCHED,IPL_SCHED,hypervisor_asm_unmask)
@@ -732,7 +745,7 @@ IDTVEC(handle_hypervisor_callback)
 	pushq   %rdi /* for Xdoreti */
 	incl	CPUVAR(IDEPTH)
 	movq	%rsp,%rdi
-	call	do_hypervisor_callback
+	INTR_CALL(do_hypervisor_callback)
 #ifndef XENPV
 	movzbl	_C_LABEL(xenhvm_use_percpu_callback),%edi
 	testl	%edi, %edi
