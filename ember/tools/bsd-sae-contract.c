@@ -251,6 +251,11 @@ static int bsd_sta_associate(struct bsd_driver_data *drv,
 	struct wpa_driver_associate_params *params)
 { (void)drv; (void)params; return fail_op == -2 ? -1 : 0; }
 static void bsd_sta_scan_clear(struct bsd_driver_data *drv) { (void)drv; }
+#ifdef IEEE80211_STA_SIGNAL
+static void bsd_sta_signal_monitor_timeout(void *ctx, void *timeout_ctx) { (void)ctx; (void)timeout_ctx; }
+static int eloop_cancel_timeout(void (*fn)(void *, void *), void *ctx, void *timeout_ctx)
+{ (void)fn; (void)ctx; (void)timeout_ctx; return 0; }
+#endif
 static void bsd_sta_tx_status(struct bsd_driver_data *drv, int ack,
 	int ack_known, int tx_error, int notify)
 { (void)drv; (void)ack; (void)ack_known; (void)tx_error; (void)notify; }

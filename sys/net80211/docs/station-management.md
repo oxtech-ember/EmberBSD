@@ -232,6 +232,16 @@ frames and beacons of the current BSS and the width and centre frequencies
 from the firmware association indication. BWFM, ESP and the software station
 do not append the block yet.
 
+The adapter also implements `signal_monitor`, which bgscan uses for its
+signal threshold. The kernel sends no threshold events: while a threshold is
+set, the adapter polls the signal block every 2 seconds. Like nl80211 CQM it
+compares the smoothed signal, reports the first reading on either side of the
+threshold, and then reports again only after the signal moves past the
+threshold and by more than the hysteresis from the last report. A disconnect
+or a new BSSID starts a new series. On a kernel without the block
+`signal_monitor` fails while associated, as before.
+`ember/tests/bsd-signal-monitor.sh` checks these rules.
+
 ## Association lifecycle ABI
 
 The versioned MLME request and BSS ASSOC/REASSOC/DISASSOC epoch payload are
