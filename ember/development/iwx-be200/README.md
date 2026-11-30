@@ -585,10 +585,10 @@ directions (VHT MCS 9 at 80 and 160 MHz, HE MCS 11, EHT MCS 11 at
 Native SAE. A request for INIT retires the session, and the pairwise key
 with it, before `iwx_newstate_task()` runs. The frame was then refused
 and the AP kept the association: on an HP OMEN 8BAB each return to the
-AP after `wpa_cli disconnect` got status 30 to the SAE confirm, and the
-new association took 34 s (five of five). Then `wpa_supplicant` turns
-SAE off, which starts a new session serial and cancelled the queued
-change to INIT. `iwx_newstate()` and `iwx_stop()` now queue the
+AP after `wpa_cli disconnect` got status 30 to the SAE confirm (five of
+five), and the new association took 14 to 34 s. Then `wpa_supplicant`
+turns SAE off, which starts a new session serial and cancelled the
+queued change to INIT. `iwx_newstate()` and `iwx_stop()` now queue the
 protected frame before the session ends, and the request waits for the
 change to INIT (`iwx_leave_finish()`, at most 5 s). No frame goes out
 before the pairwise key is installed or while the hardware keys change.
