@@ -595,10 +595,14 @@ before the pairwise key is installed or while the hardware keys change.
 A change from RUN to SCAN, for example after a protected
 deauthentication by the AP, did not go through net80211: user space kept
 its association without any event. It now gets the usual leave
-notification, with WPA2 and open networks as well. **Not yet run on
-hardware.** Contracts: `ember/tools/iwx-leave-contract.py`,
-`test_leave()` in `ember/tools/iwx-width-contract.c`. `rtw88` and
-`rtw89` retire the session in the same order and are not changed here.
+notification, with WPA2 and open networks as well. Ran on the HP OMEN
+8BAB (AX211, software TX): after `wpa_cli disconnect` and `reconnect`
+the station was associated again in 5 s (four of four), also after the
+interface went down and up, with no status 30. Not yet run: the firmware
+TX profiles, and the change from RUN to SCAN. Contracts:
+`ember/tools/iwx-leave-contract.py`, `test_leave()` in
+`ember/tools/iwx-width-contract.c`. `rtw88` and `rtw89` retire the
+session in the same order and are not changed here.
 
 ## Target
 
