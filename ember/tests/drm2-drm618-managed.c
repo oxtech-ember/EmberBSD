@@ -156,7 +156,9 @@ test_final_kfree_and_mutex(void)
 	mutex_lock(lock);
 	mutex_unlock(lock);
 	drm_managed_release(dev);
-	CHECK(dev->managed.final_kfree == NULL);
+	/* the container is the caller's to free (drm_dev_release): the device may be in it */
+	CHECK(dev->managed.final_kfree == container);
+	kfree(container);
 	t_dev_free(dev);
 }
 

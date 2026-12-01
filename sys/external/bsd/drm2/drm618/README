@@ -861,7 +861,8 @@ expected list is empty), loads in a guest without the device (modload, nothing a
    not the driver's, for no gain.
  - The second GPU is not taken into account (no vga_switcheroo, no arbitration).
  - Open ends of the glue: a probe that fails and leaves its interrupt established keeps the number of the interrupt (said); between the look at the open
-   count and the remove of the driver in a detach a client can open the node; del_timer_sync in the callback of an irq_work (i915_sw_fence.c) may wait in
+   count and the remove of the driver in a detach a client can open the node; a reference to the DRM device that outlives the detach (a dma-buf that is still
+   open when the node is closed) is not looked at, the release would then run after the device went; del_timer_sync in the callback of an irq_work (i915_sw_fence.c) may wait in
    a softint for a callout that runs on another CPU, as it does with the 5.6 driver.
 Checks: drm2-i915-attach (the parameters: defaults, the types, the unknown name, the wrong kind, the module's own property; the match; the order of the
 attach and of the detach on a device that is only a record, before any register access, and the second detach and the shutdown of a detached one; the

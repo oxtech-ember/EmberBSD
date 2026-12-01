@@ -102,13 +102,12 @@ drm_managed_release(struct drm_device *dev)
 	}
 
 	/*
-	 * The structure that contains the device goes last.  Its lock of the
-	 * list of resources is destroyed here: Linux never destroys it, and
-	 * memory freed with an initialised lock stops a kernel with LOCKDEBUG.
+	 * The lock of the list of resources is destroyed here: Linux never
+	 * destroys it, and memory freed with an initialised lock stops a kernel
+	 * with LOCKDEBUG.  The structure that contains the device is freed by
+	 * the caller (drm_dev_release: final_kfree), nothing here may free it.
 	 */
 	spin_lock_destroy(&dev->managed.lock);
-	kfree(dev->managed.final_kfree);
-	dev->managed.final_kfree = NULL;
 }
 
 void
