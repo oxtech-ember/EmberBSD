@@ -17,11 +17,14 @@
 
 #include <sys/cdefs.h>
 #include <sys/param.h>
+#include <sys/cpu.h>
+#include <sys/intr.h>
 #include <sys/systm.h>
 
 #include <uvm/uvm_extern.h>
 
 #include <linux/err.h>
+#include <linux/irq_work.h>
 #include <linux/mm.h>
 #include <linux/mutex.h>
 #include <linux/rcupdate.h>
@@ -242,6 +245,40 @@ t_rcu_wait(void)
 	printf("drm2-lockfree: deferred frees still queued before the wait: %u\n", queued);
 }
 
+/* kfree_rcu in the callback of an irq_work, which runs in a softint (the driver does it: i915_sw_fence.c) */
+static struct t_obj *t_softint_obj;
+static bool t_softint_ran;
+
+static void
+t_rcu_softint_cb(struct irq_work *iw)
+{
+
+	t_softint_ran = cpu_softintr_p();
+	kfree_rcu(t_softint_obj, rcu);
+}
+
+static void
+t_rcu_softint(void)
+{
+	static struct irq_work iw;
+	int i;
+
+	init_irq_work(&iw, t_rcu_softint_cb);
+	for (i = 0; i < 100; i++) {
+		t_softint_obj = kzalloc(sizeof(*t_softint_obj), GFP_KERNEL);
+		CHECK(t_softint_obj != NULL);
+		if (t_softint_obj == NULL)
+			return;
+		t_init(t_softint_obj);
+		t_softint_ran = false;
+		CHECK(irq_work_queue(&iw));
+		irq_work_sync(&iw);
+		CHECK(t_softint_ran);
+	}
+	drm618_kfree_rcu_wait();
+	CHECK(drm618_kfree_rcu_pending == 0);
+}
+
 /* modload -i rcupend=n: n objects with locks go to kfree_rcu and the module returns at once (the core is unloaded next) */
 int	drm2_lockfree_rcupend(int);
 
@@ -392,6 +429,7 @@ drm2_lockfree_run(void)
 
 	/* 5c. the wait for the deferred frees before the module goes */
 	t_rcu_wait();
+	t_rcu_softint();
 
 	/* 5a. kfree_rcu without a node */
 	t_rcu_nonode();

@@ -13,8 +13,9 @@
  *     the structure of linux/timer.h;
  *   - the queues of variables (drm618_var_waitqueue): a fixed pool of wait queues, one picked by the
  *     address of the variable;
- *   - tasklets: one queue and one serial softint.  Two tasklets never run at the same time (Linux runs
- *     different tasklets on different CPUs); the high priority queue is the same queue.  A disabled
+ *   - tasklets: one queue and one serial softint.  A softint runs on the CPU that scheduled it: different
+ *     tasklets may run at the same time on different CPUs, as in Linux, one tasklet never does (TASKLET_STATE_RUN);
+ *     the high priority queue is the same queue.  A disabled
  *     tasklet stays queued and is looked at again on the next tick, so tasklet_enable needs no
  *     wake-up;
  *   - irq_work_queue and irq_work_sync: a queue and a serial softint of their own; the flag word of
@@ -420,7 +421,7 @@ kfree_rcu_free(struct rcu_head *head)
 	struct kfree_rcu_node *kn = container_of(head, struct kfree_rcu_node, kn_head);
 
 	kfree(kn->kn_obj);
-	kmem_free(kn, sizeof(*kn));
+	kmem_intr_free(kn, sizeof(*kn));
 	atomic_dec_uint(&drm618_kfree_rcu_pending);
 }
 
@@ -460,7 +461,8 @@ drm618_kfree_rcu(struct rcu_head *head, void *obj)
 
 	if (obj == NULL)
 		return;
-	kn = kmem_alloc(sizeof(*kn), KM_NOSLEEP);
+	/* not kmem_alloc: callers include the callback of an irq_work, which runs in a softint (i915_sw_fence.c) */
+	kn = kmem_intr_alloc(sizeof(*kn), KM_NOSLEEP);
 	if (kn == NULL) {
 		DRM618_NOTE("no memory for the node of a deferred free: the shared deferred free is used");
 		drm618_kfree_rcu_nonode(head, obj);
