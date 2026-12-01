@@ -267,15 +267,24 @@ ops_pmf_register(device_t self, bool (*suspend)(device_t, const pmf_qual_t *),
 	return pmf_device_register1(self, suspend, resume, shutdown);
 }
 
-/* the first screen of wsdisplay0 draws for itself: the console writes no more into the buffer; 0 or an errno */
+/*
+ * The mode of the first screen of wsdisplay0: 0 or an errno.  The screen must be the one of the console driver of this
+ * display (console): on a machine with two graphics cards wsdisplay0 may sit at the other one, whose console is none
+ * of our business (ENODEV).
+ */
 static int
-ops_screen_take(void)
+screen_mode(device_t console, int mode)
 {
 	const struct cdevsw *cdev;
+	device_t ws;
 	devmajor_t maj;
 	dev_t dev;
-	int mode = WSDISPLAYIO_MODE_DUMBFB;
 
+	ws = device_find_by_driver_unit("wsdisplay", 0);
+	if (ws == NULL)
+		return ENXIO;
+	if (console == NULL || device_parent(ws) != console)
+		return ENODEV;
 	maj = devsw_name2chr("wsdisplay", NULL, 0);
 	if (maj == NODEVMAJOR)
 		return ENXIO;
@@ -284,6 +293,14 @@ ops_screen_take(void)
 	if (cdev == NULL || cdev->d_ioctl == NULL)
 		return ENXIO;
 	return (*cdev->d_ioctl)(dev, WSDISPLAYIO_SMODE, &mode, FWRITE, curlwp);
+}
+
+/* the first screen draws for itself: the console writes no more into the buffer */
+static int
+ops_screen_take(device_t console)
+{
+
+	return screen_mode(console, WSDISPLAYIO_MODE_DUMBFB);
 }
 
 static void
@@ -328,23 +345,12 @@ ops_pmf_deregister(device_t self)
 	pmf_device_deregister(self);
 }
 
-/* the first screen of wsdisplay0 draws the console again: genfb redraws it (the mode of an emulating console) */
+/* the first screen draws the console again: genfb redraws it (the mode of an emulating console) */
 static int
-ops_screen_return(void)
+ops_screen_return(device_t console)
 {
-	const struct cdevsw *cdev;
-	devmajor_t maj;
-	dev_t dev;
-	int mode = WSDISPLAYIO_MODE_EMUL;
 
-	maj = devsw_name2chr("wsdisplay", NULL, 0);
-	if (maj == NODEVMAJOR)
-		return ENXIO;
-	dev = makedev(maj, 0);
-	cdev = cdevsw_lookup(dev);
-	if (cdev == NULL || cdev->d_ioctl == NULL)
-		return ENXIO;
-	return (*cdev->d_ioctl)(dev, WSDISPLAYIO_SMODE, &mode, FWRITE, curlwp);
+	return screen_mode(console, WSDISPLAYIO_MODE_EMUL);
 }
 
 static int
@@ -447,10 +453,12 @@ glue_opened(void *cookie, dev_t dev)
 
 	if (g->g_screen_taken || g->g_minor < 0 || minor(dev) != (unsigned)g->g_minor)
 		return;
-	error = ops->screen_take();
+	error = ops->screen_take(g->g_parent);
 	if (error != 0) {
 		ops->say("i915drm618: the console could not be handed over (error %d): it keeps drawing "
 		    "into the buffer of the display\n", error);
+		if (error == ENODEV)
+			g->g_minor = -1;	/* the console is on another display: not asked again */
 		return;
 	}
 	g->g_screen_taken = true;
@@ -563,7 +571,7 @@ drm618_i915_detach(struct drm618_i915 *g)
 	}
 	if (g->g_screen_taken) {
 		/* the console that kept the function (genfb) draws again: what it showed is redrawn */
-		int error = ops->screen_return();
+		int error = ops->screen_return(g->g_parent);
 
 		if (error != 0)
 			ops->say("i915drm618: the console could not be given back (error %d): the screen stays as the "

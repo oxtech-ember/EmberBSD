@@ -38,7 +38,6 @@
 
 #include <dev/pci/pcireg.h>
 #include <dev/pci/pcivar.h>
-#include <dev/pci/pcireg.h>
 #include <dev/pci/genfb_pcivar.h>
 
 #include <linux/moduleparam.h>
@@ -102,9 +101,12 @@ CFATTACH_DECL_NEW(i915kms_drm, sizeof(struct i915drm_softc),
     i915drm_match, i915drm_attach, i915drm_detach, NULL);
 
 static int
-i915drm_match(device_t parent __unused, cfdata_t match __unused, void *aux)
+i915drm_match(device_t parent, cfdata_t match __unused, void *aux)
 {
 
+	/* vga(4) makes the same offer (at its attach, and when the configuration data of this module comes): not taken */
+	if (!device_is_a(parent, "genfb"))
+		return 0;
 	return drm618_i915_match(aux) ? 1 : 0;
 }
 
@@ -295,8 +297,7 @@ i915drm_offer(void)
 	}
 	deviter_release(&di);
 	if (offered == 0 && taken == 0)
-		printf("i915drm618: no display function is held by genfb; devices at pci are attached by the autoconfiguration, "
-		    "if there are any that the driver has\n");
+		printf("i915drm618: no display function that the driver has is held by genfb: nothing is attached\n");
 }
 
 static int

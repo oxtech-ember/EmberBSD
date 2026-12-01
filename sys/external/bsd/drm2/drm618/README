@@ -397,14 +397,12 @@ and queues, sysfs and sysctl, a rest).  Requirements that are not obvious:
    non-zero; only a cancel (del_timer, drm618_timer_clear_expires) zeroes it.
    The layer's timer_list has no such field: a stored field or a side table,
    written by mod_timer and add_timer, is needed.
- - shrinker_alloc, shrinker_register, shrinker_free: left undefined on purpose,
-   the demand of the kernel for memory has to reach the driver (the shared
-   layer's register_shrinker for the 5.6 drivers does nothing).
+ - shrinker_alloc, shrinker_register, shrinker_free: now a record (drm618_shrinker.c,
+   below); the demand of the kernel for memory still does not reach the driver.
  - irq_work_sync: the shared irq_work clears its pending flag before the
    callback runs and has no running state; a wait for the callback to return
    needs one.
- - __xa_store, __xa_erase: the caller holds the lock; the layer's xa_store takes
-   it itself.
+ - __xa_store, __xa_erase: the caller holds the lock (now in linux_xa.c, below).
  - drm618_var_waitqueue: a pool of wait queues picked by the address of the
    variable, created with the module.
  - vmap asserts that no flag is passed (VM_MAP_PUT_PAGES is not implemented: the
@@ -843,11 +841,12 @@ expected list is empty), loads in a guest without the device (modload, nothing a
    implemented), the shutdown calls the shutdown of the driver (i915_driver_shutdown).
  - The screen.  genfb_pci attaches to the display function of the boot (class display, and it is the console) and has no detach; it offers the function to
    the drivers of attribute drm, and the device is a child of that genfb (the module repeats the offer after modload, as genfb_pci does at its attach: a
-   function that vga(4) holds, or that no driver of the module has, is said and not taken).  So the console keeps the function and the screen whatever the
+   function that no driver of the module has is said and not taken; the offer that vga(4) makes of its own function is not taken).  So the console keeps the function and the screen whatever the
    probe does.  Until a client uses the display the console works as before (the probe does not change the scan out of the boot buffer; there is no
    fbdev).  At the first open of the primary node of the display (the layer calls the glue after every open of a DRM node, drm618_open_watch; a program
    changes the mode of the display only after it has opened it) the glue switches the first screen of wsdisplay0 to the mode of a program that draws for
-   itself (WSDISPLAYIO_SMODE with WSDISPLAYIO_MODE_DUMBFB, as X does): the console stops drawing into the buffer.  A failure is said and does not undo the
+   itself (WSDISPLAYIO_SMODE with WSDISPLAYIO_MODE_DUMBFB, as X does), if wsdisplay0 is a child of the genfb of this display: the console stops drawing into the
+   buffer (a wsdisplay0 at another card is left alone, ENODEV, said once).  A failure is said and does not undo the
    attach.  The detach gives the screen back (WSDISPLAYIO_MODE_EMUL: genfb redraws the console); an error is said.  keep_console skips both.  What is left:
    between the switch and the detach nothing shows a panic on the screen; whether the boot buffer still is the scan out of the console after the client
    changed the mode is not known (assumed: the detach resets the use of it), and it is not tried on a console of a real display.
@@ -861,6 +860,9 @@ expected list is empty), loads in a guest without the device (modload, nothing a
    drmkms618_test, the load and unload cycles of i915drm618 without it); moving the files into the core module would put the i915 headers into a module that is
    not the driver's, for no gain.
  - The second GPU is not taken into account (no vga_switcheroo, no arbitration).
+ - Open ends of the glue: a probe that fails and leaves its interrupt established keeps the number of the interrupt (said); between the look at the open
+   count and the remove of the driver in a detach a client can open the node; del_timer_sync in the callback of an irq_work (i915_sw_fence.c) may wait in
+   a softint for a callout that runs on another CPU, as it does with the 5.6 driver.
 Checks: drm2-i915-attach (the parameters: defaults, the types, the unknown name, the wrong kind, the module's own property; the match; the order of the
 attach and of the detach on a device that is only a record, before any register access, and the second detach and the shutdown of a detached one; the
 injected failure with the block of diagnostics and the undo; the failed power handler; no registered driver; the line of a summary).

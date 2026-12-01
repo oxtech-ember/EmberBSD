@@ -73,8 +73,9 @@ struct drm618_i915_ops {
 	bool	(*pmf_register)(device_t, bool (*)(device_t, const pmf_qual_t *), bool (*)(device_t, const pmf_qual_t *),
 		    bool (*)(device_t, int));
 	void	(*pmf_deregister)(device_t);
-	int	(*screen_take)(void);
-	int	(*screen_return)(void);		/* the console draws again (after a detach that follows a take); 0 or an errno */
+	/* the console of this display draws no more: the argument is the console driver of the function; 0 or an errno */
+	int	(*screen_take)(device_t);
+	int	(*screen_return)(device_t);	/* the console draws again (after a detach that follows a take); 0 or an errno */
 	/*
 	 * The console is handed over when the first client opens the primary node of the display: the layer tells
 	 * the glue after each open of a DRM device node (watch_add), the glue looks at the minor.  primary_minor is

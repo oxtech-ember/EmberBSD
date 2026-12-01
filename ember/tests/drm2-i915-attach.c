@@ -248,19 +248,22 @@ o_pmf_deregister(device_t s __unused)
 static int t_take_err, t_return_err, t_watch_err, t_minor;
 static void (*t_watch_fn)(void *, dev_t);
 static void *t_watch_cookie;
+static device_t t_take_console, t_return_console;
 
 static int
-o_screen_take(void)
+o_screen_take(device_t console)
 {
 
+	t_take_console = console;
 	t_mark('S');
 	return t_take_err;
 }
 
 static int
-o_screen_return(void)
+o_screen_return(device_t console)
 {
 
+	t_return_console = console;
 	t_mark('E');
 	return t_return_err;
 }
@@ -375,6 +378,7 @@ t_attach(void)
 {
 	struct drm618_i915 g;
 	struct pci_dev pdev;
+	device_t t_console;
 	char *p;
 	unsigned r0;
 
@@ -392,6 +396,14 @@ t_attach(void)
 	CHECK(dma_max_mapping_size(NULL) == SIZE_MAX);
 	CHECK(i915_sg_segment_size(NULL) == round_down((unsigned int)UINT_MAX, (unsigned int)PAGE_SIZE));
 	CHECK(i915_sg_segment_size(NULL) / PAGE_SIZE != 0);
+
+	/* the real operations do not touch the screen of another console: a device that has no wsdisplay below it */
+	t_console = device_find_by_driver_unit("mainbus", 0);
+	CHECK(t_console != NULL);
+	CHECK(drm618_i915_default_ops.screen_take(NULL) != 0);
+	CHECK(drm618_i915_default_ops.screen_return(NULL) != 0);
+	CHECK(drm618_i915_default_ops.screen_take(t_console) != 0);
+	CHECK(drm618_i915_default_ops.screen_return(t_console) != 0);
 
 	/* the match: Intel, the display class, function 0, an id of the table */
 	{
@@ -421,6 +433,8 @@ t_attach(void)
 	pdev.vendor = PCI_VENDOR_INTEL;
 	pdev.device = 0x7d67;
 	t_minor = 0;
+	g.g_parent = t_console;
+	t_take_console = t_return_console = NULL;
 	CHECK(drm618_i915_attach(&g) == 0);
 	CHECK(strcmp(t_order, "ITPMdW") == 0);		/* the console is not handed over yet */
 	CHECK(g.g_probed && g.g_pmf && g.g_pdev_up && g.g_stage == G_UP && !g.g_screen_taken);
@@ -430,6 +444,7 @@ t_attach(void)
 	CHECK(strcmp(t_order, "ITPMdW") == 0 && !g.g_screen_taken);
 	t_open(0);					/* the first client of the display */
 	CHECK(strcmp(t_order, "ITPMdWS") == 0 && g.g_screen_taken);
+	CHECK(t_take_console == t_console);		/* the console driver of this display, no other */
 	CHECK(strstr(t_said, "the console draws no more") != NULL);
 	t_open(0);					/* the second: nothing more */
 	CHECK(strcmp(t_order, "ITPMdWS") == 0);
@@ -463,6 +478,7 @@ t_attach(void)
 	memset(&g, 0, sizeof(g));
 	g.g_ops = &t_ops;
 	g.g_pdev = &pdev;
+	g.g_parent = t_console;
 	t_order[0] = t_said[0] = '\0';
 	t_take_err = ENXIO;
 	CHECK(drm618_i915_attach(&g) == 0);
@@ -472,10 +488,29 @@ t_attach(void)
 	t_open(0);					/* the next client tries again */
 	CHECK(g.g_screen_taken);
 	t_return_err = EIO;
+	t_return_console = NULL;
 	t_said[0] = '\0';
 	drm618_i915_detach(&g);
 	CHECK(strstr(t_said, "could not be given back (error 5)") != NULL);
+	CHECK(t_return_console == t_console);
 	t_return_err = 0;
+
+	/* the console is on another display: said once, not asked again, nothing to give back */
+	memset(&g, 0, sizeof(g));
+	g.g_ops = &t_ops;
+	g.g_pdev = &pdev;
+	t_order[0] = t_said[0] = '\0';
+	t_take_err = ENODEV;
+	CHECK(drm618_i915_attach(&g) == 0);
+	t_order[0] = t_said[0] = '\0';
+	t_open(0);
+	CHECK(strcmp(t_order, "S") == 0 && strstr(t_said, "(error 19)") != NULL);
+	t_open(0);
+	CHECK(strcmp(t_order, "S") == 0 && !g.g_screen_taken);
+	t_order[0] = '\0';
+	drm618_i915_detach(&g);
+	CHECK(strchr(t_order, 'E') == NULL);
+	t_take_err = 0;
 
 	/* the watch cannot be set: said, the console is not handed over at all */
 	memset(&g, 0, sizeof(g));
