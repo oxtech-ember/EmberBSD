@@ -1389,6 +1389,7 @@ uao_dropswap_range(struct uvm_object *uobj, voff_t start, voff_t end)
 			if (slot > 0) {
 				uvm_swap_free(slot, 1);
 				swpgonlydelta++;
+				aobj->u_swslots[i] = 0;
 			}
 		}
 	}
