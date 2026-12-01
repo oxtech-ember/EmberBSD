@@ -1111,15 +1111,14 @@ x86_genfb_resume(device_t dev, const pmf_qual_t *qual)
 	return true;
 }
 
-static void
-populate_fbinfo(device_t dev, prop_dictionary_t dict)
+/*
+ * Copy the framebuffer record of the bootloader (or of the Xen dom0
+ * console).  Returns false if there is none.
+ */
+static bool
+x86_fbinfo_lookup(struct btinfo_framebuffer *fbinfo)
 {
-#if NWSDISPLAY > 0 && NGENFB > 0
-	struct rasops_info *ri = &x86_genfb_console_screen.scr_ri;
-#endif
 	const void *fbptr = NULL;
-	struct btinfo_framebuffer fbinfo;
-
 
 #if NWSDISPLAY > 0 && NGENFB > 0 && defined(XEN) && defined(DOM0OPS)
 	if ((vm_guest == VM_GUEST_XENPVH || vm_guest == VM_GUEST_XENPV) &&
@@ -1128,11 +1127,122 @@ populate_fbinfo(device_t dev, prop_dictionary_t dict)
 #endif
 	if (fbptr == NULL)
 		fbptr = lookup_bootinfo(BTINFO_FRAMEBUFFER);
-
 	if (fbptr == NULL)
-		return;
+		return false;
 
-	memcpy(&fbinfo, fbptr, sizeof(fbinfo));
+	memcpy(fbinfo, fbptr, sizeof(*fbinfo));
+	return true;
+}
+
+/* BEGIN FRAMEBUFFER OWNER CONTRACT */
+/*
+ * The bootloader reports the framebuffer by its physical address only.  On
+ * a machine with several display functions the first one that attaches does
+ * not have to be the one that scans it out: find the function whose memory
+ * BAR contains the address.
+ */
+static bool
+x86_fb_bar_contains(uint64_t base, uint64_t size, uint64_t addr)
+{
+
+	return size != 0 && addr >= base && addr - base < size;
+}
+
+/*
+ * Does a memory BAR of this function contain the address?  A function with
+ * memory decoding disabled does not scan out the framebuffer, and its BARs
+ * are left alone.
+ */
+static bool
+x86_fb_owned_by(pci_chipset_tag_t pc, pcitag_t tag, uint64_t addr)
+{
+	pcireg_t type;
+	bus_addr_t base;
+	bus_size_t size;
+	int reg, flags;
+
+	if ((pci_conf_read(pc, tag, PCI_COMMAND_STATUS_REG) &
+	    PCI_COMMAND_MEM_ENABLE) == 0)
+		return false;
+
+	for (reg = PCI_MAPREG_START; reg < PCI_MAPREG_END;
+	    reg += sizeof(pcireg_t)) {
+		if (!pci_mapreg_probe(pc, tag, reg, &type) ||
+		    PCI_MAPREG_TYPE(type) != PCI_MAPREG_TYPE_MEM)
+			continue;
+		/* The last register has no upper half. */
+		if (PCI_MAPREG_MEM_TYPE(type) == PCI_MAPREG_MEM_TYPE_64BIT &&
+		    reg + (int)sizeof(pcireg_t) >= PCI_MAPREG_END)
+			break;
+		if (pci_mapreg_info(pc, tag, reg, type, &base, &size,
+		    &flags) == 0 && x86_fb_bar_contains(base, size, addr))
+			return true;
+		/* The upper half of a 64-bit BAR is no BAR of its own. */
+		if (PCI_MAPREG_MEM_TYPE(type) == PCI_MAPREG_MEM_TYPE_64BIT)
+			reg += sizeof(pcireg_t);
+	}
+
+	return false;
+}
+
+/*
+ * The search for the owner covers every bus, whether its functions have
+ * attached yet or not.  The answer is kept: a later search would disable
+ * memory decoding of functions that are in use.
+ */
+struct x86_fb_search {
+	uint64_t	addr;
+	bool		searched;
+	bool		found;
+};
+
+static void
+x86_fb_search_func(pci_chipset_tag_t pc, pcitag_t tag, void *context)
+{
+	struct x86_fb_search *search = context;
+	pcireg_t bhlc, class;
+
+	if (search->found)
+		return;
+	bhlc = pci_conf_read(pc, tag, PCI_BHLC_REG);
+	if (PCI_HDRTYPE_TYPE(bhlc) != PCI_HDRTYPE_DEVICE)
+		return;
+	class = pci_conf_read(pc, tag, PCI_CLASS_REG);
+	if (PCI_CLASS(class) != PCI_CLASS_DISPLAY)
+		return;
+	search->found = x86_fb_owned_by(pc, tag, search->addr);
+}
+
+/*
+ * Decide whether this display function gets the console framebuffer.
+ * Without a framebuffer, or if no function owns it (firmware may place it
+ * outside of the BARs), it is the first one that attaches.
+ */
+static bool
+x86_fb_console_candidate(pci_chipset_tag_t pc, pcitag_t tag,
+    struct x86_fb_search *search)
+{
+
+	if (search->addr == 0 || x86_fb_owned_by(pc, tag, search->addr))
+		return true;
+	if (!search->searched) {
+		pci_device_foreach(pc, 255, x86_fb_search_func, search);
+		search->searched = true;
+	}
+	return !search->found;
+}
+/* END FRAMEBUFFER OWNER CONTRACT */
+
+static void
+populate_fbinfo(device_t dev, prop_dictionary_t dict)
+{
+#if NWSDISPLAY > 0 && NGENFB > 0
+	struct rasops_info *ri = &x86_genfb_console_screen.scr_ri;
+#endif
+	struct btinfo_framebuffer fbinfo;
+
+	if (!x86_fbinfo_lookup(&fbinfo))
+		return;
 
 	if (fbinfo.physaddr != 0) {
 		prop_dictionary_set_uint32(dict, "width", fbinfo.width);
@@ -1240,6 +1350,24 @@ device_pci_register(device_t dev, void *aux)
 
 		if (PCI_CLASS(pa->pa_class) == PCI_CLASS_DISPLAY) {
 			prop_dictionary_t dict = device_properties(dev);
+			static struct x86_fb_search search;
+			struct btinfo_framebuffer fbinfo;
+
+			/*
+			 * If another display function owns the framebuffer
+			 * of the bootloader, leave the console to it.  Say
+			 * so: a driver takes the console of the bootloader
+			 * for its own if the property is missing.
+			 */
+			if (x86_fbinfo_lookup(&fbinfo))
+				search.addr = fbinfo.physaddr;
+			if (!x86_fb_console_candidate(pa->pa_pc, pa->pa_tag,
+			    &search)) {
+				prop_dictionary_set_bool(dict, "is_console",
+				    false);
+				return NULL;
+			}
+
 			/*
 			 * framebuffer drivers other than genfb can work
 			 * without the address property
@@ -1260,12 +1388,6 @@ device_pci_register(device_t dev, void *aux)
 			 * If not all of that happened, then consinit
 			 * can't have selected a genfb console, so this
 			 * device is definitely not the console.
-			 *
-			 * XXX What happens if there's more than one
-			 * PCI display device, and the bootloader picks
-			 * the second one's framebuffer as the console
-			 * framebuffer address?  Tough...but this has
-			 * probably never worked.
 			 */
 #if NGENFB > 0
 			prop_dictionary_set_bool(dict, "is_console",

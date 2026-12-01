@@ -135,6 +135,8 @@ ember/tests/efidrm-kver.sh sys/modules/efidrm/kver.awk
 ember/tests/efidrm-kver.sh sys/sys/param.h
 ember/tests/genfb-pci-pwm.sh ember/tools/genfb-pci-pwm-contract.c
 ember/tests/genfb-pci-pwm.sh sys/dev/pci/genfb_pci.c
+ember/tests/x86-fb-owner.sh ember/tools/x86-fb-owner-contract.c
+ember/tests/x86-fb-owner.sh sys/arch/x86/pci/pci_machdep.c
 ember/tools/a133-gpu-preflight-contract.sh ember/tools/a133-gpu-preflight-contract.c
 ember/tools/a133-gpu-preflight-contract.sh sys/arch/arm/sunxi/sun50i_a133_gpu.c
 ember/tools/a133-gpu-preflight-contract.sh sys/arch/arm/sunxi/sun50i_a133_gpu_owner.c

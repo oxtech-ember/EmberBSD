@@ -220,6 +220,7 @@ run sh "$src/ember/tests/drm2-linux-compat.sh"
 run "$python" "$src/ember/tools/efidrm-commit-tail-contract.py"
 run sh "$src/ember/tests/efidrm-kver.sh"
 run sh "$src/ember/tests/genfb-pci-pwm.sh"
+run sh "$src/ember/tests/x86-fb-owner.sh"
 run sh "$src/ember/tests/amd64-intr-stack.sh"
 if [ "$mode" = all ]; then
     run "$python" "$src/ember/tools/btuart-contract.py" "$src/sys/dev/bluetooth/btuart.c"

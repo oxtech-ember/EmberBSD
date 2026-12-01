@@ -154,7 +154,7 @@ if [ "${FAIL_AT:-}" = network-contract ] || [ "${FAIL_AT:-}" = "${0##*/}" ]; the
 fi
 SH
 done
-for contract in dwc2-port-reset rk3506-radio efidrm-kver genfb-pci-pwm \
+for contract in dwc2-port-reset rk3506-radio efidrm-kver genfb-pci-pwm x86-fb-owner \
     usb-hub-reset-changes usb-hub-address-retry xhci-command-abort acpi-sleep-disabled; do
 cat > "$work/src/ember/tests/$contract.sh" <<'SH'
 #!/bin/sh
@@ -837,7 +837,7 @@ for failure in $root_argument_failures contract a733-contract a133-gpu-preflight
     aicwf-command.sh aicwf-usb-id.sh aicwf-sta.sh aicwf-vht.sh drm2-linux-compat.sh \
     usb-xhci-port-change-contract.py firmload-contract.py aic8800dc-u02-kit.py \
     usb-hub-reset-changes.sh usb-hub-address-retry.sh xhci-command-abort.sh acpi-sleep-disabled.sh \
-    dwc2-port-reset.sh rk3506-radio.sh efidrm-kver.sh genfb-pci-pwm.sh; do
+    dwc2-port-reset.sh rk3506-radio.sh efidrm-kver.sh genfb-pci-pwm.sh x86-fb-owner.sh; do
     : > "$TEST_LOG"
     if FAIL_AT=$failure sh "$work/src/ember/check-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1; then
         echo "accepted contract failure: $failure" >&2; exit 1
@@ -885,7 +885,7 @@ for failure in $root_argument_failures contract a733-contract a133-gpu-preflight
         grep -Fq "injected contract failure: $failure" "$TEST_OUT/contracts.log"
         ! grep -q '^network-contract aicwf-sta.sh ' "$TEST_LOG"
         ;;
-    dwc2-port-reset.sh|rk3506-radio.sh|efidrm-kver.sh|genfb-pci-pwm.sh|usb-hub-reset-changes.sh|usb-hub-address-retry.sh|xhci-command-abort.sh|acpi-sleep-disabled.sh)
+    dwc2-port-reset.sh|rk3506-radio.sh|efidrm-kver.sh|genfb-pci-pwm.sh|x86-fb-owner.sh|usb-hub-reset-changes.sh|usb-hub-address-retry.sh|xhci-command-abort.sh|acpi-sleep-disabled.sh)
         grep -Fxq "device-contract $failure" "$TEST_LOG"
         grep -Fq "injected contract failure: $failure" "$TEST_OUT/contracts.log"
         ;;
