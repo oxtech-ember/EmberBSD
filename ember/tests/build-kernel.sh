@@ -155,7 +155,7 @@ fi
 SH
 done
 for contract in dwc2-port-reset rk3506-radio net80211-eapol-protect imt-touchpad \
-    efidrm-kver genfb-pci-pwm x86-fb-owner amd64-intr-stack \
+    drm2-firmware-path efidrm-kver genfb-pci-pwm x86-fb-owner amd64-intr-stack \
     usb-hub-reset-changes usb-hub-address-retry xhci-command-abort acpi-sleep-disabled; do
 cat > "$work/src/ember/tests/$contract.sh" <<'SH'
 #!/bin/sh
@@ -599,7 +599,7 @@ count_contracts() {
     test "$(grep -c '^gpu-contract ' "$TEST_LOG")" -eq 42
     test "$(grep -c '^ruby-contract ' "$TEST_LOG")" -eq 15
     test "$(grep -c '^network-contract ' "$TEST_LOG")" -eq 11
-    test "$(grep -c '^device-contract ' "$TEST_LOG")" -eq 12
+    test "$(grep -c '^device-contract ' "$TEST_LOG")" -eq 13
 }
 # The build runs only its DTB boot-mode contract and the shared source check.
 # check-kernel.sh then runs the source contracts: $1 Python contracts on
@@ -839,7 +839,7 @@ for failure in $root_argument_failures contract a733-contract a133-gpu-preflight
     usb-xhci-port-change-contract.py firmload-contract.py aic8800dc-u02-kit.py \
     usb-hub-reset-changes.sh usb-hub-address-retry.sh xhci-command-abort.sh acpi-sleep-disabled.sh \
     dwc2-port-reset.sh rk3506-radio.sh net80211-eapol-protect.sh imt-touchpad.sh \
-    efidrm-kver.sh genfb-pci-pwm.sh x86-fb-owner.sh amd64-intr-stack.sh; do
+    drm2-firmware-path.sh efidrm-kver.sh genfb-pci-pwm.sh x86-fb-owner.sh amd64-intr-stack.sh; do
     : > "$TEST_LOG"
     if FAIL_AT=$failure sh "$work/src/ember/check-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1; then
         echo "accepted contract failure: $failure" >&2; exit 1
@@ -887,7 +887,7 @@ for failure in $root_argument_failures contract a733-contract a133-gpu-preflight
         grep -Fq "injected contract failure: $failure" "$TEST_OUT/contracts.log"
         ! grep -q '^network-contract aicwf-sta.sh ' "$TEST_LOG"
         ;;
-    dwc2-port-reset.sh|rk3506-radio.sh|net80211-eapol-protect.sh|imt-touchpad.sh|efidrm-kver.sh|genfb-pci-pwm.sh|x86-fb-owner.sh|amd64-intr-stack.sh|usb-hub-reset-changes.sh|usb-hub-address-retry.sh|xhci-command-abort.sh|acpi-sleep-disabled.sh)
+    dwc2-port-reset.sh|rk3506-radio.sh|net80211-eapol-protect.sh|imt-touchpad.sh|drm2-firmware-path.sh|efidrm-kver.sh|genfb-pci-pwm.sh|x86-fb-owner.sh|amd64-intr-stack.sh|usb-hub-reset-changes.sh|usb-hub-address-retry.sh|xhci-command-abort.sh|acpi-sleep-disabled.sh)
         grep -Fxq "device-contract $failure" "$TEST_LOG"
         grep -Fq "injected contract failure: $failure" "$TEST_OUT/contracts.log"
         ;;

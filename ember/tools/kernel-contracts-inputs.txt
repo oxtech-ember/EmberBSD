@@ -120,6 +120,9 @@ ember/tests/bwfm-sta.sh sys/dev/ic/
 ember/tests/bwfm-sta.sh sys/net80211/
 ember/tests/cemac-stop.sh ember/tests/cemac-stop.c
 ember/tests/cemac-stop.sh sys/dev/cadence/
+ember/tests/drm2-firmware-path.sh ember/tests/drm2-firmware-path.c
+ember/tests/drm2-firmware-path.sh sys/external/bsd/drm2/drm618/drm618_fwpath.c
+ember/tests/drm2-firmware-path.sh sys/external/bsd/drm2/drm618/include/drm618_fwpath.h
 ember/tests/drm2-linux-compat.sh ember/tests/drm2-linux-compat-shim/linux/stdarg.h
 ember/tests/drm2-linux-compat.sh ember/tests/drm2-linux-compat-shim/linux/types.h
 ember/tests/drm2-linux-compat.sh ember/tests/drm2-linux-compat.c

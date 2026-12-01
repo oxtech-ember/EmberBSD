@@ -11,13 +11,13 @@ d=$root/sys/external/bsd/drm2/drm618
 cc=${1:-${CC:-$(command -v clang || command -v cc)}}
 work=$(mktemp -d "${TMPDIR:-/tmp}/drm2-firmware-path.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
-flags="-std=gnu11 -O1 -g -Wall -Wextra -Werror -I$d/include"
+flags="-std=gnu11 -O1 -g -Wall -Wextra -Werror"
 # shellcheck disable=SC2086
-$cc $flags -o "$work/ok" "$here/drm2-firmware-path.c" "$d/drm618_fwpath.c"
+$cc ${CFLAGS:-} $flags -I"$d/include" "$here/drm2-firmware-path.c" "$d/drm618_fwpath.c" ${LDFLAGS:-} -o "$work/ok"
 "$work/ok"
 # Negative control: a failing check must fail the runner.
 # shellcheck disable=SC2086
-$cc $flags -DFWPATH_SELFTEST_FAIL -o "$work/bad" "$here/drm2-firmware-path.c" "$d/drm618_fwpath.c"
+$cc ${CFLAGS:-} $flags -DFWPATH_SELFTEST_FAIL -I"$d/include" "$here/drm2-firmware-path.c" "$d/drm618_fwpath.c" ${LDFLAGS:-} -o "$work/bad"
 if "$work/bad" >"$work/bad.log" 2>&1; then
     echo 'negative control unexpectedly passed' >&2
     exit 1
