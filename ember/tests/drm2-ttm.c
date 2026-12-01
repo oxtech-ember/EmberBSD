@@ -562,7 +562,7 @@ drm2_ttm_run(void)
 			CHECK(t_bo_write(c, 49) == 0);
 			t_bo_free(c);
 		}
-		before = uvm_availmem(true);
+		before = uvm_availmem(false);
 		CHECK(drm618_ttm_pool_pages() == 0);	/* every page the pool gave out came back */
 		for (i = 0; i < 3; i++) {
 			c = t_bo_create(128, &t_sys_place, ttm_cached);
@@ -573,7 +573,7 @@ drm2_ttm_run(void)
 			t_bo_free(c);
 		}
 		CHECK(drm618_ttm_pool_pages() == 0);
-		after = uvm_availmem(true);
+		after = uvm_availmem(false);
 		CHECK((int)after >= (int)before - 8);	/* a leak would be 128 pages a round */
 		if ((int)after < (int)before - 8)
 			printf("drm2-ttm: leak check: free pages before %u after %u\n", before, after);
