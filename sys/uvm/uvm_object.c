@@ -180,7 +180,7 @@ uvm_obj_wirepages(struct uvm_object *uobj, off_t start, off_t end,
 			if (pgs[i]->flags & PG_AOBJ) {
 				uvm_pagemarkdirty(pgs[i],
 				    UVM_PAGE_STATUS_DIRTY);
-				uao_dropswap(uobj, i);
+				uao_dropswap(uobj, pgs[i]->offset >> PAGE_SHIFT);
 			}
 		}
 
