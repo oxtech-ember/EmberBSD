@@ -6,7 +6,7 @@
  * GPL original was not read.
  *
  * The name of a firmware image below the directories of hw.firmware.path: <driver>/<image>, where the driver is the
- * name of the cfdriver of the device (i915drm618 for the 6.18 driver) and an image name that begins with "<driver>/"
+ * name of the cfdriver of the device (i915kms for the 6.18 driver) and an image name that begins with "<driver>/"
  * has that part taken off, as the shared request_firmware does.  A pure function, no kernel needed: the host
  * test ember/tests/drm2-firmware-path.sh runs it.
  */

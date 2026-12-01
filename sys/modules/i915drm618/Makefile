@@ -9,7 +9,7 @@
 # in the configuration GENERIC_ARL_DRM618.  The module needs the modules of the
 # 6.18 core (drmkms618, drmkms618_sched, drmkms618_ttm; modload them first).
 # drm618/tools/unresolved618.sh checks that nothing is left undefined (the
-# expected list is empty).  The device is the cfdriver i915drm at pci (see
+# expected list is empty).  The device is i915kms, a child of genfb (see
 # drm618/README, "Glue of the module i915drm618"); modload -i/-b/-s name=value
 # sets the parameters of the driver.  Do not load it together with the test
 # module drmkms618_test: both define the same layer files.

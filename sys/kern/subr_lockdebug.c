@@ -713,6 +713,7 @@ lockdebug_mem_check(const char *func, size_t line, void *base, size_t sz)
 
 	kcov_silence_leave();
 }
+
 /*
  * lockdebug_mem_forget:
  *
