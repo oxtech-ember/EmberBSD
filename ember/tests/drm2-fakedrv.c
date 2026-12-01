@@ -11,6 +11,9 @@
  * i915drm618 gets its function from the console driver, probes, and undoes, on the paths of the real driver.
  * modload -i result=-19 /root/i915fake618.kmod: a probe that fails.  Load it before i915drm618.
  *
+ * modload -i platform=1200 /root/i915fake618.kmod: the id table carries a description with that graphics version, so that the checks before the
+ * probe of i915drm618 run on the display function of the guest (which is none that they let through).
+ *
  * A probe that succeeds makes a DRM device of its own (no modes, no GEM) in the place where the driver keeps its device, so that
  * the primary node exists and a client can open it, as the glue expects; the structure is the size of the driver's (zeroed:
  * the display pointer is NULL, so the line of the success has nothing to say about outputs).
@@ -36,7 +39,13 @@ MODULE(MODULE_CLASS_MISC, i915fake618, "drmkms618");
 
 static int fake_result;
 
-static const struct pci_device_id fake_ids[] = {
+/* the description of the driver that the checks before the probe read: the version of the property platform */
+static union {
+	struct intel_device_info	info;
+	uint8_t				raw[sizeof(struct intel_device_info)];
+} fake_info;
+
+static struct pci_device_id fake_ids[] = {
 	{ .vendor = 0x1234, .device = 0x1111, .subvendor = PCI_ANY_ID, .subdevice = PCI_ANY_ID },
 	{ .vendor = 0x1af4, .device = 0x1050, .subvendor = PCI_ANY_ID, .subdevice = PCI_ANY_ID },
 	{ 0 }
@@ -117,6 +126,15 @@ i915fake618_modcmd(modcmd_t cmd, void *arg)
 		fake_result = 0;
 		if (arg != NULL && prop_dictionary_get_int32(arg, "result", &v))
 			fake_result = v;
+		if (arg != NULL && prop_dictionary_get_int32(arg, "platform", &v)) {
+			struct intel_runtime_info *rt = (void *)(fake_info.raw + offsetof(struct intel_device_info, __runtime));
+			unsigned i;
+
+			rt->graphics.ip.ver = v / 100;
+			rt->graphics.ip.rel = v % 100;
+			for (i = 0; fake_ids[i].vendor != 0; i++)
+				fake_ids[i].driver_data = (unsigned long)&fake_info.info;
+		}
 		return -pci_register_driver(&fake_drv);
 	case MODULE_CMD_FINI:
 		pci_unregister_driver(&fake_drv);

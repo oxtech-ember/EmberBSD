@@ -586,9 +586,9 @@ PCI, in drm618_pci.c (and drm618_i915_layer.c for the one i915 name); 10 names o
    line) an empty region or one that overlaps a claimed one; drm618_release_mem_regions gives a device's regions
    back at its detach.  Limit: regions of other drivers and the BARs that NetBSD placed are not known, a conflict
    with them is not seen.
- - intel_graphics_stolen_res (drm618_i915_layer.c) is an empty resource: the stolen memory of Meteor Lake and
-   Arrow Lake comes from the BARs and registers of the device; the code that reads this resource for older
-   platforms has nothing to read.
+ - intel_graphics_stolen_res (drm618_i915_layer.c) is empty until drm618_i915_checks.c has read the stolen memory of graphics
+   version 11 to 12.10 from the registers of the device (below); that of Meteor Lake and Arrow Lake comes from the BARs and
+   registers of the device in the driver itself.
 drm618_i915_layer.c is the file for the definitions that only the i915 driver needs: it is in SRCS of the
 module i915drm618 and of drmkms618_test (with the include path and options of the driver), so the checks run
 the code that is linked into the driver.  Checks: drm2-i915-layer-c (the registry, a BAR that is a piece of RAM,
@@ -817,16 +817,26 @@ expected list is empty), loads in a guest without the device (modload, nothing a
  - match: an Intel display function 0 whose id is in the id table of a pci_driver that the driver registered (the 6.18 table; its
    entries are only Intel's),   There is no attachment at pci(4): the pci function stays with the console driver whatever the probe does.  attach: records the device, creates the layer's pci_dev (linux_pci_dev_init), gives
    the layer the DMA tags of the device (pa_dmat64, pa_dmat), and defers the rest with config_mountroot (the firmware images are read from the root
-   file system, as the 5.6 glue does); the deferred part finds the registered pci_driver and calls its probe, registers the power handler, hands the
-   console over.  Nothing of the device is read before the probe except the PCI configuration words that linux_pci_dev_init reads.  The attach
+   file system, as the 5.6 glue does); the deferred part finds the registered pci_driver, makes the checks (below) and calls its probe, registers the power handler, hands the
+   console over.  Nothing of the device is read before the probe except PCI configuration words (linux_pci_dev_init, the checks); the checks also read the signature of the opregion and two status registers of the IOMMU.  The attach
    after the root is mounted runs at once.  detach: EBUSY while the deferred attach has not run, EBUSY while a client has the DRM device open (not with
    DETACH_FORCE); else the whole remove path in the reverse order (power handler, the remove of the driver, the interrupts, the claimed regions, the DMA
    of the device, the pci_dev); the module unloads after config_fini_component succeeded, and is refused (EBUSY) while a device cannot be detached.
+ - Checks before the probe (drm618_i915_checks.c, the stage "checks before the probe").  The probe writes to the device from its first steps; what can be known
+   without a write is asked first, all that is wrong is said, one line each, and the probe is not called: a discrete card, a graphics version before 11, the memory
+   of the function not decoded, a power state other than D0, BAR 0 that is not 16 MB, before version 12.70 no BAR 2 and no memory for the GTT in GGC, no opregion
+   (or no signature at its address), an IOMMU whose unit for the function (ACPI table DMAR) has the translation or the protected memory on, a stolen memory that cannot be: no base, out of
+   the reach of the device, or over memory that the kernel uses (mem_clusters).  x86_64 only: the device is not probed on another architecture.  The facts are on
+   the console before the judgement.  check_only=true (modload -b): the checks run and the device is not probed whatever they say, for
+   the first look at a machine.  A device without an opregion (a display passed to a guest, some coreboot) is refused and there is no way around that yet.  Not asked: the images of the firmware (a missing one is said by the driver, which goes on without).
+   Stolen memory: base BSM (0xc0 and 0xc4 of the function), size GGC bits 15:8 (32 MB steps, from 0xf0 4 MB steps).  Without it the driver cannot keep the
+   framebuffer of the firmware and turns its plane off in the probe, with the console on it.  The numbers were compared with one laptop (Raptor Lake, 8086:a788): 60 MB
+   at 0x64800000, up to TOLUD, inside the RMRR of the function, outside mem_clusters.  That the driver keeps the framebuffer is not tried on a device.
  - Parameters: a property of modload (-b, -i, -s) is the parameter of the driver of that name, whether it is one of the driver (enable_guc,
    inject_probe_failure, ...) or of the display (enable_dc, enable_psr, enable_fbc, enable_dmc_wl, dmc_firmware_path, ...; 6.18 has no
    enable_dmc, it has enable_dmc_wl).  Linux defaults stand, but for enable_guc, which is 0 unless given.  A name that is not a parameter, or a
-   value of the wrong kind or out of range, is a load error (ENOENT, EINVAL) with a line on the console, and nothing is loaded; keep_console is the
-   module's own property.  The table of the parameters is the link set linux_module_param_info of the driver's files, but the module loader makes no
+   value of the wrong kind or out of range, is a load error (ENOENT, EINVAL) with a line on the console, and nothing is loaded; keep_console and
+   check_only are the module's own properties: a bool, or the numbers 0 and 1; anything else refuses to load (EINVAL).  The table of the parameters is the link set linux_module_param_info of the driver's files, but the module loader makes no
    edges for the link set of a module: the first object of the module (drm618_i915_params_head.c) and the last (_tail.c) are entries of the set, and the
    table is what lies between them (the linker merges the sections in the order of the objects); the module checks the table (not empty, has
    enable_guc) and refuses to load if it is not what it expects.  The place of those two files in SRCS of the Makefile matters.
@@ -850,7 +860,7 @@ expected list is empty), loads in a guest without the device (modload, nothing a
    attach.  The detach gives the screen back (WSDISPLAYIO_MODE_EMUL: genfb redraws the console); an error is said.  keep_console skips both.  What is left:
    between the switch and the detach nothing shows a panic on the screen; whether the boot buffer still is the scan out of the console after the client
    changed the mode is not known (assumed: the detach resets the use of it), and it is not tried on a console of a real display.
- - Diagnostics: a failed attach writes one block (the stage: find the driver, probe, power handler; the error as a Linux errno; the checkpoint
+ - Diagnostics: a failed attach writes one block (the stage: find the driver, checks before the probe, probe, power handler; the error as a Linux errno; the checkpoint
    that inject_probe_failure asked for; the number of refusals of the layer and of firmware images not found since the attach started) and undoes what was
    done (the probe, the DMA tags, the pci_dev); a successful attach writes one line (display version, the outputs that are connected, the mode of the
    first active CRTC) and the line about the console.  A failure also gives back what the driver took on the way (the DRM device and the other devm_* resources, the interrupt number, the
@@ -866,4 +876,6 @@ expected list is empty), loads in a guest without the device (modload, nothing a
    a softint for a callout that runs on another CPU, as it does with the 5.6 driver.
 Checks: drm2-i915-attach (the parameters: defaults, the types, the unknown name, the wrong kind, the module's own property; the match; the order of the
 attach and of the detach on a device that is only a record, before any register access, and the second detach and the shutdown of a detached one; the
-injected failure with the block of diagnostics and the undo; the failed power handler; no registered driver; the line of a summary).
+injected failure with the block of diagnostics and the undo; the failed power handler; no registered driver; the line of a summary; the refusal of
+the checks before the probe and check_only) and drm2-i915-checks (the stolen memory, each reason alone and several at once, a DMAR table that is whole
+and ones that are not, on the numbers of a real laptop).

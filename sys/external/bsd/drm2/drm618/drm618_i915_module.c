@@ -18,7 +18,8 @@
  *   - detach: refuses while a client has the DRM device open (EBUSY) or while the deferred attach has not run;
  *     else the full remove path;
  *   - the module: the parameters from the properties of modload (-b, -i, -s: the names of the parameters of the
- *     driver, enable_guc 0 unless given, and keep_console: the console is not handed over); an unknown one refuses to load.
+ *     driver, enable_guc 0 unless given, keep_console: the console is not handed over, and
+ *     check_only: the checks of drm618_i915_checks.c run, the device is not probed); an unknown one refuses to load.
  *     The unload follows the detach of the devices and is refused (EBUSY) while one cannot be detached.
  *
  * What holds the console: genfb_pci has the display function of the boot (no detach): see drm618_i915_glue.c.  The
@@ -51,6 +52,7 @@
 #include "display/intel_display_core.h"
 #include "display/intel_display_device.h"
 
+#include <drm618_i915_checks.h>
 #include <drm618_i915_glue.h>
 
 /* the configuration data, generated from the .ioconf of the module */
@@ -81,8 +83,8 @@ i915drm_params_sane(void)
 	return false;
 }
 
-static const char *const i915drm_own_props[] = { "keep_console" };
-static bool i915drm_keep_console;
+static const char *const i915drm_own_props[] = { "keep_console", "check_only" };
+static bool i915drm_keep_console, i915drm_check_only;
 static struct drm618_i915_ops i915drm_ops;
 
 struct i915drm_softc {
@@ -143,6 +145,7 @@ i915drm_attach(device_t parent, device_t self, void *aux)
 	sc->sc_g.g_pa = *pa;
 	sc->sc_g.g_pdev = &sc->sc_pdev;
 	sc->sc_g.g_keep_console = i915drm_keep_console;
+	sc->sc_g.g_check_only = i915drm_check_only;
 	sc->sc_g.g_shutdown = i915drm_shutdown;
 	sc->sc_g.g_inject = i915drm_inject_param();
 	sc->sc_pending = true;
@@ -311,9 +314,12 @@ i915drm618_modcmd(modcmd_t cmd, void *arg)
 			printf("i915drm618: not loaded: the table of the parameters of the driver is not where it should be\n");
 			return ENXIO;
 		}
-		i915drm_keep_console = false;
-		if (arg != NULL)
-			(void)prop_dictionary_get_bool(arg, "keep_console", &i915drm_keep_console);
+		i915drm_keep_console = i915drm_check_only = false;
+		error = drm618_i915_own_bool(arg, "keep_console", &i915drm_keep_console);
+		if (error == 0)
+			error = drm618_i915_own_bool(arg, "check_only", &i915drm_check_only);
+		if (error != 0)
+			return error;
 		error = drm618_i915_params_apply(arg, PTAB_START, PTAB_END, i915drm_own_props,
 		    __arraycount(i915drm_own_props));
 		if (error != 0) {
@@ -322,6 +328,7 @@ i915drm618_modcmd(modcmd_t cmd, void *arg)
 			return error;
 		}
 		i915drm_ops = drm618_i915_default_ops;
+		i915drm_ops.check = drm618_i915_checks;
 		i915drm_ops.describe = i915drm_describe;
 		i915drm_ops.primary_minor = i915drm_primary_minor;
 		error = drm618_modinit_i915_init();

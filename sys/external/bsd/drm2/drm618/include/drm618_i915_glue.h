@@ -44,6 +44,12 @@ int	drm618_i915_param_set(drm618_i915_param_t *start, drm618_i915_param_t *end, 
 int	drm618_i915_params_apply(prop_dictionary_t dict, drm618_i915_param_t *start, drm618_i915_param_t *end,
 	    const char *const *own, unsigned nown);
 
+/*
+ * A property of the module itself: a bool, or the numbers 0 and 1.  Not there: 0 and the value as it was; of another kind:
+ * EINVAL, said (a check_only that is not understood must not become a probe).
+ */
+int	drm618_i915_own_bool(prop_dictionary_t dict, const char *name, bool *);
+
 /* give back the strings that char * parameters were given */
 void	drm618_i915_params_release(void);
 
@@ -57,6 +63,7 @@ bool	drm618_i915_match(const struct pci_attach_args *);
 enum drm618_i915_stage {
 	G_NONE = 0,
 	G_FIND,		/* no registered driver has the device */
+	G_CHECK,	/* what is looked at before the probe */
 	G_PROBE,	/* the probe of the driver */
 	G_PMF,		/* the power handler */
 	G_UP,		/* attached */
@@ -68,6 +75,7 @@ struct drm618_i915_ops {
 	void	(*pdev_destroy)(struct pci_dev *);
 	void	(*dma_set_tags)(device_t, bus_dma_tag_t, bus_dma_tag_t);
 	void	(*dma_release)(device_t);
+	int	(*check)(struct drm618_i915 *);	/* before the probe: 0, or a negative errno and the device is not probed; NULL: none */
 	void	(*irq_release)(struct pci_dev *);
 	void	(*devres_release)(device_t);	/* after the remove of the driver or a failed probe, before the rest goes back */
 	void	(*regions_release)(device_t);
@@ -100,6 +108,7 @@ struct drm618_i915 {
 	const struct pci_device_id	*g_ent;
 	enum drm618_i915_stage		g_stage;	/* the last stage that was done */
 	bool				g_pdev_up, g_probed, g_pmf, g_keep_console, g_screen_taken, g_watching;
+	bool				g_check_only;	/* stop before the probe */
 	int				g_minor;	/* the primary minor of the display, once it is up */
 	unsigned			g_misses0, g_refusals0;
 	unsigned			g_inject;	/* inject_probe_failure, for the report; 0: none */
@@ -107,8 +116,8 @@ struct drm618_i915 {
 };
 
 /*
- * The order of the work, with nothing of the device touched before the probe: the layer's pci_dev, the DMA tags, then
- * the probe of the registered driver, then the power handler, then the console is handed over.  A failure
+ * The order of the work, with no register of the device touched before the probe (linux_pci_dev_init measures the BARs): the layer's pci_dev, the DMA tags, then
+ * the checks (g_ops->check), then the probe of the registered driver, then the power handler, then the console is handed over.  A failure
  * undoes what was done, writes the block of diagnostics (stage, error, refusals, firmware misses) and returns the error
  * (a Linux errno, negative); success writes one line.
  */

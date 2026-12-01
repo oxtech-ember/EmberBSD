@@ -30,6 +30,7 @@ int	drm2_memfill_run(void);
 int	drm2_i915_layer_run(void);
 int	drm2_i915_layer_c_run(void);
 int	drm2_i915_attach_run(void);
+int	drm2_i915_checks_run(void);
 
 static int
 drmkms618_test_modcmd(modcmd_t cmd, void *arg)
@@ -68,6 +69,7 @@ drmkms618_test_modcmd(modcmd_t cmd, void *arg)
 		failed += drm2_i915_layer_run();
 		failed += drm2_i915_layer_c_run();
 		failed += drm2_i915_attach_run();
+		failed += drm2_i915_checks_run();
 		return failed != 0 ? EIO : 0;
 	case MODULE_CMD_FINI:
 		return 0;

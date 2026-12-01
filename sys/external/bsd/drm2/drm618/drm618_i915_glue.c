@@ -178,6 +178,26 @@ drm618_i915_param_set(drm618_i915_param_t *start, drm618_i915_param_t *end, cons
 	return 0;
 }
 
+int
+drm618_i915_own_bool(prop_dictionary_t dict, const char *name, bool *v)
+{
+	prop_object_t o;
+
+	if (dict == NULL || (o = prop_dictionary_get(dict, name)) == NULL)
+		return 0;
+	if (prop_object_type(o) == PROP_TYPE_BOOL) {
+		*v = prop_bool_true(o);
+		return 0;
+	}
+	if (prop_object_type(o) == PROP_TYPE_NUMBER && (prop_number_equals_unsigned(o, 0) ||
+	    prop_number_equals_unsigned(o, 1))) {
+		*v = prop_number_equals_unsigned(o, 1);
+		return 0;
+	}
+	param_say(name, "not a boolean (or 0 or 1)");
+	return EINVAL;
+}
+
 void
 drm618_i915_params_release(void)
 {
@@ -404,6 +424,8 @@ stage_name(enum drm618_i915_stage st)
 	switch (st) {
 	case G_FIND:
 		return "find the driver of the device";
+	case G_CHECK:
+		return "checks before the probe";
 	case G_PROBE:
 		return "probe of the driver";
 	case G_PMF:
@@ -496,6 +518,15 @@ drm618_i915_attach(struct drm618_i915 *g)
 		error = -ENODEV;
 		goto fail;
 	}
+	st = G_CHECK;
+	error = ops->check != NULL ? ops->check(g) : 0;
+	if (error != 0)
+		goto fail;
+	if (g->g_check_only) {
+		ops->say("i915drm618: the checks found nothing against the device (check_only: it is not probed)\n");
+		error = -ECANCELED;
+		goto undo;
+	}
 	st = G_PROBE;
 	error = g->g_drv->probe(g->g_pdev, g->g_ent);
 	if (error != 0)
@@ -540,6 +571,7 @@ fail_probed:
 	g->g_probed = false;
 fail:
 	report_failure(g, st, error);
+undo:
 	g->g_stage = G_NONE;
 	/* what the driver took on the way goes back, as in the detach: the DRM device, the interrupt number, the regions, the DMA state */
 	ops->devres_release(g->g_dev);

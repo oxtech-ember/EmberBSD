@@ -10,10 +10,10 @@
  * code that the checks run is the code that is linked into the driver.  Without the i915 headers
  * on the include path of the 6.18 core, so not in drmkms618 (see sys/modules/drmkms618_test/Makefile for the flags).
  *
- *   intel_graphics_stolen_res  the stolen memory that the early quirks of Linux find in the chipset registers: empty.
- *                              The platforms that are supported (Meteor Lake, Arrow Lake) take their stolen
- *                              memory from the BARs and registers of the device (gem/i915_gem_stolen.c); the
- *                              older ones, whose code reads this resource, are not set up yet.
+ *   intel_graphics_stolen_res  the stolen memory that the early quirks of Linux find in the chipset registers: empty until
+ *                              drm618_i915_checks.c has read it from the device (graphics version 11 to 12.10).  Meteor
+ *                              Lake and Arrow Lake take theirs from the BARs and registers of the device
+ *                              (gem/i915_gem_stolen.c); the older ones are not set up.
  *   intel_gmch_*               the GMCH and AGP aperture of the chipsets before Sandy Bridge (the driver calls them for graphics
  *                              versions below 6): none here, every call refuses (an error where it has one, zeros for what it would
  *                              have filled in) and says so once.  The port of 5.6 had them over agp_i810; the older chipsets are

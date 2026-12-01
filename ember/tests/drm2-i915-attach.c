@@ -121,6 +121,30 @@ t_params(void)
 	}
 	prop_object_release(d);
 
+	/* the module's own properties: a bool, 0 or 1; another kind is an error, the value stays as it was */
+	{
+		bool v = false;
+
+		d = prop_dictionary_create();
+		CHECK(drm618_i915_own_bool(NULL, "check_only", &v) == 0 && !v);
+		CHECK(drm618_i915_own_bool(d, "check_only", &v) == 0 && !v);
+		prop_dictionary_set_bool(d, "check_only", true);
+		CHECK(drm618_i915_own_bool(d, "check_only", &v) == 0 && v);
+		prop_dictionary_set_bool(d, "check_only", false);
+		CHECK(drm618_i915_own_bool(d, "check_only", &v) == 0 && !v);
+		prop_dictionary_set_int32(d, "check_only", 1);
+		CHECK(drm618_i915_own_bool(d, "check_only", &v) == 0 && v);
+		prop_dictionary_set_int32(d, "check_only", 0);
+		CHECK(drm618_i915_own_bool(d, "check_only", &v) == 0 && !v);
+		prop_dictionary_set_int32(d, "check_only", 2);
+		CHECK(drm618_i915_own_bool(d, "check_only", &v) == EINVAL && !v);
+		prop_dictionary_set_int32(d, "check_only", -1);
+		CHECK(drm618_i915_own_bool(d, "check_only", &v) == EINVAL && !v);
+		prop_dictionary_set_cstring(d, "check_only", "true");
+		CHECK(drm618_i915_own_bool(d, "check_only", &v) == EINVAL && !v);
+		prop_object_release(d);
+	}
+
 	/* a value of the wrong kind or out of range */
 	d = prop_dictionary_create();
 	prop_dictionary_set_cstring(d, "enable_psr", "yes");
@@ -153,6 +177,7 @@ t_params(void)
 static char t_order[64];
 static char t_said[2048];
 static int t_probe_result;
+static const char *t_probe_order = "IT";		/* what was done when the probe is called */
 static unsigned t_pmf_ok = 1;
 static struct drm618_i915 *t_g;
 
@@ -296,6 +321,17 @@ o_watch_remove(void *cookie __unused)
 	t_watch_cookie = NULL;
 }
 
+static int t_check_result;
+
+static int
+o_check(struct drm618_i915 *g)
+{
+
+	CHECK(g->g_pdev_up && g->g_drv != NULL && g->g_ent != NULL && !g->g_probed);
+	t_mark('C');
+	return t_check_result;
+}
+
 static int
 o_primary_minor(struct drm618_i915 *g __unused)
 {
@@ -325,7 +361,7 @@ t_probe(struct pci_dev *pdev, const struct pci_device_id *ent __unused)
 {
 
 	/* nothing of the device is touched before this call: the layer's record and the tags are all there is */
-	CHECK(strcmp(t_order, "IT") == 0);
+	CHECK(strcmp(t_order, t_probe_order) == 0);
 	CHECK(t_g != NULL && t_g->g_pdev_up);
 	t_mark('P');
 	if (t_real) {
@@ -541,6 +577,36 @@ t_attach(void)
 	t_order[0] = '\0';
 	drm618_i915_detach(&g);
 	CHECK(strcmp(t_order, "mRVqrDX") == 0);	/* no watch, the console was not taken: nothing to give back */
+
+	/* the checks before the probe: they come before it, a refusal undoes the rest and there is no probe */
+	t_ops.check = o_check;
+	memset(&g, 0, sizeof(g));
+	g.g_ops = &t_ops;
+	g.g_pdev = &pdev;
+	t_order[0] = t_said[0] = '\0';
+	t_check_result = -ENODEV;
+	CHECK(drm618_i915_attach(&g) == -ENODEV);
+	CHECK(strcmp(t_order, "ITCVqrDX") == 0);
+	CHECK(!g.g_probed && !g.g_pdev_up && g.g_stage == G_NONE && g.g_drv == NULL);
+	CHECK(strstr(t_said, "stage: checks before the probe") != NULL);
+	t_check_result = 0;
+	t_probe_order = "ITC";
+	t_order[0] = t_said[0] = '\0';
+	CHECK(drm618_i915_attach(&g) == 0);
+	CHECK(strcmp(t_order, "ITCPMdW") == 0);
+	drm618_i915_detach(&g);
+
+	/* check_only: the checks, and no probe although they pass */
+	memset(&g, 0, sizeof(g));
+	g.g_ops = &t_ops;
+	g.g_pdev = &pdev;
+	g.g_check_only = true;
+	t_order[0] = t_said[0] = '\0';
+	CHECK(drm618_i915_attach(&g) == -ECANCELED);
+	CHECK(strcmp(t_order, "ITCVqrDX") == 0);
+	CHECK(strstr(t_said, "check_only: it is not probed") != NULL && strstr(t_said, "failed") == NULL);
+	t_ops.check = NULL;
+	t_probe_order = "IT";
 
 	/* a probe that fails (as an injected failure does): the block, the undo, the console left alone, the error returned */
 	memset(&g, 0, sizeof(g));

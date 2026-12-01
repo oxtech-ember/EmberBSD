@@ -36,10 +36,12 @@ SRCS+=	drm2-i915-layer-c.c
 # the module i915drm618 links, compiled here with the include path and the options of the driver, so that the checks run the
 # very code of the driver.
 SRCS+=	drm618_i915_layer.c
+SRCS+=	drm618_i915_checks.c
 SRCS+=	drm618_i915_glue.c
 SRCS+=	drm2-i915-glue.c
 SRCS+=	drm2-i915-attach.c
-.for f in drm618_i915_layer.c drm618_i915_glue.c drm2-i915-glue.c drm2-i915-attach.c
+SRCS+=	drm2-i915-checks.c
+.for f in drm618_i915_layer.c drm618_i915_checks.c drm618_i915_glue.c drm2-i915-glue.c drm2-i915-attach.c drm2-i915-checks.c
 .for d in . display gem gt gt/uc soc
 CPPFLAGS.${f}+=	-I${S}/external/bsd/drm2/dist618/drm/i915/${d}
 .endfor

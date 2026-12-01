@@ -60,6 +60,7 @@ WARNS=	3
 # place in the list matters.
 SRCS+=	drm618_i915_params_head.c
 SRCS+=	drm618_i915_layer.c
+SRCS+=	drm618_i915_checks.c
 SRCS+=	drm618_i915_glue.c
 SRCS+=	drm618_i915_module.c
 
