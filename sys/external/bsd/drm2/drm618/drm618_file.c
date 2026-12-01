@@ -721,6 +721,18 @@ drm618_file_busy(void)
 	return 0;
 }
 
+/* ---- the watch of the opens: the list (drm618_open_watch.h; the functions are at the end) ---- */
+
+struct open_watch {
+	LIST_ENTRY(open_watch)	ow_link;
+	void			(*ow_fn)(void *, dev_t);
+	void			*ow_cookie;
+};
+
+static LIST_HEAD(, open_watch) open_watches = LIST_HEAD_INITIALIZER(open_watches);
+static kmutex_t open_watch_lock;
+static ONCE_DECL(open_watch_once);
+
 /*
  * Before the module goes: the key of the ioctl window, the locks.  EBUSY
  * while the character device is still registered or a descriptor is
@@ -750,20 +762,12 @@ drm618_file_fini(void)
 		mutex_destroy(&pending_lock);
 	if (pseudofs_once.o_status)
 		mutex_destroy(&pseudofs_lock);
+	if (open_watch_once.o_status)
+		mutex_destroy(&open_watch_lock);
 	return 0;
 }
 
 /* ---- the watch of the opens (drm618_open_watch.h) --------------------------------------------------- */
-
-struct open_watch {
-	LIST_ENTRY(open_watch)	ow_link;
-	void			(*ow_fn)(void *, dev_t);
-	void			*ow_cookie;
-};
-
-static LIST_HEAD(, open_watch) open_watches = LIST_HEAD_INITIALIZER(open_watches);
-static kmutex_t open_watch_lock;
-static ONCE_DECL(open_watch_once);
 
 static int
 open_watch_init(void)
