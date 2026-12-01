@@ -38,6 +38,7 @@
 
 #include <dev/wscons/wsconsio.h>
 
+#include <linux/device.h>
 #include <linux/err.h>
 #include <linux/moduleparam.h>
 #include <linux/pci.h>
@@ -331,6 +332,14 @@ ops_dma_release(device_t self)
 	drm618_dma_release((struct device *)self);
 }
 
+/* the resources that the driver tied to the device (devm_*), the DRM device among them */
+static void
+ops_devres_release(device_t self)
+{
+
+	devres_release_all((struct device *)self);
+}
+
 static void
 ops_regions_release(device_t self)
 {
@@ -374,6 +383,7 @@ const struct drm618_i915_ops drm618_i915_default_ops = {
 	.dma_set_tags = ops_dma_set_tags,
 	.dma_release = ops_dma_release,
 	.irq_release = ops_irq_release,
+	.devres_release = ops_devres_release,
 	.regions_release = ops_regions_release,
 	.pmf_register = ops_pmf_register,
 	.pmf_deregister = ops_pmf_deregister,
@@ -531,7 +541,8 @@ fail_probed:
 fail:
 	report_failure(g, st, error);
 	g->g_stage = G_NONE;
-	/* what the driver took on the way goes back, as in the detach: the interrupt number, the regions, the DMA state */
+	/* what the driver took on the way goes back, as in the detach: the DRM device, the interrupt number, the regions, the DMA state */
+	ops->devres_release(g->g_dev);
 	ops->irq_release(g->g_pdev);
 	ops->regions_release(g->g_dev);
 	ops->dma_release(g->g_dev);
@@ -562,7 +573,12 @@ drm618_i915_detach(struct drm618_i915 *g)
 		g->g_probed = false;
 	}
 	if (g->g_pdev_up) {
-		/* what the driver left: its interrupts, its regions, its DMA, then the layer's pci_dev */
+		/*
+		 * What the driver left: the resources tied to the device, first of all the DRM device (its last reference: the
+		 * release of the driver runs here and still needs the rest), then its interrupts, its regions, its DMA, then the
+		 * layer's pci_dev.
+		 */
+		ops->devres_release(g->g_dev);
 		ops->irq_release(g->g_pdev);
 		ops->regions_release(g->g_dev);
 		ops->dma_release(g->g_dev);

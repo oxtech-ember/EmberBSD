@@ -853,8 +853,8 @@ expected list is empty), loads in a guest without the device (modload, nothing a
  - Diagnostics: a failed attach writes one block (the stage: find the driver, probe, power handler; the error as a Linux errno; the checkpoint
    that inject_probe_failure asked for; the number of refusals of the layer and of firmware images not found since the attach started) and undoes what was
    done (the probe, the DMA tags, the pci_dev); a successful attach writes one line (display version, the outputs that are connected, the mode of the
-   first active CRTC) and the line about the console.  A failure also gives back what the driver took on the way (the interrupt number, the claimed regions, the DMA
-   state), so that the next attach does not meet "region conflicts" of the one before.
+   first active CRTC) and the line about the console.  A failure also gives back what the driver took on the way (the DRM device and the other devm_* resources, the interrupt number, the
+   claimed regions, the DMA state), so that the next attach does not meet "region conflicts" of the one before.
  - The test module and the module i915drm618 both define drm618_i915_layer.c and drm618_i915_glue.c, so they cannot be loaded at the same time: modload of the
    second fails with "global symbol redefined" (checked: Exec format error, no panic, the first stays).  Separate runs is the rule (the checks of the i915 layer in
    drmkms618_test, the load and unload cycles of i915drm618 without it); moving the files into the core module would put the i915 headers into a module that is

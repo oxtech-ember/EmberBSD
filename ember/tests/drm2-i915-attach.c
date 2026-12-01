@@ -221,6 +221,13 @@ o_irq_release(struct pci_dev *p)
 }
 
 static void
+o_devres_release(device_t s __unused)
+{
+
+	t_mark('V');
+}
+
+static void
 o_regions_release(device_t s)
 {
 
@@ -384,7 +391,7 @@ t_attach(void)
 
 	t_ops = (struct drm618_i915_ops){
 		.pdev_init = o_pdev_init, .pdev_destroy = o_pdev_destroy, .dma_set_tags = o_tags,
-		.dma_release = o_dma_release, .irq_release = o_irq_release, .regions_release = o_regions_release,
+		.dma_release = o_dma_release, .devres_release = o_devres_release, .irq_release = o_irq_release, .regions_release = o_regions_release,
 		.pmf_register = o_pmf_register, .pmf_deregister = o_pmf_deregister, .screen_take = o_screen_take, .screen_return = o_screen_return,
 		.watch_add = o_watch_add, .watch_remove = o_watch_remove, .primary_minor = o_primary_minor,
 		.say = t_say, .describe = o_describe,
@@ -454,7 +461,7 @@ t_attach(void)
 	/* the detach is the whole remove path, in the reverse order, and leaves the glue as it was */
 	t_order[0] = '\0';
 	drm618_i915_detach(&g);
-	CHECK(strcmp(t_order, "wmRqrDXE") == 0);	/* the watch first, and the console gets its screen back */
+	CHECK(strcmp(t_order, "wmRVqrDXE") == 0);	/* the watch first, and the console gets its screen back */
 	CHECK(t_watch_fn == NULL);
 	CHECK(!g.g_probed && !g.g_pmf && !g.g_pdev_up && g.g_stage == G_NONE && g.g_drv == NULL);
 	t_order[0] = '\0';
@@ -472,7 +479,7 @@ t_attach(void)
 	CHECK(drm618_i915_attach(&g) == 0);
 	t_order[0] = '\0';
 	drm618_i915_detach(&g);
-	CHECK(strcmp(t_order, "wmRqrDX") == 0);
+	CHECK(strcmp(t_order, "wmRVqrDX") == 0);
 
 	/* the console cannot be taken: said, the attach stays; it cannot be given back: said */
 	memset(&g, 0, sizeof(g));
@@ -533,7 +540,7 @@ t_attach(void)
 	CHECK(strcmp(t_order, "ITPMd") == 0);
 	t_order[0] = '\0';
 	drm618_i915_detach(&g);
-	CHECK(strcmp(t_order, "mRqrDX") == 0);	/* no watch, the console was not taken: nothing to give back */
+	CHECK(strcmp(t_order, "mRVqrDX") == 0);	/* no watch, the console was not taken: nothing to give back */
 
 	/* a probe that fails (as an injected failure does): the block, the undo, the console left alone, the error returned */
 	memset(&g, 0, sizeof(g));
@@ -545,7 +552,7 @@ t_attach(void)
 	drm618_refusals_reset();
 	r0 = drm618_refusals();
 	CHECK(drm618_i915_attach(&g) == -ENODEV);
-	CHECK(strcmp(t_order, "ITPqrDX") == 0);		/* what the driver held goes back too */
+	CHECK(strcmp(t_order, "ITPVqrDX") == 0);		/* what the driver held goes back too */
 	CHECK(!g.g_probed && !g.g_pmf && !g.g_pdev_up && g.g_stage == G_NONE);
 	p = t_said;
 	CHECK(strstr(p, "the attach failed") != NULL);
@@ -617,7 +624,7 @@ t_attach(void)
 	t_pmf_ok = 0;				/* the registration is refused: the probe is undone */
 	t_order[0] = t_said[0] = '\0';
 	CHECK(drm618_i915_attach(&g) == -EIO);
-	CHECK(strcmp(t_order, "ITPMRqrDX") == 0);
+	CHECK(strcmp(t_order, "ITPMRVqrDX") == 0);
 	CHECK(strstr(t_said, "stage: power handler") != NULL);
 	t_pmf_ok = 1;
 	{
@@ -636,7 +643,7 @@ t_attach(void)
 	g.g_pdev = &pdev;
 	t_order[0] = t_said[0] = '\0';
 	CHECK(drm618_i915_attach(&g) == -ENODEV);
-	CHECK(strcmp(t_order, "ITqrDX") == 0);
+	CHECK(strcmp(t_order, "ITVqrDX") == 0);
 	CHECK(strstr(t_said, "stage: find the driver of the device") != NULL);
 	t_g = NULL;
 

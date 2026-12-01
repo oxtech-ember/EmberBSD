@@ -69,6 +69,7 @@ struct drm618_i915_ops {
 	void	(*dma_set_tags)(device_t, bus_dma_tag_t, bus_dma_tag_t);
 	void	(*dma_release)(device_t);
 	void	(*irq_release)(struct pci_dev *);
+	void	(*devres_release)(device_t);	/* after the remove of the driver or a failed probe, before the rest goes back */
 	void	(*regions_release)(device_t);
 	bool	(*pmf_register)(device_t, bool (*)(device_t, const pmf_qual_t *), bool (*)(device_t, const pmf_qual_t *),
 		    bool (*)(device_t, int));
