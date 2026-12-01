@@ -27,12 +27,15 @@ struct sg_table;
 #define	DMA_MAPPING_ERROR	(~(dma_addr_t)0)
 #endif
 
-/* No limit on the size of one mapping is known: 0, as Linux says for none. */
+/*
+ * No limit on the size of one mapping is known: SIZE_MAX, as Linux answers for none.  Not 0: the i915 driver takes the
+ * answer as the size of a segment, and its page loop does not move on for a segment of no pages.
+ */
 static inline size_t
 dma_max_mapping_size(struct device *dev __unused)
 {
 
-	return 0;
+	return SIZE_MAX;
 }
 
 /* The masks (-EIO: the device has no tags, the mask is empty or beyond what its tags reach). */

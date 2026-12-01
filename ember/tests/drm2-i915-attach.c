@@ -15,9 +15,12 @@
 #include <dev/pci/pcireg.h>
 #include <dev/pci/pcivar.h>
 
+#include <linux/dma-mapping.h>
 #include <linux/err.h>
 #include <linux/moduleparam.h>
 #include <linux/pci.h>
+
+#include "i915_scatterlist.h"
 
 #include <drm618_i915_glue.h>
 #include <drm618_refused.h>
@@ -383,6 +386,12 @@ t_attach(void)
 		.say = t_say, .describe = o_describe,
 	};
 	CHECK(pci_register_driver(&t_drv) == 0);
+
+	/* the segment of a table of the driver: without a limit it is the largest whole number of pages, never 0 (the loop of
+	 * shmem_sg_alloc_table steps by it) */
+	CHECK(dma_max_mapping_size(NULL) == SIZE_MAX);
+	CHECK(i915_sg_segment_size(NULL) == round_down((unsigned int)UINT_MAX, (unsigned int)PAGE_SIZE));
+	CHECK(i915_sg_segment_size(NULL) / PAGE_SIZE != 0);
 
 	/* the match: Intel, the display class, function 0, an id of the table */
 	{
