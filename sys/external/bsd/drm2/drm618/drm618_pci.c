@@ -49,6 +49,7 @@
 #include <i915drm618_dev.h>
 
 #if defined(__x86_64__) || defined(__i386__)
+#include <x86/bootinfo.h>
 #include <x86/bus_defs.h>
 #endif
 
@@ -147,6 +148,37 @@ drm618_pci_resource_flags(struct pci_dev *pdev, unsigned bar)
 	if (pdev->pd_resources[bar].addr == 0)
 		flags |= IORESOURCE_UNSET;
 	return flags;
+}
+
+bool
+drm618_pci_is_boot_display(struct pci_dev *pdev)
+{
+#if defined(__x86_64__) || defined(__i386__)
+	const struct btinfo_framebuffer *fb;
+	unsigned bar;
+
+	if (pdev == NULL ||
+	    PCI_CLASS(pdev->pd_pa.pa_class) != PCI_CLASS_DISPLAY)
+		return false;
+	fb = lookup_bootinfo(BTINFO_FRAMEBUFFER);
+	if (fb == NULL || fb->physaddr == 0)
+		return false;
+
+	/* The PCI attachment has already sized the BARs. Use its snapshot. */
+	for (bar = 0; bar < PCI_NUM_RESOURCES; bar++) {
+		bus_addr_t base = pdev->pd_resources[bar].addr;
+		bus_size_t size = pdev->pd_resources[bar].size;
+
+		if ((drm618_pci_resource_flags(pdev, bar) &
+		    (IORESOURCE_MEM | IORESOURCE_UNSET)) != IORESOURCE_MEM)
+			continue;
+		if (fb->physaddr >= base && fb->physaddr - base < size)
+			return true;
+	}
+#else
+	(void)pdev;
+#endif
+	return false;
 }
 
 void __iomem *

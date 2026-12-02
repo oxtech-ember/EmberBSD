@@ -11,6 +11,8 @@
 #ifndef _DRM618_PCI_H_
 #define _DRM618_PCI_H_
 
+#include <sys/stdbool.h>
+
 struct device;
 struct pci_dev;
 struct pci_driver;
@@ -31,6 +33,9 @@ void	drm618_release_mem_regions(struct device *);
  * bus_space flags of the mapping, which the 5.6 drivers read (amdgpu: BUS_SPACE_MAP_PREFETCHABLE).
  */
 int	drm618_pci_resource_flags(struct pci_dev *, unsigned);
+
+/* Does a saved memory BAR contain the x86 boot framebuffer? */
+bool	drm618_pci_is_boot_display(struct pci_dev *);
 
 /* pci_iounmap for a mapping made by pci_iomap_range: the mapping is the layer's ioremap. */
 void	drm618_pci_iounmap(struct pci_dev *, void *);
