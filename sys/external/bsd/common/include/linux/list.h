@@ -231,6 +231,14 @@ list_move_tail(struct list_head *node, struct list_head *head)
 }
 
 static inline void
+list_rotate_left(struct list_head *head)
+{
+
+	if (!list_empty(head))
+		list_move_tail(list_first(head), head);
+}
+
+static inline void
 list_bulk_move_tail(struct list_head *head, struct list_head *first,
     struct list_head *last)
 {
