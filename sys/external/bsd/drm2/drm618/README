@@ -300,8 +300,8 @@ written here (drm618/include).  726 files are imported byte for byte
 prepare-import618.sh (BSD-2-Clause, no room for a comment line: the scripts read
 them as plain TSV).
 
-Local patches.  57 imported files carry a local patch: 22 of the DRM core, the
-scheduler, TTM and virtio-gpu, and 35 of i915 (19 of the 22 destroy locks that
+Local patches.  58 imported files carry a local patch: 22 of the DRM core, the
+scheduler, TTM and virtio-gpu, and 36 of i915 (19 of the 22 destroy locks that
 Linux leaves set up, see the section on LOCKDEBUG above).  Each is a unified diff of the Linux file in
 drm618/patches/<path>.patch, with its row in patches.tsv (sha256 before and
 after, the reason).  prepare-import618.sh applies them after the copy and stops
@@ -319,7 +319,7 @@ differ in that emulation.  Command for a full import and its expected result:
     (empty: nothing changed, the patches are applied again)
 The patches count against the limit that was set for this way of keeping the
 tree: more than 60 files would make a tree with local changes (as dist for the
-5.6 core) cheaper to keep; 57 are used.
+5.6 core) cheaper to keep; 58 are used.
 
 Working set.  files.i915drm618 lists the 272 sources for Arrow Lake 8086:7d67
 that the chosen options leave in (everything but gvt, self tests, pxp, the

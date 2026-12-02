@@ -295,7 +295,12 @@ void i915_address_space_init(struct i915_address_space *vm, int subclass)
 		might_alloc(GFP_KERNEL);
 		mutex_release(&vm->mutex.dep_map, _THIS_IP_);
 	}
-	dma_resv_init(&vm->_resv);
+	/*
+	 * EmberBSD: the GGTT (ggtt_probe_hw) and a PPGTT (ppgtt_init) set up their reservation object before they get
+	 * here; Linux lets a lock be set up twice, mutex_init of one lock twice is an error here.  The DPT has not.
+	 */
+	if (subclass == VM_CLASS_DPT)
+		dma_resv_init(&vm->_resv);
 
 	GEM_BUG_ON(!vm->total);
 	drm_mm_init(&vm->mm, 0, vm->total);
