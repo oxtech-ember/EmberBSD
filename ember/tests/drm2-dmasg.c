@@ -106,6 +106,51 @@ drm2_dmasg_run(void)
 	CHECK(dma_set_mask(dv, DMA_BIT_MASK(39)) == 0);
 	CHECK(drm618_dma_maps(dv) == 0);
 
+	/* The firmware image keeps a single streaming DMA allocation. */
+	{
+		dma_addr_t address = DMA_MAPPING_ERROR;
+		uint8_t *image;
+		unsigned syncs_before;
+
+		CHECK(dma_alloc_noncoherent(nd, PAGE_SIZE, &address,
+		    DMA_TO_DEVICE, GFP_KERNEL) == NULL);
+		CHECK(dma_alloc_noncoherent(dv, SIZE_MAX, &address,
+		    DMA_TO_DEVICE, GFP_KERNEL) == NULL);
+		image = dma_alloc_noncoherent(dv, PAGE_SIZE, &address,
+		    DMA_TO_DEVICE, GFP_KERNEL);
+		CHECK(image != NULL);
+		if (image != NULL) {
+			CHECK(address != DMA_MAPPING_ERROR);
+			CHECK(address <= DMA_BIT_MASK(32) - (PAGE_SIZE - 1));
+			image[0] = 0xa5;
+			image[PAGE_SIZE - 1] = 0x5a;
+			syncs_before = drm618_dma_syncs(dv);
+			dma_sync_single_for_device(dv, address, PAGE_SIZE,
+			    DMA_TO_DEVICE);
+			CHECK(drm618_dma_syncs(dv) == syncs_before + 1);
+			dma_sync_single_for_cpu(dv, address, PAGE_SIZE,
+			    DMA_TO_DEVICE);
+			CHECK(drm618_dma_syncs(dv) == syncs_before + 2);
+			dma_sync_single_for_device(dv, address + PAGE_SIZE - 1, 2,
+			    DMA_TO_DEVICE);
+			dma_sync_single_for_device(dv, address, PAGE_SIZE,
+			    DMA_FROM_DEVICE);
+			CHECK(drm618_dma_syncs(dv) == syncs_before + 2);
+			dma_free_noncoherent(dv, PAGE_SIZE - 1, image, address,
+			    DMA_TO_DEVICE);
+			dma_sync_single_for_device(dv, address + PAGE_SIZE - 1, 1,
+			    DMA_TO_DEVICE);
+			dma_sync_single_for_cpu(dv, address + PAGE_SIZE - 1, 1,
+			    DMA_TO_DEVICE);
+			CHECK(drm618_dma_syncs(dv) == syncs_before + 4);
+			dma_free_noncoherent(dv, PAGE_SIZE, image, address,
+			    DMA_TO_DEVICE);
+			dma_sync_single_for_device(dv, address, PAGE_SIZE,
+			    DMA_TO_DEVICE);
+			CHECK(drm618_dma_syncs(dv) == syncs_before + 4);
+		}
+	}
+
 	/* entries that follow each other in memory are merged by the map: one segment of four pages */
 	m0 = drm618_dma_maps(dv);
 	CHECK(dma_map_sgtable(dv, &t, DMA_BIDIRECTIONAL, 0) == 0);

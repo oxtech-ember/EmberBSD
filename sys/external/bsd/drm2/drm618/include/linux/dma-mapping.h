@@ -80,4 +80,19 @@ void	dma_sync_sgtable_for_device(struct device *, struct sg_table *, enum dma_da
 void	*dma_alloc_coherent(struct device *, size_t, dma_addr_t *, gfp_t);
 void	dma_free_coherent(struct device *, size_t, void *, dma_addr_t);
 
+/*
+ * Single DMA ranges returned by dma_alloc_noncoherent, in thread context.
+ * Allocation uses the coherent mask and needs sleepable flags. Sync with
+ * the same direction and a range inside the allocation. Finish device
+ * access before freeing the buffer.
+ */
+void	*dma_alloc_noncoherent(struct device *, size_t, dma_addr_t *,
+	    enum dma_data_direction, gfp_t);
+void	dma_free_noncoherent(struct device *, size_t, void *, dma_addr_t,
+	    enum dma_data_direction);
+void	dma_sync_single_for_device(struct device *, dma_addr_t, size_t,
+	    enum dma_data_direction);
+void	dma_sync_single_for_cpu(struct device *, dma_addr_t, size_t,
+	    enum dma_data_direction);
+
 #endif	/* _DRM618_LINUX_DMA_MAPPING_H_ */

@@ -3,7 +3,8 @@
 /*
  * Own implementation.  Sources read: the calls in dist618/drm/i915 (i915_driver.c i915_set_dma_info,
  * i915_gem_gtt.c, gem/i915_gem_phys.c) and what they do with the results, bus_dma(9) and the 5.6 port's
- * pci/drm_pci.c for the use of the tags (BSD); the GPL original was not read.
+ * pci/drm_pci.c for the use of the tags (BSD). Noncoherent allocation
+ * follows the Linux 6.18 DMA API and uses bus_dma for the operations.
  *
  * DMA of the devices of the 6.18 layer through bus_dma (drm618_dma.h): the address that the device uses is the one
  * that bus_dma gives, never the physical address assumed to be it.
@@ -28,6 +29,8 @@
  *     bounds the memory; the address is checked against the mask) below the coherent mask, maps it into the
  *     kernel (coherent) and loads a map for its bus address; NULL, said once, when there is no such memory.
  *     dma_free_coherent gives it back.
+ *   - dma_alloc_noncoherent also uses the coherent address mask, as
+ *     dma_alloc_pages does. Its ordinary CPU mapping needs explicit sync.
  */
 
 #include <sys/cdefs.h>
@@ -43,6 +46,7 @@
 #include <drm618_statics.h>
 #include <linux/dma-mapping.h>
 #include <linux/errno.h>
+#include <linux/gfp.h>
 #include <linux/mutex.h>
 #include <linux/scatterlist.h>
 #include <i915drm618_compat.h>
@@ -61,7 +65,9 @@ struct dma_map {
 struct dma_alloc {
 	LIST_ENTRY(dma_alloc)	link;
 	void			*kva;
+	size_t			len;
 	size_t			size;
+	enum dma_data_direction	dir;
 	bus_dma_segment_t	seg;
 	int			rseg;
 	bus_dmamap_t		map;
@@ -119,6 +125,17 @@ drm618_dma_set_tags(struct device *dev, bus_dma_tag_t t64, bus_dma_tag_t t32)
 }
 
 static void
+dma_destroy_alloc(struct dma_alloc *a)
+{
+
+	bus_dmamap_unload(a->tag, a->map);
+	bus_dmamap_destroy(a->tag, a->map);
+	bus_dmamem_unmap(a->tag, a->kva, a->size);
+	bus_dmamem_free(a->tag, &a->seg, a->rseg);
+	kmem_free(a, sizeof(*a));
+}
+
+static void
 dd_free_maps(struct dma_dev *dd)
 {
 	struct dma_map *m;
@@ -132,13 +149,9 @@ dd_free_maps(struct dma_dev *dd)
 		kmem_free(m, sizeof(*m));
 	}
 	while ((a = LIST_FIRST(&dd->allocs)) != NULL) {
-		printf("drm618: coherent DMA memory is left at the end of the device, freed\n");
+		printf("drm618: DMA memory is left at the end of the device, freed\n");
 		LIST_REMOVE(a, link);
-		bus_dmamap_unload(a->tag, a->map);
-		bus_dmamap_destroy(a->tag, a->map);
-		bus_dmamem_unmap(a->tag, a->kva, a->size);
-		bus_dmamem_free(a->tag, &a->seg, a->rseg);
-		kmem_free(a, sizeof(*a));
+		dma_destroy_alloc(a);
 	}
 }
 
@@ -571,70 +584,98 @@ drm618_dma_syncs(struct device *dev)
 	return n;
 }
 
-void *
-dma_alloc_coherent(struct device *dev, size_t size, dma_addr_t *handle, gfp_t gfp __unused)
+static bus_dma_tag_t
+dma_alloc_tag(struct dma_dev *dd, uint64_t mask)
 {
-	bus_dma_tag_t tag;
-	uint64_t cmask;
+
+	if (dd->t32 != NULL && (mask <= DMA_BIT_MASK(32) || dd->t64 == NULL))
+		return dd->t32;
+	return dd->t64;
+}
+
+static bool
+dma_address_fits(uint64_t address, size_t size, uint64_t mask)
+{
+
+	return address <= mask && size - 1 <= mask - address;
+}
+
+static void *
+dma_alloc_one(struct device *dev, size_t len, dma_addr_t *handle,
+    enum dma_data_direction dir)
+{
+	bus_dma_tag_t tag = NULL;
+	uint64_t mask = 0;
 	struct dma_alloc *a;
 	struct dma_dev *dd;
 	void *kva;
+	size_t size;
+	const bool coherent = dir == DMA_NONE;
 	int error;
 
-	/* memory below a mask of 32 bits or less comes from the 32 bit tag, when there is one */
-	if (size == 0 || !dd_get(dev, &tag, NULL, &cmask, NULL)) {
-		DRM618_REFUSE("no coherent memory: no DMA tag for the device, or no size");
+	if (len == 0 || len > SIZE_MAX - (PAGE_SIZE - 1)) {
+		DRM618_REFUSE("invalid DMA allocation size");
 		return NULL;
 	}
-	size = roundup2(size, PAGE_SIZE);
 	mutex_lock(&drm618_dma_lock);
 	dd = dd_find(dev);
-	if (dd != NULL && dd->t32 != NULL && cmask <= 0xffffffffULL)
-		tag = dd->t32;
+	if (dd != NULL) {
+		mask = dd->cmask;
+		tag = dma_alloc_tag(dd, mask);
+	}
 	mutex_unlock(&drm618_dma_lock);
+	if (tag == NULL) {
+		DRM618_REFUSE("no DMA tag for the device");
+		return NULL;
+	}
+
+	size = roundup2(len, PAGE_SIZE);
 	a = kmem_zalloc(sizeof(*a), KM_SLEEP);
+	a->len = len;
 	a->size = size;
+	a->dir = dir;
 	a->tag = tag;
 	error = bus_dmamem_alloc(tag, size, PAGE_SIZE, 0, &a->seg, 1, &a->rseg, BUS_DMA_WAITOK);
 	if (error != 0) {
-		DRM618_REFUSE("no memory for coherent DMA");
+		DRM618_REFUSE("no memory for DMA");
 		goto fail0;
 	}
-	/* the tag bounds the memory, not the mask: a mask below the tag's reach is checked */
-	if ((uint64_t)a->seg.ds_addr + size - 1 > cmask) {
+	if (coherent && !dma_address_fits(a->seg.ds_addr, size, mask)) {
 		DRM618_REFUSE("no memory below the coherent DMA mask");
 		goto fail1;
 	}
-	error = bus_dmamem_map(tag, &a->seg, a->rseg, size, &kva, BUS_DMA_WAITOK | BUS_DMA_COHERENT);
+	error = bus_dmamem_map(tag, &a->seg, a->rseg, size, &kva,
+	    BUS_DMA_WAITOK | (coherent ? BUS_DMA_COHERENT : 0));
 	if (error != 0) {
-		DRM618_REFUSE("the coherent memory could not be mapped");
+		DRM618_REFUSE("DMA memory could not be mapped");
 		goto fail1;
 	}
 	memset(kva, 0, size);
 	error = bus_dmamap_create(tag, size, 1, size, 0, BUS_DMA_WAITOK, &a->map);
 	if (error != 0) {
-		DRM618_REFUSE("no DMA map for the coherent memory");
+		DRM618_REFUSE("no DMA map for the allocation");
 		goto fail2;
 	}
 	error = bus_dmamap_load(tag, a->map, kva, size, NULL, BUS_DMA_WAITOK);
-	if (error != 0 || a->map->dm_segs[0].ds_addr + size - 1 > cmask) {
+	if (error != 0 || a->map->dm_nsegs != 1 ||
+	    !dma_address_fits(a->map->dm_segs[0].ds_addr, size, mask)) {
 		if (error == 0)
 			bus_dmamap_unload(tag, a->map);
-		DRM618_REFUSE("the coherent memory could not be loaded below the mask");
+		DRM618_REFUSE("the DMA allocation could not be loaded below the mask");
 		goto fail3;
 	}
 	a->kva = kva;
 	mutex_lock(&drm618_dma_lock);
 	dd = dd_find(dev);
-	if (dd == NULL) {
+	if (dd == NULL || dd->cmask != mask || dma_alloc_tag(dd, mask) != tag) {
 		mutex_unlock(&drm618_dma_lock);
 		bus_dmamap_unload(tag, a->map);
 		goto fail3;
 	}
 	LIST_INSERT_HEAD(&dd->allocs, a, link);
-	mutex_unlock(&drm618_dma_lock);
 	if (handle != NULL)
 		*handle = a->map->dm_segs[0].ds_addr;
+	mutex_unlock(&drm618_dma_lock);
 	return kva;
 fail3:
 	bus_dmamap_destroy(tag, a->map);
@@ -647,8 +688,9 @@ fail0:
 	return NULL;
 }
 
-void
-dma_free_coherent(struct device *dev, size_t size __unused, void *cpu_addr, dma_addr_t handle __unused)
+static void
+dma_free_one(struct device *dev, size_t size, void *cpu_addr,
+    dma_addr_t handle, enum dma_data_direction dir)
 {
 	struct dma_dev *dd;
 	struct dma_alloc *a = NULL;
@@ -657,19 +699,104 @@ dma_free_coherent(struct device *dev, size_t size __unused, void *cpu_addr, dma_
 	dd = dd_find(dev);
 	if (dd != NULL) {
 		LIST_FOREACH(a, &dd->allocs, link)
-			if (a->kva == cpu_addr)
+			if (a->kva == cpu_addr && a->dir == dir &&
+			    (dir == DMA_NONE || (size == a->len &&
+			    handle == a->map->dm_segs[0].ds_addr)))
 				break;
 		if (a != NULL)
 			LIST_REMOVE(a, link);
 	}
 	mutex_unlock(&drm618_dma_lock);
 	if (a == NULL) {
-		DRM618_REFUSE("the free of coherent memory that is not allocated");
+		DRM618_REFUSE("the DMA free does not match an allocation");
 		return;
 	}
-	bus_dmamap_unload(a->tag, a->map);
-	bus_dmamap_destroy(a->tag, a->map);
-	bus_dmamem_unmap(a->tag, a->kva, a->size);
-	bus_dmamem_free(a->tag, &a->seg, a->rseg);
-	kmem_free(a, sizeof(*a));
+	dma_destroy_alloc(a);
+}
+
+void *
+dma_alloc_coherent(struct device *dev, size_t size, dma_addr_t *handle,
+    gfp_t gfp __unused)
+{
+
+	return dma_alloc_one(dev, size, handle, DMA_NONE);
+}
+
+void
+dma_free_coherent(struct device *dev, size_t size, void *cpu_addr,
+    dma_addr_t handle)
+{
+
+	dma_free_one(dev, size, cpu_addr, handle, DMA_NONE);
+}
+
+void *
+dma_alloc_noncoherent(struct device *dev, size_t size, dma_addr_t *handle,
+    enum dma_data_direction dir, gfp_t gfp)
+{
+
+	if (dma_sync_ops(dir, false) == 0 || handle == NULL ||
+	    !gfpflags_allow_blocking(gfp)) {
+		DRM618_REFUSE("invalid direction, handle or allocation flags for noncoherent DMA");
+		return NULL;
+	}
+	return dma_alloc_one(dev, size, handle, dir);
+}
+
+void
+dma_free_noncoherent(struct device *dev, size_t size, void *cpu_addr,
+    dma_addr_t handle, enum dma_data_direction dir)
+{
+
+	if (dma_sync_ops(dir, false) == 0) {
+		DRM618_REFUSE("invalid direction for a noncoherent DMA free");
+		return;
+	}
+	dma_free_one(dev, size, cpu_addr, handle, dir);
+}
+
+static void
+dma_sync_one(struct device *dev, dma_addr_t handle, size_t size,
+    enum dma_data_direction dir, bool tocpu)
+{
+	struct dma_dev *dd;
+	struct dma_alloc *a;
+	const int ops = dma_sync_ops(dir, tocpu);
+
+	if (ops != 0 && size != 0) {
+		mutex_lock(&drm618_dma_lock);
+		dd = dd_find(dev);
+		if (dd != NULL) {
+			LIST_FOREACH(a, &dd->allocs, link) {
+				dma_addr_t base = a->map->dm_segs[0].ds_addr;
+				dma_addr_t offset = handle - base;
+
+				if (a->dir != dir || handle < base ||
+				    offset >= a->len || size > a->len - offset)
+					continue;
+				bus_dmamap_sync(a->tag, a->map, offset, size, ops);
+				dd->nsyncs++;
+				mutex_unlock(&drm618_dma_lock);
+				return;
+			}
+		}
+		mutex_unlock(&drm618_dma_lock);
+	}
+	DRM618_REFUSE("the DMA sync does not match an allocation");
+}
+
+void
+dma_sync_single_for_device(struct device *dev, dma_addr_t handle, size_t size,
+    enum dma_data_direction dir)
+{
+
+	dma_sync_one(dev, handle, size, dir, false);
+}
+
+void
+dma_sync_single_for_cpu(struct device *dev, dma_addr_t handle, size_t size,
+    enum dma_data_direction dir)
+{
+
+	dma_sync_one(dev, handle, size, dir, true);
 }
