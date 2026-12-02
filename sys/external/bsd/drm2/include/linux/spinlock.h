@@ -220,6 +220,21 @@ read_unlock(rwlock_t *rw)
 	mutex_spin_exit(&rw->rw_lock);
 }
 
+/* Keep the device IPL while the reader has released the spin mutex. */
+#define	read_lock_irqsave(RW, FLAGS)			\
+	do {							\
+		local_irq_save(FLAGS);				\
+		read_lock(RW);					\
+	} while (0)
+
+static inline void
+read_unlock_irqrestore(rwlock_t *rw, unsigned long flags)
+{
+
+	read_unlock(rw);
+	local_irq_restore(flags);
+}
+
 static inline void
 local_bh_disable(void)
 {
