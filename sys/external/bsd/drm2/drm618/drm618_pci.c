@@ -131,6 +131,24 @@ pci_disable_device(struct pci_dev *pdev)
 	linux_pci_disable_device(pdev);
 }
 
+int
+drm618_pci_resource_flags(struct pci_dev *pdev, unsigned bar)
+{
+	int flags;
+
+	if (bar >= PCI_NUM_RESOURCES || pdev->pd_resources[bar].size == 0)
+		return 0;
+	/* the upper word of a 64 bit BAR: the shared layer reads it as a BAR of its own, Linux has none there */
+	if (bar > 0 && PCI_MAPREG_TYPE(pdev->pd_resources[bar - 1].type) == PCI_MAPREG_TYPE_MEM &&
+	    PCI_MAPREG_MEM_TYPE(pdev->pd_resources[bar - 1].type) == PCI_MAPREG_MEM_TYPE_64BIT &&
+	    pdev->pd_resources[bar - 1].size != 0)
+		return 0;
+	flags = PCI_MAPREG_TYPE(pdev->pd_resources[bar].type) == PCI_MAPREG_TYPE_IO ? IORESOURCE_IO : IORESOURCE_MEM;
+	if (pdev->pd_resources[bar].addr == 0)
+		flags |= IORESOURCE_UNSET;
+	return flags;
+}
+
 void __iomem *
 pci_iomap_range(struct pci_dev *pdev, int bar, unsigned long offset, unsigned long maxlen)
 {

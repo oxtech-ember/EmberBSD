@@ -15,6 +15,10 @@
 
 #include <drm618_pci.h>
 
+/* the flags of Linux, not those of the mapping (drm618_pci.h) */
+#undef	pci_resource_flags
+#define	pci_resource_flags(pdev, bar)	drm618_pci_resource_flags((pdev), (bar))
+
 /* a mapping made by pci_iomap_range is the layer's ioremap: it has its own unmap */
 #undef	pci_iounmap
 #define	pci_iounmap(pdev, kva)	drm618_pci_iounmap((pdev), (kva))

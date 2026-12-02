@@ -1090,6 +1090,42 @@ static const struct drm618_irq_ops t_irq_ops = {
 	.disestablish = t_irq_disestablish,
 };
 
+/* the flags of a BAR as Linux has them, from the records that linux_pci_dev_init makes */
+static void
+t_resource_flags(void)
+{
+	struct pci_dev d;
+
+	memset(&d, 0, sizeof(d));
+	/* the registers of a display: 64 bit memory, not prefetchable (the flags of the mapping are 0) */
+	d.pd_resources[0].type = PCI_MAPREG_TYPE_MEM | PCI_MAPREG_MEM_TYPE_64BIT;
+	d.pd_resources[0].addr = 0x6202000000ULL;
+	d.pd_resources[0].size = 16 << 20;
+	d.pd_resources[0].flags = 0;
+	/* the upper word of BAR 0 as the shared layer records it on a machine: a BAR of its own, with a size */
+	d.pd_resources[1].type = PCI_MAPREG_TYPE_MEM;
+	d.pd_resources[1].addr = 0x62;
+	d.pd_resources[1].size = 0x100000;
+	/* the aperture: prefetchable */
+	d.pd_resources[2].type = PCI_MAPREG_TYPE_MEM | PCI_MAPREG_MEM_TYPE_64BIT;
+	d.pd_resources[2].addr = 0x4000000000ULL;
+	d.pd_resources[2].size = 256 << 20;
+	d.pd_resources[2].flags = BUS_SPACE_MAP_PREFETCHABLE;
+	/* I/O */
+	d.pd_resources[4].type = PCI_MAPREG_TYPE_IO;
+	d.pd_resources[4].addr = 0x5000;
+	d.pd_resources[4].size = 64;
+	/* a size and no address */
+	d.pd_resources[5].type = PCI_MAPREG_TYPE_MEM;
+	d.pd_resources[5].size = 4096;
+	CHECK(pci_resource_flags(&d, 0) == IORESOURCE_MEM);
+	CHECK(pci_resource_flags(&d, 2) == IORESOURCE_MEM);
+	CHECK(pci_resource_flags(&d, 4) == IORESOURCE_IO);
+	CHECK(pci_resource_flags(&d, 5) == (IORESOURCE_MEM | IORESOURCE_UNSET));
+	CHECK(pci_resource_flags(&d, 1) == 0);	/* the upper half of BAR 0 */
+	CHECK(pci_resource_flags(&d, PCI_NUM_RESOURCES) == 0);
+}
+
 static void
 t_irq(void)
 {
@@ -2133,6 +2169,7 @@ drm2_i915_layer_c_run(void)
 	t_memory();
 	t_refused();
 	t_pci();
+	t_resource_flags();
 	t_irq();
 	t_dma();
 #ifdef T618_LEAVE_TASKLET

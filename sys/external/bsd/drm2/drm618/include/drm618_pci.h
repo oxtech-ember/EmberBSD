@@ -25,6 +25,13 @@ struct pci_driver *drm618_pci_find_driver(struct pci_dev *, const struct pci_dev
 /* Give back the regions that devm_request_mem_region gave the device (at its detach). */
 void	drm618_release_mem_regions(struct device *);
 
+/*
+ * pci_resource_flags of the 6.18 core: the flags of Linux for the BAR (IORESOURCE_MEM or IORESOURCE_IO, with
+ * IORESOURCE_UNSET when it has a size and no address; 0 when there is no BAR, and for the upper word of a 64 bit one).  The shared one answers the
+ * bus_space flags of the mapping, which the 5.6 drivers read (amdgpu: BUS_SPACE_MAP_PREFETCHABLE).
+ */
+int	drm618_pci_resource_flags(struct pci_dev *, unsigned);
+
 /* pci_iounmap for a mapping made by pci_iomap_range: the mapping is the layer's ioremap. */
 void	drm618_pci_iounmap(struct pci_dev *, void *);
 

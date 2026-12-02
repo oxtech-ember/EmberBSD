@@ -582,6 +582,10 @@ PCI, in drm618_pci.c (and drm618_i915_layer.c for the one i915 name); 10 names o
    bus, as the integrated graphics, has none and gets NULL.
  - device_iommu_mapped is false: this kernel has no IOMMU driver (there is none in sys/arch/x86 or sys/dev), the
    DMA tags of PCI devices address memory directly.  It must be looked at again if one is added.
+ - pci_resource_flags answers the flags of Linux (drm618_pci_resource_flags: IORESOURCE_MEM or _IO, _UNSET for a BAR with a
+   size and no address, 0 for none).  The shared function answers the bus_space flags of the mapping, 0 for a memory BAR
+   that is not prefetchable, and i915_pci_resource_valid took the registers of the device for missing (the probe gave -ENXIO
+   on a laptop); the 5.6 drivers read the shared one (amdgpu reads BUS_SPACE_MAP_PREFETCHABLE from it), so it stays.
  - devm_request_mem_region keeps a list of the regions of the devices of the layer and refuses (NULL, a console
    line) an empty region or one that overlaps a claimed one; drm618_release_mem_regions gives a device's regions
    back at its detach.  Limit: regions of other drivers and the BARs that NetBSD placed are not known, a conflict
