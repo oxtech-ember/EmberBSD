@@ -988,6 +988,37 @@ t_pci(void)
 			CHECK(0);
 	}
 
+	/*
+	 * A pci_dev of pci_get_domain_bus_and_slot and pci_get_class is in the registry of to_pci_dev while it is held and out of it
+	 * after pci_dev_put (they have no device_t: to_pci_dev(NULL) finds them).  Left in, the freed memory stayed in the list, and the
+	 * next insertion made a loop: the PCH lookup of the i915 probe (pci_get_class) and then the bridge of intel_gmch_bridge_setup.
+	 */
+	{
+		struct pci_dev *b, *c, *base;
+		unsigned n = 0;
+
+		/* a driver that is loaded may hold one (i915 holds the host bridge): what was there stays the answer */
+		base = linux_to_pci_dev(NULL);
+		b = pci_get_domain_bus_and_slot(0, 0, PCI_DEVFN(0, 0));
+		CHECK(b != NULL);
+		if (b != NULL) {
+			CHECK(linux_to_pci_dev(NULL) == b);	/* the newest is found first */
+			pci_dev_put(b);
+			CHECK(linux_to_pci_dev(NULL) == base);
+		}
+		/* the host bridges (class 06, subclass 00), one after another, each given back by the next call */
+		for (c = pci_get_class(PCI_CLASS_BRIDGE << 16, NULL); c != NULL; c = pci_get_class(PCI_CLASS_BRIDGE << 16, c)) {
+			CHECK(linux_to_pci_dev(NULL) == c);
+			n++;
+		}
+		CHECK(n >= 1);
+		CHECK(linux_to_pci_dev(NULL) == base);
+		b = pci_get_domain_bus_and_slot(0, 0, PCI_DEVFN(0, 0));	/* an insertion after all of that */
+		CHECK(b != NULL && linux_to_pci_dev(NULL) == b);
+		pci_dev_put(b);
+		CHECK(linux_to_pci_dev(NULL) == base);
+	}
+
 	/* the root port: the top bridge above the device; a device on the root bus has none */
 	{
 		struct pci_dev root, mid, dev;
