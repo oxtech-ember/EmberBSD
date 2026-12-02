@@ -13,7 +13,8 @@
  * of every object of the core, once, before the core is used;
  * drm618_static_fini() undoes it.  The list in drm618_statics.c is checked
  * against dist618 by tools/check-statics.sh (the names are the objects',
- * which are unique in the core).
+ * which are unique in the core).  The TTM module and the i915 module have
+ * tables of their own (drm618_ttm_module.c, drm618_i915_module.c).
  *
  * File scope only, as in the core.  Link sets (the way the 5.6 core finds
  * its module parameters) are not used: a loadable module cannot resolve

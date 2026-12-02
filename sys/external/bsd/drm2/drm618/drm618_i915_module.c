@@ -63,6 +63,52 @@
 
 MODULE(MODULE_CLASS_DRIVER, i915drm618, "drmkms618,drmkms618_sched,drmkms618_ttm");
 
+/*
+ * The statically defined objects of the files of the driver (DEFINE_SPINLOCK and the others, include/drm618_statics.h): set
+ * up when the module is loaded, before the driver runs, and destroyed when it goes, in the reverse order.  Linux has them
+ * ready at compile time; here a lock that is not set up is an error (a laptop stopped in i915_sched_node_fini on
+ * schedule_lock).  tools/check-statics.sh compares the table with the files of files.i915drm618.
+ */
+/* drm618-i915-static-objects: begin (the checker reads this block) */
+#define	I915_STATIC_OBJECTS(X)						\
+	X(schedule_lock)		/* i915_scheduler.c */		\
+	X(mchdev_lock)			/* gt/intel_rps.c */
+/* defined under an option that is off: listed for the checker, not set up */
+#define	I915_STATIC_OBJECTS_OFF(X)					\
+	X(i915_sw_fence_lock)		/* i915_sw_fence.c, CONFIG_DRM_I915_SW_FENCE_CHECK_DAG */
+/* drm618-i915-static-objects: end */
+#ifdef CONFIG_DRM_I915_SW_FENCE_CHECK_DAG
+#error "i915_sw_fence_lock is defined with this option: move it to I915_STATIC_OBJECTS"
+#endif
+
+#define	DECLARE(NAME)							\
+	void drm618_static_init_##NAME(void);				\
+	void drm618_static_fini_##NAME(void);
+I915_STATIC_OBJECTS(DECLARE)
+#undef	DECLARE
+
+static void
+i915drm_statics_init(void)
+{
+
+#define	INIT(NAME)	drm618_static_init_##NAME();
+	I915_STATIC_OBJECTS(INIT)
+#undef	INIT
+}
+
+static void
+i915drm_statics_fini(void)
+{
+	/* the reverse order: a table of the finalisers, run from the end */
+#define	FINI(NAME)	drm618_static_fini_##NAME,
+	static void (*const fini[])(void) = { I915_STATIC_OBJECTS(FINI) };
+#undef	FINI
+	size_t i;
+
+	for (i = __arraycount(fini); i-- > 0;)
+		(*fini[i])();
+}
+
 int	drm618_modinit_i915_init(void);
 void	drm618_modexit_i915_exit(void);
 
@@ -386,9 +432,11 @@ i915drm618_modcmd(modcmd_t cmd, void *arg)
 		i915drm_ops.describe = i915drm_describe;
 		i915drm_ops.primary_minor = i915drm_primary_minor;
 		i915drm_ops.pmf_register = i915drm_pmf_register;
+		i915drm_statics_init();
 		error = drm618_modinit_i915_init();
 		if (error != 0) {
 			printf("i915drm618: the initialisation of the driver failed: %d\n", error);
+			i915drm_statics_fini();
 			drm618_i915_params_release();
 			return -error;
 		}
@@ -396,6 +444,7 @@ i915drm618_modcmd(modcmd_t cmd, void *arg)
 		    cfdata_ioconf_i915drm618);
 		if (error != 0) {
 			drm618_modexit_i915_exit();
+			i915drm_statics_fini();
 			drm618_i915_params_release();
 			return error;
 		}
@@ -412,6 +461,7 @@ i915drm618_modcmd(modcmd_t cmd, void *arg)
 		if (error != 0)
 			return error;
 		drm618_modexit_i915_exit();
+		i915drm_statics_fini();
 		drm618_i915_params_release();
 		__drm_debug = i915drm_debug_before;
 		return 0;
