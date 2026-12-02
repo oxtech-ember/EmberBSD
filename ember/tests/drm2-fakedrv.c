@@ -11,6 +11,7 @@
  * i915drm618 gets its function from the console driver, probes, and undoes, on the paths of the real driver.
  * modload -i result=-19 /root/i915fake618.kmod: a probe that fails.  Load it before i915drm618.
  *
+ * modload -i spin=20 /root/i915fake618.kmod: the probe waits 20 s without sleeping first (the attach must not hold the kernel lock meanwhile).
  * modload -i platform=1200 /root/i915fake618.kmod: the id table carries a description with that graphics version, so that the checks before the
  * probe of i915drm618 run on the display function of the guest (which is none that they let through).
  *
@@ -37,7 +38,7 @@
 
 MODULE(MODULE_CLASS_MISC, i915fake618, "drmkms618");
 
-static int fake_result;
+static int fake_result, fake_spin;
 
 /* the description of the driver that the checks before the probe read: the version of the property platform */
 static union {
@@ -76,6 +77,14 @@ fake_probe(struct pci_dev *pdev, const struct pci_device_id *ent __unused)
 	int error;
 
 	printf("i915fake618: probe of %04x:%04x, result %d\n", pdev->vendor, pdev->device, fake_result);
+	if (fake_spin > 0) {
+		/* a probe that waits on the device without sleeping, as one that polls a register does */
+		int i;
+
+		for (i = 0; i < fake_spin * 1000; i++)
+			DELAY(1000);
+		printf("i915fake618: waited %d s in the probe\n", fake_spin);
+	}
 	if (fake_result != 0)
 		return fake_result;
 	priv = devm_drm_dev_alloc(pdev->pd_dev, &fake_drm_driver, struct drm_i915_private, drm);
@@ -123,7 +132,9 @@ i915fake618_modcmd(modcmd_t cmd, void *arg)
 
 	switch (cmd) {
 	case MODULE_CMD_INIT:
-		fake_result = 0;
+		fake_result = fake_spin = 0;
+		if (arg != NULL && prop_dictionary_get_int32(arg, "spin", &v))
+			fake_spin = v;
 		if (arg != NULL && prop_dictionary_get_int32(arg, "result", &v))
 			fake_result = v;
 		if (arg != NULL && prop_dictionary_get_int32(arg, "platform", &v)) {

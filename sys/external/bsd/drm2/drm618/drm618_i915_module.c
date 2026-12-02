@@ -14,12 +14,14 @@
  *
  *   - match: an Intel display function 0 with an id of the table of the 6.18 driver;
  *   - attach: records the device and defers the rest until the root file system is mounted (firmware images are read
- *     from it), as the 5.6 glue does; then the probe of the driver, through drm618_i915_attach;
+ *     from it), as the 5.6 glue does; then the probe of the driver, through drm618_i915_attach, in a thread of its own
+ *     without the kernel lock (see i915drm_attach_thread);
  *   - detach: refuses while a client has the DRM device open (EBUSY) or while the deferred attach has not run;
  *     else the full remove path;
  *   - the module: the parameters from the properties of modload (-b, -i, -s: the names of the parameters of the
- *     driver, enable_guc 0 unless given, keep_console: the console is not handed over, and
- *     check_only: the checks of drm618_i915_checks.c run, the device is not probed); an unknown one refuses to load.
+ *     driver, enable_guc 0 unless given, keep_console: the console is not handed over,
+ *     check_only: the checks of drm618_i915_checks.c run, the device is not probed, and drm_debug: the mask of the
+ *     categories of drm_dbg while the module is loaded); an unknown one refuses to load.
  *     The unload follows the detach of the devices and is refused (EBUSY) while one cannot be detached.
  *
  * What holds the console: genfb_pci has the display function of the boot (no detach): see drm618_i915_glue.c.  The
@@ -34,6 +36,7 @@
 #include <sys/param.h>
 #include <sys/atomic.h>
 #include <sys/device.h>
+#include <sys/kthread.h>
 #include <sys/module.h>
 #include <sys/systm.h>
 
@@ -83,14 +86,16 @@ i915drm_params_sane(void)
 	return false;
 }
 
-static const char *const i915drm_own_props[] = { "keep_console", "check_only" };
+static const char *const i915drm_own_props[] = { "keep_console", "check_only", "drm_debug" };
 static bool i915drm_keep_console, i915drm_check_only;
+static unsigned long i915drm_debug_before;	/* __drm_debug as the module found it */
 static struct drm618_i915_ops i915drm_ops;
 
 struct i915drm_softc {
 	struct drm618_i915	sc_g;
 	struct pci_dev		sc_pdev;
 	volatile bool		sc_pending;	/* the deferred attach has not run */
+	struct lwp		*sc_lwp;	/* the thread of the attach, to join */
 };
 
 static int	i915drm_match(device_t, cfdata_t, void *);
@@ -153,13 +158,37 @@ i915drm_attach(device_t parent, device_t self, void *aux)
 	config_mountroot(self, &i915drm_attach_real);
 }
 
+/*
+ * The probe runs in a thread of its own, without the kernel lock.  The module offers the function with the kernel lock
+ * held (config_found wants it), and the root is mounted by then, so config_mountroot runs the attach at once: a probe
+ * that waits on the device for a long time would hold the lock, and the interrupts that take it would stop (a laptop
+ * panicked with "softints stuck").  In a thread a probe that hangs leaves the system up, and its stack can be read.
+ */
+static void
+i915drm_attach_thread(void *arg)
+{
+	device_t self = arg;
+	struct i915drm_softc *sc = device_private(self);
+
+	(void)drm618_i915_attach(&sc->sc_g);	/* the failure is said by the glue (one block) */
+	atomic_store_release(&sc->sc_pending, false);
+	kthread_exit(0);
+}
+
 static void
 i915drm_attach_real(device_t self)
 {
 	struct i915drm_softc *sc = device_private(self);
+	int error;
 
-	(void)drm618_i915_attach(&sc->sc_g);	/* the failure is said by the glue (one block) */
-	sc->sc_pending = false;
+	/* sc_lwp is set after the thread may have started: only the detach reads it, and not while sc_pending is set */
+	error = kthread_create(PRI_NONE, KTHREAD_MPSAFE | KTHREAD_MUSTJOIN, NULL, i915drm_attach_thread, self,
+	    &sc->sc_lwp, "%s", device_xname(self));
+	if (error != 0) {
+		printf("%s: no thread for the attach (error %d): not attached\n", device_xname(self), error);
+		sc->sc_lwp = NULL;
+		sc->sc_pending = false;
+	}
 }
 
 static int
@@ -167,9 +196,13 @@ i915drm_detach(device_t self, int flags)
 {
 	struct i915drm_softc *sc = device_private(self);
 
-	if (sc->sc_pending) {
-		printf("%s: the attach has not run yet, not detaching\n", device_xname(self));
+	if (atomic_load_acquire(&sc->sc_pending)) {
+		printf("%s: the attach has not finished, not detaching\n", device_xname(self));
 		return EBUSY;
+	}
+	if (sc->sc_lwp != NULL) {
+		(void)kthread_join(sc->sc_lwp);		/* it has done its work and is leaving */
+		sc->sc_lwp = NULL;
 	}
 	if (sc->sc_g.g_probed && (flags & DETACH_FORCE) == 0) {
 		struct drm_i915_private *i915 = pci_get_drvdata(&sc->sc_pdev);
@@ -182,6 +215,19 @@ i915drm_detach(device_t self, int flags)
 	}
 	drm618_i915_detach(&sc->sc_g);
 	return 0;
+}
+
+/* the power handler is registered from the thread of the attach: with the kernel lock, as an autoconf attach does */
+static bool
+i915drm_pmf_register(device_t self, bool (*suspend)(device_t, const pmf_qual_t *),
+    bool (*resume)(device_t, const pmf_qual_t *), bool (*shutdown)(device_t, int))
+{
+	bool ok;
+
+	KERNEL_LOCK(1, NULL);
+	ok = drm618_i915_default_ops.pmf_register(self, suspend, resume, shutdown);
+	KERNEL_UNLOCK_ONE(NULL);
+	return ok;
 }
 
 /* the minor of the primary node of the display (the glue hands the console over at the first open of it) */
@@ -306,6 +352,7 @@ i915drm_offer(void)
 static int
 i915drm618_modcmd(modcmd_t cmd, void *arg)
 {
+	uint64_t debug;
 	int error;
 
 	switch (cmd) {
@@ -315,6 +362,13 @@ i915drm618_modcmd(modcmd_t cmd, void *arg)
 			return ENXIO;
 		}
 		i915drm_keep_console = i915drm_check_only = false;
+		/* the categories of drm_dbg (bit n: enum drm_debug_category n), for the probe on a new device; set at the offer */
+		debug = __drm_debug;
+		if (arg != NULL && prop_dictionary_get(arg, "drm_debug") != NULL &&
+		    !prop_dictionary_get_uint64(arg, "drm_debug", &debug)) {
+			printf("i915drm618: parameter drm_debug: not a number\n");
+			return EINVAL;
+		}
 		error = drm618_i915_own_bool(arg, "keep_console", &i915drm_keep_console);
 		if (error == 0)
 			error = drm618_i915_own_bool(arg, "check_only", &i915drm_check_only);
@@ -331,6 +385,7 @@ i915drm618_modcmd(modcmd_t cmd, void *arg)
 		i915drm_ops.check = drm618_i915_checks;
 		i915drm_ops.describe = i915drm_describe;
 		i915drm_ops.primary_minor = i915drm_primary_minor;
+		i915drm_ops.pmf_register = i915drm_pmf_register;
 		error = drm618_modinit_i915_init();
 		if (error != 0) {
 			printf("i915drm618: the initialisation of the driver failed: %d\n", error);
@@ -344,6 +399,8 @@ i915drm618_modcmd(modcmd_t cmd, void *arg)
 			drm618_i915_params_release();
 			return error;
 		}
+		i915drm_debug_before = __drm_debug;
+		__drm_debug = debug;
 		/* config_found wants the kernel lock; the initialisation of a module does not hold it */
 		KERNEL_LOCK(1, NULL);
 		i915drm_offer();
@@ -356,6 +413,7 @@ i915drm618_modcmd(modcmd_t cmd, void *arg)
 			return error;
 		drm618_modexit_i915_exit();
 		drm618_i915_params_release();
+		__drm_debug = i915drm_debug_before;
 		return 0;
 	default:
 		return ENOTTY;

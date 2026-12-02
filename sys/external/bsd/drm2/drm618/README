@@ -821,9 +821,12 @@ expected list is empty), loads in a guest without the device (modload, nothing a
  - match: an Intel display function 0 whose id is in the id table of a pci_driver that the driver registered (the 6.18 table; its
    entries are only Intel's),   There is no attachment at pci(4): the pci function stays with the console driver whatever the probe does.  attach: records the device, creates the layer's pci_dev (linux_pci_dev_init), gives
    the layer the DMA tags of the device (pa_dmat64, pa_dmat), and defers the rest with config_mountroot (the firmware images are read from the root
-   file system, as the 5.6 glue does); the deferred part finds the registered pci_driver, makes the checks (below) and calls its probe, registers the power handler, hands the
+   file system, as the 5.6 glue does); the deferred part runs in a thread of its own without the kernel lock (a probe that waited on a laptop's display held it and the
+   kernel panicked: "softints stuck"; a hang in the thread leaves the system up and its stack readable; the power handler is registered with the
+   lock; so a module loaded by the boot loader may leave rc and a display server starting before the DRM node is there) and finds the
+   registered pci_driver, makes the checks (below) and calls its probe, registers the power handler, hands the
    console over.  Nothing of the device is read before the probe except PCI configuration words (linux_pci_dev_init, the checks); the checks also read the signature of the opregion and two status registers of the IOMMU.  The attach
-   after the root is mounted runs at once.  detach: EBUSY while the deferred attach has not run, EBUSY while a client has the DRM device open (not with
+   after the root is mounted runs at once.  detach: EBUSY while the deferred attach has not finished, then the thread is joined; EBUSY while a client has the DRM device open (not with
    DETACH_FORCE); else the whole remove path in the reverse order (power handler, the remove of the driver, the interrupts, the claimed regions, the DMA
    of the device, the pci_dev); the module unloads after config_fini_component succeeded, and is refused (EBUSY) while a device cannot be detached.
  - Checks before the probe (drm618_i915_checks.c, the stage "checks before the probe").  The probe writes to the device from its first steps; what can be known
@@ -839,8 +842,9 @@ expected list is empty), loads in a guest without the device (modload, nothing a
  - Parameters: a property of modload (-b, -i, -s) is the parameter of the driver of that name, whether it is one of the driver (enable_guc,
    inject_probe_failure, ...) or of the display (enable_dc, enable_psr, enable_fbc, enable_dmc_wl, dmc_firmware_path, ...; 6.18 has no
    enable_dmc, it has enable_dmc_wl).  Linux defaults stand, but for enable_guc, which is 0 unless given.  A name that is not a parameter, or a
-   value of the wrong kind or out of range, is a load error (ENOENT, EINVAL) with a line on the console, and nothing is loaded; keep_console and
-   check_only are the module's own properties: a bool, or the numbers 0 and 1; anything else refuses to load (EINVAL).  The table of the parameters is the link set linux_module_param_info of the driver's files, but the module loader makes no
+   value of the wrong kind or out of range, is a load error (ENOENT, EINVAL) with a line on the console, and nothing is loaded; keep_console, check_only and drm_debug
+   (the mask of the categories of drm_dbg while the module is loaded, a number; __drm_debug is shared by the 6.18 drivers, and the
+   unload puts back the value the load found) are the module's own properties; the first two are a bool, or the numbers 0 and 1; anything else refuses to load (EINVAL).  The table of the parameters is the link set linux_module_param_info of the driver's files, but the module loader makes no
    edges for the link set of a module: the first object of the module (drm618_i915_params_head.c) and the last (_tail.c) are entries of the set, and the
    table is what lies between them (the linker merges the sections in the order of the objects); the module checks the table (not empty, has
    enable_guc) and refuses to load if it is not what it expects.  The place of those two files in SRCS of the Makefile matters.
