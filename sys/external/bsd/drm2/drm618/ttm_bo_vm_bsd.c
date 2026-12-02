@@ -62,6 +62,24 @@ static const struct uvm_pagerops ttm_bo_uvm_pagerops;
 
 struct uvm_object	*ttm_bo_uvm_create(struct ttm_buffer_object *);
 
+/* GEM is the initial member of the TTM object stored in vm_private_data. */
+CTASSERT(offsetof(struct ttm_buffer_object, base) == 0);
+
+void
+ttm_bo_vm_open(struct vm_area_struct *vma)
+{
+
+	drm_gem_vm_open(vma);
+}
+
+void
+ttm_bo_vm_close(struct vm_area_struct *vma)
+{
+
+	/* The native pager shares this VMA across splits and forks. */
+	drm_gem_vm_close(vma);
+}
+
 static struct ttm_bo_uvm *
 to_uvm(struct uvm_object *uobj)
 {
