@@ -390,7 +390,8 @@ t_shutdown(struct pci_dev *pdev __unused)
 }
 
 static const struct pci_device_id t_ids[] = {
-	{ .vendor = PCI_VENDOR_INTEL, .device = 0x7d67, .subvendor = PCI_ANY_ID, .subdevice = PCI_ANY_ID },
+	/* as the 6.18 table has its entries (INTEL_VGA_DEVICE): PCI_DEVICE and the display class */
+	{ PCI_DEVICE(PCI_VENDOR_INTEL, 0x7d67), .class = PCI_CLASS_DISPLAY << 16, .class_mask = 0xff << 16 },
 	{ 0 }
 };
 
@@ -448,6 +449,31 @@ t_attach(void)
 	CHECK(drm618_i915_default_ops.screen_take(t_console) != 0);
 	CHECK(drm618_i915_default_ops.screen_return(t_console) != 0);
 
+	/* PCI_DEVICE takes any subsystem, as in Linux */
+	{
+		static const struct pci_device_id any = { PCI_DEVICE(0x8086, 0xa788) };
+
+		CHECK(any.subvendor == (uint32_t)PCI_ANY_ID && any.subdevice == (uint32_t)PCI_ANY_ID);
+	}
+	/* an entry for one subsystem takes that one only */
+	{
+		static const struct pci_device_id one[] = {
+			{ .vendor = 0x8086, .device = 0x016a, .subvendor = 0x152d, .subdevice = 0x8990 },
+			{ 0 }
+		};
+		struct pci_dev d;
+
+		memset(&d, 0, sizeof(d));
+		d.vendor = 0x8086;
+		d.device = 0x016a;
+		d.subsystem_vendor = 0x103c;
+		d.subsystem_device = 0x8bab;
+		CHECK(pci_match_id(one, &d) == NULL);
+		d.subsystem_vendor = 0x152d;
+		d.subsystem_device = 0x8990;
+		CHECK(pci_match_id(one, &d) == &one[0]);
+	}
+
 	/* the match: Intel, the display class, function 0, an id of the table */
 	{
 		struct pci_attach_args pa;
@@ -475,6 +501,9 @@ t_attach(void)
 	t_probe_result = 0;
 	pdev.vendor = PCI_VENDOR_INTEL;
 	pdev.device = 0x7d67;
+	pdev.subsystem_vendor = 0x103c;		/* a laptop's subsystem: the attach matches it again, with it */
+	pdev.subsystem_device = 0x8bab;
+	pdev.class = PCI_CLASS_DISPLAY << 16;
 	t_minor = 0;
 	g.g_parent = t_console;
 	t_take_console = t_return_console = NULL;

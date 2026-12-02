@@ -269,7 +269,10 @@ drm618_i915_match(const struct pci_attach_args *pa)
 	pdev = kmem_zalloc(sizeof(*pdev), KM_SLEEP);
 	pdev->vendor = PCI_VENDOR(pa->pa_id);
 	pdev->device = PCI_PRODUCT(pa->pa_id);
-	/* the table of ids of the driver has no subsystem or class entries: any, as for a device not yet read */
+	/*
+	 * The subsystem is not read here: the entries of the table take any (PCI_DEVICE), but for one of a single board
+	 * (Ivy Bridge 0x016a, whose device is also in an entry for any).  The attach matches the device again with its subsystem.
+	 */
 	pdev->subsystem_vendor = 0;
 	pdev->subsystem_device = 0;
 	pdev->class = __SHIFTOUT(pa->pa_class, 0xffffff00UL);

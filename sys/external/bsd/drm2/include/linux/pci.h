@@ -75,9 +75,12 @@ struct pci_device_id {
 	unsigned long	driver_data;
 };
 
+/* As in Linux: any subsystem.  An entry for one subsystem gives its fields itself, without the macro. */
 #define	PCI_DEVICE(VENDOR, DEVICE)					      \
 	.vendor = (VENDOR),						      \
-	.device = (DEVICE)
+	.device = (DEVICE),						      \
+	.subvendor = PCI_ANY_ID,					      \
+	.subdevice = PCI_ANY_ID
 
 #define	PCI_ANY_ID		(~0)
 
