@@ -73,7 +73,7 @@ struct vma_uobj {
 	struct address_space	*vu_mapping;	/* the page cache of the file: what unmap_mapping_range names */
 	size_t			vu_npages;
 	kmutex_t		vu_lock;	/* vu_entered */
-	paddr_t			*vu_entered;	/* per page: the address entered, or 0; NULL if not tracked */
+	paddr_t			*vu_entered;	/* page address with low bit set, or zero */
 	LIST_ENTRY(vma_uobj)	vu_entry;
 };
 
@@ -167,28 +167,31 @@ vma_enter(struct vm_area_struct *vma, unsigned long addr, paddr_t pa,
 	struct uvm_faultinfo *ufi = vma->vm_bsd_ufi;
 	struct vma_uobj *vu = vma->vm_bsd_uobj;
 	vm_prot_t vp;
-	size_t idx;
+	paddr_t *entered;
 	int error;
 
 	if (ufi == NULL || vu == NULL) {
 		vma_say_once("a page was entered outside a fault of a user mapping");
 		return VM_FAULT_SIGBUS;
 	}
-	if (addr < vma->vm_start || addr >= vma->vm_end)
+	if (addr < vma->vm_start || addr >= vma->vm_end ||
+	    addr < ufi->entry->start || addr >= ufi->entry->end)
 		return VM_FAULT_SIGBUS;
 	addr &= ~((unsigned long)PAGE_SIZE - 1);
 	vp = ufi->entry->protection;
+	entered = vu->vu_entered;
+	if (entered != NULL)
+		mutex_enter(&vu->vu_lock);
 	error = drm618_pmap_enter(ufi->orig_map->pmap, addr, pa, vp,
 	    PMAP_CANFAIL | (vma->vm_bsd_access & VM_PROT_ALL) |
 	    ((unsigned)prot & ~(unsigned)VM_PROT_ALL));
-	if (error)
-		return error == ENOMEM ? VM_FAULT_OOM : VM_FAULT_SIGBUS;
-	if (vu->vu_entered != NULL) {
-		idx = (addr - vma->vm_start) >> PAGE_SHIFT;
-		mutex_enter(&vu->vu_lock);
-		vu->vu_entered[idx] = pa;
+	if (entered != NULL) {
+		if (error == 0)
+			entered[(addr - vma->vm_start) >> PAGE_SHIFT] = pa | 1;
 		mutex_exit(&vu->vu_lock);
 	}
+	if (error)
+		return error == ENOMEM ? VM_FAULT_OOM : VM_FAULT_SIGBUS;
 	return VM_FAULT_NOPAGE;
 }
 
@@ -430,7 +433,7 @@ unmap_mapping_range(struct address_space *mapping, loff_t holebegin,
 
 			if (pa == 0)
 				continue;
-			pg = PHYS_TO_VM_PAGE(pa);
+			pg = PHYS_TO_VM_PAGE(pa & ~(paddr_t)1);
 			if (pg == NULL) {
 				kept++;
 				continue;
