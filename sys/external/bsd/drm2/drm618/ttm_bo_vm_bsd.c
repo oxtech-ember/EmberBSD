@@ -6,10 +6,12 @@
  * (MIT) after the 5.6 replacement ttm/ttm_bo_vm.c of this tree (NetBSD
  * Foundation, BSD-2-Clause) that did the same for the old TTM.
  *
- * Linux's ttm_bo_vm.c answers a fault with vmf_insert_pfn_prot on a
- * vm_area_struct; the user mapping of a Linux file in this core
- * (drm618_vma.c) does not carry a TTM object yet, so the fault is a uvm
- * pager of its own:
+ * GEM maps TTM system pages through drm618_vma.c. The driver supplies the
+ * TTM object in the VMA and uses ttm_bo_vm_fault_reserved after acquiring
+ * its reservation. Waiting and populating backing pages run outside the UVM
+ * map locks.
+ *
+ * The standalone TTM UVM pager has its own entry points:
  *
  *   ttm_bo_uvm_create(bo)  a uvm_object that maps the object; the reference of
  *                          the uvm_object holds one of the buffer object
@@ -37,8 +39,10 @@
 #include <linux/dma-resv.h>
 #include <linux/mm.h>
 
+#include <drm/ttm/ttm_backup.h>
 #include <drm/ttm/ttm_bo.h>
 #include <drm/ttm/ttm_device.h>
+#include <drm/ttm/ttm_placement.h>
 #include <drm/ttm/ttm_resource.h>
 #include <drm/ttm/ttm_tt.h>
 
@@ -78,6 +82,103 @@ ttm_bo_vm_close(struct vm_area_struct *vma)
 
 	/* The native pager shares this VMA across splits and forks. */
 	drm_gem_vm_close(vma);
+}
+
+static struct page *
+ttm_bo_vm_tt_page(struct ttm_tt *tt, pgoff_t index)
+{
+
+	if (tt == NULL || tt->pages == NULL || index >= tt->num_pages ||
+	    ttm_backup_page_ptr_is_handle(tt->pages[index]))
+		return NULL;
+	return tt->pages[index];
+}
+
+/* The driver only calls the GEM fault path for CPU-mappable system pages. */
+static bool
+ttm_bo_vm_sysmem(struct ttm_buffer_object *bo)
+{
+	const struct ttm_resource *res = bo->resource;
+	const struct ttm_tt *tt = bo->ttm;
+
+	return res != NULL && (res->mem_type == TTM_PL_SYSTEM ||
+	    res->mem_type == TTM_PL_TT) && !res->bus.is_iomem &&
+	    tt != NULL && (tt->page_flags & TTM_TT_FLAG_EXTERNAL) == 0;
+}
+
+/* The VMA pager invokes this after it drops the UVM map locks. */
+static vm_fault_t
+ttm_bo_vm_prepare(void *arg)
+{
+	struct ttm_buffer_object *bo = arg;
+	struct ttm_operation_ctx ctx = { .interruptible = true };
+	long waited;
+	int error;
+
+	error = dma_resv_lock_interruptible(bo->base.resv, NULL);
+	if (error == 0) {
+		if (!ttm_bo_vm_sysmem(bo))
+			error = -EINVAL;
+		else {
+			waited = dma_resv_wait_timeout(bo->base.resv,
+			    DMA_RESV_USAGE_KERNEL, true, 15 * HZ);
+			error = waited <= 0 ? -EIO :
+			    ttm_tt_populate(bo->bdev, bo->ttm, &ctx);
+		}
+		dma_resv_unlock(bo->base.resv);
+	}
+	drm_gem_object_put(&bo->base);
+	if (error == 0)
+		return VM_FAULT_RETRY;
+	return error == -ENOMEM ? VM_FAULT_OOM : VM_FAULT_SIGBUS;
+}
+
+vm_fault_t
+ttm_bo_vm_reserve(struct ttm_buffer_object *bo, struct vm_fault *vmf)
+{
+	struct vm_area_struct *vma = vmf->vma;
+
+	if ((vma->vm_flags & VM_BSD_GEM) == 0 || vma->vm_private_data != &bo->base ||
+	    vma->vm_bsd_ufi == NULL || !(vmf->flags & FAULT_FLAG_RETRY_NOWAIT))
+		return VM_FAULT_SIGBUS;
+	return dma_resv_trylock(bo->base.resv) ? 0 : VM_FAULT_RETRY;
+}
+
+vm_fault_t
+ttm_bo_vm_fault_reserved(struct vm_fault *vmf, pgprot_t prot,
+    pgoff_t num_prefault __unused)
+{
+	struct vm_area_struct *vma = vmf->vma;
+	struct ttm_buffer_object *bo = vma->vm_private_data;
+	struct ttm_resource *res = bo->resource;
+	struct ttm_tt *tt = bo->ttm;
+	pgoff_t start = drm_vma_node_start(&bo->base.vma_node);
+	pgoff_t index;
+	struct page *page;
+	paddr_t pa;
+
+	if (!ttm_bo_vm_sysmem(bo) || vmf->pgoff < start)
+		return VM_FAULT_SIGBUS;
+	index = vmf->pgoff - start;
+	if (index >= (bo->base.size >> PAGE_SHIFT) ||
+	    index >= (res->size >> PAGE_SHIFT) || index >= tt->num_pages)
+		return VM_FAULT_SIGBUS;
+	if (!dma_resv_test_signaled(bo->base.resv, DMA_RESV_USAGE_KERNEL) ||
+	    !ttm_tt_is_populated(tt))
+		goto defer;
+	page = ttm_bo_vm_tt_page(tt, index);
+	if (page == NULL)
+		return VM_FAULT_SIGBUS;
+	pa = VM_PAGE_TO_PHYS(&page->p_vmp);
+	return vmf_insert_pfn_prot(vma, vmf->address, pa >> PAGE_SHIFT,
+	    ttm_io_prot(bo, res, prot));
+
+defer:
+	/* The caller releases the reservation on RETRY_NOWAIT. */
+	KASSERT(vmf->flags & FAULT_FLAG_RETRY_NOWAIT);
+	drm_gem_object_get(&bo->base);
+	drm618_vma_defer_fault(vmf, ttm_bo_vm_prepare, bo);
+	return VM_FAULT_RETRY;
 }
 
 static struct ttm_bo_uvm *
@@ -194,13 +295,20 @@ ttm_bo_uvm_fault_reserved(struct ttm_buffer_object *bo, struct uvm_faultinfo *uf
 			continue;
 		if (pps[i] == PGO_DONTCARE)
 			continue;
-		if ((size_t)(startpage + i) >= (bo->base.size >> PAGE_SHIFT)) {
+		if ((size_t)startpage + i >= (bo->base.size >> PAGE_SHIFT)) {
 			ret = EINVAL;	/* SIGBUS: beyond the object */
 			break;
 		}
-		if (!res->bus.is_iomem)
-			paddr = VM_PAGE_TO_PHYS(&bo->ttm->pages[startpage + i]->p_vmp);
-		else if (bdev->funcs->io_mem_pfn != NULL)
+		if (!res->bus.is_iomem) {
+			struct page *page = ttm_bo_vm_tt_page(bo->ttm,
+			    (pgoff_t)startpage + i);
+
+			if (page == NULL) {
+				ret = EINVAL;
+				break;
+			}
+			paddr = VM_PAGE_TO_PHYS(&page->p_vmp);
+		} else if (bdev->funcs->io_mem_pfn != NULL)
 			paddr = (paddr_t)bdev->funcs->io_mem_pfn(bo, startpage + i)
 			    << PAGE_SHIFT;
 		else

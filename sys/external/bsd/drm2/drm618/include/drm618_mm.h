@@ -59,6 +59,7 @@ typedef unsigned long vm_flags_t;
 #define	VM_MAYSHARE	0x00000080UL
 #define	VM_MAP_PUT_PAGES	0x00000200UL	/* vmap: the pages go back at vunmap (not implemented: vmap asserts it is not asked for) */
 #define	VM_NORESERVE	0x00200000UL	/* shmem_file_setup: do not account the memory */
+#define	VM_BSD_GEM	0x80000000UL	/* require revocable GEM mappings */
 
 struct vm_operations_struct {
 	void		(*open)(struct vm_area_struct *);
@@ -261,6 +262,8 @@ struct folio *shmem_read_folio_gfp(struct address_space *, unsigned long, gfp_t)
 vm_fault_t vmf_insert_page(struct vm_area_struct *, unsigned long, struct page *);
 vm_fault_t vmf_insert_pfn(struct vm_area_struct *, unsigned long, unsigned long);
 vm_fault_t vmf_insert_pfn_prot(struct vm_area_struct *, unsigned long, unsigned long, pgprot_t);
+int	drm618_vma_mark_gem(struct vm_area_struct *);
+void	drm618_vma_defer_fault(struct vm_fault *, vm_fault_t (*)(void *), void *);
 /* From the mmap handler: the whole range is entered lazily by the faults. */
 int	remap_pfn_range(struct vm_area_struct *, unsigned long, unsigned long, unsigned long, pgprot_t);
 #define	io_remap_pfn_range	remap_pfn_range

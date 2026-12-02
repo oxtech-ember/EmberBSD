@@ -87,11 +87,16 @@ mmap(2) on a Linux file of the layer (drm618_vma.c) runs the mmap handler of the
 file once and keeps the vm_area_struct it leaves as a uvm object: the pager
 runs vm_ops open/close for the references (fork, split, unmap) and vm_ops->fault
 for the faults, vmf_insert_page/pfn enter the page, remap_pfn_range is entered
-lazily.  A mapping holds its file.  Only shared mappings exist; a handler that
-needs anything else (a second remap_pfn_range range, zap of single pages)
-fails with EOPNOTSUPP.  The TTM objects are not mapped through it yet:
-drm_gem_ttm_mmap says EOPNOTSUPP (the uvm pager of a TTM object,
-ttm_bo_vm_bsd.c, is not connected to the mapping of a file).
+lazily. A mapping holds its file. Only shared mappings exist. A handler that
+needs a second remap_pfn_range range or a zap of single pages fails with
+EOPNOTSUPP.
+
+A GEM driver using drm_gem_ttm_mmap can opt in to shared mappings of managed
+system pages. Its fault callback must verify that the buffer can use a direct
+system-memory mapping. The native pager tracks and revokes those pages, and
+waits for TTM backing outside the UVM map locks. This path refuses apertures
+and imported buffers. The limit of 1 GiB per GEM mapping keeps every mapped
+page revocable on amd64.
 
 The dma-buf of the 6.18 core (drm618_dma_buf.c, include/linux/dma-buf.h) is a
 Linux file too, with its own names (drm618_dma_buf_*): the dma-buf of the shared
@@ -545,15 +550,13 @@ did nothing and none panics:
    user_write_access_end (nothing began) and pagefault_enable say nothing, pagefault_disable
    says that page faults are not controlled.
  - vma_find returns NULL (the vmas of a process are not walked); get_file_active returns NULL;
-   vma_set_file says so; vfs_mmap, remap_io_mapping and remap_io_sg return -EOPNOTSUPP: there is no
-   user mapping of GEM objects, which is the rendering of the driver.
+   vma_set_file says so; vfs_mmap, remap_io_mapping and remap_io_sg return -EOPNOTSUPP.
  - writeback_iter returns NULL and sets the error to -EOPNOTSUPP, shmem_writeout and kernel_write
    return -EOPNOTSUPP, folio_mapped answers true ("mapped": not written out),
    folio_redirty_for_writepage says so; kern_unmount of nothing is nothing, of a mount that is not
    ours is refused (the driver mounts no private tmpfs: CONFIG_TRANSPARENT_HUGEPAGE is off).
- - ttm_bo_vm_reserve, ttm_bo_vm_fault_reserved and ttm_bo_vm_dummy_page return VM_FAULT_SIGBUS,
-   ttm_bo_vm_access returns -EOPNOTSUPP (drmkms618_ttm): the faults of a TTM object are the uvm
-   pager of ttm_bo_vm_bsd.c.
+ - ttm_bo_vm_dummy_page returns VM_FAULT_SIGBUS, and ttm_bo_vm_access returns -EOPNOTSUPP.
+   ttm_bo_vm_reserve and ttm_bo_vm_fault_reserved serve opt-in GEM mappings of managed pages.
  - mapping_set_gfp_mask changes nothing, the pages of a shmem file come from anywhere; a mask with
    __GFP_DMA32 asks for what cannot be kept and is said once.
 Real, not refused: mmap_read_lock and mmap_read_unlock are the read lock of the map of the process

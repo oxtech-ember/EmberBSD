@@ -22,23 +22,6 @@
 #include <drm618_refused.h>
 
 vm_fault_t
-ttm_bo_vm_reserve(struct ttm_buffer_object *bo __unused, struct vm_fault *vmf __unused)
-{
-
-	DRM618_REFUSE("the faults of a TTM object go through the uvm pager");
-	return VM_FAULT_SIGBUS;
-}
-
-vm_fault_t
-ttm_bo_vm_fault_reserved(struct vm_fault *vmf __unused, pgprot_t prot __unused,
-    pgoff_t num_prefault __unused)
-{
-
-	DRM618_REFUSE("the faults of a TTM object go through the uvm pager");
-	return VM_FAULT_SIGBUS;
-}
-
-vm_fault_t
 ttm_bo_vm_dummy_page(struct vm_fault *vmf __unused, pgprot_t prot __unused)
 {
 

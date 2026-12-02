@@ -21,6 +21,7 @@
 #include <drm/ttm/ttm_tt.h>
 
 #include <drm/drm_gem_ttm_helper.h>
+#include <drm618_file.h>
 
 /* The placement and the cache attribute of the object, one line. */
 void
@@ -67,19 +68,37 @@ drm_gem_ttm_vunmap(struct drm_gem_object *gem, struct iosys_map *map)
 	ttm_bo_vunmap(drm_gem_ttm_of_gem(gem), map);
 }
 
-/*
- * The user mapping of a TTM object is not provided: drm618_vma.c maps objects
- * whose mmap handler leaves vm_ops (or a remap_pfn_range) in the vma, and the
- * fault path of a TTM object is the uvm pager of ttm_bo_vm_bsd.c
- * (ttm_bo_uvm_create), which is not connected to it.  The call fails, it does
- * not map something else.
- */
 int
-drm_gem_ttm_mmap(struct drm_gem_object *gem __unused,
-    struct vm_area_struct *vma __unused)
+drm_gem_ttm_mmap(struct drm_gem_object *gem, struct vm_area_struct *vma)
 {
+	struct ttm_buffer_object *bo = drm_gem_ttm_of_gem(gem);
+	const struct vm_operations_struct *ops = vma->vm_ops;
+	unsigned long start = drm_vma_node_start(&gem->vma_node);
+	unsigned long npages = gem->size >> PAGE_SHIFT;
+	unsigned long first;
+	int error;
 
-	return -EOPNOTSUPP;
+	/* drm_gem_mmap checked the handle before calling the object callback. */
+	if (gem->import_attach != NULL || gem->dev == NULL ||
+	    vma->vm_private_data != gem || ops == NULL || ops->fault == NULL ||
+	    ops->open == NULL || ops->close == NULL)
+		return -EOPNOTSUPP;
+	if (vma->vm_file == NULL || bo->bdev->dev_mapping == NULL ||
+	    vma->vm_file->f_mapping != bo->bdev->dev_mapping)
+		return -EACCES;
+	if ((vma->vm_flags & VM_SHARED) == 0 || vma->vm_pgoff < start ||
+	    vma->vm_end <= vma->vm_start ||
+	    ((vma->vm_end - vma->vm_start) & PAGE_MASK) != 0)
+		return -EINVAL;
+	first = vma->vm_pgoff - start;
+	if (first >= npages || vma_pages(vma) > npages - first)
+		return -EINVAL;
+	error = drm618_vma_mark_gem(vma);
+	if (error)
+		return error;
+
+	vm_flags_set(vma, VM_IO | VM_PFNMAP | VM_DONTEXPAND | VM_DONTDUMP);
+	return 0;
 }
 
 /* The fake offset of the object in the device file: what mmap of the handle takes. */

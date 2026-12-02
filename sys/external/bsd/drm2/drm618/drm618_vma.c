@@ -50,6 +50,8 @@
 #include <uvm/uvm_extern.h>
 #include <uvm/uvm_fault.h>
 
+#include <drm/drm_drv.h>
+#include <drm/drm_gem.h>
 #include <drm618_mm.h>
 
 /*
@@ -180,6 +182,9 @@ vma_enter(struct vm_area_struct *vma, unsigned long addr, paddr_t pa,
 	addr &= ~((unsigned long)PAGE_SIZE - 1);
 	vp = ufi->entry->protection;
 	entered = vu->vu_entered;
+	if ((vma->vm_flags & VM_BSD_GEM) != 0 &&
+	    (entered == NULL || PHYS_TO_VM_PAGE(pa) == NULL))
+		return VM_FAULT_SIGBUS;
 	if (entered != NULL)
 		mutex_enter(&vu->vu_lock);
 	error = drm618_pmap_enter(ufi->orig_map->pmap, addr, pa, vp,
@@ -256,6 +261,26 @@ vma_remap_fault(struct vm_area_struct *vma, const struct vm_fault *vmf)
 
 /* ---- the fault ----------------------------------------------------------- */
 
+struct vma_fault_work {
+	struct vm_fault		fault;
+	vm_fault_t		(*prepare)(void *);
+	void			*arg;
+};
+
+/* Record work to run on VM_FAULT_RETRY after the map locks have been dropped. */
+void
+drm618_vma_defer_fault(struct vm_fault *vmf, vm_fault_t (*prepare)(void *), void *arg)
+{
+	struct vma_fault_work *work = container_of(vmf, struct vma_fault_work,
+	    fault);
+
+	KASSERT(vmf->flags & FAULT_FLAG_RETRY_NOWAIT);
+	KASSERT(vmf->vma->vm_flags & VM_BSD_GEM);
+	KASSERT(work->prepare == NULL);
+	work->prepare = prepare;
+	work->arg = arg;
+}
+
 /*
  * uvm calls with the lock of the object held and the map read-locked, and
  * wants every lock gone when it returns.  A page that is entered makes the
@@ -270,10 +295,12 @@ vma_fault(struct uvm_faultinfo *ufi, vaddr_t vaddr, struct vm_page **pps __unuse
 	struct uvm_object *uobj = ufi->entry->object.uvm_obj;
 	struct vma_uobj *vu = to_vu(uobj);
 	struct vm_area_struct vma = vu->vu_vma;
-	struct vm_fault vmf;
+	struct drm_device *dev = NULL;
+	struct vma_fault_work work = { 0 };
+	struct vm_fault *vmf = &work.fault;
 	vaddr_t va = vaddr + (vaddr_t)centeridx * PAGE_SIZE;
 	vm_fault_t res;
-	int error;
+	int error, index;
 
 	/* The lock of the object is not needed. */
 	rw_exit(uobj->vmobjlock);
@@ -290,19 +317,47 @@ vma_fault(struct uvm_faultinfo *ufi, vaddr_t vaddr, struct vm_page **pps __unuse
 	}
 	vma.vm_bsd_ufi = ufi;
 	vma.vm_bsd_access = access_type;
-	memset(&vmf, 0, sizeof(vmf));
-	vmf.vma = &vma;
-	vmf.address = va;
-	vmf.pgoff = vma.vm_pgoff + ((va - vma.vm_start) >> PAGE_SHIFT);
-	vmf.flags = (access_type & VM_PROT_WRITE) ? FAULT_FLAG_WRITE : 0;
+	vmf->vma = &vma;
+	vmf->address = va;
+	vmf->pgoff = vma.vm_pgoff + ((va - vma.vm_start) >> PAGE_SHIFT);
+	vmf->flags = (access_type & VM_PROT_WRITE) ? FAULT_FLAG_WRITE : 0;
+	if ((vma.vm_flags & VM_BSD_GEM) != 0) {
+		struct drm_gem_object *gem = vma.vm_private_data;
+
+		dev = gem->dev;
+		if (!drm_dev_enter(dev, &index)) {
+			error = EINVAL;
+			goto out;
+		}
+		/* The UVM pager owns the map locks during the callback. */
+		vmf->flags |= FAULT_FLAG_RETRY_NOWAIT;
+	}
 
 	if (vma.vm_ops != NULL && vma.vm_ops->fault != NULL)
-		res = (*vma.vm_ops->fault)(&vmf);
+		res = (*vma.vm_ops->fault)(vmf);
 	else if (vma.vm_bsd_remap)
-		res = vma_remap_fault(&vma, &vmf);
+		res = vma_remap_fault(&vma, vmf);
 	else
 		res = VM_FAULT_SIGBUS;
 	pmap_update(ufi->orig_map->pmap);
+	if (dev != NULL && work.prepare != NULL) {
+		struct DRM618_FILE_TAG *file = get_file(vma.vm_file);
+
+		KASSERT(res == VM_FAULT_RETRY);
+		uvmfault_unlockall(ufi, ufi->entry->aref.ar_amap, NULL);
+		res = (*work.prepare)(work.arg);
+		drm_dev_exit(index);
+		fput(file);
+		if (sigispending(curlwp, 0))
+			return EINVAL;
+		if (res == VM_FAULT_OOM)
+			uvm_wait("drm618vma");
+		else if (res != VM_FAULT_RETRY)
+			return EINVAL;
+		return ERESTART;
+	}
+	if (dev != NULL)
+		drm_dev_exit(index);
 
 	if (res & VM_FAULT_NOPAGE)
 		error = 0;
@@ -336,6 +391,16 @@ static const struct uvm_pagerops vma_pagerops = {
 };
 
 /* ---- mmap(2) ---------------------------------------------------------------- */
+
+int
+drm618_vma_mark_gem(struct vm_area_struct *vma)
+{
+
+	if (vma_pages(vma) > VMA_TRACK_MAX)
+		return -EFBIG;
+	vm_flags_set(vma, VM_BSD_GEM);
+	return 0;
+}
 
 int
 drm618_vma_mmap(struct DRM618_FILE_TAG *lf, off_t *offp, size_t len, int prot,
@@ -399,8 +464,8 @@ drm618_vma_mmap(struct DRM618_FILE_TAG *lf, off_t *offp, size_t len, int prot,
 /*
  * Take the pages of a range of the file out of every user mapping of it
  * (holelen 0: to the end).  The pages that were entered through the layer are
- * known; a page that is not memory of the page cache (device memory, which
- * has no pv entries) cannot be taken out, and that is said.
+ * known. Tracked mappings of managed pages are removed via their PV lists.
+ * Mappings that require revocation are restricted to those pages.
  */
 void
 unmap_mapping_range(struct address_space *mapping, loff_t holebegin,
@@ -433,12 +498,14 @@ unmap_mapping_range(struct address_space *mapping, loff_t holebegin,
 
 			if (pa == 0)
 				continue;
-			pg = PHYS_TO_VM_PAGE(pa & ~(paddr_t)1);
-			if (pg == NULL) {
+			pa &= ~(paddr_t)1;
+			pg = PHYS_TO_VM_PAGE(pa);
+			if (pg != NULL)
+				pmap_page_protect(pg, VM_PROT_NONE);
+			else {
 				kept++;
 				continue;
 			}
-			pmap_page_protect(pg, VM_PROT_NONE);
 			vu->vu_entered[i - vu->vu_vma.vm_pgoff] = 0;
 		}
 		mutex_exit(&vu->vu_lock);
