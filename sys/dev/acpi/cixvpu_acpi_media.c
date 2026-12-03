@@ -1,0 +1,456 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+#include <sys/param.h>
+#include <sys/bus.h>
+#include <sys/callout.h>
+#include <sys/device.h>
+#include <sys/errno.h>
+#include <sys/kernel.h>
+#include <sys/kmem.h>
+#include <sys/mutex.h>
+#include <sys/queue.h>
+#include <sys/systm.h>
+#include <sys/time.h>
+#include <sys/workqueue.h>
+#include <dev/acpi/acpivar.h>
+#include <dev/acpi/cixvpu_acpi_engine.h>
+#include <dev/acpi/cixvpu_acpi_media.h>
+#include <dev/ic/cixvpu_m2m_frames.h>
+#include <dev/video_if.h>
+
+struct media_session {
+	LIST_ENTRY(media_session) link;
+	struct cixvpu_media *node;
+	struct cixvpu_m2m_file *file;
+	struct cixvpu_lease *lease;
+	struct cixvpu_prepared *prepared;
+	struct cixvpu_dma *raw;
+	struct cixvpu_m2m_frames frames;
+	struct cixvpu_m2m_submission request;
+	struct work work;
+	callout_t timer;
+	uint8_t *pixels, *coded;
+	size_t pixel_bytes, coded_bytes;
+	uint64_t generation, deadline;
+	int fault;
+	bool busy, start, scheduled, stopping, waiting, ready;
+};
+struct cixvpu_media {
+	struct cixvpu_engine *engine;
+	struct cixvpu_m2m_frontend *front;
+	struct cixvpu_m2m_backend ops;
+	struct workqueue *wq;
+	kmutex_t lock, hardware_lock;
+	struct media_session *owner;
+	LIST_HEAD(, media_session) files;
+	device_t child;
+	bus_dma_tag_t tag, tag64;
+	const void *firmware;
+	size_t firmware_bytes;
+	uint8_t pin[32];
+	char bus[32];
+	uint64_t serial;
+};
+
+static uint64_t
+media_now(void)
+{
+	struct timeval tv;
+	getmicrouptime(&tv);
+	return (uint64_t)tv.tv_sec * 1000000 + (uint64_t)tv.tv_usec;
+}
+
+/* The spin mutex covers only queue membership and signalling, including the
+ * fallback timer. Hardware calls, memory allocation and callbacks may sleep. */
+static void
+media_schedule(struct media_session *s)
+{
+	if (!s->scheduled && !s->stopping) {
+		s->scheduled = true;
+		workqueue_enqueue(s->node->wq, &s->work, NULL);
+	}
+}
+
+static void
+media_timer(void *arg)
+{
+	struct media_session *s = arg;
+	mutex_enter(&s->node->lock);
+	if (s->busy)
+		media_schedule(s);
+	mutex_exit(&s->node->lock);
+}
+
+static void
+media_wake(void *arg, uint64_t generation, int error)
+{
+	struct media_session *s = arg;
+	mutex_enter(&s->node->lock);
+	/* A successful stop joins wake before the next generation can begin.
+	 * generation may still be zero while begin is returning from bootstrap. */
+	if (s->generation == 0 || s->generation == generation) {
+		if (error != 0 && s->fault == 0)
+			s->fault = error;
+		if (s->busy)
+			media_schedule(s);
+	}
+	mutex_exit(&s->node->lock);
+}
+
+static void
+media_available(struct media_session *s)
+{
+	struct cixvpu_media *n = s->node;
+	mutex_enter(&n->lock);
+	if (n->owner == s) {
+		n->owner = NULL;
+		struct media_session *other;
+		LIST_FOREACH(other, &n->files, link) {
+			if (other->waiting && !other->stopping) {
+				other->waiting = false;
+				other->ready = true;
+				media_schedule(other);
+			}
+		}
+	}
+	mutex_exit(&n->lock);
+}
+
+/* Releases staging and the device admission only after native STOP succeeds.
+ * Preserve every remaining handle on a partial or uncertain hardware failure. */
+static int
+media_stop(struct media_session *s)
+{
+	int error = 0;
+	if (s->lease != NULL)
+		error = cixvpu_engine_stop(&s->lease);
+	if (error == 0 && s->prepared != NULL)
+		error = cixvpu_prepared_free(&s->prepared);
+	if (error == 0 && s->raw != NULL)
+		error = cixvpu_dma_free(&s->raw);
+	if (error != 0)
+		return error;
+	if (s->pixels != NULL)
+		kmem_free(s->pixels, s->pixel_bytes);
+	if (s->coded != NULL)
+		kmem_free(s->coded, s->coded_bytes);
+	s->pixels = s->coded = NULL;
+	memset(&s->frames, 0, sizeof(s->frames));
+	mutex_enter(&s->node->lock);
+	s->generation = 0;
+	mutex_exit(&s->node->lock);
+	media_available(s);
+	return 0;
+}
+
+static int
+media_first(struct media_session *s)
+{
+	struct cixvpu_media *n = s->node;
+	struct cixvpu_m2m_submission *r = &s->request;
+	const struct cixvpu_fw_slot_request slots = { r->layout.width, r->layout.height,
+	    r->layout.stride, r->layout.stride, r->layout.bitstream };
+	struct cixvpu_fw_plan plan;
+	struct cixvpu_queue_identity id;
+	uint64_t generation = 0;
+	int error = cixvpu_frame_identity(&n->serial, &id);
+	if (error == 0)
+		error = cixvpu_fw_plan_build_frame_probe(n->firmware, n->firmware_bytes,
+		    1, &slots, &plan);
+	if (error != 0)
+		return error;
+	s->pixel_bytes = r->input_size;
+	s->coded_bytes = r->capture_size;
+	s->pixels = kmem_alloc(s->pixel_bytes, KM_SLEEP);
+	s->coded = kmem_alloc(s->coded_bytes, KM_SLEEP);
+	error = cixvpu_m2m_front_read(s->file, &r->job.output, s->pixels, s->pixel_bytes);
+	if (error == 0)
+		error = cixvpu_frame_prepare_first(n->tag, n->tag64, &plan, n->firmware,
+		    n->firmware_bytes, n->pin, s->pixels, s->pixel_bytes, &s->raw, &s->prepared);
+	if (error != 0)
+		return error;
+	struct cixvpu_prepared *borrow = s->prepared;
+	error = cixvpu_engine_begin(n->engine, &s->prepared, media_wake, s,
+	    &s->lease, &generation);
+	mutex_enter(&n->lock);
+	s->generation = generation;
+	mutex_exit(&n->lock);
+	if (error != 0)
+		return error;
+	if (s->lease == NULL || s->prepared != NULL || generation == 0)
+		return EPROTO;
+	return cixvpu_m2m_frames_begin(&s->frames, s->file, r, borrow, &id,
+	    cixvpu_engine_notify, s->lease, s->coded, s->coded_bytes);
+}
+
+static int
+media_start(struct media_session *s)
+{
+	if (s->lease == NULL)
+		return media_first(s);
+	uint64_t tag;
+	int error = cixvpu_frame_tag(&s->node->serial, &tag);
+	if (error != 0)
+		return error;
+	return cixvpu_m2m_frames_next(&s->frames, &s->request,
+	    s->pixels, s->pixel_bytes, tag, s->coded, s->coded_bytes);
+}
+
+static void
+media_done(struct media_session *s)
+{
+	mutex_enter(&s->node->lock);
+	s->busy = false;
+	/* The frontend may retry the next frame as soon as CAPTURE returns,
+	 * before the current worker has finished announcing completion. */
+	if (s->waiting && !s->stopping &&
+	    (s->node->owner == s || s->node->owner == NULL)) {
+		s->waiting = false;
+		s->ready = true;
+		media_schedule(s);
+	}
+	mutex_exit(&s->node->lock);
+}
+
+/* Run a bounded batch while holding hardware_lock. A WAIT has consumed no
+ * event. The caller yields until IRQ or its bounded polling fallback. */
+static int
+media_pump(struct media_session *s, bool *wait)
+{
+	struct cixvpu_media *n = s->node;
+	*wait = false;
+	for (unsigned int i = 0; i < 16 && s->frames.active; i++) {
+		mutex_enter(&n->lock);
+		int error = s->fault;
+		mutex_exit(&n->lock);
+		if (error != 0)
+			return error;
+		if (media_now() >= s->deadline)
+			return ETIMEDOUT;
+		struct cixvpu_pump_result ev;
+		error = cixvpu_m2m_frames_step(&s->frames, &ev);
+		if (error == 0 && ev.kind == CIX_PUMP_EVENT)
+			error = cixvpu_engine_event(s->lease, &ev.event);
+		if (error != 0)
+			return error;
+		if (ev.kind == CIX_PUMP_WAIT) {
+			*wait = true;
+			break;
+		}
+	}
+	return 0;
+}
+
+static void
+media_work(struct work *w, void *arg)
+{
+	struct cixvpu_media *n = arg;
+	struct media_session *s = container_of(w, struct media_session, work);
+	mutex_enter(&n->lock);
+	s->scheduled = false;
+	bool run = s->busy && !s->stopping, ready = s->ready && !s->stopping;
+	bool start = s->start;
+	s->start = s->ready = false;
+	int error = s->fault;
+	mutex_exit(&n->lock);
+	if (ready)
+		cixvpu_m2m_front_ready(s->file);
+	if (!run)
+		return;
+	mutex_enter(&n->hardware_lock);
+	struct cixvpu_ticket capture = s->request.job.capture;
+	if (error == 0 && s->request.job.drain) {
+		/* FE emits drain only after both tickets of the last frame returned. */
+		error = media_stop(s);
+		if (error == 0) {
+			media_done(s);
+			error = cixvpu_m2m_front_capture(s->file, &capture, NULL, 0, V4L2_BUF_FLAG_LAST);
+		}
+	} else {
+		if (error == 0 && start)
+			error = media_start(s);
+		bool wait = false;
+		if (error == 0)
+			error = media_pump(s, &wait);
+		if (error == 0) {
+			if (!s->frames.active) {
+				media_done(s);
+			} else {
+				mutex_enter(&n->lock);
+				if (wait && !s->stopping)
+					callout_schedule(&s->timer, MAX(1, hz / 100));
+				else
+					media_schedule(s);
+				mutex_exit(&n->lock);
+			}
+		}
+	}
+	mutex_exit(&n->hardware_lock);
+	if (error != 0) {
+		mutex_enter(&n->lock);
+		if (s->fault == 0)
+			s->fault = error;
+		s->busy = false;
+		mutex_exit(&n->lock);
+		(void)cixvpu_m2m_front_error(s->file, &capture, error);
+	}
+}
+
+static int
+media_open(void *cookie, struct cixvpu_m2m_file *f, void **out)
+{
+	struct cixvpu_media *n = cookie;
+	struct media_session *s = kmem_zalloc(sizeof(*s), KM_NOSLEEP);
+	if (s == NULL)
+		return ENOMEM;
+	s->node = n;
+	s->file = f;
+	callout_init(&s->timer, CALLOUT_MPSAFE);
+	callout_setfunc(&s->timer, media_timer, s);
+	mutex_enter(&n->lock);
+	LIST_INSERT_HEAD(&n->files, s, link);
+	mutex_exit(&n->lock);
+	*out = s;
+	return 0;
+}
+
+static int
+media_submit(void *cookie, const struct cixvpu_m2m_submission *r)
+{
+	struct media_session *s = cookie;
+	struct cixvpu_media *n = s->node;
+	mutex_enter(&n->lock);
+	int error = 0;
+	if (s->stopping)
+		error = EBUSY;
+	else if (s->fault)
+		error = s->fault;
+	else if ((n->owner != NULL && n->owner != s) || s->busy) {
+		s->waiting = true;
+		error = EAGAIN;
+	} else {
+		n->owner = s;
+		s->request = *r;
+		s->busy = s->start = true;
+		s->deadline = media_now() + UINT64_C(5000000);
+		media_schedule(s);
+	}
+	mutex_exit(&n->lock);
+	return error;
+}
+
+static int
+media_quiesce(void *cookie)
+{
+	struct media_session *s = cookie;
+	struct cixvpu_media *n = s->node;
+	mutex_enter(&n->lock);
+	s->stopping = true;
+	s->waiting = s->ready = false;
+	mutex_exit(&n->lock);
+	(void)callout_halt(&s->timer, NULL);
+	workqueue_wait(n->wq, &s->work);
+	mutex_enter(&n->hardware_lock);
+	/* A request that has not reached begin needs no hardware action. When
+	 * setup or a frame is already in flight, finish its own credits before
+	 * STOP. The frontend keeps its mapped buffers alive until we return. */
+	while (s->frames.active) {
+		bool wait;
+		int progress_error = media_pump(s, &wait);
+		if (progress_error != 0)
+			break;
+		if (wait)
+			(void)kpause("cixdrain", false, MAX(1, hz / 100), &n->hardware_lock);
+	}
+	int error = media_stop(s);
+	mutex_exit(&n->hardware_lock);
+	if (error == 0) {
+		mutex_enter(&n->lock);
+		s->busy = s->start = s->stopping = false;
+		s->fault = 0;
+		mutex_exit(&n->lock);
+	}
+	return error;
+}
+
+static void
+media_release(void *cookie)
+{
+	struct media_session *s = cookie;
+	mutex_enter(&s->node->lock);
+	LIST_REMOVE(s, link);
+	mutex_exit(&s->node->lock);
+	callout_destroy(&s->timer);
+	kmem_free(s, sizeof(*s));
+}
+
+int
+cixvpu_media_attach(device_t dev, const struct acpi_attach_args *aa,
+    const struct cixvpu_resources *res, const void *fw, size_t bytes,
+    const uint8_t pin[32], struct cixvpu_media **out)
+{
+	static const struct cixvpu_m2m_format layouts[] = {
+		{ 128, 128, 128, 65536 }
+	};
+	if (dev == NULL || aa == NULL || res == NULL || fw == NULL || bytes == 0 ||
+	    pin == NULL || out == NULL || *out != NULL)
+		return EINVAL;
+	struct cixvpu_media *n = kmem_zalloc(sizeof(*n), KM_SLEEP);
+	n->firmware = fw;
+	n->firmware_bytes = bytes;
+	n->tag = aa->aa_dmat;
+	n->tag64 = aa->aa_dmat64;
+	memcpy(n->pin, pin, sizeof(n->pin));
+	LIST_INIT(&n->files);
+	mutex_init(&n->lock, MUTEX_DEFAULT, IPL_SOFTCLOCK);
+	mutex_init(&n->hardware_lock, MUTEX_DEFAULT, IPL_NONE);
+	snprintf(n->bus, sizeof(n->bus), "platform:%s", device_xname(dev));
+	n->ops = (struct cixvpu_m2m_backend) {
+	    .driver = "cixvpu", .card = "CIX P1 HEVC encoder", .bus = n->bus,
+	    .open = media_open, .submit = media_submit, .quiesce = media_quiesce, .release = media_release };
+	int error = cixvpu_engine_create(dev, aa, res, &n->engine);
+	if (error == 0)
+		error = workqueue_create(&n->wq, "cixmedia", media_work, n, PRI_NONE, IPL_SOFTCLOCK, WQ_MPSAFE);
+	if (error == 0)
+		error = cixvpu_m2m_frontend_create(&n->ops, n, layouts, __arraycount(layouts), &n->front);
+	if (error == 0) {
+		n->child = video_m2m_attach_mi(&cixvpu_m2m_frontend_hw_if, dev, n->front);
+		if (n->child == NULL)
+			error = ENXIO;
+	}
+	if (error != 0) {
+		int cleanup = cixvpu_media_detach(&n, 0);
+		if (cleanup != 0) {
+			*out = n;
+			return cleanup;
+		}
+		return error;
+	}
+	*out = n;
+	return 0;
+}
+
+int
+cixvpu_media_detach(struct cixvpu_media **owned, int flags)
+{
+	struct cixvpu_media *n = *owned;
+	int error;
+	if (n->child != NULL) {
+		if ((error = config_detach(n->child, flags)) != 0)
+			return error;
+		n->child = NULL;
+	}
+	if (n->front != NULL) {
+		if ((error = cixvpu_m2m_frontend_destroy(n->front)) != 0)
+			return error;
+		n->front = NULL;
+	}
+	if (n->engine != NULL && (error = cixvpu_engine_destroy(&n->engine)) != 0)
+		return error;
+	if (n->wq != NULL)
+		workqueue_destroy(n->wq);
+	mutex_destroy(&n->hardware_lock);
+	mutex_destroy(&n->lock);
+	kmem_free(n, sizeof(*n));
+	*owned = NULL;
+	return 0;
+}

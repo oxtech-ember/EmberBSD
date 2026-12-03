@@ -368,13 +368,14 @@ file	dev/acpi/dwcmmc_acpi.c		dwcmmc_acpi
 attach	dwcwdt at acpinodebus with dwcwdt_acpi
 file	dev/acpi/dwcwdt_acpi.c		dwcwdt_acpi
 
-# CIX P1 video codec: explicit resource and CPU-only allocation diagnostics.
-device	cixvpu: firmload
+# CIX P1 video codec, resource diagnostics and opt-in HEVC M2M attachment.
+device	cixvpu: firmload, videobus
 attach	cixvpu at acpinodebus with cixvpu_acpi
 file	dev/acpi/cixvpu_acpi.c		cixvpu_acpi
 file	dev/acpi/cixvpu_acpi_control.c	cixvpu_acpi
 file	dev/acpi/cixvpu_acpi_boot.c	cixvpu_acpi
 file	dev/acpi/cixvpu_acpi_runtime_irq.c	cixvpu_acpi
+file	dev/acpi/cixvpu_acpi_media.c	cixvpu_acpi & video
 file	dev/ic/cixvpu_resources.c		cixvpu
 file	dev/ic/cixvpu_fw.c		cixvpu
 file	dev/ic/cixvpu_fw_plan.c		cixvpu
@@ -385,6 +386,15 @@ file	dev/ic/cixvpu_prepare.c		cixvpu
 file	dev/ic/cixvpu_frame_pump.c	cixvpu
 file	dev/ic/cixvpu_command.c		cixvpu
 file	dev/ic/cixvpu_buffer.c		cixvpu
+file	dev/ic/cixvpu_queue.c		cixvpu & video
+file	dev/ic/cixvpu_m2m_config.c	cixvpu & video
+file	dev/ic/cixvpu_m2m_ctrl.c	cixvpu & video
+file	dev/ic/cixvpu_m2m_format.c	cixvpu & video
+file	dev/ic/cixvpu_m2m_frames.c	cixvpu & video
+file	dev/ic/cixvpu_m2m_frontend.c	cixvpu & video
+file	dev/ic/cixvpu_m2m_mem.c		cixvpu & video
+file	dev/ic/cixvpu_m2m_stream.c	cixvpu & video
+file	dev/ic/cixvpu_m2m_transfer.c	cixvpu & video
 
 # Qualcomm GPIO
 device	qcomgpio: gpiobus

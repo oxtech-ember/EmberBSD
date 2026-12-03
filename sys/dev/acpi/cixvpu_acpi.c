@@ -17,12 +17,24 @@
 #include <dev/ic/cixvpu_dma.h>
 #include <dev/ic/cixvpu_prepare.h>
 #include <dev/ic/cixvpu_resources.h>
+#if defined(_KERNEL_OPT)
+#include "video.h"
+#endif
+#if defined(NVIDEO) && NVIDEO > 0
+#include <dev/acpi/cixvpu_acpi_engine.h>
+#include <dev/acpi/cixvpu_acpi_media.h>
+#endif
 
 __CTASSERT(CIXVPU_ACPI_FIXED_MEMORY32 == ACPI_RESOURCE_TYPE_FIXED_MEMORY32);
 __CTASSERT(CIXVPU_ACPI_EXTENDED_IRQ == ACPI_RESOURCE_TYPE_EXTENDED_IRQ);
 __CTASSERT(CIXVPU_ACPI_END_TAG == ACPI_RESOURCE_TYPE_END_TAG);
 
 struct cixvpu_acpi_softc {
+#if defined(NVIDEO) && NVIDEO > 0
+	struct cixvpu_media *sc_media;
+	void *sc_media_fw;
+	size_t sc_media_bytes;
+#endif
 	device_t sc_dev;
 	struct acpi_attach_args sc_aa;
 	struct cixvpu_resources sc_resources;
@@ -248,6 +260,49 @@ cixvpu_acpi_firmware(void **out, size_t *size, int *close_error)
 	(void)SHA256_Final(digest, &hash);
 	return memcmp(digest, cixvpu_hevc_digest, sizeof(digest)) == 0 ? 0 : EINVAL;
 }
+
+#if defined(NVIDEO) && NVIDEO > 0
+static void
+cixvpu_acpi_media_start(device_t dev)
+{
+	struct cixvpu_acpi_softc *sc = device_private(dev);
+	int close_error = 0;
+	int error = cixvpu_acpi_firmware(&sc->sc_media_fw, &sc->sc_media_bytes, &close_error);
+	if (error == 0)
+		error = close_error;
+	if (error == 0)
+		error = cixvpu_media_attach(dev, &sc->sc_aa, &sc->sc_resources,
+		    sc->sc_media_fw, sc->sc_media_bytes, cixvpu_hevc_digest, &sc->sc_media);
+	if (error != 0) {
+		if (sc->sc_media == NULL && sc->sc_media_fw != NULL) {
+			firmware_free(sc->sc_media_fw, sc->sc_media_bytes);
+			sc->sc_media_fw = NULL;
+		}
+		aprint_error_dev(dev, "M2M endpoint unavailable: %d\n", error);
+	}
+}
+
+static int
+cixvpu_acpi_media_remove(device_t dev, int flags)
+{
+	struct cixvpu_acpi_softc *sc = device_private(dev);
+	if (sc->sc_mode != CIXVPU_ENGINE_FLAGS)
+		return EOPNOTSUPP;
+	if (sc->sc_media != NULL) {
+		int error = cixvpu_media_detach(&sc->sc_media, flags);
+		if (error)
+			return error;
+	}
+	if (sc->sc_media_fw != NULL) {
+		firmware_free(sc->sc_media_fw, sc->sc_media_bytes);
+		sc->sc_media_fw = NULL;
+	}
+	return 0;
+}
+#define CIXVPU_ACPI_DETACH cixvpu_acpi_media_remove
+#else
+#define CIXVPU_ACPI_DETACH NULL
+#endif
 
 static int
 cixvpu_acpi_reopen_frame(struct cixvpu_acpi_softc *sc, const struct cixvpu_fw_plan *plan)
@@ -724,13 +779,23 @@ cixvpu_acpi_attach(device_t parent, device_t self, void *aux)
 	bool defer_probe = false, described = false;
 
 	(void)parent;
-	aprint_naive(": CIX P1 video codec (disabled)\n");
-	aprint_normal(": CIX P1 video codec (diagnostic attachment)\n");
 	sc->sc_dev = self;
 	sc->sc_mode = device_cfdata(self)->cf_flags;
-	if (sc->sc_mode > CIXVPU_BOOT_FRAME_REOPEN_FLAGS) {
+	unsigned int max_mode = CIXVPU_BOOT_FRAME_REOPEN_FLAGS;
+#if defined(NVIDEO) && NVIDEO > 0
+	max_mode = CIXVPU_ENGINE_FLAGS;
+	if (sc->sc_mode == CIXVPU_ENGINE_FLAGS) {
+		aprint_naive(": CIX P1 video codec\n");
+		aprint_normal(": CIX P1 HEVC encoder\n");
+	} else
+#endif
+	{
+		aprint_naive(": CIX P1 video codec (disabled)\n");
+		aprint_normal(": CIX P1 video codec (diagnostic attachment)\n");
+	}
+	if (sc->sc_mode > max_mode) {
 		aprint_error_dev(self, "unsupported flags %#x; use 0 through %u\n",
-		    sc->sc_mode, CIXVPU_BOOT_FRAME_REOPEN_FLAGS);
+		    sc->sc_mode, max_mode);
 		return;
 	}
 
@@ -797,6 +862,12 @@ done:
 	/* The parser initializes its lists before any failure; free them too. */
 	acpi_resource_cleanup(&resources);
 	if (defer_probe) {
+#if defined(NVIDEO) && NVIDEO > 0
+		if (sc->sc_mode == CIXVPU_ENGINE_FLAGS) {
+			config_mountroot(self, cixvpu_acpi_media_start);
+			return;
+		}
+#endif
 		if (sc->sc_mode == 4 || sc->sc_mode == 5 ||
 		    sc->sc_mode == 7 || sc->sc_mode == 8 ||
 		    sc->sc_mode == 9 || sc->sc_mode >= 10) {
@@ -818,4 +889,4 @@ disabled:
 }
 
 CFATTACH_DECL_NEW(cixvpu_acpi, sizeof(struct cixvpu_acpi_softc),
-    cixvpu_acpi_match, cixvpu_acpi_attach, NULL, NULL);
+    cixvpu_acpi_match, cixvpu_acpi_attach, CIXVPU_ACPI_DETACH, NULL);
