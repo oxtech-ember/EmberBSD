@@ -756,9 +756,7 @@ t_refused(void)
 		}
 	}
 
-	/* the TTM pager: no fault, no access */
-	T_REFUSED(ttm_bo_vm_reserve(NULL, &vmf), VM_FAULT_SIGBUS);
-	T_REFUSED(ttm_bo_vm_fault_reserved(&vmf, 0, 1), VM_FAULT_SIGBUS);
+	/* The TTM pager still refuses dummy pages and direct access. */
 	T_REFUSED(ttm_bo_vm_dummy_page(&vmf, 0), VM_FAULT_SIGBUS);
 	T_REFUSED(ttm_bo_vm_access(NULL, 0, dst, 8, 0), -EOPNOTSUPP);
 

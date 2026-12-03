@@ -88,7 +88,7 @@ drm_gem_ttm_mmap(struct drm_gem_object *gem, struct vm_area_struct *vma)
 		return -EACCES;
 	if ((vma->vm_flags & VM_SHARED) == 0 || vma->vm_pgoff < start ||
 	    vma->vm_end <= vma->vm_start ||
-	    ((vma->vm_end - vma->vm_start) & PAGE_MASK) != 0)
+	    ((vma->vm_end - vma->vm_start) & (PAGE_SIZE - 1)) != 0)
 		return -EINVAL;
 	first = vma->vm_pgoff - start;
 	if (first >= npages || vma_pages(vma) > npages - first)

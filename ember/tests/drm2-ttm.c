@@ -41,6 +41,8 @@
 #include <drm/ttm/ttm_resource.h>
 #include <drm/ttm/ttm_tt.h>
 
+#include <drm618_file.h>
+
 extern struct x86_bus_dma_tag pci_bus_dma_tag;
 
 void	drm618_ttm_set_dmat(const struct device *, bus_dma_tag_t);
@@ -84,11 +86,20 @@ static int t_run, t_fail;
 	}								\
 } while (0)
 
+static vm_fault_t
+t_mmap_fault(struct vm_fault *vmf __unused)
+{
+
+	CHECK(false);
+	return VM_FAULT_SIGBUS;
+}
+
 #define	T_NPAGES_TT	64
 #define	T_NPAGES_VRAM	16
 
 static struct drm_device t_drm;
 static struct drm_driver t_driver;
+static struct address_space t_mapping;
 static struct drm_vma_offset_manager t_vma;
 static struct ttm_device t_bdev;
 static paddr_t t_vram_pa;
@@ -329,7 +340,7 @@ drm2_ttm_run(void)
 	}
 
 	avail0 = uvm_availmem(true);
-	CHECK(ttm_device_init(&t_bdev, &t_funcs, NULL, NULL, &t_vma, false, false) == 0);
+	CHECK(ttm_device_init(&t_bdev, &t_funcs, NULL, &t_mapping, &t_vma, false, false) == 0);
 	CHECK(ttm_range_man_init(&t_bdev, TTM_PL_TT, true, T_NPAGES_TT) == 0);
 	CHECK(ttm_range_man_init(&t_bdev, TTM_PL_VRAM, false, T_NPAGES_VRAM) == 0);
 	man = ttm_manager_type(&t_bdev, TTM_PL_TT);
@@ -377,6 +388,25 @@ drm2_ttm_run(void)
 	if (a != NULL) {
 		struct iosys_map map;
 		struct drm_printer pr = { .printfn = t_printfn };
+		const struct vm_operations_struct ops = {
+			.fault = t_mmap_fault,
+			.open = ttm_bo_vm_open,
+			.close = ttm_bo_vm_close,
+		};
+		struct DRM618_FILE_TAG file = { .f_mapping = &t_mapping };
+		struct drm_gem_object *gem = &a->base.base;
+		struct vm_area_struct vma = {
+			.vm_end = 2 * PAGE_SIZE,
+			.vm_flags = VM_SHARED | VM_READ,
+			.vm_file = &file,
+			.vm_private_data = gem,
+		};
+		struct vm_fault vmf = {
+			.vma = &vma,
+			.flags = FAULT_FLAG_RETRY_NOWAIT,
+		};
+		const unsigned long mmap_flags = VM_BSD_GEM | VM_IO | VM_PFNMAP |
+		    VM_DONTEXPAND | VM_DONTDUMP;
 
 		CHECK(drm_gem_ttm_of_gem(&a->base.base) == &a->base);
 		CHECK(drm_gem_ttm_vmap(&a->base.base, &map) == 0);
@@ -388,7 +418,21 @@ drm2_ttm_run(void)
 		drm_gem_ttm_print_info(&pr, 2, &a->base.base);
 		CHECK(strstr(t_pbuf, "\t\tplacement=system") != NULL);
 		CHECK(strstr(t_pbuf, "\t\tcaching=write-combined") != NULL);
-		CHECK(drm_gem_ttm_mmap(&a->base.base, NULL) == -EOPNOTSUPP);
+
+		CHECK(drm_gem_ttm_mmap(gem, &vma) == -EOPNOTSUPP);
+		vma.vm_ops = &ops;
+		vma.vm_pgoff = drm_vma_node_start(&gem->vma_node) + 3;
+		CHECK(drm_gem_ttm_mmap(gem, &vma) == -EINVAL);
+		CHECK((vma.vm_flags & mmap_flags) == 0);
+		vma.vm_pgoff--;
+		vma.vm_end--;
+		CHECK(drm_gem_ttm_mmap(gem, &vma) == -EINVAL);
+		vma.vm_end++;
+		CHECK(drm_gem_ttm_mmap(gem, &vma) == 0);
+		CHECK(vma.vm_flags == (VM_SHARED | VM_READ | mmap_flags));
+		CHECK(ttm_bo_vm_reserve(&a->base, &vmf) == VM_FAULT_SIGBUS);
+		vmf.pgoff = drm_vma_node_start(&gem->vma_node) + 4;
+		CHECK(ttm_bo_vm_fault_reserved(&vmf, 0, 1) == VM_FAULT_SIGBUS);
 		t_bo_free(a);
 	}
 
