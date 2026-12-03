@@ -35,6 +35,17 @@ echo_work(struct work *wk, void *arg)
 	uint8_t *src = kmem_alloc(r.input_size, KM_SLEEP);
 	int error = cixvpu_m2m_front_read(e->file, &r.job.output, src, r.input_size);
 	KASSERT(error == 0);
+	if (src[0] == 0x7d) {
+		e->hold = true;
+		struct cixvpu_ticket stale = r.job.capture;
+		stale.sequence++;
+		error = cixvpu_m2m_front_error(e->file, &stale, EIO);
+		KASSERT(error == ESTALE);
+		error = cixvpu_m2m_front_error(e->file, &r.job.capture, EIO);
+		KASSERT(error == 0);
+		kmem_free(src, r.input_size);
+		return;
+	}
 	error = cixvpu_m2m_front_output(e->file, &r.job.output, false);
 	KASSERT(error == 0);
 	if (src[0] == 0x7e)

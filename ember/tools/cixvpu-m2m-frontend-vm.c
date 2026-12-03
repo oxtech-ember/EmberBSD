@@ -33,6 +33,27 @@ port(int fd, uint32_t type)
 }
 
 static void
+check_async_failure(const char *path)
+{
+	uint32_t out = V4L2_BUF_TYPE_VIDEO_OUTPUT, cap = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	int fd = open(path, O_RDWR | O_NONBLOCK);
+	assert(fd >= 0);
+	struct port src = port(fd, out), dst = port(fd, cap);
+	memset(src.p, 0x7d, src.b.length);
+	assert(ioctl(fd, VIDIOC_QBUF, &src.b) == 0 && ioctl(fd, VIDIOC_QBUF, &dst.b) == 0);
+	assert(ioctl(fd, VIDIOC_STREAMON, &cap) == 0 && ioctl(fd, VIDIOC_STREAMON, &out) == 0);
+	struct pollfd p = { .fd = fd, .events = POLLIN };
+	assert(poll(&p, 1, 5000) == 1 && (p.revents & POLLERR) && !(p.revents & POLLIN));
+	assert(ioctl(fd, VIDIOC_DQBUF, &dst.b) == -1 && errno == EIO);
+	assert(ioctl(fd, VIDIOC_DQBUF, &src.b) == -1 && errno == EIO);
+	assert(ioctl(fd, VIDIOC_STREAMOFF, &cap) == -1 && errno == EBUSY);
+	assert(ioctl(fd, VIDIOC_STREAMOFF, &cap) == 0);
+	assert(ioctl(fd, VIDIOC_STREAMOFF, &out) == 0);
+	assert(close(fd) == 0);
+	assert(munmap(src.p, src.b.length) == 0 && munmap(dst.p, dst.b.length) == 0);
+}
+
+static void
 check_held_capture(const char *path)
 {
 	uint32_t out = V4L2_BUF_TYPE_VIDEO_OUTPUT, cap = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -106,6 +127,7 @@ main(int argc, char **argv)
 		assert(munmap(raw[i].p, raw[i].b.length) == 0);
 	}
 	check_held_capture(argv[1]);
+	check_async_failure(argv[1]);
 	puts("Two frontend sessions passed mapped transfer, PTS, poll, blocking DQBUF and EOS");
 	return 0;
 }

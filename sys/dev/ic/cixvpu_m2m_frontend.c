@@ -91,7 +91,7 @@ dispatch(struct work *work, void *cookie)
 
 	mutex_enter(&f->lock);
 	f->scheduled = false;
-	if (f->dead || f->paused)
+	if (f->dead || f->paused || f->stream_error)
 		goto out;
 	if (!f->retry) {
 		error = cixvpu_m2m_next(m, &r->job);
@@ -194,6 +194,25 @@ cixvpu_m2m_front_ready(struct cixvpu_m2m_file *f)
 	f->waiting = false;
 	kick(f);
 	mutex_exit(&f->lock);
+}
+
+int
+cixvpu_m2m_front_error(struct cixvpu_m2m_file *f,
+    const struct cixvpu_ticket *capture, int error)
+{
+	if (error <= 0 || error == EAGAIN)
+		return EINVAL;
+	mutex_enter(&f->lock);
+	if ((f->retry && !f->submitting) ||
+	    !cixvpu_queue_active_ticket(&f->cfg.mem.capture.queue, capture)) {
+		mutex_exit(&f->lock);
+		return ESTALE;
+	}
+	if (!f->stream_error)
+		f->stream_error = error;
+	notify(f);
+	mutex_exit(&f->lock);
+	return 0;
 }
 
 static int
@@ -407,6 +426,9 @@ file_ioctl(struct cixvpu_m2m_file *f, u_long cmd, void *data, int flags)
 		return stop_stream(f, *(uint32_t *)data);
 	if (f->paused)
 		return EBUSY;
+	if (f->stream_error && (cmd == VIDIOC_QBUF || cmd == VIDIOC_STREAMON ||
+	    cmd == VIDIOC_ENCODER_CMD))
+		return f->stream_error;
 	error = cixvpu_m2m_config_ioctl(&f->cfg, cmd, data);
 	if (error == 0 && cmd == VIDIOC_S_FMT)
 		cixvpu_m2m_ctrl_layout(&f->ctrl, f->cfg.format.width, f->cfg.format.height);

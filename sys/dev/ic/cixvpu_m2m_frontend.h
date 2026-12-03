@@ -59,5 +59,9 @@ int cixvpu_m2m_front_output(struct cixvpu_m2m_file *, const struct cixvpu_ticket
     bool);
 int cixvpu_m2m_front_capture(struct cixvpu_m2m_file *, const struct cixvpu_ticket *,
     const void *, uint32_t, uint32_t);
+/* Wake poll and DQBUF for the active request without returning either ticket.
+ * A failed device may still own DMA. Successful quiesce recovers the session. */
+int cixvpu_m2m_front_error(struct cixvpu_m2m_file *,
+    const struct cixvpu_ticket *capture, int);
 void cixvpu_m2m_front_ready(struct cixvpu_m2m_file *);
 #endif
