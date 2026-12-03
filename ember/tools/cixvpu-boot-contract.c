@@ -235,7 +235,7 @@ enum frame_lsid_fault {
     LSID_TERM_TIMEOUT, LSID_CORE_BUSY, LSID_LATE_IRQ, LSID_DISPATCHING_IRQ,
     LSID_GATE_ALLOC, LSID_GATE_NPROT, LSID_GATE_PRE_DISABLED, LSID_GATE_STUCK,
     LSID_GATE_LOST, LSID_GATE_PROTECTION_CHANGED, LSID_GATE_CORE, LSID_GATE_JOB,
-    LSID_GATE_IRQ
+    LSID_GATE_IRQ, LSID_GLOBAL_PAUSE_STUCK, LSID_GLOBAL_RESUME_STUCK
 };
 static enum frame_lsid_fault frame_lsid_fault;
 static uint64_t boot_now;
@@ -334,7 +334,12 @@ static void bus_space_write_4(bus_space_tag_t t, bus_space_handle_t h,
     if (h == 1 && offset == 0x204) CHECK(boot_fixture_exposed(boot_actual));
     if (h == 1 && boot_fw_running) {
         if (offset == 0x214 && value == 0 && frame_lsid_fault == LSID_GATE_STUCK) return;
-        if (offset == 4 && value == 0) frame_scheduler_pauses++;
+        if (offset == 4 && value == 0) {
+            frame_scheduler_pauses++;
+            if (frame_lsid_fault == LSID_GLOBAL_PAUSE_STUCK) return;
+        }
+        if (offset == 4 && value == 1 && frame_lsid_fault == LSID_GLOBAL_RESUME_STUCK)
+            return;
         if (offset == 0x218 && value == 1) frame_term_requests++;
         if (offset == 0x14 && frame_lsid_fault == LSID_QUEUE_STUCK) return;
     }
@@ -732,6 +737,8 @@ static void frame_lsid_tests(void)
         {34, LSID_FOREIGN, EBUSY, true, false, false, false},
         {34, LSID_FOREIGN_GATED, EBUSY, true, false, false, false},
         {34, LSID_QUEUE_STUCK, EBUSY, true, false, false, false},
+        {34, LSID_GLOBAL_PAUSE_STUCK, EBUSY, true, false, false, false},
+        {34, LSID_GLOBAL_RESUME_STUCK, EBUSY, true, false, false, false},
         {34, LSID_TERM_TIMEOUT, ETIMEDOUT, true, true, false, false},
         {34, LSID_CORE_BUSY, EBUSY, true, true, true, false},
         {34, LSID_LATE_IRQ, EBUSY, true, true, true, false},
@@ -769,8 +776,10 @@ static void frame_lsid_tests(void)
         CHECK(b->report.term_requested == cases[i].requested);
         CHECK(b->report.term_cleared == cases[i].cleared);
         CHECK((b->report.last_stage == CIXVPU_BOOT_FRAME_LSID_IDLE) == cases[i].idle);
-        CHECK(boot_regs[1][4 / 4] == 1);
+        CHECK(boot_regs[1][4 / 4] == (cases[i].fault == LSID_GLOBAL_RESUME_STUCK ? 0U : 1U));
         CHECK(dispatch_barriers == 1);
+        if (cases[i].fault == LSID_GLOBAL_PAUSE_STUCK)
+            CHECK((boot_regs[1][0x14 / 4] & 0xf) == 0);
         if (cases[i].fault == LSID_FOREIGN) CHECK(frame_scheduler_pauses == 0);
         if (cases[i].fault == LSID_FOREIGN_GATED) CHECK(frame_scheduler_pauses == 1);
         CHECK(b->report.frame_complete && b->report.exposed && b->report.held);

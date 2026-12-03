@@ -702,7 +702,7 @@ static int
 cixvpu_frame_terminate(struct cixvpu_acpi_boot *b, uint64_t start)
 {
 	struct cixvpu_boot_report *r = &b->report;
-	uint32_t queue, cores;
+	uint32_t queue, cores, enabled;
 	int error;
 
 	r->stage = CIXVPU_BOOT_FRAME_TERMINATE;
@@ -712,9 +712,10 @@ cixvpu_frame_terminate(struct cixvpu_acpi_boot *b, uint64_t start)
 	if ((error = cixvpu_frame_guard(b, start)) != 0)
 		return error;
 	cixvpu_boot_write(b, false, 4, 0);
+	enabled = cixvpu_boot_read(b, false, 4);
 	queue = cixvpu_boot_read(b, false, 0x14);
 	cores = cixvpu_boot_read(b, false, 0x10);
-	if (!cixvpu_frame_local_jobs(queue, cores))
+	if (enabled != 0 || !cixvpu_frame_local_jobs(queue, cores))
 		error = EBUSY;
 	else if ((queue & 0x0f0f0f0f) != 0x0f0f0f0f) {
 		/* Four invalid job slots, with a zero core-count field. */
@@ -724,6 +725,8 @@ cixvpu_frame_terminate(struct cixvpu_acpi_boot *b, uint64_t start)
 			error = EBUSY;
 	}
 	cixvpu_boot_write(b, false, 4, 1);
+	if (cixvpu_boot_read(b, false, 4) != 1)
+		return EBUSY;
 	if (error != 0 || (error = cixvpu_frame_guard(b, start)) != 0)
 		return error;
 	r->term_requested = true;

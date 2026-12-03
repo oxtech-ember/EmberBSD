@@ -938,8 +938,8 @@ Flags `0xa` still finish at the completed frame.
 The local trial with VPU flags `0xc` and SCMI flags `0x80` continues after
 the stage 17 firmware reply. It accepts only the original one-core LSID0
 job and idle slots on this four-core board profile. It checks for foreign
-work again with scheduling paused, removes its own job, checks the queue
-readback and restores scheduling. It then writes LSID0 TERMINATE once
+work again after confirming the scheduling pause by readback, removes its own
+job and checks the queue readback. It restores scheduling and reads it back. It then writes LSID0 TERMINATE once
 and waits at most 100 ms and 10,001 reads for self-clear.
 
 Stage 18 covers scheduler removal, termination and status checks. Stage 19
