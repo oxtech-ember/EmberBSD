@@ -14,3 +14,10 @@ device path assigned to the private endpoint. The program checks its driver
 identity before allocating buffers. Scope is CPU echo of sixteen mapped
 bytes, independent source timestamps, blocking and nonblocking dequeue,
 readiness, the last buffer, rejected cancellation and mapping lifetime.
+It also keeps one fd streaming across a normal peer close, fresh open,
+asynchronous EIO and direct close of the failed peer. The surviving fd
+checks payload, sequence and timestamp on four successive frames. Each
+replacement starts at sequence zero while mappings from closed fds remain
+distinct. The fixture intentionally refuses its first quiesce after EIO;
+the frontend retains that session until a successful reap. To verify final
+retirement after the tests, detach the private fixture parent with drvctl.
