@@ -1,0 +1,22 @@
+--- a/drm/nouveau/nvkm/engine/device/ctrl.c
++++ b/drm/nouveau/nvkm/engine/device/ctrl.c
+@@ -83,7 +83,8 @@
+ 		nvif_ioctl(&ctrl->object,
+ 			   "control pstate attr vers %d state %d index %d\n",
+ 			   args->v0.version, args->v0.state, args->v0.index);
+-		if (!clk)
++		/* The GB20x GSP profile has no host clock subdevice. */
++		if (IS_ENABLED(CONFIG_NOUVEAU_EMBER_GB20X_ONLY) || !clk)
+ 			return -ENODEV;
+ 		if (args->v0.state < NVIF_CONTROL_PSTATE_ATTR_V0_STATE_CURRENT)
+ 			return -EINVAL;
+@@ -151,7 +152,8 @@
+ 		nvif_ioctl(&ctrl->object,
+ 			   "control pstate user vers %d ustate %d pwrsrc %d\n",
+ 			   args->v0.version, args->v0.ustate, args->v0.pwrsrc);
+-		if (!clk)
++		/* The GB20x GSP profile has no host clock subdevice. */
++		if (IS_ENABLED(CONFIG_NOUVEAU_EMBER_GB20X_ONLY) || !clk)
+ 			return -ENODEV;
+ 	} else
+ 		return ret;

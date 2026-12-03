@@ -1,0 +1,53 @@
+--- a/drm/nouveau/nvkm/subdev/fb/base.c
++++ b/drm/nouveau/nvkm/subdev/fb/base.c
+@@ -248,8 +248,14 @@
+ 	nvkm_falcon_fw_dtor(&fb->vpr_scrubber);
+ 
+ 	if (fb->sysmem.flush_page) {
++#if defined(__NetBSD__)
++		dma_unmap_sgtable(subdev->device->dev, &fb->sysmem.flush_sgt,
++				  DMA_BIDIRECTIONAL, 0);
++		sg_free_table(&fb->sysmem.flush_sgt);
++#else
+ 		dma_unmap_page(subdev->device->dev, fb->sysmem.flush_page_addr,
+ 			       PAGE_SIZE, DMA_BIDIRECTIONAL);
++#endif
+ 		__free_page(fb->sysmem.flush_page);
+ 	}
+ 
+@@ -279,14 +285,35 @@
+ 	mutex_init(&fb->tags.mutex);
+ 
+ 	if (func->sysmem.flush_page_init) {
++#if defined(__NetBSD__)
++		struct sg_table *sgt = &fb->sysmem.flush_sgt;
++		int ret;
++#endif
++
+ 		fb->sysmem.flush_page = alloc_page(GFP_KERNEL | GFP_DMA32 | __GFP_ZERO);
+ 		if (!fb->sysmem.flush_page)
+ 			return -ENOMEM;
+ 
++#if defined(__NetBSD__)
++		ret = sg_alloc_table(sgt, 1, GFP_KERNEL);
++		if (ret == 0) {
++			sg_set_page(sgt->sgl, fb->sysmem.flush_page, PAGE_SIZE, 0);
++			ret = dma_map_sgtable(device->dev, sgt, DMA_BIDIRECTIONAL, 0);
++			if (ret != 0)
++				sg_free_table(sgt);
++		}
++		if (ret != 0) {
++			__free_page(fb->sysmem.flush_page);
++			fb->sysmem.flush_page = NULL;
++			return ret;
++		}
++		fb->sysmem.flush_page_addr = sg_dma_address(sgt->sgl);
++#else
+ 		fb->sysmem.flush_page_addr = dma_map_page(device->dev, fb->sysmem.flush_page,
+ 							  0, PAGE_SIZE, DMA_BIDIRECTIONAL);
+ 		if (dma_mapping_error(device->dev, fb->sysmem.flush_page_addr))
+ 			return -EFAULT;
++#endif
+ 	}
+ 
+ 	return 0;

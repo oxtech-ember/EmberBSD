@@ -1,0 +1,84 @@
+--- a/drm/nouveau/nouveau_chan.c
++++ b/drm/nouveau/nouveau_chan.c
+@@ -276,7 +276,7 @@
+ 		{      NV03_CHANNEL_DMA     , 0 },
+ 		{}
+ 	};
+-	DEFINE_RAW_FLEX(struct nvif_chan_v0, args, name, TASK_COMM_LEN + 16);
++	NOUVEAU_FLEX(struct nvif_chan_v0, args, name, TASK_COMM_LEN + 16);
+ 	struct nvif_device *device = &cli->device;
+ 	struct nouveau_channel *chan;
+ 	const u64 plength = 0x10000;
+@@ -302,7 +302,7 @@
+ 
+ 	/* create channel object */
+ 	args->version = 0;
+-	args->namelen = __member_size(args->name);
++	args->namelen = (TASK_COMM_LEN + 16);
+ 	args->runlist = __ffs64(runm);
+ 	args->runq = 0;
+ 	args->priv = priv;
+@@ -340,11 +340,11 @@
+ 		chan->userd = &chan->user;
+ 	}
+ 
+-	snprintf(args->name, __member_size(args->name), "%s[%d]",
++	snprintf(args->name, (TASK_COMM_LEN + 16), "%s[%d]",
+ 		 current->comm, task_pid_nr(current));
+ 
+ 	ret = nvif_object_ctor(&device->object, "abi16ChanUser", 0, hosts[cid].oclass,
+-			       args, __struct_size(args), &chan->user);
++			       args, sizeof(args_storage.bytes), &chan->user);
+ 	if (ret) {
+ 		nouveau_channel_del(pchan);
+ 		return ret;
+@@ -371,7 +371,7 @@
+ 		return ret;
+ 
+ 	if (chan->user.oclass >= FERMI_CHANNEL_GPFIFO) {
+-		DEFINE_RAW_FLEX(struct nvif_event_v0, args, data,
++		NOUVEAU_FLEX(struct nvif_event_v0, args, data,
+ 				sizeof(struct nvif_chan_event_v0));
+ 		struct nvif_chan_event_v0 *host =
+ 				(struct nvif_chan_event_v0 *)args->data;
+@@ -381,7 +381,7 @@
+ 
+ 		ret = nvif_event_ctor(&chan->user, "abi16ChanKilled", chan->chid,
+ 				      nouveau_channel_killed, false,
+-				      args, __struct_size(args), &chan->kill);
++				      args, sizeof(args_storage.bytes), &chan->kill);
+ 		if (ret == 0)
+ 			ret = nvif_event_allow(&chan->kill);
+ 		if (ret) {
+@@ -532,19 +532,19 @@
+ int
+ nouveau_channels_init(struct nouveau_drm *drm)
+ {
+-	DEFINE_RAW_FLEX(struct nv_device_info_v1, args, data, 2);
++	NOUVEAU_FLEX(struct nv_device_info_v1, args, data, 2);
+ 	struct nv_device_info_v1_data *channels = &args->data[0];
+ 	struct nv_device_info_v1_data *runlists = &args->data[1];
+ 	struct nvif_object *device = &drm->client.device.object;
+ 	int ret, i;
+ 
+ 	args->version = 1;
+-	args->count = __member_size(args->data) / sizeof(*args->data);
++	args->count = 2;
+ 	channels->mthd = NV_DEVICE_HOST_CHANNELS;
+ 	runlists->mthd = NV_DEVICE_HOST_RUNLISTS;
+ 
+ 	ret = nvif_object_mthd(device, NV_DEVICE_V0_INFO, args,
+-			       __struct_size(args));
++			       sizeof(args_storage.bytes));
+ 	if (ret ||
+ 	    runlists->mthd == NV_DEVICE_INFO_INVALID || !runlists->data ||
+ 	    channels->mthd == NV_DEVICE_INFO_INVALID)
+@@ -565,7 +565,7 @@
+ 			channels->data = i;
+ 
+ 			ret = nvif_object_mthd(device, NV_DEVICE_V0_INFO, args,
+-					       __struct_size(args));
++					       sizeof(args_storage.bytes));
+ 			if (ret || channels->mthd == NV_DEVICE_INFO_INVALID)
+ 				return -ENODEV;
+ 

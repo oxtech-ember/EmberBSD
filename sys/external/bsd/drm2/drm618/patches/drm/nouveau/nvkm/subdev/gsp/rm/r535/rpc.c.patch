@@ -1,0 +1,23 @@
+--- a/drm/nouveau/nvkm/subdev/gsp/rm/r535/rpc.c
++++ b/drm/nouveau/nvkm/subdev/gsp/rm/r535/rpc.c
+@@ -119,10 +119,7 @@
+ #define GSP_MSG_HDR_SIZE offsetof(struct r535_gsp_msg, data)
+ 
+ #define to_gsp_hdr(p, header) \
+-	container_of((void *)p, typeof(*header), data)
+-
+-#define to_payload_hdr(p, header) \
+-	container_of((void *)p, typeof(*header), params)
++	((typeof(header))((u8 *)(p) - offsetof(typeof(*header), data)))
+ 
+ int
+ r535_rpc_status_to_errno(uint32_t rpc_status)
+@@ -604,7 +601,7 @@
+ static void
+ r535_gsp_rpc_done(struct nvkm_gsp *gsp, void *repv)
+ {
+-	struct nvfw_gsp_rpc *rpc = container_of(repv, typeof(*rpc), data);
++	struct nvfw_gsp_rpc *rpc = to_gsp_hdr(repv, rpc);
+ 
+ 	r535_gsp_msg_done(gsp, rpc);
+ }

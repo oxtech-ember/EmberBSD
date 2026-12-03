@@ -1,0 +1,27 @@
+--- a/drm/nouveau/nouveau_drv.h
++++ b/drm/nouveau/nouveau_drv.h
+@@ -218,6 +218,9 @@
+ 	struct mutex clients_lock;
+ 
+ 	u8 old_pm_cap;
++#if defined(__NetBSD__)
++	bool pci_master_enabled;
++#endif
+ 
+ 	struct {
+ 		struct agp_bridge_data *bridge;
+@@ -324,6 +327,14 @@
+ int nouveau_pmops_suspend(struct device *);
+ int nouveau_pmops_resume(struct device *);
+ bool nouveau_pmops_runtime(void);
++#if defined(__NetBSD__)
++int nouveau_drm_pci_attach(struct pci_dev *);
++int nouveau_drm_pci_detach(struct pci_dev *);
++int nouveau_drm_pci_suspend(struct pci_dev *);
++int nouveau_drm_pci_resume(struct pci_dev *);
++void nouveau_drm_pci_module_init(void);
++void nouveau_drm_pci_module_fini(void);
++#endif
+ 
+ #include <nvkm/core/tegra.h>
+ 

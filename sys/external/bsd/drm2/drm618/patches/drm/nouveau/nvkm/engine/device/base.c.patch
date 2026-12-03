@@ -1,0 +1,96 @@
+--- a/drm/nouveau/nvkm/engine/device/base.c
++++ b/drm/nouveau/nvkm/engine/device/base.c
+@@ -53,6 +53,7 @@
+ 	return device;
+ }
+ 
++#ifndef CONFIG_NOUVEAU_EMBER_GB20X_ONLY
+ static const struct nvkm_device_chip
+ nv4_chipset = {
+ 	.name = "NV04",
+@@ -2833,6 +2834,8 @@
+ 	.fifo     = { 0x00000001, ga102_fifo_new },
+ };
+ 
++#endif
++
+ static const struct nvkm_device_chip
+ nv1b2_chipset = {
+ 	.name = "GB202",
+@@ -2958,7 +2961,9 @@
+ 	nvdev_trace(device, "%s running...\n", action);
+ 	time = ktime_to_us(ktime_get());
+ 
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	nvkm_acpi_fini(device);
++#endif
+ 
+ 	list_for_each_entry_reverse(subdev, &device->subdev, head) {
+ 		ret = nvkm_subdev_fini(subdev, suspend);
+@@ -3063,7 +3068,9 @@
+ 			goto fail_subdev;
+ 	}
+ 
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	nvkm_acpi_init(device);
++#endif
+ 	nvkm_therm_clkgate_enable(device->therm);
+ 
+ 	time = ktime_to_us(ktime_get()) - time;
+@@ -3096,6 +3103,7 @@
+ 		if (device->pri)
+ 			iounmap(device->pri);
+ 		list_del(&device->head);
++		mutex_destroy(&device->mutex);
+ 
+ 		if (device->func->dtor)
+ 			*pdevice = device->func->dtor(device);
+@@ -3165,6 +3173,8 @@
+ 	list_add_tail(&device->head, &nv_devices);
+ 	device->debug = nvkm_dbgopt(device->dbgopt, "device");
+ 	INIT_LIST_HEAD(&device->subdev);
++	mutex_init(&device->mutex);
++	nvkm_intr_ctor(device);
+ 
+ 	mmio_base = device->func->resource_addr(device, NVKM_BAR0_PRI);
+ 	mmio_size = device->func->resource_size(device, NVKM_BAR0_PRI);
+@@ -3257,6 +3267,7 @@
+ 	}
+ 
+ 	switch (device->chipset) {
++#ifndef CONFIG_NOUVEAU_EMBER_GB20X_ONLY
+ 	case 0x004: device->chip = &nv4_chipset; break;
+ 	case 0x005: device->chip = &nv5_chipset; break;
+ 	case 0x010: device->chip = &nv10_chipset; break;
+@@ -3354,12 +3365,14 @@
+ 	case 0x197: device->chip = &nv197_chipset; break;
+ 	case 0x1a0: device->chip = &nv1a0_chipset; break;
+ 	case 0x1a2: device->chip = &nv1a2_chipset; break;
++#endif
+ 	case 0x1b2: device->chip = &nv1b2_chipset; break;
+ 	case 0x1b3: device->chip = &nv1b3_chipset; break;
+ 	case 0x1b5: device->chip = &nv1b5_chipset; break;
+ 	case 0x1b6: device->chip = &nv1b6_chipset; break;
+ 	case 0x1b7: device->chip = &nv1b7_chipset; break;
+ 	default:
++#ifndef CONFIG_NOUVEAU_EMBER_GB20X_ONLY
+ 		if (nvkm_boolopt(device->cfgopt, "NvEnableUnsupportedChipsets", false)) {
+ 			switch (device->chipset) {
+ 			case 0x170: device->chip = &nv170_chipset; break;
+@@ -3367,6 +3380,7 @@
+ 				break;
+ 			}
+ 		}
++#endif
+ 
+ 		if (!device->chip) {
+ 			nvdev_error(device, "unknown chipset (%08x)\n", boot0);
+@@ -3407,8 +3421,6 @@
+ 	if (!device->name)
+ 		device->name = device->chip->name;
+ 
+-	mutex_init(&device->mutex);
+-	nvkm_intr_ctor(device);
+ 
+ #define NVKM_LAYOUT_ONCE(type,data,ptr)                                                      \
+ 	if (device->chip->ptr.inst) {                                                        \

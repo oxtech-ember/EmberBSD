@@ -1,0 +1,58 @@
+--- a/drm/nouveau/nvkm/subdev/mmu/vmmgp100.c
++++ b/drm/nouveau/nvkm/subdev/mmu/vmmgp100.c
+@@ -30,6 +30,7 @@
+ #include <nvif/ifc00d.h>
+ #include <nvif/unpack.h>
+ 
++#ifndef CONFIG_NOUVEAU_EMBER_GB20X_ONLY
+ static void
+ gp100_vmm_pfn_unmap(struct nvkm_vmm *vmm,
+ 		    struct nvkm_mmu_pt *pt, u32 ptei, u32 ptes)
+@@ -110,6 +111,7 @@
+ 	}
+ 	nvkm_done(pt->memory);
+ }
++#endif
+ 
+ static inline void
+ gp100_vmm_pgt_pte(struct nvkm_vmm *vmm, struct nvkm_mmu_pt *pt,
+@@ -173,9 +175,11 @@
+ 	.mem = gp100_vmm_pgt_mem,
+ 	.dma = gp100_vmm_pgt_dma,
+ 	.sgl = gp100_vmm_pgt_sgl,
++#ifndef CONFIG_NOUVEAU_EMBER_GB20X_ONLY
+ 	.pfn = gp100_vmm_pgt_pfn,
+ 	.pfn_clear = gp100_vmm_pfn_clear,
+ 	.pfn_unmap = gp100_vmm_pfn_unmap,
++#endif
+ };
+ 
+ static void
+@@ -264,6 +268,7 @@
+ 	VMM_FO128(pt, vmm, pdei * 0x10, 0ULL, 0ULL, pdes);
+ }
+ 
++#ifndef CONFIG_NOUVEAU_EMBER_GB20X_ONLY
+ static void
+ gp100_vmm_pd0_pfn_unmap(struct nvkm_vmm *vmm,
+ 			struct nvkm_mmu_pt *pt, u32 ptei, u32 ptes)
+@@ -347,6 +352,7 @@
+ 	}
+ 	nvkm_done(pt->memory);
+ }
++#endif
+ 
+ static const struct nvkm_vmm_desc_func
+ gp100_vmm_desc_pd0 = {
+@@ -354,9 +360,11 @@
+ 	.sparse = gp100_vmm_pd0_sparse,
+ 	.pde = gp100_vmm_pd0_pde,
+ 	.mem = gp100_vmm_pd0_mem,
++#ifndef CONFIG_NOUVEAU_EMBER_GB20X_ONLY
+ 	.pfn = gp100_vmm_pd0_pfn,
+ 	.pfn_clear = gp100_vmm_pd0_pfn_clear,
+ 	.pfn_unmap = gp100_vmm_pd0_pfn_unmap,
++#endif
+ };
+ 
+ static void

@@ -1,0 +1,18 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Copyright (c) 2026 EmberBSD contributors. */
+#ifndef _EMBERBSD_NVKM_UMMU_HOST_H_
+#define _EMBERBSD_NVKM_UMMU_HOST_H_
+#include <core/object.h>
+#include <subdev/mmu/priv.h>
+
+struct nvkm_ummu {
+	struct nvkm_mmu *mmu;
+	struct nvkm_object object;
+};
+
+#define nvkm_ummu(obj) container_of((obj), struct nvkm_ummu, object)
+
+int nvkm_ummu_new(struct nvkm_device *device, const struct nvkm_oclass *oclass,
+    void *argv, u32 argc, struct nvkm_object **pobject);
+
+#endif

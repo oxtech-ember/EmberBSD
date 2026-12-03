@@ -1,0 +1,165 @@
+--- a/drm/nouveau/nvkm/subdev/mmu/mem.c
++++ b/drm/nouveau/nvkm/subdev/mmu/mem.c
+@@ -37,6 +37,9 @@
+ 		struct scatterlist *sgl;
+ 		dma_addr_t *dma;
+ 	};
++#if defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
++	struct sg_table host;
++#endif
+ };
+ 
+ static enum nvkm_memory_target
+@@ -55,8 +58,13 @@
+ nvkm_mem_addr(struct nvkm_memory *memory)
+ {
+ 	struct nvkm_mem *mem = nvkm_mem(memory);
+-	if (mem->pages == 1 && mem->mem)
++	if (mem->pages == 1 && mem->mem) {
++#if defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
++		return sg_dma_address(mem->sgl);
++#else
+ 		return mem->dma[0];
++#endif
++	}
+ 	return ~0ULL;
+ }
+ 
+@@ -83,6 +91,17 @@
+ nvkm_mem_dtor(struct nvkm_memory *memory)
+ {
+ 	struct nvkm_mem *mem = nvkm_mem(memory);
++#if defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
++	if (mem->mem) {
++		if (mem->sgl)
++			dma_unmap_sgtable(mem->mmu->subdev.device->dev, &mem->host,
++					  DMA_BIDIRECTIONAL, 0);
++		sg_free_table(&mem->host);
++		while (mem->pages)
++			__free_page(mem->mem[--mem->pages]);
++		kvfree(mem->mem);
++	}
++#else
+ 	if (mem->mem) {
+ 		while (mem->pages--) {
+ 			dma_unmap_page(mem->mmu->subdev.device->dev,
+@@ -93,6 +112,7 @@
+ 		kvfree(mem->dma);
+ 		kvfree(mem->mem);
+ 	}
++#endif
+ 	return mem;
+ }
+ 
+@@ -134,17 +154,57 @@
+ {
+ 	struct nvkm_mem *mem = nvkm_mem(memory);
+ 	if (mem->mem) {
++#if defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
++		*pmap = vmap(mem->mem, mem->pages, 0, PAGE_KERNEL);
++#else
+ 		*pmap = vmap(mem->mem, mem->pages, VM_MAP, PAGE_KERNEL);
++#endif
+ 		return *pmap ? 0 : -EFAULT;
+ 	}
+ 	return -EINVAL;
+ }
++
++#if defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
++static int
++nvkm_mem_alloc_host(struct nvkm_mem *mem, u64 size, gfp_t gfp)
++{
++	struct scatterlist *sg;
++	unsigned int i, npages;
++	int ret;
++
++	if (!size || size > (u64)UINT_MAX * PAGE_SIZE)
++		return -EINVAL;
++	npages = ALIGN(size, PAGE_SIZE) >> PAGE_SHIFT;
++	mem->mem = kvmalloc_array(npages, sizeof(*mem->mem), GFP_KERNEL);
++	if (!mem->mem)
++		return -ENOMEM;
++
++	ret = sg_alloc_table(&mem->host, npages, GFP_KERNEL);
++	if (ret)
++		return ret;
++	for_each_sgtable_sg(&mem->host, sg, i) {
++		struct page *page = alloc_page(gfp);
++
++		if (!page)
++			return -ENOMEM;
++		mem->mem[mem->pages++] = page;
++		sg_set_page(sg, page, PAGE_SIZE, 0);
++	}
++	ret = dma_map_sgtable(mem->mmu->subdev.device->dev, &mem->host,
++			      DMA_BIDIRECTIONAL, 0);
++	if (ret == 0)
++		mem->sgl = mem->host.sgl;
++	return ret;
++}
++#endif
+ 
+ static int
+ nvkm_mem_new_host(struct nvkm_mmu *mmu, int type, u8 page, u64 size,
+ 		  void *argv, u32 argc, struct nvkm_memory **pmemory)
+ {
++#ifndef CONFIG_NOUVEAU_EMBER_GB20X_ONLY
+ 	struct device *dev = mmu->subdev.device->dev;
++#endif
+ 	union {
+ 		struct nvif_mem_ram_vn vn;
+ 		struct nvif_mem_ram_v0 v0;
+@@ -167,7 +227,6 @@
+ 		return -ENOMEM;
+ 	mem->target = target;
+ 	mem->mmu = mmu;
+-	*pmemory = &mem->memory;
+ 
+ 	if (!(ret = nvif_unpack(ret, &argv, &argc, args->v0, 0, 0, false))) {
+ 		if (args->v0.dma) {
+@@ -178,6 +237,7 @@
+ 			mem->sgl = args->v0.sgl;
+ 		}
+ 
++		*pmemory = &mem->memory;
+ 		if (!IS_ALIGNED(size, PAGE_SIZE))
+ 			return -EINVAL;
+ 		mem->pages = size >> PAGE_SHIFT;
+@@ -188,18 +248,24 @@
+ 		return ret;
+ 	}
+ 
++	if (mmu->dma_bits > 32)
++		gfp |= GFP_HIGHUSER;
++	else
++		gfp |= GFP_DMA32;
++
++#if defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
++	nvkm_memory_ctor(&nvkm_mem_sgl, &mem->memory);
++	*pmemory = &mem->memory;
++	return nvkm_mem_alloc_host(mem, size, gfp);
++#else
+ 	nvkm_memory_ctor(&nvkm_mem_dma, &mem->memory);
++	*pmemory = &mem->memory;
+ 	size = ALIGN(size, PAGE_SIZE) >> PAGE_SHIFT;
+ 
+ 	if (!(mem->mem = kvmalloc_array(size, sizeof(*mem->mem), GFP_KERNEL)))
+ 		return -ENOMEM;
+ 	if (!(mem->dma = kvmalloc_array(size, sizeof(*mem->dma), GFP_KERNEL)))
+ 		return -ENOMEM;
+-
+-	if (mmu->dma_bits > 32)
+-		gfp |= GFP_HIGHUSER;
+-	else
+-		gfp |= GFP_DMA32;
+ 
+ 	for (mem->pages = 0; size; size--, mem->pages++) {
+ 		struct page *p = alloc_page(gfp);
+@@ -218,6 +284,7 @@
+ 	}
+ 
+ 	return 0;
++#endif
+ }
+ 
+ int

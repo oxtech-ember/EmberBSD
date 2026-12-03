@@ -9,7 +9,8 @@ Select the files of Linux 6.18 that make up the DRM core import for EmberBSD
 
 Sources: drivers/gpu/drm/*.c, drivers/gpu/drm/display, drivers/gpu/drm/clients,
 drivers/gpu/buddy.c, drivers/gpu/drm/virtio (the virtio-gpu driver), the i915 driver
-(drivers/gpu/drm/i915 and include/drm/intel, see I915 below), and the headers include/drm/*.h (+ display, clients),
+(drivers/gpu/drm/i915 and include/drm/intel, see I915 below), the explicit
+Nouveau GB20x selection, and the headers include/drm/*.h (+ display, clients),
 include/uapi/drm, include/linux/gpu_buddy.h.  The set of object files is
 computed from the Linux Makefiles for the configuration in CONFIG below
 (an x86 PCI machine without device tree, bridges, panels, MIPI, kunit).
@@ -313,6 +314,32 @@ if I915_ONLY:
         for r in rows:
             f.write('\t'.join(r) + '\n')
     sys.exit(0)
+
+# Nouveau uses an explicit input list for the GB20x module. Run the normal
+# license classifier and keep the reference headers out of dist618.
+selection = os.path.join(os.path.dirname(__file__), 'nouveau618-selection.tsv')
+allowed = {'MIT', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause'}
+seen = set()
+with open(selection, encoding='utf-8') as entries:
+    if entries.readline().rstrip('\n') != 'path\tpolicy':
+        sys.exit('Invalid Nouveau selection header')
+    for record in entries:
+        relative, sep, policy = record.rstrip('\n').partition('\t')
+        if (not sep or relative in seen or not re.fullmatch(r'[A-Za-z0-9_./+-]+', relative)
+                or bool({'', '.', '..'} & set(relative.split('/')))
+                or not relative.endswith(('.c', '.h')) or policy not in ('import', 'reference')):
+            sys.exit('Invalid Nouveau selection row: ' + record.rstrip())
+        seen.add(relative)
+        p = DRM + '/nouveau/' + relative
+        cls, sp = classify(read(p))
+        options = {part.strip(' ()') for part in sp.split(' OR ')}
+        permitted = sp == 'text' or (' AND ' not in sp and bool(allowed & options))
+        if policy == 'import' and (cls not in ('MIT', 'DUAL') or not permitted):
+            sys.exit('Nouveau import lacks a permissive license: ' + p)
+        if policy == 'reference' and not relative.endswith('.h'):
+            sys.exit('Expected a Nouveau reference header: ' + p)
+        action = 'ref' if policy == 'reference' else 'import'
+        rows.append((p, p[-1], cls, sp, action, 'nouveau GB20x'))
 
 with open(os.path.join(out, 'select.tsv'), 'w') as f:
     f.write('path\tkind\tclass\tspdx\taction\treason\n')

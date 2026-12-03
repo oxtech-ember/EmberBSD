@@ -1,0 +1,129 @@
+--- a/drm/nouveau/nouveau_uvmm.c
++++ b/drm/nouveau/nouveau_uvmm.c
+@@ -25,6 +25,8 @@
+ #include "nouveau_mem.h"
+ #include "nouveau_uvmm.h"
+ 
++#include <linux/interval_tree_generic.h>
++
+ #include <nvif/vmm.h>
+ #include <nvif/mem.h>
+ 
+@@ -272,26 +274,37 @@
+ 	kref_put(&reg->kref, nouveau_uvma_region_free);
+ }
+ 
++static inline u64
++nouveau_uvma_region_start(const struct nouveau_uvma_region *reg)
++{
++	return reg->va.addr;
++}
++
++static inline u64
++nouveau_uvma_region_last(const struct nouveau_uvma_region *reg)
++{
++	return reg->va.addr + (reg->va.range - 1);
++}
++
++/* uvmm->mutex protects the sparse regions and their bounds. */
++INTERVAL_TREE_DEFINE(struct nouveau_uvma_region, region_node, u64,
++		     subtree_last, nouveau_uvma_region_start,
++		     nouveau_uvma_region_last, static inline, nouveau_region_tree)
++
+ static int
+ __nouveau_uvma_region_insert(struct nouveau_uvmm *uvmm,
+ 			     struct nouveau_uvma_region *reg)
+ {
+ 	u64 addr = reg->va.addr;
+ 	u64 range = reg->va.range;
+-	u64 last = addr + range - 1;
+-	MA_STATE(mas, &uvmm->region_mt, addr, addr);
+-
+-	if (unlikely(mas_walk(&mas)))
++
++	if (range == 0 || range - 1 > UINT64_MAX - addr)
++		return -EINVAL;
++	if (nouveau_region_tree_iter_first(&uvmm->region_tree, addr,
++	    nouveau_uvma_region_last(reg)) != NULL)
+ 		return -EEXIST;
+ 
+-	if (unlikely(mas.last < last))
+-		return -EEXIST;
+-
+-	mas.index = addr;
+-	mas.last = last;
+-
+-	mas_store_gfp(&mas, reg, GFP_KERNEL);
+-
++	nouveau_region_tree_insert(reg, &uvmm->region_tree);
+ 	reg->uvmm = uvmm;
+ 
+ 	return 0;
+@@ -319,9 +332,8 @@
+ nouveau_uvma_region_remove(struct nouveau_uvma_region *reg)
+ {
+ 	struct nouveau_uvmm *uvmm = reg->uvmm;
+-	MA_STATE(mas, &uvmm->region_mt, reg->va.addr, 0);
+-
+-	mas_erase(&mas);
++
++	nouveau_region_tree_remove(reg, &uvmm->region_tree);
+ }
+ 
+ static int
+@@ -359,9 +371,10 @@
+ nouveau_uvma_region_find_first(struct nouveau_uvmm *uvmm,
+ 			       u64 addr, u64 range)
+ {
+-	MA_STATE(mas, &uvmm->region_mt, addr, 0);
+-
+-	return mas_find(&mas, addr + range - 1);
++	if (range == 0 || range - 1 > UINT64_MAX - addr)
++		return NULL;
++	return nouveau_region_tree_iter_first(&uvmm->region_tree, addr,
++	    addr + (range - 1));
+ }
+ 
+ static struct nouveau_uvma_region *
+@@ -1870,8 +1883,7 @@
+ 	}
+ 
+ 	mutex_init(&uvmm->mutex);
+-	mt_init_flags(&uvmm->region_mt, MT_FLAGS_LOCK_EXTERN);
+-	mt_set_external_lock(&uvmm->region_mt, &uvmm->mutex);
++	uvmm->region_tree = RB_ROOT_CACHED;
+ 
+ 	drm_gpuvm_init(&uvmm->base, cli->name, 0, drm, r_obj,
+ 		       NOUVEAU_VA_SPACE_START,
+@@ -1906,8 +1918,7 @@
+ void
+ nouveau_uvmm_fini(struct nouveau_uvmm *uvmm)
+ {
+-	MA_STATE(mas, &uvmm->region_mt, 0, 0);
+-	struct nouveau_uvma_region *reg;
++	struct rb_node *node;
+ 	struct nouveau_cli *cli = uvmm->vmm.cli;
+ 	struct drm_gpuva *va, *next;
+ 
+@@ -1932,15 +1943,17 @@
+ 		nouveau_uvma_free(uvma);
+ 	}
+ 
+-	mas_for_each(&mas, reg, ULONG_MAX) {
+-		mas_erase(&mas);
++	while ((node = rb_first_cached(&uvmm->region_tree)) != NULL) {
++		struct nouveau_uvma_region *reg;
++
++		reg = rb_entry(node, struct nouveau_uvma_region, region_node);
++		nouveau_uvma_region_remove(reg);
+ 		nouveau_uvma_region_sparse_unref(reg);
+ 		nouveau_uvma_region_put(reg);
+ 	}
+ 
+-	WARN(!mtree_empty(&uvmm->region_mt),
++	WARN(!RB_EMPTY_ROOT(&uvmm->region_tree.rb_root),
+ 	     "nouveau_uvma_region tree not empty, potentially leaking memory.");
+-	__mt_destroy(&uvmm->region_mt);
+ 	nouveau_uvmm_unlock(uvmm);
+ 
+ 	mutex_lock(&cli->mutex);

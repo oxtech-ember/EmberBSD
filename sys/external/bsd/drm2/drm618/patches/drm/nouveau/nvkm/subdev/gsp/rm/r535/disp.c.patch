@@ -1,0 +1,19 @@
+--- a/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c
++++ b/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c
+@@ -1528,6 +1528,8 @@
+ 
+ 		ctrl->status = 0x56; /* NV_ERR_NOT_SUPPORTED */
+ 
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
++		/* Platform panel brightness belongs to the display path. */
+ 		{
+ 			const guid_t NBCI_DSM_GUID =
+ 				GUID_INIT(0xD4A50B75, 0x65C7, 0x46F7,
+@@ -1578,6 +1580,7 @@
+ 				}
+ 			}
+ 		}
++#endif
+ 
+ 		ret = nvkm_gsp_rm_ctrl_wr(subdevice, ctrl);
+ 		if (ret)

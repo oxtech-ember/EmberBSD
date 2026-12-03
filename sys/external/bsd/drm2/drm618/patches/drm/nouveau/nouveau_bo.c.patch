@@ -1,0 +1,53 @@
+--- a/drm/nouveau/nouveau_bo.c
++++ b/drm/nouveau/nouveau_bo.c
+@@ -842,7 +842,7 @@
+ static struct ttm_tt *
+ nouveau_ttm_tt_create(struct ttm_buffer_object *bo, uint32_t page_flags)
+ {
+-#if IS_ENABLED(CONFIG_AGP)
++#if IS_ENABLED(CONFIG_AGP) && !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	struct nouveau_drm *drm = nouveau_bdev(bo->bdev);
+ 
+ 	if (drm->agp.bridge) {
+@@ -857,12 +857,12 @@
+ nouveau_ttm_tt_bind(struct ttm_device *bdev, struct ttm_tt *ttm,
+ 		    struct ttm_resource *reg)
+ {
+-#if IS_ENABLED(CONFIG_AGP)
++#if IS_ENABLED(CONFIG_AGP) && !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	struct nouveau_drm *drm = nouveau_bdev(bdev);
+ #endif
+ 	if (!reg)
+ 		return -EINVAL;
+-#if IS_ENABLED(CONFIG_AGP)
++#if IS_ENABLED(CONFIG_AGP) && !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	if (drm->agp.bridge)
+ 		return ttm_agp_bind(ttm, reg);
+ #endif
+@@ -872,7 +872,7 @@
+ static void
+ nouveau_ttm_tt_unbind(struct ttm_device *bdev, struct ttm_tt *ttm)
+ {
+-#if IS_ENABLED(CONFIG_AGP)
++#if IS_ENABLED(CONFIG_AGP) && !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	struct nouveau_drm *drm = nouveau_bdev(bdev);
+ 
+ 	if (drm->agp.bridge) {
+@@ -1268,7 +1268,7 @@
+ 		ret = 0;
+ 		goto out;
+ 	case TTM_PL_TT:
+-#if IS_ENABLED(CONFIG_AGP)
++#if IS_ENABLED(CONFIG_AGP) && !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 		if (drm->agp.bridge) {
+ 			reg->bus.offset = (reg->start << PAGE_SHIFT) +
+ 				drm->agp.base;
+@@ -1459,7 +1459,7 @@
+ nouveau_ttm_tt_destroy(struct ttm_device *bdev,
+ 		       struct ttm_tt *ttm)
+ {
+-#if IS_ENABLED(CONFIG_AGP)
++#if IS_ENABLED(CONFIG_AGP) && !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	struct nouveau_drm *drm = nouveau_bdev(bdev);
+ 	if (drm->agp.bridge) {
+ 		ttm_agp_destroy(ttm);

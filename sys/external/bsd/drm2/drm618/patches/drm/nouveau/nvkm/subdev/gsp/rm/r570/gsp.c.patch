@@ -1,0 +1,52 @@
+--- a/drm/nouveau/nvkm/subdev/gsp/rm/r570/gsp.c
++++ b/drm/nouveau/nvkm/subdev/gsp/rm/r570/gsp.c
+@@ -5,7 +5,9 @@
+ #include <rm/rm.h>
+ #include <rm/rpc.h>
+ 
+-#include <asm-generic/video.h>
++#include <machine/vmparam.h>
++#include <linux/acpi.h>
++#include <drm618_pci.h>
+ 
+ #include "nvrm/gsp.h"
+ #include "nvrm/rpcfn.h"
+@@ -141,13 +143,14 @@
+ }
+ 
+ static void
+-r570_gsp_acpi_info(struct nvkm_gsp *gsp, ACPI_METHOD_DATA *acpi)
++r570_gsp_acpi_info(struct pci_dev *pdev, ACPI_METHOD_DATA *acpi)
+ {
+ #if defined(CONFIG_ACPI) && defined(CONFIG_X86)
+-	acpi_handle handle = ACPI_HANDLE(gsp->subdev.device->dev);
+-
+-	if (!handle)
++	acpi_handle handle;
++
++	if (!pdev->pd_ad)
+ 		return;
++	handle = pdev->pd_ad->ad_handle;
+ 
+ 	acpi->bValid = 1;
+ 
+@@ -174,15 +177,15 @@
+ 	info->gpuPhysAddr = device->func->resource_addr(device, NVKM_BAR0_PRI);
+ 	info->gpuPhysFbAddr = device->func->resource_addr(device, NVKM_BAR1_FB);
+ 	info->gpuPhysInstAddr = device->func->resource_addr(device, NVKM_BAR2_INST);
+-	info->nvDomainBusDeviceFunc = pci_dev_id(pdev);
+-	info->maxUserVa = TASK_SIZE;
++	info->nvDomainBusDeviceFunc = PCI_DEVID(pdev->pd_pa.pa_bus, pdev->devfn);
++	info->maxUserVa = VM_MAXUSER_ADDRESS;
+ 	info->pciConfigMirrorBase = device->pci->func->cfg.addr;
+ 	info->pciConfigMirrorSize = device->pci->func->cfg.size;
+ 	info->PCIDeviceID = (pdev->device << 16) | pdev->vendor;
+ 	info->PCISubDeviceID = (pdev->subsystem_device << 16) | pdev->subsystem_vendor;
+ 	info->PCIRevisionID = pdev->revision;
+-	r570_gsp_acpi_info(gsp, &info->acpiMethodData);
+-	info->bIsPrimary = video_is_primary_device(device->dev);
++	r570_gsp_acpi_info(pdev, &info->acpiMethodData);
++	info->bIsPrimary = drm618_pci_is_boot_display(pdev);
+ 	info->bPreserveVideoMemoryAllocations = false;
+ 
+ 	return nvkm_gsp_rpc_wr(gsp, info, NVKM_GSP_RPC_REPLY_NOSEQ);

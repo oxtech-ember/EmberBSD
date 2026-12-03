@@ -1,0 +1,11 @@
+--- a/drm/nouveau/nvkm/subdev/gsp/rm/rpc.h
++++ b/drm/nouveau/nvkm/subdev/gsp/rm/rpc.h
+@@ -7,7 +7,7 @@
+ #include "rm.h"
+ 
+ #define to_payload_hdr(p, header) \
+-	container_of((void *)p, typeof(*header), params)
++	((typeof(header))((u8 *)(p) - offsetof(typeof(*header), params)))
+ 
+ int r535_gsp_rpc_poll(struct nvkm_gsp *, u32 fn);
+ 

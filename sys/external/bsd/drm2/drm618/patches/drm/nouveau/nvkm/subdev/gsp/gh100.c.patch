@@ -1,0 +1,61 @@
+--- a/drm/nouveau/nvkm/subdev/gsp/gh100.c
++++ b/drm/nouveau/nvkm/subdev/gsp/gh100.c
+@@ -4,8 +4,8 @@
+  */
+ #include "priv.h"
+ 
+-#include <linux/elf.h>
+-#include <linux/crc32.h>
++#include <sys/exec_elf.h>
++#include <lib/libkern/libkern.h>
+ 
+ #include <subdev/fb.h>
+ #include <subdev/fsp.h>
+@@ -169,8 +169,8 @@
+ /* The sh_flags value for the binary blobs in the ELF image */
+ #define FMC_SHF_FLAGS (SHF_MASKPROC | SHF_MASKOS | SHF_OS_NONCONFORMING | SHF_ALLOC)
+ 
+-#define ELF_HDR_SIZE ((u8)sizeof(struct elf32_hdr))
+-#define ELF_SHDR_SIZE ((u8)sizeof(struct elf32_shdr))
++#define ELF_HDR_SIZE ((u8)sizeof(Elf32_Ehdr))
++#define ELF_SHDR_SIZE ((u8)sizeof(Elf32_Shdr))
+ 
+ /* The FMC ELF header must be exactly this */
+ static const u8 elf_header[] = {
+@@ -195,8 +195,8 @@
+ static bool
+ elf_validate_sections(const void *elf, size_t length)
+ {
+-	const struct elf32_hdr *ehdr = elf;
+-	const struct elf32_shdr *shdr = elf + ehdr->e_shoff;
++	const Elf32_Ehdr *ehdr = elf;
++	const Elf32_Shdr *shdr = elf + ehdr->e_shoff;
+ 
+ 	/* The offset of the first section */
+ 	Elf32_Off section_begin = ehdr->e_shoff + ehdr->e_shnum * ehdr->e_shentsize;
+@@ -225,10 +225,10 @@
+ 
+ 		/* Non-zero sh_info is a CRC */
+ 		if (shdr[i].sh_info) {
+-			/* The kernel's CRC32 needs a pre- and post-xor to match standard CRCs */
+-			u32 crc32 = crc32_le(~0, elf + shdr[i].sh_offset, shdr[i].sh_size) ^ ~0;
+-
+-			if (shdr[i].sh_info != crc32)
++			/* NetBSD libkern crc32 includes the pre- and post-complement. */
++			u32 sum = crc32(0, elf + shdr[i].sh_offset, shdr[i].sh_size);
++
++			if (shdr[i].sh_info != sum)
+ 				return false;
+ 		}
+ 	}
+@@ -245,8 +245,8 @@
+ static const void *
+ elf_section(const void *elf, const char *name, unsigned int *len)
+ {
+-	const struct elf32_hdr *ehdr = elf;
+-	const struct elf32_shdr *shdr = elf + ehdr->e_shoff;
++	const Elf32_Ehdr *ehdr = elf;
++	const Elf32_Shdr *shdr = elf + ehdr->e_shoff;
+ 	const char *names = elf + shdr[ehdr->e_shstrndx].sh_offset;
+ 
+ 	for (unsigned int i = 1; i < ehdr->e_shnum; i++) {

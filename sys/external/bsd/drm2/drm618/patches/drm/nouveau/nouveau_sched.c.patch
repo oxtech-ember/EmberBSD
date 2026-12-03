@@ -1,0 +1,12 @@
+--- a/drm/nouveau/nouveau_sched.c
++++ b/drm/nouveau/nouveau_sched.c
+@@ -416,8 +416,7 @@
+ 	int ret;
+ 
+ 	if (!wq) {
+-		wq = alloc_workqueue("nouveau_sched_wq_%d", 0, WQ_MAX_ACTIVE,
+-				     current->pid);
++		wq = alloc_workqueue("nouveau_sched_wq", 0, 0);
+ 		if (!wq)
+ 			return -ENOMEM;
+ 

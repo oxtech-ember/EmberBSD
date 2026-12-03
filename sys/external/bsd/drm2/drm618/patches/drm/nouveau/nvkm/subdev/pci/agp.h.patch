@@ -1,0 +1,11 @@
+--- a/drm/nouveau/nvkm/subdev/pci/agp.h
++++ b/drm/nouveau/nvkm/subdev/pci/agp.h
+@@ -1,6 +1,7 @@
+ /* SPDX-License-Identifier: MIT */
+ #include "priv.h"
+-#if defined(CONFIG_AGP) || (defined(CONFIG_AGP_MODULE) && defined(MODULE))
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY) && \
++    (defined(CONFIG_AGP) || (defined(CONFIG_AGP_MODULE) && defined(MODULE)))
+ #ifndef __NVKM_PCI_AGP_H__
+ #define __NVKM_PCI_AGP_H__
+ 

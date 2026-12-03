@@ -1,0 +1,28 @@
+--- a/drm/nouveau/nouveau_fence.h
++++ b/drm/nouveau/nouveau_fence.h
+@@ -3,13 +3,25 @@
+ #define __NOUVEAU_FENCE_H__
+ 
+ #include <linux/dma-fence.h>
++#if defined(__NetBSD__)
++#include <drm618_fence.h>
++#endif
+ #include <nvif/event.h>
+ 
+ struct nouveau_drm;
+ struct nouveau_bo;
+ 
+ struct nouveau_fence {
++#if defined(__NetBSD__)
++	union {
++		struct drm618_owned_fence owned;
++		struct {
++			struct dma_fence base;
++		};
++	};
++#else
+ 	struct dma_fence base;
++#endif
+ 
+ 	struct list_head head;
+ 

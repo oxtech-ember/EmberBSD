@@ -1,0 +1,34 @@
+--- a/drm/nouveau/nvkm/subdev/mmu/uvmm.c
++++ b/drm/nouveau/nvkm/subdev/mmu/uvmm.c
+@@ -42,6 +42,7 @@
+ 	return nvkm_vmm_ref(nvkm_uvmm(object)->vmm);
+ }
+ 
++#ifndef CONFIG_NOUVEAU_EMBER_GB20X_ONLY
+ static int
+ nvkm_uvmm_mthd_pfnclr(struct nvkm_uvmm *uvmm, void *argv, u32 argc)
+ {
+@@ -102,6 +103,7 @@
+ 
+ 	return ret;
+ }
++#endif
+ 
+ static int
+ nvkm_uvmm_mthd_unmap(struct nvkm_uvmm *uvmm, void *argv, u32 argc)
+@@ -498,8 +500,15 @@
+ 	case NVIF_VMM_V0_PUT   : return nvkm_uvmm_mthd_put   (uvmm, argv, argc);
+ 	case NVIF_VMM_V0_MAP   : return nvkm_uvmm_mthd_map   (uvmm, argv, argc);
+ 	case NVIF_VMM_V0_UNMAP : return nvkm_uvmm_mthd_unmap (uvmm, argv, argc);
++#if defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
++	case NVIF_VMM_V0_PFNMAP:
++	case NVIF_VMM_V0_PFNCLR:
++		/* This profile uses GEM buffers and has no shared virtual memory. */
++		return -EOPNOTSUPP;
++#else
+ 	case NVIF_VMM_V0_PFNMAP: return nvkm_uvmm_mthd_pfnmap(uvmm, argv, argc);
+ 	case NVIF_VMM_V0_PFNCLR: return nvkm_uvmm_mthd_pfnclr(uvmm, argv, argc);
++#endif
+ 	case NVIF_VMM_V0_RAW   : return nvkm_uvmm_mthd_raw   (uvmm, argv, argc);
+ 	case NVIF_VMM_V0_MTHD(0x00) ... NVIF_VMM_V0_MTHD(0x7f):
+ 		if (uvmm->vmm->func->mthd) {

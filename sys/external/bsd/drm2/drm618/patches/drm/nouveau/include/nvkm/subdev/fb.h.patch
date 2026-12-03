@@ -1,0 +1,22 @@
+--- a/drm/nouveau/include/nvkm/subdev/fb.h
++++ b/drm/nouveau/include/nvkm/subdev/fb.h
+@@ -1,6 +1,9 @@
+ /* SPDX-License-Identifier: MIT */
+ #ifndef __NVKM_FB_H__
+ #define __NVKM_FB_H__
++#if defined(__NetBSD__)
++#include <linux/scatterlist.h>
++#endif
+ #include <core/subdev.h>
+ #include <core/falcon.h>
+ #include <core/mm.h>
+@@ -38,6 +41,9 @@
+ 
+ 	struct {
+ 		struct page *flush_page;
++#if defined(__NetBSD__)
++		struct sg_table flush_sgt;
++#endif
+ 		dma_addr_t flush_page_addr;
+ 	} sysmem;
+ 

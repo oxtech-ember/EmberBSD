@@ -1,0 +1,105 @@
+--- a/drm/nouveau/nouveau_fence.c
++++ b/drm/nouveau/nouveau_fence.c
+@@ -95,9 +95,15 @@
+ void
+ nouveau_fence_context_del(struct nouveau_fence_chan *fctx)
+ {
++#if defined(__NetBSD__)
++	nouveau_fence_context_kill(fctx, 0);
++	nvif_event_dtor(&fctx->event);
++	cancel_work_sync(&fctx->uevent_work);
++#else
+ 	disable_work_sync(&fctx->uevent_work);
+ 	nouveau_fence_context_kill(fctx, 0);
+ 	nvif_event_dtor(&fctx->event);
++#endif
+ 	fctx->dead = 1;
+ 
+ 	/*
+@@ -170,7 +176,7 @@
+ 	struct nouveau_cli *cli = chan->cli;
+ 	struct nouveau_drm *drm = cli->drm;
+ 	struct nouveau_fence_priv *priv = (void*)drm->fence;
+-	DEFINE_RAW_FLEX(struct nvif_event_v0, args, data,
++	NOUVEAU_FLEX(struct nvif_event_v0, args, data,
+ 			sizeof(struct nvif_chan_event_v0));
+ 	struct nvif_chan_event_v0 *host =
+ 				(struct nvif_chan_event_v0 *)args->data;
+@@ -198,15 +204,17 @@
+ 
+ 	ret = nvif_event_ctor(&chan->user, "fenceNonStallIntr", (chan->runlist << 16) | chan->chid,
+ 			      nouveau_fence_wait_uevent_handler, false,
+-			      args, __struct_size(args), &fctx->event);
++			      args, sizeof(args_storage.bytes), &fctx->event);
+ 
+ 	WARN_ON(ret);
+ }
++
++static void nouveau_fence_release(struct dma_fence *);
+ 
+ int
+ nouveau_fence_emit(struct nouveau_fence *fence)
+ {
+-	struct nouveau_channel *chan = unrcu_pointer(fence->channel);
++	struct nouveau_channel *chan = rcu_access_pointer(fence->channel);
+ 	struct nouveau_fence_chan *fctx = chan->fence;
+ 	struct nouveau_fence_priv *priv = (void*)chan->cli->drm->fence;
+ 	int ret;
+@@ -219,6 +227,10 @@
+ 	else
+ 		dma_fence_init(&fence->base, &nouveau_fence_ops_legacy,
+ 			       &fctx->lock, fctx->context, ++fctx->sequence);
++#if defined(__NetBSD__)
++	drm618_fence_hold_device(&fence->owned, chan->cli->drm->dev,
++	    nouveau_fence_release);
++#endif
+ 	kref_get(&fctx->fence_ref);
+ 
+ 	ret = fctx->emit(fence);
+@@ -267,7 +279,9 @@
+ 	unsigned long t = jiffies, timeout = t + wait;
+ 
+ 	while (!nouveau_fence_done(fence)) {
++#if !defined(__NetBSD__)
+ 		ktime_t kt;
++#endif
+ 
+ 		t = jiffies;
+ 
+@@ -279,8 +293,12 @@
+ 		__set_current_state(intr ? TASK_INTERRUPTIBLE :
+ 					   TASK_UNINTERRUPTIBLE);
+ 
++#if defined(__NetBSD__)
++		schedule_timeout(1);
++#else
+ 		kt = sleep_time;
+ 		schedule_hrtimeout(&kt, HRTIMER_MODE_REL);
++#endif
+ 		sleep_time *= 2;
+ 		if (sleep_time > NSEC_PER_MSEC)
+ 			sleep_time = NSEC_PER_MSEC;
+@@ -510,7 +528,11 @@
+ 	.enable_signaling = nouveau_fence_no_signaling,
+ 	.signaled = nouveau_fence_is_signaled,
+ 	.wait = nouveau_fence_wait_legacy,
+-	.release = nouveau_fence_release
++#if defined(__NetBSD__)
++	.release = drm618_fence_release,
++#else
++	.release = nouveau_fence_release,
++#endif
+ };
+ 
+ static bool nouveau_fence_enable_signaling(struct dma_fence *f)
+@@ -536,5 +558,9 @@
+ 	.get_timeline_name = nouveau_fence_get_timeline_name,
+ 	.enable_signaling = nouveau_fence_enable_signaling,
+ 	.signaled = nouveau_fence_is_signaled,
+-	.release = nouveau_fence_release
++#if defined(__NetBSD__)
++	.release = drm618_fence_release,
++#else
++	.release = nouveau_fence_release,
++#endif
+ };

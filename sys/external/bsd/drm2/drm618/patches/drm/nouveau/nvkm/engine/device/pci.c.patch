@@ -1,0 +1,205 @@
+--- a/drm/nouveau/nvkm/engine/device/pci.c
++++ b/drm/nouveau/nvkm/engine/device/pci.c
+@@ -22,6 +22,9 @@
+  * Authors: Ben Skeggs <bskeggs@redhat.com>
+  */
+ #include <core/pci.h>
++#if defined(__NetBSD__)
++#include <drm618_pci.h>
++#endif
+ #include "priv.h"
+ 
+ struct nvkm_device_pci_device {
+@@ -1560,6 +1563,17 @@
+ 	return container_of(device, struct nvkm_device_pci, device);
+ }
+ 
++static bool
++nvkm_pci_bar_is_64(struct pci_dev *pdev, int index)
++{
++#if defined(__NetBSD__)
++	return (drm618_pci_resource_flags(pdev, index) & IORESOURCE_MEM) != 0 &&
++	    PCI_MAPREG_MEM_TYPE(pdev->pd_resources[index].type) == PCI_MAPREG_MEM_TYPE_64BIT;
++#else
++	return (pci_resource_flags(pdev, index) & IORESOURCE_MEM_64) != 0;
++#endif
++}
++
+ static int
+ nvkm_device_pci_resource_idx(struct nvkm_device_pci *pdev, enum nvkm_bar_id bar)
+ {
+@@ -1568,11 +1582,11 @@
+ 	if (bar == NVKM_BAR0_PRI)
+ 		return idx;
+ 
+-	idx += (pci_resource_flags(pdev->pdev, idx) & IORESOURCE_MEM_64) ? 2 : 1;
++	idx += nvkm_pci_bar_is_64(pdev->pdev, idx) ? 2 : 1;
+ 	if (bar == NVKM_BAR1_FB)
+ 		return idx;
+ 
+-	idx += (pci_resource_flags(pdev->pdev, idx) & IORESOURCE_MEM_64) ? 2 : 1;
++	idx += nvkm_pci_bar_is_64(pdev->pdev, idx) ? 2 : 1;
+ 	if (bar == NVKM_BAR2_INST)
+ 		return idx;
+ 
+@@ -1601,7 +1615,31 @@
+ static int
+ nvkm_device_pci_irq(struct nvkm_device *device)
+ {
++#if defined(__NetBSD__)
++	return drm618_pci_irq(nvkm_device_pci(device)->pdev);
++#else
+ 	return nvkm_device_pci(device)->pdev->irq;
++#endif
++}
++
++static int
++nvkm_pci_enable(struct pci_dev *pdev)
++{
++#if defined(__NetBSD__)
++	return linux_pci_enable_device(pdev);
++#else
++	return pci_enable_device(pdev);
++#endif
++}
++
++static void
++nvkm_pci_disable(struct pci_dev *pdev)
++{
++#if defined(__NetBSD__)
++	linux_pci_disable_device(pdev);
++#else
++	pci_disable_device(pdev);
++#endif
+ }
+ 
+ static void
+@@ -1609,7 +1647,7 @@
+ {
+ 	struct nvkm_device_pci *pdev = nvkm_device_pci(device);
+ 	if (suspend != NVKM_POWEROFF) {
+-		pci_disable_device(pdev->pdev);
++		nvkm_pci_disable(pdev->pdev);
+ 		pdev->suspend = true;
+ 	}
+ }
+@@ -1619,7 +1657,7 @@
+ {
+ 	struct nvkm_device_pci *pdev = nvkm_device_pci(device);
+ 	if (pdev->suspend) {
+-		int ret = pci_enable_device(pdev->pdev);
++		int ret = nvkm_pci_enable(pdev->pdev);
+ 		if (ret)
+ 			return ret;
+ 		pci_set_master(pdev->pdev);
+@@ -1632,7 +1670,10 @@
+ nvkm_device_pci_dtor(struct nvkm_device *device)
+ {
+ 	struct nvkm_device_pci *pdev = nvkm_device_pci(device);
+-	pci_disable_device(pdev->pdev);
++#if defined(__NetBSD__)
++	drm618_pci_irq_release(pdev->pdev);
++#endif
++	nvkm_pci_disable(pdev->pdev);
+ 	return pdev;
+ }
+ 
+@@ -1648,6 +1689,21 @@
+ 	.cpu_coherent = !IS_ENABLED(CONFIG_ARM),
+ };
+ 
++static int
++nvkm_pci_set_dma_mask(struct device *dev, u64 mask)
++{
++#if defined(__NetBSD__)
++	int ret;
++
++	ret = dma_set_mask(dev, mask);
++	if (ret != 0)
++		return ret;
++	return dma_set_coherent_mask(dev, mask);
++#else
++	return dma_set_mask_and_coherent(dev, mask);
++#endif
++}
++
+ int
+ nvkm_device_pci_new(struct pci_dev *pci_dev, const char *cfg, const char *dbg,
+ 		    struct nvkm_device **pdevice)
+@@ -1657,9 +1713,17 @@
+ 	const struct nvkm_device_pci_vendor *pciv;
+ 	const char *name = NULL;
+ 	struct nvkm_device_pci *pdev;
++	struct device *dev;
++	struct nvkm_device *device;
+ 	int ret, bits;
+ 
+-	ret = pci_enable_device(pci_dev);
++	*pdevice = NULL;
++#if defined(__NetBSD__)
++	dev = (struct device *)pci_dev_dev(pci_dev);
++#else
++	dev = &pci_dev->dev;
++#endif
++	ret = nvkm_pci_enable(pci_dev);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -1689,13 +1753,13 @@
+ 	}
+ 
+ 	if (!(pdev = kzalloc(sizeof(*pdev), GFP_KERNEL))) {
+-		pci_disable_device(pci_dev);
+-		return -ENOMEM;
++		ret = -ENOMEM;
++		goto fail_enable;
+ 	}
+-	*pdevice = &pdev->device;
++	device = &pdev->device;
+ 	pdev->pdev = pci_dev;
+ 
+-	ret = nvkm_device_ctor(&nvkm_device_pci_func, quirk, &pci_dev->dev,
++	ret = nvkm_device_ctor(&nvkm_device_pci_func, quirk, dev,
+ 			       pci_is_pcie(pci_dev) ? NVKM_DEVICE_PCIE :
+ 			       pci_find_capability(pci_dev, PCI_CAP_ID_AGP) ?
+ 			       NVKM_DEVICE_AGP : NVKM_DEVICE_PCI,
+@@ -1706,7 +1770,7 @@
+ 			       cfg, dbg, &pdev->device);
+ 
+ 	if (ret)
+-		return ret;
++		goto fail_device;
+ 
+ 	/* Set DMA mask based on capabilities reported by the MMU subdev. */
+ 	if (pdev->device.mmu && !pdev->device.pci->agp.bridge)
+@@ -1714,11 +1778,26 @@
+ 	else
+ 		bits = 32;
+ 
+-	ret = dma_set_mask_and_coherent(&pci_dev->dev, DMA_BIT_MASK(bits));
++	ret = nvkm_pci_set_dma_mask(dev, DMA_BIT_MASK(bits));
+ 	if (ret && bits != 32) {
+-		dma_set_mask_and_coherent(&pci_dev->dev, DMA_BIT_MASK(32));
+-		pdev->device.mmu->dma_bits = 32;
++		ret = nvkm_pci_set_dma_mask(dev, DMA_BIT_MASK(32));
++		if (ret == 0)
++			pdev->device.mmu->dma_bits = 32;
+ 	}
+-
++	if (ret)
++		goto fail_device;
++
++	*pdevice = device;
+ 	return 0;
++
++fail_device:
++	/* A duplicate handle fails before the device is in the registry. */
++	if (device->func != NULL) {
++		nvkm_device_del(&device);
++		return ret;
++	}
++	kfree(pdev);
++fail_enable:
++	nvkm_pci_disable(pci_dev);
++	return ret;
+ }

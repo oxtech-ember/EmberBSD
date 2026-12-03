@@ -1,0 +1,39 @@
+--- a/drm/nouveau/nouveau_gem.c
++++ b/drm/nouveau/nouveau_gem.c
+@@ -43,25 +43,33 @@
+ {
+ 	struct vm_area_struct *vma = vmf->vma;
+ 	struct ttm_buffer_object *bo = vma->vm_private_data;
+-	pgprot_t prot;
+ 	vm_fault_t ret;
+ 
+ 	ret = ttm_bo_vm_reserve(bo, vmf);
+ 	if (ret)
+ 		return ret;
+ 
++#if defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
++	/* Only linear system-backed buffers use the native UVM pager. */
++	if (nouveau_bo(bo)->kind)
++		ret = VM_FAULT_SIGBUS;
++	else
++		ret = ttm_bo_vm_fault_reserved(vmf, vm_get_page_prot(vma->vm_flags),
++					       TTM_BO_VM_NUM_PREFAULT);
++#else
+ 	ret = nouveau_ttm_fault_reserve_notify(bo);
+ 	if (ret)
+ 		goto error_unlock;
+ 
+ 	nouveau_bo_del_io_reserve_lru(bo);
+-	prot = vm_get_page_prot(vma->vm_flags);
+-	ret = ttm_bo_vm_fault_reserved(vmf, prot, TTM_BO_VM_NUM_PREFAULT);
++	ret = ttm_bo_vm_fault_reserved(vmf, vm_get_page_prot(vma->vm_flags),
++				       TTM_BO_VM_NUM_PREFAULT);
+ 	nouveau_bo_add_io_reserve_lru(bo);
+ 	if (ret == VM_FAULT_RETRY && !(vmf->flags & FAULT_FLAG_RETRY_NOWAIT))
+ 		return ret;
+ 
+ error_unlock:
++#endif
+ 	dma_resv_unlock(bo->base.resv);
+ 	return ret;
+ }

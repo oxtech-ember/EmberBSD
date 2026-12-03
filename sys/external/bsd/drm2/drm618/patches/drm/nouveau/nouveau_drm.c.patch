@@ -1,0 +1,435 @@
+--- a/drm/nouveau/nouveau_drm.c
++++ b/drm/nouveau/nouveau_drm.c
+@@ -43,6 +43,7 @@
+ #include <core/option.h>
+ #include <core/pci.h>
+ #include <core/tegra.h>
++#include <subdev/gsp.h>
+ 
+ #include <nvif/driver.h>
+ #include <nvif/fifo.h>
+@@ -66,13 +67,18 @@
+ #include "nouveau_abi16.h"
+ #include "nouveau_fence.h"
+ #include "nouveau_debugfs.h"
+-#include "nouveau_connector.h"
++#include "nouveau_display.h"
+ #include "nouveau_platform.h"
+ #include "nouveau_svm.h"
+ #include "nouveau_dmem.h"
+ #include "nouveau_exec.h"
+ #include "nouveau_uvmm.h"
+ #include "nouveau_sched.h"
++#if defined(__NetBSD__)
++#include <drm618_dma.h>
++#include <drm618_file.h>
++#include <drm618_pci.h>
++#endif
+ 
+ DECLARE_DYNDBG_CLASSMAP(drm_debug_classes, DD_CLASS_TYPE_DISJOINT_BITS, 0,
+ 			"DRM_UT_CORE",
+@@ -113,7 +119,9 @@
+ 
+ static struct drm_driver driver_stub;
+ static struct drm_driver driver_pci;
++#if !defined(__NetBSD__)
+ static struct drm_driver driver_platform;
++#endif
+ 
+ #ifdef CONFIG_DEBUG_FS
+ struct dentry *nouveau_debugfs_root;
+@@ -129,6 +137,7 @@
+ NVIF_LOGS_DECLARE(gsp_logs);
+ #endif
+ 
++#if !defined(__NetBSD__)
+ static u64
+ nouveau_pci_name(struct pci_dev *pdev)
+ {
+@@ -152,6 +161,8 @@
+ 	else
+ 		return nouveau_platform_name(to_platform_device(dev->dev));
+ }
++
++#endif
+ 
+ static inline bool
+ nouveau_cli_work_ready(struct dma_fence *fence)
+@@ -593,15 +604,22 @@
+ 	nouveau_hwmon_fini(dev);
+ 	nouveau_debugfs_fini(drm);
+ 
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	if (dev->mode_config.num_crtc)
+ 		nouveau_display_fini(dev, false, false);
+ 	nouveau_display_destroy(dev);
++#endif
+ 
+ 	nouveau_accel_fini(drm);
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	nouveau_bios_takedown(dev);
++#endif
+ 
+ 	nouveau_ttm_fini(drm);
+-	nouveau_vga_fini(drm);
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
++	if (nouveau_modeset != 2)
++		nouveau_vga_fini(drm);
++#endif
+ 
+ 	/*
+ 	 * There may be existing clients from as-yet unclosed files. For now,
+@@ -632,8 +650,11 @@
+ 	struct drm_device *dev = drm->dev;
+ 	int ret;
+ 
+-	drm->sched_wq = alloc_workqueue("nouveau_sched_wq_shared", 0,
+-					WQ_MAX_ACTIVE);
++	#if defined(__NetBSD__)
++	drm->sched_wq = alloc_workqueue("nouveau_sched_wq_shared", 0, 0);
++#else
++	drm->sched_wq = alloc_workqueue("nouveau_sched_wq_shared", 0, WQ_MAX_ACTIVE);
++#endif
+ 	if (!drm->sched_wq)
+ 		return -ENOMEM;
+ 
+@@ -652,18 +673,29 @@
+ 	if (drm->client.device.info.chipset == 0xc1)
+ 		nvif_mask(&drm->client.device.object, 0x00088080, 0x00000800, 0x00000000);
+ 
+-	nouveau_vga_init(drm);
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
++	if (nouveau_modeset != 2)
++		nouveau_vga_init(drm);
++#endif
+ 
+ 	ret = nouveau_ttm_init(drm);
+ 	if (ret)
+ 		goto fail_ttm;
+ 
++#if defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
++	if (!nvkm_gsp_rm(drm->nvkm->gsp)) {
++		ret = -ENODEV;
++		goto fail_bios;
++	}
++#else
+ 	ret = nouveau_bios_init(dev);
+ 	if (ret)
+ 		goto fail_bios;
++#endif
+ 
+ 	nouveau_accel_init(drm);
+ 
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	ret = nouveau_display_create(dev);
+ 	if (ret)
+ 		goto fail_dispctor;
+@@ -673,6 +705,7 @@
+ 		if (ret)
+ 			goto fail_dispinit;
+ 	}
++#endif
+ 
+ 	nouveau_debugfs_init(drm);
+ 	nouveau_hwmon_init(dev);
+@@ -696,15 +729,20 @@
+ 	}
+ 
+ 	return 0;
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ fail_dispinit:
+ 	nouveau_display_destroy(dev);
+ fail_dispctor:
+ 	nouveau_accel_fini(drm);
+ 	nouveau_bios_takedown(dev);
++#endif
+ fail_bios:
+ 	nouveau_ttm_fini(drm);
+ fail_ttm:
+-	nouveau_vga_fini(drm);
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
++	if (nouveau_modeset != 2)
++		nouveau_vga_fini(drm);
++#endif
+ 	nouveau_cli_fini(&drm->client);
+ fail_wq:
+ 	destroy_workqueue(drm->sched_wq);
+@@ -749,18 +787,25 @@
+ 	drm->dev = drm_dev_alloc(drm_driver, parent);
+ 	if (IS_ERR(drm->dev)) {
+ 		ret = PTR_ERR(drm->dev);
+-		goto done;
++		kfree(drm);
++		return ERR_PTR(ret);
+ 	}
+ 
+ 	drm->dev->dev_private = drm;
++#if !defined(__NetBSD__)
+ 	dev_set_drvdata(parent, drm);
++#endif
+ 
+ 	nvif_parent_ctor(&nouveau_parent, &drm->parent);
+ 	mutex_init(&drm->client_mutex);
+ 	drm->_client.object.parent = &drm->parent;
+ 
+ 	ret = nvif_driver_init(NULL, nouveau_config, nouveau_debug, "drm",
++#if defined(__NetBSD__)
++			       device->handle, &drm->_client);
++#else
+ 			       nouveau_name(drm->dev), &drm->_client);
++#endif
+ 	if (ret)
+ 		goto done;
+ 
+@@ -797,6 +842,7 @@
+ 	return ret ? ERR_PTR(ret) : drm;
+ }
+ 
++#if !defined(__NetBSD__)
+ /*
+  * On some Intel PCIe bridge controllers doing a
+  * D0 -> D3hot -> D3cold -> D0 sequence causes Nvidia GPUs to not reappear.
+@@ -915,6 +961,8 @@
+ 	return ret;
+ }
+ 
++#endif
++
+ void
+ nouveau_drm_device_remove(struct nouveau_drm *drm)
+ {
+@@ -927,6 +975,92 @@
+ 	nvkm_device_del(&device);
+ }
+ 
++#if defined(__NetBSD__)
++int
++nouveau_drm_pci_attach(struct pci_dev *pdev)
++{
++	const struct pci_attach_args *pa = &pdev->pd_pa;
++	struct device *parent = (struct device *)pci_dev_dev(pdev);
++	struct nvkm_device *device;
++	struct nouveau_drm *drm;
++	pcireg_t state, command;
++	bool master;
++	int ret;
++
++	if (parent == NULL || nouveau_modeset != 2 ||
++	    PCI_VENDOR(pa->pa_id) != PCI_VENDOR_NVIDIA ||
++	    PCI_PRODUCT(pa->pa_id) != 0x2c18 ||
++	    PCI_CLASS(pa->pa_class) != PCI_CLASS_DISPLAY)
++		return -ENODEV;
++	if (pci_get_drvdata(pdev) != NULL || drm618_pci_is_boot_display(pdev))
++		return -EBUSY;
++	ret = pci_get_powerstate(pa->pa_pc, pa->pa_tag, &state);
++	if (ret != 0)
++		return -ret;
++	if (state != PCI_PMCSR_STATE_D0)
++		return -EAGAIN;
++	command = pci_conf_read(pa->pa_pc, pa->pa_tag, PCI_COMMAND_STATUS_REG);
++	if (command == UINT32_MAX)
++		return -ENODEV;
++	master = (command & PCI_COMMAND_MASTER_ENABLE) == 0;
++	if (master)
++		pci_set_master(pdev);
++
++	drm618_dma_set_tags(parent, pa->pa_dmat64, pa->pa_dmat);
++	ret = nvkm_device_pci_new(pdev, nouveau_config, nouveau_debug, &device);
++	if (ret)
++		goto fail_dma;
++	drm = nouveau_drm_device_new(&driver_pci, parent, device);
++	if (IS_ERR(drm)) {
++		ret = PTR_ERR(drm);
++		goto fail_device;
++	}
++	ret = nouveau_drm_device_init(drm);
++	if (ret)
++		goto fail_drm;
++	drm->pci_master_enabled = master;
++	pci_set_drvdata(pdev, drm);
++	return 0;
++
++fail_drm:
++	nouveau_drm_device_del(drm);
++fail_device:
++	nvkm_device_del(&device);
++fail_dma:
++	drm618_dma_release(parent);
++	if (master)
++		pci_clear_master(pdev);
++	return ret;
++}
++
++int
++nouveau_drm_pci_detach(struct pci_dev *pdev)
++{
++	struct nouveau_drm *drm = pci_get_drvdata(pdev);
++	bool master;
++
++	if (drm == NULL)
++		return 0;
++	if (!drm618_file_try_exclude_dispatch())
++		return -EBUSY;
++	/* PRIME and fence exports can keep the device after the render file closes. */
++	if (atomic_read(&drm->dev->open_count) != 0 ||
++	    atomic_load_acquire(&drm->dev->ref.kr_count) != 1) {
++		drm618_file_allow_dispatch();
++		return -EBUSY;
++	}
++	WRITE_ONCE(drm->dev->unplugged, true);
++	drm618_file_allow_dispatch();
++
++	master = drm->pci_master_enabled;
++	pci_set_drvdata(pdev, NULL);
++	nouveau_drm_device_remove(drm);
++	drm618_dma_release((struct device *)pci_dev_dev(pdev));
++	if (master)
++		pci_clear_master(pdev);
++	return 0;
++}
++#else
+ static void
+ nouveau_drm_remove(struct pci_dev *pdev)
+ {
+@@ -939,6 +1073,8 @@
+ 	pci_disable_device(pdev);
+ }
+ 
++#endif
++
+ static int
+ nouveau_do_suspend(struct nouveau_drm *drm, bool runtime)
+ {
+@@ -950,12 +1086,16 @@
+ 	nouveau_dmem_suspend(drm);
+ 	nouveau_led_suspend(dev);
+ 
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	if (dev->mode_config.num_crtc) {
+ 		NV_DEBUG(drm, "suspending display...\n");
+ 		ret = nouveau_display_suspend(dev, runtime);
+ 		if (ret)
+ 			return ret;
+ 	}
++#else
++	(void)runtime;
++#endif
+ 
+ 	NV_DEBUG(drm, "evicting buffers...\n");
+ 
+@@ -995,10 +1135,12 @@
+ 		nouveau_fence(drm)->resume(drm);
+ 
+ fail_display:
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	if (dev->mode_config.num_crtc) {
+ 		NV_DEBUG(drm, "resuming display...\n");
+ 		nouveau_display_resume(dev, runtime);
+ 	}
++#endif
+ 	return ret;
+ }
+ 
+@@ -1019,12 +1161,14 @@
+ 	if (drm->fence && nouveau_fence(drm)->resume)
+ 		nouveau_fence(drm)->resume(drm);
+ 
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	nouveau_run_vbios_init(dev);
+ 
+ 	if (dev->mode_config.num_crtc) {
+ 		NV_DEBUG(drm, "resuming display...\n");
+ 		nouveau_display_resume(dev, runtime);
+ 	}
++#endif
+ 
+ 	nouveau_led_resume(dev);
+ 	nouveau_dmem_resume(drm);
+@@ -1032,6 +1176,25 @@
+ 	return 0;
+ }
+ 
++#if defined(__NetBSD__)
++bool
++nouveau_pmops_runtime(void)
++{
++	return false;
++}
++
++int
++nouveau_drm_pci_suspend(struct pci_dev *pdev)
++{
++	return nouveau_do_suspend(pci_get_drvdata(pdev), false);
++}
++
++int
++nouveau_drm_pci_resume(struct pci_dev *pdev)
++{
++	return nouveau_do_resume(pci_get_drvdata(pdev), false);
++}
++#else
+ int
+ nouveau_pmops_suspend(struct device *dev)
+ {
+@@ -1183,6 +1346,8 @@
+ 	/* we don't want the main rpm_idle to call suspend - we want to autosuspend */
+ 	return 1;
+ }
++
++#endif
+ 
+ static int
+ nouveau_drm_open(struct drm_device *dev, struct drm_file *fpriv)
+@@ -1331,7 +1496,9 @@
+ 	.driver_features = DRIVER_GEM |
+ 			   DRIVER_SYNCOBJ | DRIVER_SYNCOBJ_TIMELINE |
+ 			   DRIVER_GEM_GPUVA |
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 			   DRIVER_MODESET |
++#endif
+ 			   DRIVER_RENDER,
+ 	.open = nouveau_drm_open,
+ 	.postclose = nouveau_drm_postclose,
+@@ -1346,10 +1513,12 @@
+ 
+ 	.gem_prime_import_sg_table = nouveau_gem_prime_import_sg_table,
+ 
++#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	.dumb_create = nouveau_display_dumb_create,
+ 	.dumb_map_offset = drm_gem_ttm_dumb_map_offset,
+ 
+ 	DRM_FBDEV_TTM_DRIVER_OPS,
++#endif
+ 
+ 	.name = DRIVER_NAME,
+ 	.desc = DRIVER_DESC,
+@@ -1358,6 +1527,21 @@
+ 	.patchlevel = DRIVER_PATCHLEVEL,
+ };
+ 
++#if defined(__NetBSD__)
++void
++nouveau_drm_pci_module_init(void)
++{
++	driver_pci = driver_stub;
++	nouveau_modeset = 2;
++	nouveau_module_debugfs_init();
++}
++
++void
++nouveau_drm_pci_module_fini(void)
++{
++	nouveau_module_debugfs_fini();
++}
++#else
+ static struct pci_device_id
+ nouveau_drm_pci_table[] = {
+ 	{
+@@ -1509,6 +1693,7 @@
+ module_exit(nouveau_drm_exit);
+ 
+ MODULE_DEVICE_TABLE(pci, nouveau_drm_pci_table);
++#endif
+ MODULE_AUTHOR(DRIVER_AUTHOR);
+ MODULE_DESCRIPTION(DRIVER_DESC);
+ MODULE_LICENSE("GPL and additional rights");
