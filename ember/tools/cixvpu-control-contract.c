@@ -556,7 +556,7 @@ static int acpi_resource_parse_ops_quiet;
 static struct test_cfdata attach_cf;
 static bool frame_mode(void)
 {
-    return attach_cf.cf_flags >= 10 && attach_cf.cf_flags <= 13;
+    return attach_cf.cf_flags >= 10 && attach_cf.cf_flags <= 14;
 }
 static void *attach_private;
 static void (*deferred_callback)(device_t);
@@ -1322,7 +1322,7 @@ static void attach_tests(void)
     CHECK(defer_calls == 0 && deferred_callback != NULL && nevents == 0 && maps == 0);
     attach_fixture(11); cixvpu_acpi_attach(NULL, VPU, &fixture_aa);
     CHECK(parser_calls == 1 && mountroot_calls == 1 && defer_calls == 0);
-    const unsigned int invalid_flags[] = {14, 0xffff, UINT32_MAX};
+    const unsigned int invalid_flags[] = {15, 0xffff, UINT32_MAX};
     for (unsigned int i = 0; i < sizeof(invalid_flags)/sizeof(invalid_flags[0]); i++) {
         attach_fixture(invalid_flags[i]); cixvpu_acpi_attach(NULL, VPU, &fixture_aa);
         CHECK(parser_calls == 0 && defer_calls == 0 && nevents == 0);
@@ -1640,7 +1640,7 @@ int main(void)
     (void)cixclk_acpi_get_native;
     metadata_tests(); query_tests(); active_tests(); failures_tests(); rate_separation_tests(); retention_tests();
 #ifdef CIXVPU_ATTACH_API
-    attach_tests(); native_tests(); allocation_tests(); prepare_tests(); slot_probe_tests(); profile_tests(); boot_attach_tests(); frame_attach_tests(10); frame_attach_tests(11); frame_attach_tests(12); frame_attach_tests(13);
+    attach_tests(); native_tests(); allocation_tests(); prepare_tests(); slot_probe_tests(); profile_tests(); boot_attach_tests(); frame_attach_tests(10); frame_attach_tests(11); frame_attach_tests(12); frame_attach_tests(13); frame_attach_tests(14);
 #endif
     CHECK(live == 0 && allocations != 0);
 #else

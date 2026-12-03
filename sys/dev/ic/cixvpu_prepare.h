@@ -256,6 +256,10 @@ int cixvpu_prepared_queue_open(struct cixvpu_prepared *,
  * and rearms its two-byte consumer cursor. No response, ACK, store or MMIO.
  */
 int cixvpu_prepared_queue_rpc_pending(struct cixvpu_prepared *, bool *);
+/* Bounded read-only producer/consumer observation of the command queue. */
+struct cixvpu_queue_positions { uint16_t read, write; };
+int cixvpu_prepared_message_positions(struct cixvpu_prepared *,
+    struct cixvpu_queue_positions *);
 int cixvpu_prepared_queue_command(struct cixvpu_prepared *,
     const struct cixvpu_queue_command *);
 int cixvpu_prepared_queue_input_param(struct cixvpu_prepared *,

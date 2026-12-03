@@ -1049,6 +1049,32 @@ cixvpu_prepared_queue_rpc_pending(struct cixvpu_prepared *p, bool *out)
 	return 0;
 }
 
+int
+cixvpu_prepared_message_positions(struct cixvpu_prepared *p,
+    struct cixvpu_queue_positions *out)
+{
+	struct cixvpu_queue_positions current;
+	const struct cixvpu_prepare_tx *tx;
+	int error;
+
+	if ((error = cixvpu_prepare_queue_context(p)) != 0 ||
+	    (error = cixvpu_prepare_queue_value(p, out, sizeof(*out),
+	    _Alignof(struct cixvpu_queue_positions))) != 0)
+		return error;
+	tx = &p->queue.tx[CIXVPU_DMA_MESSAGE];
+	error = cixvpu_dma_queue_cursor(p->dma, p, &p->plan, CIXVPU_DMA_MESSAGE,
+	    &p->boot.snapshot, &current.read);
+	if (error != 0)
+		return error;
+	current.write = tx->write;
+	if (tx->read >= 1020 || current.write >= 1020 ||
+	    cixvpu_prepare_queue_distance(tx->read, current.read) >
+	    cixvpu_prepare_queue_distance(tx->read, current.write))
+		return EPROTO;
+	*out = current;
+	return 0;
+}
+
 static int
 cixvpu_prepare_queue_send(struct cixvpu_prepared *p,
     enum cixvpu_dma_queue queue, uint16_t code, const void *payload,

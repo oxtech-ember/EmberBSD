@@ -111,8 +111,9 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 	}
 	if (sc->sc_mode >= CIXVPU_BOOT_FRAME_STOP_FLAGS)
 		aprint_normal_dev(self,
-		    "firmware STOP published %s, STOPPED observed %s\n",
-		    r->stop_published ? "yes" : "no", r->stopped_observed ? "yes" : "no");
+		    "firmware STOP published %s, STOPPED observed %s, final raw IRQ %#x\n",
+		    r->stop_published ? "yes" : "no", r->stopped_observed ? "yes" : "no",
+		    r->final_irq);
 	if (r->frame_rpc_error != 0 || r->frame_receive_error != 0)
 		aprint_normal_dev(self, "frame RPC errno %d, message errno %d "
 		    "code %u length %u event %u\n", r->frame_rpc_error,
@@ -140,9 +141,20 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 		    r->switch_reason, r->switch_subreason, (unsigned int)r->resume_checked,
 		    (unsigned int)r->resume_written, (unsigned int)r->switch_in_seen);
 	if (r->resume_attempted && !r->stopped_observed)
-		aprint_normal_dev(self, "pending STOP wake: ALLOC %#x NPROT %#x SCHED %#x "
+		aprint_normal_dev(self, "pending STOP wake: ALLOC %#x NPROT %#x SCHED %#x root matches %u "
 		    "CORELSID %#x JOBQUEUE %#x\n", r->gate_alloc, r->gate_nprot,
-		    r->gate_sched, r->wake_corelsid, r->wake_jobqueue);
+		    r->gate_sched, (unsigned int)r->gate_root_matches, r->wake_corelsid, r->wake_jobqueue);
+	if (sc->sc_mode == CIXVPU_BOOT_FRAME_FLUSH_FLAGS)
+		aprint_normal_dev(self, "firmware jobs dequeued %u last valid %u service job %u, "
+		    "idle seen %u ack %u, flush input sent %u seen %u output sent %u seen %u\n", r->dequeued,
+		    r->last_valid_job, (unsigned int)r->service_job, r->idle_seen, r->idle_replied,
+		    (unsigned int)r->input_flush_sent, (unsigned int)r->input_flushed,
+		    (unsigned int)r->output_flush_sent, (unsigned int)r->output_flushed);
+	if (sc->sc_mode == CIXVPU_BOOT_FRAME_FLUSH_FLAGS && r->stop_published)
+		aprint_normal_dev(self, "message cursor STOP write %u error %d, "
+		    "final read %u write %u error %d\n", r->stop_cursor_write,
+		    r->stop_cursor_error, r->final_cursor_read, r->final_cursor_write,
+		    r->final_cursor_error);
 	if (r->stopped_observed)
 		aprint_normal_dev(self, "after STOPPED: CORELSID %#x JOBQUEUE %#x\n",
 		    r->stop_corelsid, r->stop_jobqueue);
@@ -153,12 +165,12 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 			aprint_normal_dev(self, "after TERMINATE: CORELSID %#x JOBQUEUE %#x IRQ %#x\n",
 			    r->term_corelsid, r->term_jobqueue, r->term_irq);
 	}
-	if (sc->sc_mode == CIXVPU_BOOT_FRAME_GATE_FLAGS &&
-	    r->last_stage >= CIXVPU_BOOT_FRAME_GATE) {
+	if (sc->sc_mode >= CIXVPU_BOOT_FRAME_GATE_FLAGS &&
+	    (r->last_stage == CIXVPU_BOOT_FRAME_GATE || r->last_stage == CIXVPU_BOOT_FRAME_GATED)) {
 		aprint_normal_dev(self, "LSID0 scheduling gate requested %s, "
-		    "ALLOC %#x NPROT %#x SCHED %#x\n",
+		    "ALLOC %#x NPROT %#x SCHED %#x root matches %u\n",
 		    r->gate_requested ? "yes" : "no", r->gate_alloc,
-		    r->gate_nprot, r->gate_sched);
+		    r->gate_nprot, r->gate_sched, (unsigned int)r->gate_root_matches);
 		if (r->gate_requested)
 			aprint_normal_dev(self, "after LSID0 gate: CORELSID %#x "
 			    "JOBQUEUE %#x IRQ %#x\n", r->gate_corelsid,
@@ -544,9 +556,9 @@ cixvpu_acpi_attach(device_t parent, device_t self, void *aux)
 	aprint_normal(": CIX P1 video codec (diagnostic attachment)\n");
 	sc->sc_dev = self;
 	sc->sc_mode = device_cfdata(self)->cf_flags;
-	if (sc->sc_mode > CIXVPU_BOOT_FRAME_GATE_FLAGS) {
-		aprint_error_dev(self, "unsupported flags %#x; use 0 through 12\n",
-		    sc->sc_mode);
+	if (sc->sc_mode > CIXVPU_BOOT_FRAME_FLUSH_FLAGS) {
+		aprint_error_dev(self, "unsupported flags %#x; use 0 through %u\n",
+		    sc->sc_mode, CIXVPU_BOOT_FRAME_FLUSH_FLAGS);
 		return;
 	}
 

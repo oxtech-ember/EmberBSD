@@ -255,7 +255,7 @@ response_tests(void)
 	    out.switch_reason == 7 && out.switch_subreason == 11);
 	CHECK(cixvpu_command_response(2001, data + 1, 4, &out) == 0);
 	CHECK(out.kind == CIXVPU_COMMAND_SWITCH_IN && out.switch_core == 1);
-	CHECK(cixvpu_command_response(2050, data, 8, &out) == 0 && out.kind == CIXVPU_COMMAND_TRACE);
+	CHECK(cixvpu_command_response(2050, data, 12, &out) == 0 && out.kind == CIXVPU_COMMAND_TRACE);
 	CHECK(cixvpu_command_response(2016, data + 1, 4, &out) == EIO);
 	data[1] = 2; CHECK(cixvpu_command_response(2016, data + 1, 4, &out) == EIO);
 	for (size_t c = 0; c < sizeof(codes) / sizeof(codes[0]); c++) {
@@ -263,7 +263,7 @@ response_tests(void)
 			bool valid = codes[c] == 2003 ? (length == 0 || length == 4) :
 			    (codes[c] == 2010 || codes[c] == 2017 ? length == 132 : length == 4);
 			if (codes[c] == 2002) valid = length == 12;
-			if (codes[c] == 2050) valid = length == 8;
+			if (codes[c] == 2050) valid = length == 12;
 			if (valid) continue;
 			memset(&out, 0xa5, sizeof(out)); memcpy(&before, &out, sizeof(out));
 			CHECK(cixvpu_command_response(codes[c], data, length, &out) == EPROTO);

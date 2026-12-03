@@ -937,7 +937,10 @@ Flags `0xa` still finish at the completed frame.
 
 The local trial with VPU flags `0xc` and SCMI flags `0x80` continues after
 the stage 17 firmware reply. It accepts only the original one-core LSID0
-job and idle slots on this four-core board profile. It checks for foreign
+job and idle slots on this four-core board profile. It compares the retained
+MMU_CTRL with its own root control word and checks the current non-protected
+allocation before pause, while paused and immediately before termination.
+UART exports only the match flag. It checks for foreign
 work again after confirming the scheduling pause by readback, removes its own
 job and checks the queue readback. It restores scheduling and reads it back. It then writes LSID0 TERMINATE once
 and waits at most 100 ms and 10,001 reads for self-clear.
@@ -970,7 +973,7 @@ rejects foreign or malformed jobs and adds at most one one-core job to an
 empty queue. It reads back the job and restored scheduler. Raw switch reasons,
 whether a wake was attempted and the next switch-in are recorded. The STOPPED
 state reply must still arrive after STOP. PONG, IDLE, JOB_DEQUEUED, the sized
-PROCESSED event and the two-word TRACE remain advisory. Stream-error events
+PROCESSED event and the three-word TRACE (embedded header, checksum and count) remain advisory. Stream-error events
 fail the session. DUMP/DEBUG and FLUSH replies require requests this profile
 did not publish. Decoder allocation, reference-release and optional tracing
 features are outside this fixed encode trial.
@@ -994,6 +997,36 @@ four idle cores, four invalid job slots and no raw IRQ. UART reports the
 register values, including failed checks. The global scheduler keeps its
 prior state. This gate preserves the LSID allocation, its address space and
 all quarantined resources until a cold boot.
+
+## Check both firmware port flushes
+
+VPU flags `0xe` with SCMI flags `0x80` select a one-frame shutdown trial.
+The CIX reference handles each JOB_DEQUEUED by queuing another firmware job.
+On 2026-12-03 the single-frame trial observed SWITCHED_IN after waking LSID0
+for STOP, but received no STOPPED reply before timeout. This profile supplies
+one additional one-core, one-frame firmware job after EOF and SWITCHED_OUT,
+before STOP. It supplies no further input or output buffer. UART reports the
+number of job-dequeue notices, the command producer after STOP, and the last
+observed firmware consumer and host producer. Cursors are diagnostic only.
+
+After a fresh STOPPED reply, the driver sends INPUT_FLUSH, waits for a fresh
+zero-length INPUT_FLUSHED reply, sends OUTPUT_FLUSH and waits for its distinct
+OUTPUT_FLUSHED reply. Stages 22 and 23 cover the per-port waits. Each pending
+command permits at most one scheduler wake. Only both matched replies permit
+the termination and per-LSID scheduling-gate checks. Unsolicited, duplicate,
+malformed and missing acknowledgements retain the mappings. No second frame
+or session is submitted. The final raw interrupt sample follows the CPU
+dispatch barrier and preserves unexpected pending bits without acknowledging them.
+
+The pinned Sky1 source, `mvx_session_streamoff`, waits for pending commands,
+requests STOP, flushes each active port and waits for the corresponding
+replies. `mvx_v4l2_release` releases both vb2 queues before dropping the
+session reference. `release_fw_bin` invokes `mvx_fw_destruct` and unmaps
+firmware storage before unregistering the session. Unregister removes the
+scheduler session, terminates and unmaps its LSID, then drops the runtime-PM
+reference. The top-level MMU is destroyed afterwards. The scheduler timeout
+path logs the timeout and can continue. These separate resource lifetimes do
+not provide a common bus-completion acknowledgement.
 
 ## Physical acceptance and recovery
 

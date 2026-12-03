@@ -18,7 +18,8 @@ enum cixvpu_boot_stage {
 	CIXVPU_BOOT_FRAME_COPY, CIXVPU_BOOT_FRAME_COMPLETE,
 	CIXVPU_BOOT_FRAME_STOP, CIXVPU_BOOT_FRAME_STOPPED,
 	CIXVPU_BOOT_FRAME_TERMINATE, CIXVPU_BOOT_FRAME_LSID_IDLE,
-	CIXVPU_BOOT_FRAME_GATE, CIXVPU_BOOT_FRAME_GATED
+	CIXVPU_BOOT_FRAME_GATE, CIXVPU_BOOT_FRAME_GATED,
+	CIXVPU_BOOT_FRAME_FLUSH_INPUT, CIXVPU_BOOT_FRAME_FLUSH_OUTPUT
 };
 struct cixvpu_boot_report {
 	struct cixvpu_acpi_report control;
@@ -40,8 +41,13 @@ struct cixvpu_boot_report {
 	uint32_t rejected_code, rejected_length, rejected_event;
 	uint8_t rejected_prefix[12];
 	uint32_t switch_core, switch_reason, switch_subreason;
-	uint32_t wake_corelsid, wake_jobqueue;
-	bool switch_out_seen, switch_in_seen, resume_attempted, resume_checked, resume_written;
+	uint32_t wake_corelsid, wake_jobqueue, final_irq;
+	int stop_cursor_error, final_cursor_error;
+	uint16_t stop_cursor_write, final_cursor_read, final_cursor_write;
+	bool switch_out_seen, switch_in_seen, switched_away;
+	bool resume_attempted, resume_checked, resume_written, service_job;
+	uint32_t switchouts, wake_mask, dequeued, last_valid_job, idle_seen, idle_replied;
+	bool input_flush_sent, input_flushed, output_flush_sent, output_flushed;
 	int frame_rpc_error, frame_receive_error;
 	uint32_t term_corelsid, term_jobqueue, term_irq;
 	uint32_t gate_alloc, gate_nprot, gate_sched;
@@ -56,7 +62,7 @@ struct cixvpu_boot_report {
 	bool rpc_header_valid; /* One-copy observation, not transaction stability. */
 	bool frame_input_accepted, frame_output_eof, frame_complete;
 	bool stop_published, stopped_observed;
-	bool term_requested, term_cleared, gate_requested;
+	bool term_requested, term_cleared, gate_requested, gate_root_matches;
 };
 /*
  * Process context, external serialization, one manual boot-long object.
@@ -101,6 +107,7 @@ int cixvpu_acpi_boot_create_rpc(device_t, const struct acpi_attach_args *,
 #define CIXVPU_BOOT_FRAME_STOP_FLAGS 11U
 #define CIXVPU_BOOT_FRAME_TERMINATE_FLAGS 12U
 #define CIXVPU_BOOT_FRAME_GATE_FLAGS 13U
+#define CIXVPU_BOOT_FRAME_FLUSH_FLAGS 14U
 
 #define CIXVPU_BOOT_FRAME_EXPORT_API 1
 #define CIXVPU_BOOT_FRAME_BYTES 262144U

@@ -250,8 +250,8 @@ cixvpu_command_response(uint16_t code, const void *payload, size_t length,
 		response.kind = CIXVPU_COMMAND_FRAME_PROCESSED;
 		break;
 	case 2050:
-		/* An informational firmware counter and checksum. */
-		if (length != 8)
+		/* The trace embeds the traced message header, checksum and count. */
+		if (length != 12)
 			return EPROTO;
 		response.kind = CIXVPU_COMMAND_TRACE;
 		break;

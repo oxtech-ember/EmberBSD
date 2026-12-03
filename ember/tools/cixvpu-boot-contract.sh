@@ -114,6 +114,7 @@ void boot_fixture_drop(struct cixvpu_prepared *p) { boot_drop(p); }
 unsigned int boot_fixture_live(void) { return depth + live_kmem; }
 void boot_fixture_map_valid(struct cixvpu_prepared *p, bool valid) { p->dma->owners[p->dma->count-1].map->dm_nsegs=valid ? 1 : 0; }
 static unsigned int frame_wire_step, frame_wire_rpc, frame_wire_scenario;
+static bool frame_wire_service;
 static unsigned int frame_wire_debug,frame_wire_idle,frame_wire_ticks;
 static bool frame_wire_waiting;
 static uint8_t frame_wire_delayed[40],frame_wire_input[72];
@@ -139,6 +140,7 @@ struct cixvpu_prepared *boot_fixture_prepare_frame(void) {
     CHECK(cixvpu_prepare_frame_slots_cpu(&raw,&plan,rpc_image,sizeof(rpc_image),fixture_pin,&source,&p)==0);
     boot_host=118;boot_mve=119;boot_rpc=124;sync_fixture(&plan,true);
     bridge_ack_hook=bridge_rpc_commit_hook=NULL;bridge_acks=0;
+    frame_wire_service=false;
     frame_wire_step=frame_wire_rpc=frame_wire_debug=frame_wire_idle=frame_wire_ticks=0;frame_wire_waiting=frame_wire_confirm_pending=false;frame_wire_buffers[0]=frame_wire_buffers[1]=0;
     return p;
 }
@@ -188,6 +190,16 @@ void boot_fixture_frame_notify(void) {
         else boot_fixture_rpc(0,0,0);
         return;
     }
+    if (frame_wire_scenario == 54 && frame_wire_step == 13 && !frame_wire_service) {
+        uint8_t *host = device_memory[118], *mve = device_memory[119];
+        uint16_t read = (uint16_t)mve[2] | (uint16_t)mve[3] << 8;
+        uint16_t write = (uint16_t)host[2] | (uint16_t)host[3] << 8;
+        CHECK(word(host, 4 + read) == (1009U | (8U << 16)));
+        CHECK(word(host, 4 + read + 2) == 0x10001 && word(host, 4 + read + 3) == 0);
+        CHECK(write == (read + 4) % 1020);
+        mve[2] = host[2]; mve[3] = host[3]; frame_wire_service = true;
+        return;
+    }
     /* A stop observation comes after both buffer returns. */
     if (frame_wire_scenario >= 34 && frame_wire_step == 13) {
         uint8_t *host = device_memory[118], *mve = device_memory[119];
@@ -199,8 +211,9 @@ void boot_fixture_frame_notify(void) {
         mve[2] = host[2];
         mve[3] = host[3];
         frame_wire_step++;
-        if (frame_wire_scenario == 34 || frame_wire_scenario == 38 || frame_wire_scenario == 40)
+        if (frame_wire_scenario == 34 || frame_wire_scenario == 38 || frame_wire_scenario == 40 || (frame_wire_scenario >= 47 && frame_wire_scenario != 54))
             frame_wire_message(2011, state, sizeof(state));
+        if (frame_wire_scenario == 48) frame_wire_message(2007, NULL, 0);
         if (frame_wire_scenario == 36) {
             put32(state, 2);
             frame_wire_message(2011, state, sizeof(state));
@@ -209,6 +222,24 @@ void boot_fixture_frame_notify(void) {
             uint8_t fatal[132] = { 0 };
             frame_wire_message(2010, fatal, sizeof(fatal));
         }
+        return;
+    }
+    if (frame_wire_scenario >= 47 && (frame_wire_step == 14 || frame_wire_step == 15)) {
+        uint8_t *host = device_memory[118], *mve = device_memory[119];
+        uint16_t read = (uint16_t)mve[2] | (uint16_t)mve[3] << 8;
+        uint16_t write = (uint16_t)host[2] | (uint16_t)host[3] << 8;
+        bool input = frame_wire_step == 14;
+        uint8_t bad[4] = { 1 };
+
+        CHECK(word(host, 4 + read) == (input ? 1003U : 1004U));
+        CHECK(write == (read + 2) % 1020);
+        mve[2] = host[2]; mve[3] = host[3];
+        frame_wire_step++;
+        if (frame_wire_scenario == 49 && input) frame_wire_message(2008, NULL, 0);
+        else if (frame_wire_scenario == 50 && !input) frame_wire_message(2008, bad, sizeof(bad));
+        else if (!((frame_wire_scenario == 51 && input) || (frame_wire_scenario == 52 && !input)))
+            frame_wire_message(input ? 2007 : 2008, NULL, 0);
+        if (frame_wire_scenario == 53 && input) frame_wire_message(2007, NULL, 0);
         return;
     }
     /* Each received IDLE permits exactly one corresponding publication. */
@@ -317,7 +348,7 @@ void boot_fixture_frame_notify(void) {
             put32(perf, frame_wire_scenario == 39 ? 0x81U : 3U);
             frame_wire_message(2016, perf, frame_wire_scenario == 40 ? 4 : frame_wire_scenario == 41 ? 8 : sizeof(perf));
         }
-        if (step == 12 && frame_wire_scenario >= 42 && frame_wire_scenario <= 46) {
+        if (step == 12 && ((frame_wire_scenario >= 42 && frame_wire_scenario <= 46) || frame_wire_scenario == 54)) {
             uint8_t status[12] = { 0 };
             put32(status + 4, 7);
             put32(status + 8, 11);
