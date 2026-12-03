@@ -220,3 +220,87 @@ frame_first_prepare_test(void)
         == EBUSY);
     CHECK(cixvpu_prepared_free(&prepared) == 0 && prepared == NULL);
 }
+
+/* Response with a four-byte argument, as returned by the protocol 3 ring. */
+static void
+pump_response(struct cixvpu_prepared *p, uint16_t code, uint32_t value)
+{
+    uint16_t pos = p->boot.cursor;
+    uint32_t sum = p->boot.checksum.sum + code + (4U << 16) + value;
+    boot_message(pos, code, 4, value, sum);
+}
+
+enum setup_case { SETUP_OK, SETUP_BAD_INDEX, SETUP_STOPPED, SETUP_OPTION_ERROR };
+
+static void
+frame_setup_test(enum setup_case scenario)
+{
+    struct cixvpu_prepared *p = queue_owner();
+    struct cixvpu_frame_pump s = {0};
+    const struct cixvpu_queue_identity id = {91, 92, 93};
+    const struct cixvpu_stream_settings wanted = {9U << 16, 4000000, 9,
+        CIXVPU_COMMAND_HEVC_LEVEL_5};
+    struct cixvpu_pump_result r;
+    struct pump_notice_counter notice = {0};
+    uint8_t output[16];
+    queue_bootstrap(p);
+    CHECK(cixvpu_frame_pump_open(&s, p, &id, pump_notice, &notice) == 0);
+    sync_observer = queue_observe;
+    device_memory[119][2] = 2;
+    struct cixvpu_stream_settings invalid = wanted;
+    invalid.bitrate = 0;
+    CHECK(cixvpu_frame_pump_configure(&s, &invalid) == EINVAL && notice.calls == 0);
+    CHECK(cixvpu_frame_pump_configure(&s, &wanted) == 0);
+    CHECK(cixvpu_frame_pump_configure(&s, &wanted) == EBUSY);
+    CHECK(cixvpu_frame_pump_first(&s, output, sizeof(output)) == EBUSY);
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_PROGRESS && notice.calls == 1);
+    const unsigned indexes[] = { 1, 3, 16, 17 };
+    for (unsigned i = 0; i < 4; i++) {
+        CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_PROGRESS &&
+            notice.calls == i + 2);
+        CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_WAIT);
+        if (i == 0 && scenario == SETUP_OPTION_ERROR) {
+            uint32_t sum = p->boot.checksum.sum + 2017U + (132U << 16) + indexes[i];
+            boot_message(p->boot.cursor, 2017, 132, indexes[i], sum);
+            CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_EVENT &&
+                r.event.response.kind == CIXVPU_COMMAND_OPTION_FAILED);
+            CHECK(cixvpu_frame_pump_first(&s, output, sizeof(output)) == EIO);
+            CHECK(cixvpu_frame_pump_step(&s, &r) == EIO && notice.calls == 2);
+            boot_drop(p);
+            return;
+        }
+        if (i == 1) {
+            pump_response(p, 2004, 1);
+            CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_EVENT &&
+                r.event.response.kind == CIXVPU_COMMAND_JOB_DEQUEUED);
+            CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_WAIT);
+        }
+        if (i == 2)
+            queue_notify(p, 2003); /* Protocol permits an unindexed confirmation. */
+        else
+            pump_response(p, 2003, scenario == SETUP_BAD_INDEX ? 56 : indexes[i]);
+        if (scenario == SETUP_BAD_INDEX) {
+            CHECK(cixvpu_frame_pump_step(&s, &r) == EPROTO);
+            CHECK(cixvpu_frame_pump_first(&s, output, sizeof(output)) == EPROTO);
+            boot_drop(p);
+            return;
+        }
+        CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    }
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_PROGRESS && notice.calls == 6);
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_WAIT);
+    pump_response(p, 2011, scenario == SETUP_STOPPED ? 0 : 2);
+    if (scenario == SETUP_STOPPED) {
+        CHECK(cixvpu_frame_pump_step(&s, &r) == EPROTO);
+        CHECK(cixvpu_frame_pump_first(&s, output, sizeof(output)) == EPROTO);
+        boot_drop(p);
+        return;
+    }
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_PROGRESS && notice.calls == 7);
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_CONFIGURED && notice.calls == 8);
+    /* INPUT/PARAM has no matching option confirmation. */
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_WAIT);
+    CHECK(cixvpu_frame_pump_first(&s, output, sizeof(output)) == 0);
+    boot_drop(p);
+}

@@ -7,13 +7,22 @@
 
 enum cixvpu_pump_kind {
 	CIX_PUMP_WAIT, CIX_PUMP_PROGRESS, CIX_PUMP_INPUT_RETURN,
-	CIX_PUMP_COMPLETE, CIX_PUMP_EVENT
+	CIX_PUMP_COMPLETE, CIX_PUMP_EVENT, CIX_PUMP_CONFIGURED
 };
 struct cixvpu_pump_result {
 	enum cixvpu_pump_kind kind;
 	struct cixvpu_queue_event event; /* CIX_PUMP_EVENT only */
 	size_t bytes;                   /* CIX_PUMP_COMPLETE only */
 	bool keyframe;
+};
+struct cixvpu_stream_settings {
+	uint32_t fps_q16, bitrate, gop;
+	enum cixvpu_command_hevc_main_level level;
+};
+enum cixvpu_setup_step {
+	CIX_SETUP_NONE, CIX_SETUP_JOB, CIX_SETUP_NAL, CIX_SETUP_PROFILE,
+	CIX_SETUP_PFRAMES, CIX_SETUP_BFRAMES, CIX_SETUP_GO, CIX_SETUP_RATE,
+	CIX_SETUP_CBR, CIX_SETUP_DONE
 };
 struct cixvpu_frame_pump {
 	struct cixvpu_prepared *owner;
@@ -22,6 +31,9 @@ struct cixvpu_frame_pump {
 	uint8_t *coded;
 	size_t capacity, filled;
 	int error;
+	struct cixvpu_stream_settings settings;
+	enum cixvpu_setup_step setup;
+	bool awaiting;
 	bool started, active, send_output, send_input;
 	bool read_output, read_input, output_end, input_done, keyframe, picture;
 };
@@ -56,6 +68,13 @@ int cixvpu_frame_tag(uint64_t *, uint64_t *);
  */
 int cixvpu_frame_pump_open(struct cixvpu_frame_pump *, struct cixvpu_prepared *,
     const struct cixvpu_queue_identity *, int (*)(void *), void *);
+/* Configure before the first frame on a newly booted owner. A controller
+ * which already configured that owner can start first() directly. The GO
+ * reply must report RUNNING. Serial SET_OPTION confirmations may omit the
+ * index, per protocol. INPUT/PARAM acknowledges no configuration. Scheduler
+ * events (e.g. JOB_DEQUEUED/SWITCH_OUT) are returned to the session owner. */
+int cixvpu_frame_pump_configure(struct cixvpu_frame_pump *,
+    const struct cixvpu_stream_settings *);
 int cixvpu_frame_pump_first(struct cixvpu_frame_pump *, void *, size_t);
 int cixvpu_frame_pump_next(struct cixvpu_frame_pump *, const void *, size_t,
     uint64_t, bool, void *, size_t);

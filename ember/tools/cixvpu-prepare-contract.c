@@ -2948,6 +2948,8 @@ int main(void)
     boot_rpc_frame_tests();
     queue_transfer_tests(); queue_next_frame_tests(false); queue_next_frame_tests(true);
 #ifdef CIXVPU_TEST_FRAME_PUMP
+    frame_setup_test(SETUP_OK); frame_setup_test(SETUP_BAD_INDEX);
+    frame_setup_test(SETUP_STOPPED); frame_setup_test(SETUP_OPTION_ERROR);
     frame_first_prepare_test(); frame_combined_config_test(false); frame_combined_config_test(true);
     frame_pump_test(false); frame_pump_test(true);
     frame_pump_fault_test(0x10000, 4, ENOTSUP); /* statistics are not video */
