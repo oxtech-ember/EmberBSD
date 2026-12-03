@@ -706,7 +706,7 @@ void xc_barrier(unsigned int);
 /* Hardware tests below exercise the real engine. IRQ routing has its own
  * actual-source concurrency contract; here its native provider is modeled. */
 struct cixvpu_acpi_runtime_irq {
-    bool bound, quiet;
+    bool bound, quiet, sticky_at_join;
     uint32_t root;
     cixvpu_runtime_wake wake;
     void *cookie;
@@ -739,6 +739,11 @@ int cixvpu_runtime_irq_quiet(struct cixvpu_acpi_runtime_irq *irq, unsigned int s
     CHECK(irq->bound && slot == 0 && generation == 1);
     irq->quiet = true;
     return 0;
+}
+int cixvpu_runtime_irq_status(struct cixvpu_acpi_runtime_irq *irq, unsigned int slot, uint64_t generation)
+{
+    CHECK(irq->bound && irq->quiet && slot == 0 && generation == 1);
+    return irq->sticky_at_join ? EIO : 0;
 }
 int cixvpu_runtime_irq_unbind(struct cixvpu_acpi_runtime_irq *irq, unsigned int slot, uint64_t generation)
 {
@@ -1279,7 +1284,7 @@ static void engine_test_wake(void *arg, uint64_t generation, int error)
 }
 static void engine_epoch_tests(void)
 {
-    for (unsigned int fault = 0; fault < 4; fault++) {
+    for (unsigned int fault = 0; fault < 6; fault++) {
         struct cixvpu_engine *engine = NULL;
         boot_fixture();
         frame_trial = frame_reopening = true;
@@ -1317,10 +1322,19 @@ static void engine_epoch_tests(void)
             if (fault != 1 || run == 0)
                 boot_fixture_stream_frame(boot_actual, run);
             if (fault == 2 && run == 1) boot_core_off_fail = 3;
+            if (fault == 4 && run == 1)
+                lease->irq->sticky_at_join = true; /* error was never delivered to wake */
+            if (fault == 5 && run == 1) {
+                struct cixvpu_queue_event unexpected = { .kind = CIXVPU_Q_OUTPUT_FLUSHED };
+                CHECK(cixvpu_engine_event(lease, &unexpected) == EPROTO);
+                CHECK(cixvpu_engine_notify(lease) == EPROTO);
+            }
             error = cixvpu_engine_stop(&lease);
-            if ((fault == 1 || fault == 2) && run == 1) {
+            if ((fault == 1 || fault == 2 || fault == 4 || fault == 5) && run == 1) {
                 CHECK(error != 0 && lease != NULL && lease->quiet && lease->boot->report.held);
                 CHECK(lease->boot->prepared != NULL && boot_fixture_live() != 0);
+                if (fault == 4 || fault == 5)
+                    CHECK(!lease->boot->report.lsid_free_written && !lease->boot->report.resources_released);
                 CHECK(cixvpu_engine_destroy(&engine) == EBUSY);
                 boot_fixture_drop(lease->boot->prepared);
                 if (lease->irq != NULL) AcpiOsFree(lease->irq);

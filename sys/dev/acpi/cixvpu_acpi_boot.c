@@ -39,6 +39,7 @@ struct cixvpu_lease {
 	void *wake_arg;
 	uint64_t generation, irq_generation;
 	volatile unsigned int irq_fault;
+	int io_error;
 	bool quiet, joined, live, stopping, returned, service_pending, idle_acked;
 };
 
@@ -2165,13 +2166,12 @@ cixvpu_engine_begin(struct cixvpu_engine *engine, struct cixvpu_prepared **owned
 	return error;
 }
 
-int
-cixvpu_engine_notify(void *arg)
+static int
+cixvpu_engine_publish(struct cixvpu_lease *lease)
 {
-	struct cixvpu_lease *lease = arg;
 	if (cpu_intr_p() || cpu_softintr_p())
 		return EWOULDBLOCK;
-	if (lease == NULL || !lease->live || lease->stopping ||
+	if (!lease->live || lease->stopping ||
 	    lease->engine->active != lease || atomic_load_acquire(&lease->irq_fault) != 0)
 		return EIO;
 	struct cixvpu_acpi_boot *b = lease->boot;
@@ -2191,7 +2191,23 @@ cixvpu_engine_notify(void *arg)
 }
 
 int
-cixvpu_engine_event(struct cixvpu_lease *lease, const struct cixvpu_queue_event *event)
+cixvpu_engine_notify(void *arg)
+{
+	struct cixvpu_lease *lease = arg;
+	if (cpu_intr_p() || cpu_softintr_p())
+		return EWOULDBLOCK;
+	if (lease == NULL)
+		return EINVAL;
+	if (lease->io_error == 0) {
+		int error = cixvpu_engine_publish(lease);
+		/* A failed post-publication notification cannot be retried. */
+		lease->io_error = error == EAGAIN ? EIO : error;
+	}
+	return lease->io_error;
+}
+
+static int
+cixvpu_engine_message(struct cixvpu_lease *lease, const struct cixvpu_queue_event *event)
 {
 	if (cpu_intr_p() || cpu_softintr_p())
 		return EWOULDBLOCK;
@@ -2240,6 +2256,18 @@ cixvpu_engine_event(struct cixvpu_lease *lease, const struct cixvpu_queue_event 
 }
 
 int
+cixvpu_engine_event(struct cixvpu_lease *lease, const struct cixvpu_queue_event *event)
+{
+	if (cpu_intr_p() || cpu_softintr_p())
+		return EWOULDBLOCK;
+	if (lease == NULL || event == NULL)
+		return EINVAL;
+	if (lease->io_error == 0)
+		lease->io_error = cixvpu_engine_message(lease, event);
+	return lease->io_error;
+}
+
+int
 cixvpu_engine_stop(struct cixvpu_lease **owned)
 {
 	if (cpu_intr_p() || cpu_softintr_p())
@@ -2249,7 +2277,7 @@ cixvpu_engine_stop(struct cixvpu_lease **owned)
 	struct cixvpu_lease *lease = *owned;
 	struct cixvpu_acpi_boot *b = lease->boot;
 	struct cixvpu_boot_report *r = &b->report;
-	int error = r->error;
+	int error = r->error != 0 ? r->error : lease->io_error;
 	if (!lease->live || lease->stopping || atomic_load_acquire(&lease->irq_fault) != 0)
 		error = error != 0 ? error : EIO;
 	lease->stopping = true;
@@ -2266,6 +2294,9 @@ cixvpu_engine_stop(struct cixvpu_lease **owned)
 		error = join_error;
 	if (error == 0 && atomic_load_acquire(&lease->irq_fault) != 0)
 		error = EIO;
+	/* quiet can cancel a pending worker before its error reaches wake. */
+	if (error == 0)
+		error = cixvpu_runtime_irq_status(lease->irq, 0, lease->irq_generation);
 	if (error == 0) {
 		struct cixvpu_queue_positions pos;
 		r->final_irq = cixvpu_boot_read(b, false, 0x18);
