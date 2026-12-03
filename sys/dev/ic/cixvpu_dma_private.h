@@ -97,13 +97,22 @@ int cixvpu_dma_queue_return(struct cixvpu_dma *,
     const struct cixvpu_prepared *, const struct cixvpu_fw_plan *,
     enum cixvpu_dma_queue, uint16_t, uint32_t, uint32_t, void *, size_t);
 
+#include <dev/ic/cixvpu_retire_private.h>
+int cixvpu_dma_bind_retirement(struct cixvpu_dma *, const struct cixvpu_prepared *,
+    struct cixvpu_retire_key *, cixvpu_retire_authority);
+bool cixvpu_dma_retirement_authorized(const struct cixvpu_dma *, const struct cixvpu_dma *,
+    struct cixvpu_retire_key *, bool);
+
 /* Private normal-stream teardown after the backend has proved LSID shutdown. */
 int cixvpu_dma_stopped_check(struct cixvpu_dma *, const struct cixvpu_prepared *,
     const struct cixvpu_fw_plan *);
+enum cixvpu_canary_operation {
+	CIXVPU_CANARY_ARM, CIXVPU_CANARY_CHECK, CIXVPU_CANARY_FINAL
+};
 int cixvpu_dma_stopped_canary(struct cixvpu_dma *, const struct cixvpu_prepared *,
-    const struct cixvpu_fw_plan *, bool);
+    const struct cixvpu_fw_plan *, enum cixvpu_canary_operation);
 int cixvpu_dma_stopped_release_pair(struct cixvpu_dma **, const struct cixvpu_prepared *,
     const struct cixvpu_fw_plan *, struct cixvpu_dma **, const struct cixvpu_prepared *,
-    const struct cixvpu_fw_plan *);
+    const struct cixvpu_fw_plan *, struct cixvpu_retire_key *);
 
 #endif

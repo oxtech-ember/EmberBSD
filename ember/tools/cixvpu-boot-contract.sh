@@ -48,12 +48,14 @@ if [ -f "$src/sys/dev/acpi/cixvpu_acpi_boot.c" ]; then
         esac
         ruby -e 'File.write(ARGV[1],File.readlines(ARGV[0]).reject { |s| s.start_with?("#include ") }.join)' "$input" "$work/$name.inc"
     done
+    sed '/^#include /d' "$src/sys/dev/ic/cixvpu_retire_private.h" >> "$work/real-prepare-header.inc"
     # The real DMA/prepare TU and its native service boundary are imported below.
     for item in dma-source:sys/dev/ic/cixvpu_dma.c prepare-source:sys/dev/ic/cixvpu_prepare.c; do
         name=${item%%:*}; input=${item#*:}
         ruby -e 'File.write(ARGV[1],File.readlines(ARGV[0]).reject { |s| s.start_with?("#include ") }.join)' "$src/$input" "$work/$name.inc"
     done
     ruby -e 'p=ARGV[0];h=File.readlines(ARGV[1]).reject { |s| s.start_with?("#include ") }.join;File.write(p,h+File.read(p))' "$work/dma-source.inc" "$src/sys/dev/ic/cixvpu_dma_private.h"
+    ruby -e 'p=ARGV[0];h=File.readlines(ARGV[1]).reject { |s| s.start_with?("#include ") }.join;File.write(p,h+File.read(p))' "$work/dma-source.inc" "$src/sys/dev/ic/cixvpu_retire_private.h"
     ruby -e 's=File.read(ARGV[0]);s=s.sub("int main(void)"){"int unused_prepare_main(void)"};File.write(ARGV[1],s)' \
         "$src/ember/tools/cixvpu-prepare-contract.c" "$work/prepare-fixture.c"
     cat > "$work/prepare-bridge.c" <<'BRIDGE'
@@ -69,6 +71,8 @@ static void pair_dma_sync(unsigned int i, bus_addr_t off, bus_size_t len, int op
 {
     unsigned int bank = i < first_bank_pages ? i + first_bank_pages : i - first_bank_pages;
     CHECK(i < 2 * first_bank_pages && off <= 4096 && len <= 4096 - off);
+    if (pair_fault == 6 && i == 391 && ops == BUS_DMASYNC_PREREAD)
+        device_memory[first_bank_pages + i][17] ^= 1;
     if (pair_fault == 5 && i == 391 && ops == (BUS_DMASYNC_POSTREAD | BUS_DMASYNC_POSTWRITE))
         resources[2*first_bank_pages-1].map->dm_nsegs = 0;
     if (ops & BUS_DMASYNC_POSTREAD)

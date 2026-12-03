@@ -1096,6 +1096,12 @@ remain unresolved. bus_dma(9) POSTREAD/POSTWRITE synchronize memory after
 a DMA access. The two-owner trial keeps both address spaces valid across
 slot reassignment.
 
+On 2026-12-03 the next physical run encoded both synthetic inputs. After
+B's ALLOC the hardware already reported TERMINATE=1. Waiting for self-clear
+left A's retained root unchanged, with B's slot allocated and non-protected.
+Both owners reached stage 25 with a 389-byte HEVC frame and independent
+decoders produced their two expected, distinct images.
+
 ## Exercise normal DMA reclamation with a returned output buffer
 
 VPU flags `0x11` and SCMI flags `0x80` run the same two synthetic owners.
@@ -1108,9 +1114,15 @@ B encodes its separate input with its own storage, root, handles and tag.
 Reclamation requires the same confirmed shutdown from B, the original
 masked and drained CPU interrupt, an empty scheduler and command ring,
 zero raw IRQ and a byte-for-byte reread of A's output canary. Both complete
-DMA maps must validate. The diagnostic backend then asserts the block reset,
+DMA maps must validate. All four scheduler slots must read free, including
+dormant slots absent from CORELSID and JOBQUEUE. The two DMA owners bind
+one private backend authority before publishing either root. A consumed key,
+a key from another pair, an incomplete normal stop or partial controls teardown
+cannot authorize a native unload. The diagnostic backend then asserts the block reset,
 disestablishes the IRQ, stops the functional clock, releases its four core
-power leases and checks the top-level power/control teardown. It completes
+power leases and checks the top-level power/control teardown. A second
+POSTREAD then verifies all canary bytes again. The intervening PREREAD
+allows observation of late writes without rewriting the pattern. It completes
 role-specific bus_dma POST operations and unloads, unmaps and frees the two
 sets of backing pages. Final UART reports canary status, control release and
 the actual counts. The expected successful result is 679 pages per owner.

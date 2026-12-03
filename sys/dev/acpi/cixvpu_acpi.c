@@ -435,10 +435,11 @@ cixvpu_acpi_allocation(device_t self)
 				if (boot_report_error == 0) {
 					sc->sc_boot_report = prior;
 					aprint_normal_dev(self, "normal teardown error %d canary armed %u "
-					    "verified %u controls released %u DMA pages A %u B %u\n",
+					    "verified %u controls released %u verified after power-off %u DMA pages A %u B %u\n",
 					    error, (unsigned int)prior.canary_armed,
 					    (unsigned int)prior.canary_verified, (unsigned int)prior.resources_released,
-					    prior.released_owner_pages, next.released_owner_pages);
+					    (unsigned int)(prior.released_owner_pages != 0), prior.released_owner_pages,
+					    next.released_owner_pages);
 				}
 			}
 		}

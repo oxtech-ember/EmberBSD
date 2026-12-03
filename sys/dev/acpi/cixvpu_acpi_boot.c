@@ -19,9 +19,18 @@
 #include <dev/acpi/cixvpu_acpi_boot.h>
 #include <dev/acpi/cixvpu_acpi_control_private.h>
 #include <dev/ic/cixvpu_prepare.h>
+#include <dev/ic/cixvpu_retire_private.h>
 #include <dev/ic/cixvpu_resources.h>
 
+struct cixvpu_retire_key {
+	struct cixvpu_acpi_boot *first, *second;
+	bool consumed;
+};
+static bool cixvpu_boot_authorize_retirement(struct cixvpu_retire_key *,
+    const struct cixvpu_prepared *, const struct cixvpu_prepared *, bool);
+
 struct cixvpu_acpi_boot {
+	struct cixvpu_retire_key retire_key;
 	device_t dev;
 	struct acpi_attach_args aa;
 	struct cixvpu_resources resources;
@@ -1507,6 +1516,10 @@ cixvpu_acpi_boot_once(struct cixvpu_acpi_boot *b,
 	b->report.started = true;
 	b->report.stage = CIXVPU_BOOT_SYNC;
 	error = cixvpu_prepared_sync_initial(*owned);
+	if (error == 0 && device_cfdata(b->dev)->cf_flags == CIXVPU_BOOT_FRAME_RECLAIM_FLAGS) {
+		b->retire_key.first = b;
+		error = cixvpu_prepared_bind_retirement(*owned, &b->retire_key, cixvpu_boot_authorize_retirement);
+	}
 	if (error != 0) {
 		b->report.error = error;
 		b->report.last_stage = b->report.stage;
@@ -1596,6 +1609,48 @@ cixvpu_boot_normal_stop(const struct cixvpu_acpi_boot *b)
 	    atomic_load_acquire(&b->irq_ready) == 0 && atomic_load_acquire(&b->irq_unexpected) == 0;
 }
 
+/* Both boot objects persist across sysctl reads. Their one-shot generation
+ * is fixed before publishing either root; no later caller can rebind it. */
+static bool
+cixvpu_boot_authorize_retirement(struct cixvpu_retire_key *key,
+    const struct cixvpu_prepared *a, const struct cixvpu_prepared *b, bool consume)
+{
+	struct cixvpu_acpi_boot *first = key->first, *next = key->second;
+	if (first == NULL || next == NULL || key != &first->retire_key || key->consumed ||
+	    next->first != first || first->prepared != a || next->prepared != b ||
+	    !cixvpu_boot_normal_stop(first) || !cixvpu_boot_normal_stop(next) ||
+	    !first->report.canary_verified || !first->report.resources_released ||
+	    first->irq_cookie != NULL || first->report.core_released != 0xf ||
+	    first->control.power_attempted || first->control.clock_attempted ||
+	    !first->control.report.released || first->control.power_released_fault)
+		return false;
+	if (consume)
+		key->consumed = true;
+	return true;
+}
+
+/* A global block reset also affects dormant slots absent from the job queue. */
+static int
+cixvpu_boot_all_slots_free(struct cixvpu_acpi_boot *b)
+{
+	const struct cixvpu_acpi_control *c = &b->control;
+	int error;
+
+	if (c->report.nlsid != 4 || c->span < 0x2dc)
+		return ENOTSUP;
+	error = cixvpu_boot_idle(b);
+	if (error != 0)
+		return error;
+	for (unsigned int slot = 1; slot < 4; slot++) {
+		bus_size_t offset = 0x200 + 0x40 * slot;
+		if (cixvpu_boot_read(b, false, offset + 0xc) != 0 ||
+		    cixvpu_boot_read(b, false, offset + 0x14) != 0 ||
+		    cixvpu_boot_read(b, false, offset + 0x18) != 0)
+			return EBUSY;
+	}
+	return 0;
+}
+
 static int
 cixvpu_boot_retire_pair(struct cixvpu_acpi_boot *first, struct cixvpu_acpi_boot *next)
 {
@@ -1622,11 +1677,14 @@ cixvpu_boot_retire_pair(struct cixvpu_acpi_boot *first, struct cixvpu_acpi_boot 
 		return pair.error;
 	/* A successful hardware session is a prerequisite for the orderly
 	 * reset and release. Never use a failed reset as a completion proof. */
+	error = cixvpu_boot_all_slots_free(first);
+	if (error != 0)
+		return error;
 	error = cixvpu_boot_release_controls(first);
 	if (error != 0)
 		return error;
 	first->report.resources_released = true;
-	error = cixvpu_prepared_stopped_release_pair(&first->prepared, &next->prepared);
+	error = cixvpu_prepared_stopped_release_pair(&first->prepared, &next->prepared, &first->retire_key);
 	if (error != 0)
 		return error;
 	first->report.released_owner_pages = pair.pages[0];
@@ -1698,6 +1756,10 @@ cixvpu_acpi_boot_next(struct cixvpu_acpi_boot *first, struct cixvpu_prepared **o
 	b->report.started = true;
 	b->report.stage = CIXVPU_BOOT_SYNC;
 	error = cixvpu_prepared_sync_initial(*owned);
+	if (error == 0 && device_cfdata(first->dev)->cf_flags == CIXVPU_BOOT_FRAME_RECLAIM_FLAGS) {
+		first->retire_key.second = b;
+		error = cixvpu_prepared_bind_retirement(*owned, &first->retire_key, cixvpu_boot_authorize_retirement);
+	}
 	if (error == 0)
 		error = cixvpu_boot_idle(b);
 	if (error != 0) {

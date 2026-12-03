@@ -1471,6 +1471,15 @@ cixvpu_prepared_queue_hold(struct cixvpu_prepared *p, int reason)
 	return 0;
 }
 
+int
+cixvpu_prepared_bind_retirement(struct cixvpu_prepared *p, struct cixvpu_retire_key *key,
+    cixvpu_retire_authority authority)
+{
+	if (p == NULL)
+		return EINVAL;
+	return cixvpu_dma_bind_retirement(p->dma, p, key, authority);
+}
+
 static int
 cixvpu_prepared_stopped_check(struct cixvpu_prepared *p)
 {
@@ -1494,7 +1503,8 @@ cixvpu_prepared_stopped_canary(struct cixvpu_prepared *p, bool verify)
 		return error;
 	if (p->canary_armed != verify || p->canary_verified)
 		return EBUSY;
-	error = cixvpu_dma_stopped_canary(p->dma, p, &p->plan, verify);
+	error = cixvpu_dma_stopped_canary(p->dma, p, &p->plan,
+	    verify ? CIXVPU_CANARY_CHECK : CIXVPU_CANARY_ARM);
 	if (error != 0)
 		p->canary_failed = true;
 	else if (verify)
@@ -1527,7 +1537,8 @@ cixvpu_prepared_stopped_pair_check(struct cixvpu_prepared *a, struct cixvpu_prep
 }
 
 int
-cixvpu_prepared_stopped_release_pair(struct cixvpu_prepared **a, struct cixvpu_prepared **b)
+cixvpu_prepared_stopped_release_pair(struct cixvpu_prepared **a, struct cixvpu_prepared **b,
+    struct cixvpu_retire_key *key)
 {
 	struct cixvpu_stopped_pair pair;
 	int error;
@@ -1537,9 +1548,18 @@ cixvpu_prepared_stopped_release_pair(struct cixvpu_prepared **a, struct cixvpu_p
 	pair = cixvpu_prepared_stopped_pair_check(*a, *b);
 	if (pair.error != 0)
 		return pair.error;
+	if (!cixvpu_dma_retirement_authorized((*a)->dma, (*b)->dma, key, false))
+		return EBUSY;
+	/* After hardware power-off, finish the final PREREAD interval.
+	 * No PREWRITE has repopulated the witness since the initial fill. */
+	error = cixvpu_dma_stopped_canary((*a)->dma, *a, &(*a)->plan, CIXVPU_CANARY_FINAL);
+	if (error != 0) {
+		(*a)->canary_failed = true;
+		return error;
+	}
 	/* Both complete maps are validated before the first native unload. */
 	error = cixvpu_dma_stopped_release_pair(&(*a)->dma, *a, &(*a)->plan,
-	    &(*b)->dma, *b, &(*b)->plan);
+	    &(*b)->dma, *b, &(*b)->plan, key);
 	if (error != 0)
 		return error;
 	kmem_free(*a, (*a)->bytes);

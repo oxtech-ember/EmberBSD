@@ -1039,7 +1039,7 @@ static void frame_lsid_free_tests(void)
 
 static void frame_reclaim_tests(void)
 {
-    for (unsigned int f = 0; f <= 5; f++) {
+    for (unsigned int f = 0; f <= 15; f++) {
         struct cixvpu_acpi_boot *a = NULL, *b = NULL;
         struct cixvpu_prepared *owner;
         boot_fixture();
@@ -1059,16 +1059,34 @@ static void frame_reclaim_tests(void)
         if (f == 2) faults |= F_RESET_ASSERT;
         if (f == 3) boot_core_off_fail = 2;
         if (f == 4) frame_pair_fault = 7; /* Foreign core as B enters. */
+        if (f >= 7) {
+            const unsigned int slot_offsets[] = {0xc, 0x14, 0x18};
+            unsigned int slot = 1 + (f - 7) / 3;
+            unsigned int offset = 0x200 + 0x40 * slot + slot_offsets[(f - 7) % 3];
+            boot_regs[1][offset / 4] = 1;
+        }
         int error = cixvpu_acpi_boot_next(a, &owner, &b);
         CHECK((error == 0) == (f == 0));
         assert(b != NULL);
         CHECK(owner == NULL && a->report.canary_armed && b->report.distinct_root);
-        CHECK(a->report.canary_verified == (f == 0 || f == 2 || f == 3 || f == 5));
-        CHECK(a->report.resources_released == (f == 0));
+        CHECK(a->report.canary_verified == (f != 1 && f != 4));
+        CHECK(a->report.resources_released == (f == 0 || f == 6));
         CHECK(boot_fixture_pair_unloaded() == (f == 0 ? 1358U : 0));
         CHECK((a->prepared == NULL) == (f == 0) && (b->prepared == NULL) == (f == 0));
         CHECK(a->report.released_owner_pages == (f == 0 ? 679U : 0));
         CHECK(b->report.released_owner_pages == (f == 0 ? 679U : 0));
+        CHECK(a->retire_key.consumed == (f == 0));
+        if (f >= 7) {
+            CHECK(boot_disestablish == 0 && a->report.core_released == 0);
+            CHECK(cixvpu_boot_normal_stop(a) && cixvpu_boot_normal_stop(b));
+        }
+        if (f == 2 || f == 3 || f >= 7) {
+            struct cixvpu_retire_key foreign = a->retire_key;
+            CHECK(cixvpu_prepared_stopped_release_pair(&a->prepared, &b->prepared, &foreign) == EBUSY);
+            CHECK(cixvpu_prepared_stopped_release_pair(&a->prepared, &b->prepared, &a->retire_key) == EBUSY);
+            CHECK(cixvpu_prepared_stopped_release_pair(&b->prepared, &a->prepared, &a->retire_key) == EBUSY);
+            CHECK(boot_fixture_pair_unloaded() == 0 && !a->retire_key.consumed);
+        }
         if (f != 0) {
             CHECK(cixvpu_prepared_free(&a->prepared) == EBUSY);
             CHECK(cixvpu_prepared_free(&b->prepared) == EBUSY);
