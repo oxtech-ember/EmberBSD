@@ -62,6 +62,16 @@ main(int argc, char **argv)
 	assert(ioctl(b, VIDIOC_G_PARM, &parm) == 0 && parm.parm.output.timeperframe.denominator == 60);
 	struct v4l2_ext_control values[] = {{ .id=rate,.value=4000000 },{ .id=gop,.value=9 }};
 	struct v4l2_ext_controls ext = {.ctrl_class=V4L2_CTRL_CLASS_MPEG, .count=2,.controls=values};
+	/* Interdependent controls validate against the complete requested set. */
+	struct v4l2_ext_control workload[] = {{.id=level,.value=V4L2_MPEG_VIDEO_HEVC_LEVEL_4_1},
+	    {.id=rate,.value=25000000}};
+	struct v4l2_ext_controls pair = {.count=2,.controls=workload};
+	assert(ioctl(a,VIDIOC_S_EXT_CTRLS,&pair)<0 && errno==ERANGE);
+	read_scalar(a,rate,500000);
+	workload[0]=(struct v4l2_ext_control){.id=rate,.value=25000000};
+	workload[1]=(struct v4l2_ext_control){.id=level,.value=V4L2_MPEG_VIDEO_HEVC_LEVEL_4_1};
+	assert(ioctl(a,VIDIOC_TRY_EXT_CTRLS,&pair)<0 && errno==ERANGE);
+	read_scalar(a,rate,500000);
 	assert(ioctl(a, VIDIOC_TRY_EXT_CTRLS, &ext) == 0);
 	read_scalar(a,rate,500000);
 	assert(ioctl(a, VIDIOC_S_EXT_CTRLS, &ext) == 0);

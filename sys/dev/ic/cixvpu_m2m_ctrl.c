@@ -221,11 +221,9 @@ control_value(struct cixvpu_m2m_ctrl *s, uint32_t id, int32_t *value,
 	}
 	if (*value < d->min || *value > d->max)
 		return ERANGE;
-	if (id == V4L2_CID_MPEG_VIDEO_HEVC_LEVEL) {
-		if ((uint32_t)*value < minimum_level(s))
-			return ERANGE;
+	if (id == V4L2_CID_MPEG_VIDEO_HEVC_LEVEL)
 		s->requested_level = (uint32_t)*value;
-	} else if (id == V4L2_CID_MPEG_VIDEO_BITRATE)
+	else if (id == V4L2_CID_MPEG_VIDEO_BITRATE)
 		s->bitrate = *value;
 	else if (id == V4L2_CID_MPEG_VIDEO_GOP_SIZE)
 		s->gop_size = *value;
@@ -251,6 +249,7 @@ extended(struct cixvpu_m2m_ctrl *s, u_long cmd, struct v4l2_ext_controls *e)
 	size_t size = e->count * sizeof(struct v4l2_ext_control);
 	struct v4l2_ext_control *v = kmem_alloc(size, KM_SLEEP);
 	struct cixvpu_m2m_ctrl next = *s;
+	uint32_t level_index = e->count;
 	int error = copyin(e->controls, v, size);
 	if (!error) {
 		for (uint32_t i = 0; i < e->count; i++) {
@@ -263,8 +262,15 @@ extended(struct cixvpu_m2m_ctrl *s, u_long cmd, struct v4l2_ext_controls *e)
 				e->error_idx = i;
 				break;
 			}
+			if (!get && v[i].id == V4L2_CID_MPEG_VIDEO_HEVC_LEVEL)
+				level_index = i;
 			v[i].value = value;
 		}
+	}
+	/* A level and a bitrate in the same transaction may appear in either order. */
+	if (!error && level_index != e->count && next.requested_level < minimum_level(&next)) {
+		error = ERANGE;
+		e->error_idx = level_index;
 	}
 	if (!error)
 		error = copyout(v, e->controls, size);
@@ -288,6 +294,9 @@ cixvpu_m2m_ctrl_ioctl(struct cixvpu_m2m_ctrl *s, u_long cmd, void *data)
 	case VIDIOC_G_CTRL:
 	case VIDIOC_S_CTRL: {
 		struct v4l2_control *c = data;
+		if (cmd == VIDIOC_S_CTRL && c->id == V4L2_CID_MPEG_VIDEO_HEVC_LEVEL &&
+		    c->value < (int32_t)minimum_level(s))
+			return ERANGE;
 		return control_value(s, c->id, &c->value, cmd == VIDIOC_G_CTRL, false);
 	}
 	case VIDIOC_G_EXT_CTRLS:
