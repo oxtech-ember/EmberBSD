@@ -4,7 +4,7 @@ inputs:
   ports-ref:
     description: Published EmberBSD-Ports commit that owns the WPA source recipe.
     required: false
-    default: cc78830db2d9345589074f8e966b1cb4e384a500
+    default: 77e13ef0610d9f7cff9a8f1359ed1254f3ffda7c
   sdk-ref:
     description: Published EmberBSD-SDK commit with the prepared-tree API.
     required: false
