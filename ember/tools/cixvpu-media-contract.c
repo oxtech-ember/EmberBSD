@@ -233,7 +233,9 @@ int cixvpu_m2m_frontend_create(const struct cixvpu_m2m_backend *ops, void *node,
                                const struct cixvpu_m2m_format *layouts, size_t count,
                                struct cixvpu_m2m_frontend **out)
 {
-    CHECK(count == 1 && layouts[0].width == 128 && !strcmp(ops->driver, "cixvpu"));
+    CHECK(count == 2 && layouts[0].width == 128 && !strcmp(ops->driver, "cixvpu"));
+    CHECK(layouts[1].width == 2048 && layouts[1].height == 1500 && layouts[1].stride == 2048 &&
+          layouts[1].bitstream == 3072000);
     *out = &test_frontend;
     return 0;
 }
@@ -299,19 +301,15 @@ int cixvpu_frame_tag(uint64_t *serial, uint64_t *tag)
     *tag = ++*serial;
     return 0;
 }
-int cixvpu_fw_plan_build_frame_probe(const void *fw, size_t bytes, unsigned int cores,
-                                     const struct cixvpu_fw_slot_request *req,
-                                     struct cixvpu_fw_plan *plan)
-{
-    CHECK(fw && bytes && cores == 1 && req->width == 128);
-    return 0;
-}
+static struct cixvpu_fw_plan selected_plan;
 int cixvpu_frame_prepare_first(bus_dma_tag_t a, bus_dma_tag_t b, const struct cixvpu_fw_plan *plan,
                                const void *fw, size_t bytes, const uint8_t pin[32],
                                const void *pixels, size_t size, struct cixvpu_dma **raw,
                                struct cixvpu_prepared **p)
 {
     CHECK(!*raw && !*p && size > 0);
+    CHECK(size == (size_t)plan->slots.stride_y * plan->slots.height * 3 / 2);
+    selected_plan = *plan;
     if (refuse_prepare)
         return EINVAL;
     test_prepared.marker = *(const uint8_t *)pixels;
@@ -415,18 +413,38 @@ static struct media_session *open_session(struct cixvpu_media *node, struct cixv
     CHECK(node->ops.open(node, file, &out) == 0 && out != NULL);
     return out;
 }
-int main(void)
+int main(int argc, char **argv)
 {
     struct acpi_attach_args aa = {0};
     struct cixvpu_resources res = {0};
     struct cixvpu_m2m_file fa = {.marker = 37}, fb = {.marker = 95};
     struct cixvpu_media *node = NULL;
-    const uint8_t fw[32] = {0x91};
+    /* A valid protocol 3.5 image with two text pages. */
+    static const uint8_t fixture[4097] = {[4] = 5,      [5] = 3,     [6] = 8,     [7] = 8,
+                                          [96] = 1,     [97] = 16,   [101] = 128, [104] = 6,
+                                          [108] = 0x23, [173] = 160, [176] = 1,   [177] = 16};
+    uint8_t *image = NULL;
+    const uint8_t *fw = fixture;
+    size_t fw_bytes = sizeof(fixture);
+    /* Optional local firmware header for reproducing the exact page budget.
+     * The planner parses it. This model never loads or executes firmware. */
+    CHECK(argc == 1 || argc == 2);
+    if (argc == 2) {
+        FILE *f = fopen(argv[1], "rb");
+        CHECK(f != NULL && fseek(f, 0, SEEK_END) == 0);
+        long n = ftell(f);
+        CHECK(n >= (long)CIXVPU_FW_HEADER_SIZE && n <= (long)CIXVPU_FW_REGION_SIZE);
+        rewind(f);
+        fw_bytes = (size_t)n;
+        image = malloc(fw_bytes);
+        CHECK(image != NULL && fread(image, 1, fw_bytes, f) == fw_bytes && fclose(f) == 0);
+        fw = image;
+    }
     refuse_create = true;
-    CHECK(cixvpu_media_attach("cixvpu0", &aa, &res, fw, sizeof(fw), fw, &node) == ENXIO);
+    CHECK(cixvpu_media_attach("cixvpu0", &aa, &res, fw, fw_bytes, fw, &node) == ENXIO);
     CHECK(!node && !test_frontend.attached && !allocations);
     refuse_create = false;
-    CHECK(cixvpu_media_attach("cixvpu0", &aa, &res, fw, sizeof(fw), fw, &node) == 0);
+    CHECK(cixvpu_media_attach("cixvpu0", &aa, &res, fw, fw_bytes, fw, &node) == 0);
     CHECK(node && test_frontend.attached && !strcmp(node->ops.bus, "platform:cixvpu0"));
     struct media_session *a = open_session(node, &fa), *b = open_session(node, &fb);
     CHECK(media_submit(a, &first) == 0 && !begins);
@@ -507,10 +525,32 @@ int main(void)
     run_once(&a->work);
     CHECK(fa.captures == 1 && !node->owner && !a->lease);
     CHECK(media_quiesce(a) == 0);
+    CHECK(selected_plan.protected_pages == 0 && selected_plan.outbuf_pages == 256);
+    struct cixvpu_m2m_submission large = first;
+    large.layout = (struct cixvpu_m2m_format){2048, 1500, 2048, 3072000};
+    large.input_size = 4608000;
+    large.capture_size = large.layout.bitstream;
+    CHECK(media_submit(a, &large) == 0);
+    reply(CIX_PUMP_COMPLETE);
+    run_once(&a->work);
+    CHECK(!a->busy && a->lease && a->pixels && a->coded);
+    CHECK(selected_plan.protected_pages == 2048 && selected_plan.outbuf_pages == 6144);
+    CHECK(selected_plan.backing_pages > 2048 &&
+          selected_plan.backing_pages <= CIXVPU_FW_SESSION_MAX_PAGES);
+    struct cixvpu_fw_slot_span span;
+    CHECK(cixvpu_fw_plan_slot(&selected_plan, CIXVPU_FW_SLOT_BITSTREAM, &span) == 0 &&
+          span.bytes == large.capture_size);
+    CHECK(media_quiesce(a) == 0 && !a->lease);
+
     media_release(a);
     media_release(b);
     CHECK(cixvpu_media_detach(&node, 0) == 0 && !node && !test_frontend.attached);
     CHECK(!allocations);
+    printf("2048x1500 NV12 %zu HEVC %zu protected %u OUTBUF %u pages; "
+           "total %u wired pages, %u translation tables\n",
+           large.input_size, large.capture_size, selected_plan.protected_pages,
+           selected_plan.outbuf_pages, selected_plan.backing_pages, selected_plan.tables);
+    free(image);
     printf("CIX media worker: %u checks, 0 failures\n", checks);
     return 0;
 }

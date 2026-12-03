@@ -16,5 +16,6 @@ for unit in cixvpu_acpi_engine.h cixvpu_acpi_media.h cixvpu_acpi_media.c; do
 done
 "${CC:-cc}" -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra -Werror -Wno-unused-parameter ${CFLAGS:-} \
     -include "$src/ember/tools/cixvpu-m2m-test-abi.h" -I"$tmp" -I"$src/sys/dev/ic" \
-    "$src/ember/tools/cixvpu-media-contract.c" -o "${CIXVPU_MEDIA_TEST_OUTPUT:-$tmp/test}"
+    "$src/ember/tools/cixvpu-media-contract.c" "$src/sys/dev/ic/cixvpu_fw.c" \
+    "$src/sys/dev/ic/cixvpu_fw_plan.c" "$src/sys/dev/ic/cixvpu_mmu.c" -o "${CIXVPU_MEDIA_TEST_OUTPUT:-$tmp/test}"
 ${TEST_RUNNER:-} "${CIXVPU_MEDIA_TEST_OUTPUT:-$tmp/test}"

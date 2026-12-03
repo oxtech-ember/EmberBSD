@@ -351,8 +351,8 @@ static void boundary_tests(void)
 #ifdef CIXVPU_SYNC_API
 /* A separate poisoned device backing models bounce, not CPU cache hardware.
  * Literal masks are independently checked against the protocol role list. */
-static uint8_t device_memory[2048][4096];
-static unsigned int pres[2048], posts[2048], sync_calls;
+static uint8_t device_memory[CIXVPU_FW_SESSION_MAX_PAGES][4096];
+static unsigned int pres[CIXVPU_FW_SESSION_MAX_PAGES], posts[CIXVPU_FW_SESSION_MAX_PAGES], sync_calls;
 static bool bounce;
 static struct cixvpu_fw_plan sync_plan;
 static const unsigned int want_pre[] = {
@@ -411,7 +411,8 @@ static void sync_fixture(const struct cixvpu_fw_plan *plan, bool use_bounce)
 {
     sync_plan = *plan; bounce = use_bounce; sync_calls = 0;
     memset(pres, 0, sizeof(pres)); memset(posts, 0, sizeof(posts));
-    memset(device_memory, 0xb7, sizeof(device_memory));
+    CHECK(plan->backing_pages <= CIXVPU_FW_SESSION_MAX_PAGES);
+    memset(device_memory, 0xb7, plan->backing_pages * sizeof(device_memory[0]));
     sync_observer = observe_sync;
 }
 static struct cixvpu_prepared *prepared_begin(unsigned int cores, struct cixvpu_fw_plan *plan)

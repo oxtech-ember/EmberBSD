@@ -17,6 +17,20 @@
 #include <dev/ic/cixvpu_m2m_frames.h>
 #include <dev/video_if.h>
 
+/* Default compressed size follows the V76 format rule of one byte per
+ * pixel, rounded to a page. 2048 * 1500 is already 4 KiB aligned. */
+static const struct cixvpu_m2m_format media_layouts[] = {
+	{ 128, 128, 128, 65536 },
+	{ 2048, 1500, 2048, 2048U * 1500 }
+};
+
+/* The v3 RPC negotiates actual bytes and maximum extents independently
+ * in its protected (0) and frame-buffer (1) regions. These are initial
+ * host quotas. The 24 MiB frame-buffer arena fits five full NV12 frames.
+ * Firmware sufficiency must be measured on the device. */
+#define MEDIA_PROTECTED_PAGES (8U * 1024 * 1024 / CIXVPU_FW_PAGE_SIZE)
+#define MEDIA_OUTBUF_PAGES (24U * 1024 * 1024 / CIXVPU_FW_PAGE_SIZE)
+
 struct media_session {
 	LIST_ENTRY(media_session) link;
 	struct cixvpu_media *node;
@@ -153,9 +167,16 @@ media_first(struct media_session *s)
 	struct cixvpu_queue_identity id;
 	uint64_t generation = 0;
 	int error = cixvpu_frame_identity(&n->serial, &id);
-	if (error == 0)
+	if (error != 0)
+		return error;
+	if (slots.width == media_layouts[0].width && slots.height == media_layouts[0].height)
 		error = cixvpu_fw_plan_build_frame_probe(n->firmware, n->firmware_bytes,
 		    1, &slots, &plan);
+	else if (slots.width == media_layouts[1].width && slots.height == media_layouts[1].height)
+		error = cixvpu_fw_plan_build_frame_session(n->firmware, n->firmware_bytes,
+		    1, &slots, MEDIA_PROTECTED_PAGES, MEDIA_OUTBUF_PAGES, &plan);
+	else
+		return EINVAL;
 	if (error != 0)
 		return error;
 	s->pixel_bytes = r->input_size;
@@ -388,9 +409,6 @@ cixvpu_media_attach(device_t dev, const struct acpi_attach_args *aa,
     const struct cixvpu_resources *res, const void *fw, size_t bytes,
     const uint8_t pin[32], struct cixvpu_media **out)
 {
-	static const struct cixvpu_m2m_format layouts[] = {
-		{ 128, 128, 128, 65536 }
-	};
 	if (dev == NULL || aa == NULL || res == NULL || fw == NULL || bytes == 0 ||
 	    pin == NULL || out == NULL || *out != NULL)
 		return EINVAL;
@@ -411,7 +429,8 @@ cixvpu_media_attach(device_t dev, const struct acpi_attach_args *aa,
 	if (error == 0)
 		error = workqueue_create(&n->wq, "cixmedia", media_work, n, PRI_NONE, IPL_SOFTCLOCK, WQ_MPSAFE);
 	if (error == 0)
-		error = cixvpu_m2m_frontend_create(&n->ops, n, layouts, __arraycount(layouts), &n->front);
+		error = cixvpu_m2m_frontend_create(&n->ops, n, media_layouts,
+		    __arraycount(media_layouts), &n->front);
 	if (error == 0) {
 		n->child = video_m2m_attach_mi(&cixvpu_m2m_frontend_hw_if, dev, n->front);
 		if (n->child == NULL)

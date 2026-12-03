@@ -161,27 +161,57 @@ static uint16_t frame_wire_msg, frame_wire_buffers[2];
 static uint32_t frame_wire_sum;
 static uint8_t frame_wire_pixels[24576];
 
-struct cixvpu_prepared *boot_fixture_prepare_frame(void) {
+static struct cixvpu_prepared *large_owner;
+static size_t large_owner_bytes;
+static void large_owner_free(void *p, size_t bytes) {
+    if (p == large_owner) {
+        CHECK(bytes == large_owner_bytes);
+        large_owner = NULL;
+        kmem_free_observer = NULL;
+    }
+}
+bool boot_fixture_large_released(void) { return large_owner == NULL && kmem_free_observer == NULL; }
+struct cixvpu_prepared *boot_fixture_prepare_geometry(bool large) {
     first_bank_pages=0; pair_fault=0; pair_unloaded=0;
     struct cixvpu_fw_plan plan;struct cixvpu_frame_source old;
     struct cixvpu_dma *raw=frame_slots_begin(&plan,&old);
     CHECK(cixvpu_dma_free(&raw)==0);reset();seal_observer=NULL;
-    const struct cixvpu_fw_slot_request request={128,128,128,128,65536};
-    CHECK(cixvpu_fw_plan_build_frame_probe(rpc_image,sizeof(rpc_image),1,&request,&plan)==0);
-    CHECK(plan.backing_pages==679 && plan.mappings==671 && plan.outbuf_pages==256);
+    struct cixvpu_fw_slot_request request={128,128,128,128,65536};
+    uint8_t *pixels=frame_wire_pixels;
+    if (large) {
+        request=(struct cixvpu_fw_slot_request){2048,1500,2048,2048,3072000};
+        CHECK(cixvpu_fw_plan_build_frame_session(rpc_image,sizeof(rpc_image),1,&request,
+            2048,6144,&plan)==0);
+        CHECK(plan.backing_pages>2048 && plan.backing_pages<=CIXVPU_FW_SESSION_MAX_PAGES);
+        pixels=calloc(1,4608000);
+        CHECK(pixels!=NULL);
+    } else {
+        CHECK(cixvpu_fw_plan_build_frame_probe(rpc_image,sizeof(rpc_image),1,&request,&plan)==0);
+        CHECK(plan.backing_pages==679 && plan.mappings==671 && plan.outbuf_pages==256);
+        for(unsigned int y=0;y<128;y++)for(unsigned int x=0;x<128;x++)
+            pixels[128*y+x]=(uint8_t)(16+28*((x/16+(frame_generation==2?1:2)*(y/16))%8));
+        for(unsigned int i=16384;i<24576;i+=2) {pixels[i]=frame_generation==2?110:90;pixels[i+1]=frame_generation==2?140:160;}
+    }
     CHECK(cixvpu_dma_alloc(&tag32,&tag64,&plan,&raw)==0);
-    for(unsigned int y=0;y<128;y++)for(unsigned int x=0;x<128;x++)
-        frame_wire_pixels[128*y+x]=(uint8_t)(16+28*((x/16+(frame_generation==2?1:2)*(y/16))%8));
-    for(unsigned int i=16384;i<24576;i+=2) {frame_wire_pixels[i]=frame_generation==2?110:90;frame_wire_pixels[i+1]=frame_generation==2?140:160;}
-    const struct cixvpu_frame_source source={frame_wire_pixels,frame_wire_pixels+16384,16384,8192};
+    size_t y_bytes=(size_t)request.stride_y * request.height;
+    const struct cixvpu_frame_source source={pixels,pixels+y_bytes,y_bytes,y_bytes/2};
     struct cixvpu_prepared *p=NULL;
     CHECK(cixvpu_prepare_frame_slots_cpu(&raw,&plan,rpc_image,sizeof(rpc_image),fixture_pin,&source,&p)==0);
+    if (large) {
+        free(pixels);
+        CHECK(large_owner==NULL && kmem_free_observer==NULL);
+        large_owner_bytes=sizeof(*p)+(plan.mappings+plan.tables-1)*sizeof(p->entries[0]);
+        CHECK(p->bytes==large_owner_bytes && plan.tables>10);
+        large_owner=p;
+        kmem_free_observer=large_owner_free;
+    }
     boot_host=118;boot_mve=119;boot_rpc=124;sync_fixture(&plan,true);
     bridge_ack_hook=bridge_rpc_commit_hook=NULL;bridge_acks=0;
     frame_wire_service=false;
     frame_wire_step=frame_wire_rpc=frame_wire_debug=frame_wire_idle=frame_wire_ticks=0;frame_wire_waiting=frame_wire_confirm_pending=false;frame_wire_buffers[0]=frame_wire_buffers[1]=0;
     return p;
 }
+struct cixvpu_prepared *boot_fixture_prepare_frame(void) { return boot_fixture_prepare_geometry(false); }
 struct cixvpu_prepared *boot_fixture_prepare_peer(struct cixvpu_prepared *first, unsigned int fault)
 {
     struct cixvpu_frame_source source = {frame_wire_pixels, frame_wire_pixels + 16384, 16384, 8192};
@@ -265,7 +295,9 @@ void boot_fixture_stream_frame(struct cixvpu_prepared *p, unsigned int generatio
     put32(payload+16, 0x10);
     put32(payload+24, 0);
     put32(payload+28, sizeof(dest));
-    memset(device_memory[391], 0x35 + generation, sizeof(dest));
+    struct cixvpu_fw_slot_span coded;
+    CHECK(cixvpu_fw_plan_slot(&p->plan,CIXVPU_FW_SLOT_BITSTREAM,&coded)==0);
+    memset(device_memory[coded.first_backing], 0x35 + generation, sizeof(dest));
     frame_wire_buffer(2, 3002, payload, sizeof(payload));
     frame_wire_message(2006, NULL, 0);
     CHECK(cixvpu_prepared_queue_receive(p, &e) == 0 && e.kind == CIXVPU_Q_OUTPUT_AVAILABLE);

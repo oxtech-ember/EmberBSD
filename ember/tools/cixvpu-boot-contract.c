@@ -225,6 +225,8 @@ extern void boot_fixture_rpc_words(uint32_t, uint32_t, uint32_t, uint32_t,
 extern uint32_t boot_fixture_rpc_word(unsigned int);
 extern void boot_fixture_set_rpc_commit(void (*)(void));
 extern struct cixvpu_prepared *boot_fixture_prepare_frame(void);
+extern struct cixvpu_prepared *boot_fixture_prepare_geometry(bool);
+extern bool boot_fixture_large_released(void);
 extern void boot_fixture_change_returned_output(void);
 extern void boot_fixture_frame_third(bool);
 extern void boot_fixture_stream_frame(struct cixvpu_prepared *, unsigned int);
@@ -1297,7 +1299,10 @@ static void engine_epoch_tests(void)
         CHECK(cixvpu_engine_create(VPU, &fixture_aa, &attach_description, &other) == EBUSY && !other);
         for (unsigned int run = 0; run < 2; run++) {
             struct cixvpu_lease *lease = NULL, *extra = NULL;
-            struct cixvpu_prepared *prepared = boot_actual = boot_fixture_prepare_frame();
+            /* The full-size owner must free its exact software allocation,
+             * both after STOP/power-off and after a rejected, unexposed open. */
+            const bool large = run == 1 && (fault == 0 || fault == 3);
+            struct cixvpu_prepared *prepared = boot_actual = boot_fixture_prepare_geometry(large);
             uint64_t generation = 0, extra_generation = 0;
             CHECK(cixvpu_prepared_sync_initial(prepared) == 0);
             boot_regs[1][0x204/4] = (fault == 3 && run == 1) ? 0x12345003 : 0;
@@ -1311,6 +1316,8 @@ static void engine_epoch_tests(void)
                 CHECK(error == EBUSY && !lease->boot->report.exposed && lease->quiet);
                 CHECK(cixvpu_engine_destroy(&engine) == EBUSY);
                 CHECK(cixvpu_prepared_free(&lease->boot->prepared) == 0);
+                CHECK(boot_fixture_large_released());
+                puts("2048x1500: unexposed owner freed after rejected open");
                 CHECK(cixvpu_runtime_irq_destroy(&lease->irq) == 0);
                 cixvpu_engine_drop(&lease);
                 break;
@@ -1344,6 +1351,9 @@ static void engine_epoch_tests(void)
             } else {
                 CHECK(error == 0 && lease == NULL && !engine->active);
                 CHECK(boot_fixture_live() == 0 && !power_live && !clock_live);
+                CHECK(boot_fixture_large_released());
+                if (large)
+                    puts("2048x1500: two credits, STOP, canary and exact-size retirement passed");
                 if (error != 0) return;
             }
         }

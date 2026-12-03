@@ -55,6 +55,7 @@ typedef struct test_map *bus_dmamap_t;
 struct cixvpu_prepared;
 static void (*sync_observer)(unsigned int, bus_addr_t, bus_size_t, int);
 static void (*unload_observer)(unsigned int);
+static void (*kmem_free_observer)(void *, size_t);
 static struct test_tag tag32 = { 32 }, tag64 = { 64 }, child = { 40 };
 struct resource {
     bus_dma_segment_t allocation;
@@ -62,8 +63,8 @@ struct resource {
     bus_dmamap_t map;
     int flags;
 };
-static struct resource resources[2048];
-static unsigned int stack[8193], depth, native_calls, live_kmem, next_owner;
+static struct resource resources[CIXVPU_FW_SESSION_MAX_PAGES];
+static unsigned int stack[4 * CIXVPU_FW_SESSION_MAX_PAGES + 1], depth, native_calls, live_kmem, next_owner;
 static unsigned int fail_at, step, malformed, malformed_owner, selected;
 static bool intr, softintr, alias_tag, fail_kmem;
 static void
@@ -101,6 +102,7 @@ static void
 kmem_free(void *p, size_t size)
 {
     CHECK(p != NULL && size != 0 && live_kmem != 0);
+    if (kmem_free_observer != NULL) kmem_free_observer(p, size);
     live_kmem--;
     free(p);
 }
@@ -138,7 +140,7 @@ bus_dmamem_alloc(bus_dma_tag_t tag, bus_size_t size, bus_size_t align,
     unsigned int i = next_owner++;
     tag_check(tag);
     CHECK(size == 4096 && align == 4096 && boundary == 0);
-    CHECK(capacity == 1 && flags == BUS_DMA_WAITOK && i < 2048);
+    CHECK(capacity == 1 && flags == BUS_DMA_WAITOK && i < CIXVPU_FW_SESSION_MAX_PAGES);
     if (failure()) return ENOMEM;
     /* CPU physical allocation and loaded bus addresses intentionally differ. */
     segs[0].ds_addr = UINT64_C(0x20000000) + i * UINT64_C(0x3000);
@@ -347,7 +349,7 @@ reset(void)
 {
     (void)bus_dmamap_sync; /* The allocation-only runner must never call it. */
     CHECK(depth == 0 && live_kmem == 0);
-    memset(resources, 0, sizeof(resources));
+    memset(resources, 0, next_owner * sizeof(resources[0]));
     native_calls = next_owner = step = fail_at = malformed = selected = 0;
     malformed_owner = 0;
     intr = softintr = alias_tag = fail_kmem = false;
