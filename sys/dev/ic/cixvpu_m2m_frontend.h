@@ -16,6 +16,7 @@ struct cixvpu_m2m_submission {
 	struct timeval timestamp;
 	size_t input_size, capture_size;
 	uint32_t fps_q16, bitrate, gop_size;
+	uint32_t hevc_level; /* V4L2 menu value. The transport encodes it. */
 	bool force_idr;
 };
 

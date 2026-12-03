@@ -44,6 +44,7 @@ struct cixvpu_m2m_file {
 	struct cixvpu_m2m_ctrl ctrl;
 	struct cixvpu_m2m_submission request;
 	uint64_t restart, ready;
+	int stream_error;
 	bool dead, paused, quiescing, scheduled, submitting, retry, waiting;
 };
 
@@ -59,7 +60,7 @@ kick(struct cixvpu_m2m_file *f)
 {
 	struct cixvpu_m2m_mem *m = &f->cfg.mem;
 
-	if (f->dead || f->paused || f->scheduled || f->submitting || f->waiting)
+	if (f->dead || f->paused || f->stream_error || f->scheduled || f->submitting || f->waiting)
 		return;
 	if (!f->retry && (m->output.queue.active != 0 || m->capture.queue.active != 0))
 		return;
@@ -94,8 +95,13 @@ dispatch(struct work *work, void *cookie)
 		goto out;
 	if (!f->retry) {
 		error = cixvpu_m2m_next(m, &r->job);
-		if (error)
+		if (error) {
+			if (error != EAGAIN) {
+				f->stream_error = error;
+				notify(f);
+			}
 			goto out;
+		}
 		r->layout = f->cfg.format;
 		r->input_size = r->job.drain ? 0 : m->output.sizeimage;
 		r->capture_size = m->capture.sizeimage;
@@ -106,6 +112,7 @@ dispatch(struct work *work, void *cookie)
 	r->fps_q16 = f->ctrl.fps_q16;
 	r->bitrate = f->ctrl.bitrate;
 	r->gop_size = f->ctrl.gop_size;
+	r->hevc_level = f->ctrl.hevc_level;
 	r->force_idr = idr != 0;
 	f->submitting = true;
 	before_ready = f->ready;
@@ -133,7 +140,8 @@ cixvpu_m2m_front_read(struct cixvpu_m2m_file *f, const struct cixvpu_ticket *t,
     void *data, size_t size)
 {
 	mutex_enter(&f->lock);
-	int error = cixvpu_m2m_read_input(&f->cfg.mem, t, data, size);
+	int error = f->retry && !f->submitting ? EINVAL :
+	    cixvpu_m2m_read_input(&f->cfg.mem, t, data, size);
 	mutex_exit(&f->lock);
 	return error;
 }
@@ -143,7 +151,8 @@ cixvpu_m2m_front_output(struct cixvpu_m2m_file *f, const struct cixvpu_ticket *t
     bool failed)
 {
 	mutex_enter(&f->lock);
-	int error = cixvpu_m2m_output_done(&f->cfg.mem, t, failed);
+	int error = f->retry && !f->submitting ? EINVAL :
+	    cixvpu_m2m_output_done(&f->cfg.mem, t, failed);
 	if (error == 0) {
 		notify(f);
 		kick(f);
@@ -159,7 +168,8 @@ cixvpu_m2m_front_capture(struct cixvpu_m2m_file *f, const struct cixvpu_ticket *
 	struct cixvpu_m2m_mem *m = &f->cfg.mem;
 	int error;
 	mutex_enter(&f->lock);
-	error = cixvpu_m2m_check_capture(m, t, bytes, flags);
+	error = f->retry && !f->submitting ? EINVAL :
+	    cixvpu_m2m_check_capture(m, t, bytes, flags);
 	if (error == 0 && bytes != 0 && data == NULL)
 		error = EINVAL;
 	if (error == 0) {
@@ -220,8 +230,10 @@ stop_stream(struct cixvpu_m2m_file *f, uint32_t type)
 	if (error == 0) {
 		error = cixvpu_m2m_stream_ioctl(&f->cfg.mem, VIDIOC_STREAMOFF, &type);
 		f->paused = error != 0;
-		if (!error)
+		if (!error) {
+			f->stream_error = 0;
 			kick(f);
+		}
 	}
 	notify(f);
 	return error;
@@ -260,7 +272,10 @@ static void
 retire_or_hold(struct cixvpu_m2m_file *f)
 {
 	struct cixvpu_m2m_frontend *n = f->node;
-	if (retire(f) != 0) {
+	int error = retire(f);
+	if (error != 0) {
+		aprint_error("%s: retaining encoder session %llu after close error %d\n",
+		    n->ops->driver, (unsigned long long)f->cfg.session, error);
 		mutex_enter(&n->lock);
 		LIST_INSERT_HEAD(&n->held, f, link);
 		mutex_exit(&n->lock);
@@ -290,8 +305,10 @@ front_open(void *cookie, int flags, void **session)
 	selinit(&f->sel);
 	cixvpu_m2m_ctrl_init(&f->ctrl);
 	error = cixvpu_m2m_config_init(&f->cfg, id, n->layouts, n->nlayouts);
-	if (!error)
+	if (!error) {
+		cixvpu_m2m_ctrl_layout(&f->ctrl, f->cfg.format.width, f->cfg.format.height);
 		error = n->ops->open(n->cookie, f, &f->transport);
+	}
 	if (error) {
 		free_file(f);
 		return error;
@@ -376,6 +393,8 @@ file_ioctl(struct cixvpu_m2m_file *f, u_long cmd, void *data, int flags)
 	if (f->paused)
 		return EBUSY;
 	error = cixvpu_m2m_config_ioctl(&f->cfg, cmd, data);
+	if (error == 0 && cmd == VIDIOC_S_FMT)
+		cixvpu_m2m_ctrl_layout(&f->ctrl, f->cfg.format.width, f->cfg.format.height);
 	if (error != ENOTTY)
 		return error;
 	error = cixvpu_m2m_ctrl_ioctl(&f->ctrl, cmd, data);
@@ -383,7 +402,11 @@ file_ioctl(struct cixvpu_m2m_file *f, u_long cmd, void *data, int flags)
 		return error;
 	for (;;) {
 		error = cixvpu_m2m_stream_ioctl(&f->cfg.mem, cmd, data);
-		if (cmd != VIDIOC_DQBUF || error != EAGAIN || (flags & FNONBLOCK))
+		if (cmd != VIDIOC_DQBUF || error != EAGAIN)
+			break;
+		if (f->stream_error)
+			return f->stream_error;
+		if (flags & FNONBLOCK)
 			break;
 		error = cv_wait_sig(&f->cv, &f->lock);
 		if (error || f->dead || f->restart != generation || f->paused) {
@@ -419,6 +442,8 @@ front_poll(void *cookie, int events, struct lwp *l)
 	mutex_enter(&f->lock);
 	int ready = f->dead ? (POLLHUP | POLLERR) : (f->paused ? POLLERR :
 	    cixvpu_m2m_stream_poll(&f->cfg.mem, events));
+	if (f->stream_error)
+		ready |= POLLERR;
 	if (ready == 0)
 		selrecord(l, &f->sel);
 	mutex_exit(&f->lock);
