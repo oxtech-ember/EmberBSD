@@ -235,7 +235,8 @@ static const struct {
     {384,24576,0x241bc000U,0}, {384,24576,0x241c2000U,0},
     {186048,186048,0x70800000U,1}
 };
-static bool boot_term_issued, boot_fw_running, frame_pair_test;
+static bool boot_term_issued, boot_fw_running, frame_pair_test, frame_next_term_seen;
+static unsigned int frame_pair_fault;
 void boot_fixture_frame_pair(bool, bool);
 static unsigned int frame_term_requests, frame_scheduler_pauses, frame_gate_samples;
 enum frame_lsid_fault {
@@ -297,6 +298,16 @@ static void intr_disestablish(void *cookie)
 static uint32_t bus_space_read_4(bus_space_tag_t t, bus_space_handle_t h, bus_size_t offset)
 {
     (void)t; CHECK((h == 1 || h == 2) && offset < 0x400 && offset % 4 == 0);
+    if (frame_pair_test && h == 1 && !boot_fw_running) {
+        if (offset == 0x218 && boot_term_issued) frame_next_term_seen = true;
+        if (frame_next_term_seen && offset == 0x20c && frame_pair_fault == 5) return 2;
+        if (frame_next_term_seen && offset == 0x204 && frame_pair_fault == 6) return 0x77770001;
+        if (frame_next_term_seen && offset == 0x10 && frame_pair_fault == 7) return 0xfff1;
+        if (boot_regs[1][0x214/4] == 1 && offset == 0x18 && frame_pair_fault == 8) return 2;
+        if (boot_regs[1][0x200/4] == 0x1fe && offset == 0x208 && frame_pair_fault == 9) return 0;
+        if (boot_regs[1][0x20c/4] == 1 && offset == 0x204 && frame_pair_fault == 10)
+            return 0x77770001;
+    }
     if (frame_pair_test && h == 1 && offset == 0x208 && boot_regs[1][0x20c / 4] == 1)
         return 1;
     if (h == 1 && boot_fw_running && frame_term_requests == 0) {
@@ -665,6 +676,7 @@ static void boot_fixture(void)
     boot_handler = NULL; boot_handler_arg = NULL; boot_pic_mask_count = 0;
     boot_term_issued = boot_fw_running = frame_pair_test = false;
     boot_fixture_frame_pair(false, false);
+    frame_next_term_seen = false; frame_pair_fault = 0;
     frame_term_requests = frame_scheduler_pauses = frame_gate_samples = dispatch_barriers = 0;
     frame_lsid_fault = LSID_OK;
     boot_rpc_test=false; boot_rpc_commit_events=boot_rpc_notify_events=0;
@@ -986,7 +998,7 @@ static void frame_next_tests(void)
 {
     /* Model A's completed hardware handoff; B uses its actual DMA/ring code. */
     uint32_t fixture_root = 0;
-    for (unsigned int fault = 0; fault < 5; fault++) {
+    for (unsigned int fault = 0; fault <= 10; fault++) {
         struct cixvpu_acpi_boot first = {0}, *next = NULL;
         struct cixvpu_prepared *owner;
         int error;
@@ -994,6 +1006,7 @@ static void frame_next_tests(void)
         boot_fixture();
         attach_cf.cf_flags = CIXVPU_BOOT_FRAME_PAIR_FLAGS;
         frame_pair_test = frame_trial = true;
+        frame_pair_fault = fault;
         frame_scenario = 47;
         first.dev = VPU; first.aa = fixture_aa; first.resources = attach_description;
         first.control.mapped = first.control.profile_mapped = true;
@@ -1020,7 +1033,7 @@ static void frame_next_tests(void)
         CHECK((next == NULL) == (fault == 2));
         if (next != NULL) {
             CHECK(next->frame_frozen == 1 && next->report.error == error);
-            CHECK(next->report.distinct_root == (fault == 0 || fault == 4));
+            CHECK(next->report.distinct_root == (fault == 0 || fault >= 4));
             CHECK(next->report.frame_complete == (fault == 0));
             CHECK(next->report.lsid_free_written == (fault == 0));
             CHECK(strcmp(frame_nodes[0].sysctl_name, "cixvpu0_b") == 0);
@@ -1030,6 +1043,15 @@ static void frame_next_tests(void)
                 CHECK(fixture_root != 0);
             }
             if (fault == 1 || fault == 3) CHECK(boot_writes == 0);
+            for (unsigned int j = 0; j < boot_writes; j++) {
+                if (fault == 5 || fault == 6 || fault == 7 || fault == 10)
+                    CHECK(boot_trace[j].offset != 0x200);
+                if (fault >= 5 && fault != 8)
+                    CHECK(boot_trace[j].offset != 0x204);
+                if (fault >= 5)
+                    CHECK(boot_trace[j].offset != 4 && boot_trace[j].offset != 0x14);
+                if (fault == 10) CHECK(boot_trace[j].offset != 0x218);
+            }
             if (owner == NULL) CHECK(cixvpu_prepared_free(&boot_actual) == EBUSY);
             sysctl_teardown(&next->frame_log);
             AcpiOsFree(next->frame_result); AcpiOsFree(next);

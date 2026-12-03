@@ -399,17 +399,19 @@ cixvpu_acpi_allocation(device_t self)
 			error = cixvpu_acpi_boot_next(sc->sc_boot, &sc->sc_next_prepared,
 			    &sc->sc_next_boot);
 			if (sc->sc_next_boot != NULL &&
-			    cixvpu_acpi_boot_report(sc->sc_next_boot, &next) == 0)
+			    cixvpu_acpi_boot_report(sc->sc_next_boot, &next) == 0) {
 				aprint_normal_dev(self, "second polled owner: distinct MMU root %u, "
 				    "stage %u error %d complete %u HEVC bytes %u "
-				    "STOPPED %u flush %u/%u TERMINATE %u LSID free %u "
-				    "raw IRQ %#x; prior address space retained\n",
+				    "STOPPED %u flush %u/%u TERMINATE %u LSID free %u; "
+				    "prior address space retained\n",
 				    (unsigned int)next.distinct_root, (unsigned int)next.last_stage,
 				    next.error, (unsigned int)next.frame_complete, next.frame_output_bytes,
 				    (unsigned int)next.stopped_observed, (unsigned int)next.input_flushed,
 				    (unsigned int)next.output_flushed, (unsigned int)next.term_cleared,
-				    (unsigned int)(next.last_stage == CIXVPU_BOOT_FRAME_LSID_FREE),
-				    next.final_irq);
+				    (unsigned int)(next.last_stage == CIXVPU_BOOT_FRAME_LSID_FREE));
+				if (next.exposed)
+					aprint_normal_dev(self, "second final raw IRQ %#x\n", next.final_irq);
+			}
 		}
 	}
 out:

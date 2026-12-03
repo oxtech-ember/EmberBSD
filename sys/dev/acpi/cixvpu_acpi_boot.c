@@ -31,7 +31,7 @@ struct cixvpu_acpi_boot {
 	struct cixvpu_prepared *prepared;
 	ACPI_HANDLE cores[4], powers[4];
 	void *irq_cookie;
-	uint32_t root_control;
+	uint32_t root_control, previous_root;
 	volatile unsigned int irq_ready, irq_masked, irq_seen, irq_unexpected;
 	bool rpc_enabled, frame_enabled;
 	uint8_t *frame_result;
@@ -352,8 +352,22 @@ cixvpu_boot_setup(struct cixvpu_acpi_boot *b)
 	return 0;
 }
 
-static bool cixvpu_frame_owns_lsid(struct cixvpu_acpi_boot *);
 static bool cixvpu_frame_slots_idle(uint32_t, uint32_t, uint32_t);
+
+/* Inspect the entire slot without changing global scheduling or its root. */
+static bool
+cixvpu_boot_next_slot(struct cixvpu_acpi_boot *b, uint32_t root,
+    uint32_t sched, uint32_t enable)
+{
+	return cixvpu_boot_read(b, false, 4) == enable &&
+	    cixvpu_boot_read(b, false, 0x20c) == 1 &&
+	    cixvpu_boot_read(b, false, 0x208) == 1 &&
+	    cixvpu_boot_read(b, false, 0x214) == sched &&
+	    cixvpu_boot_read(b, false, 0x218) == 0 &&
+	    cixvpu_boot_read(b, false, 0x204) == root &&
+	    cixvpu_frame_slots_idle(cixvpu_boot_read(b, false, 0x10),
+	    cixvpu_boot_read(b, false, 0x14), cixvpu_boot_read(b, false, 0x18));
+}
 
 static int
 cixvpu_boot_queue_next(struct cixvpu_acpi_boot *b)
@@ -361,17 +375,17 @@ cixvpu_boot_queue_next(struct cixvpu_acpi_boot *b)
 	uint32_t queue;
 	int error = EBUSY;
 
-	if (!cixvpu_frame_owns_lsid(b) || cixvpu_boot_read(b, false, 4) != 1)
+	if (!cixvpu_boot_next_slot(b, b->root_control, 1, 1))
 		return EBUSY;
 	cixvpu_boot_write(b, false, 4, 0);
-	queue = cixvpu_boot_read(b, false, 0x14);
-	if (cixvpu_boot_read(b, false, 4) == 0 && cixvpu_frame_owns_lsid(b) &&
-	    cixvpu_frame_slots_idle(cixvpu_boot_read(b, false, 0x10), queue,
-	    cixvpu_boot_read(b, false, 0x18))) {
-		queue &= ~0xffU;
-		cixvpu_boot_write(b, false, 0x14, queue);
-		if (cixvpu_boot_read(b, false, 0x14) == queue)
-			error = 0;
+	if (cixvpu_boot_next_slot(b, b->root_control, 1, 0)) {
+		queue = cixvpu_boot_read(b, false, 0x14);
+		if ((queue & 0x0f0f0f0f) == 0x0f0f0f0f) {
+			queue &= ~0xffU;
+			cixvpu_boot_write(b, false, 0x14, queue);
+			if (cixvpu_boot_read(b, false, 0x14) == queue)
+				error = 0;
+		}
 	}
 	cixvpu_boot_write(b, false, 4, 1);
 	if (cixvpu_boot_read(b, false, 4) != 1)
@@ -385,11 +399,11 @@ cixvpu_boot_start(struct cixvpu_acpi_boot *b, uint32_t root)
 	uint32_t queue;
 	unsigned int i;
 
+	if (b->first != NULL && !cixvpu_boot_next_slot(b, b->previous_root, 0, 1))
+		return EBUSY;
 	b->root_control = root;
 	cixvpu_boot_write(b, false, 0x204, root);
-	if (b->first != NULL && (cixvpu_boot_read(b, false, 0x204) != root ||
-	    cixvpu_boot_read(b, false, 0x20c) != 1 || cixvpu_boot_read(b, false, 0x208) != 1 ||
-	    cixvpu_boot_read(b, false, 0x214) != 0 || cixvpu_boot_read(b, false, 0x18) != 0))
+	if (b->first != NULL && !cixvpu_boot_next_slot(b, root, 0, 1))
 		return EBUSY;
 	cixvpu_boot_write(b, false, 0x210, 0);
 	cixvpu_boot_write(b, false, 0x230, 0x33);
@@ -1572,12 +1586,17 @@ cixvpu_acpi_boot_next(struct cixvpu_acpi_boot *first, struct cixvpu_prepared **o
 		return cixvpu_boot_hold(b, EBUSY);
 	b->report.stage = CIXVPU_BOOT_SETUP;
 	cixvpu_boot_write(b, false, 0x20c, 1);
-	if (cixvpu_boot_read(b, false, 0x20c) != 1 || cixvpu_boot_read(b, false, 0x208) != 1 ||
-	    cixvpu_boot_read(b, false, 0x214) != 0 || cixvpu_boot_read(b, false, 0x18) != 0)
+	b->previous_root = cixvpu_boot_read(b, false, 0x204);
+	/* A retained root or an empty register is admissible. Preserve that
+	 * identity across termination until B installs its own root. */
+	if ((b->previous_root != 0 && b->previous_root != first->root_control) ||
+	    !cixvpu_boot_next_slot(b, b->previous_root, 0, 1))
 		return cixvpu_boot_hold(b, EBUSY);
 	cixvpu_boot_write(b, false, 0x218, 1);
 	if ((error = cixvpu_boot_terminate(b)) != 0)
 		return cixvpu_boot_hold(b, error);
+	if (!cixvpu_boot_next_slot(b, b->previous_root, 0, 1))
+		return cixvpu_boot_hold(b, EBUSY);
 	cixvpu_boot_write(b, false, 0x200, 0x1fe);
 	b->report.stage = CIXVPU_BOOT_START;
 	atomic_store_release(&b->irq_ready, 1);

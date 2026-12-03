@@ -1061,7 +1061,13 @@ cursor, deallocated scheduler slot and masked interrupt are prerequisites
 for B. B uses handles 4 and 5 and tag 6. It checks for a different root
 before allocating the hardware slot. It confirms the new allocation,
 self-clearing startup termination and programmed MMU identity before
-submitting its one-core job. The original handler stays masked and B
+submitting its one-core job. Before startup termination it accepts an empty
+MMU register or A's retained root and records which it saw. Before writing
+CTRL and again before changing the root, it requires that same value, an
+allocated non-protected slot, disabled LSID scheduling, cleared termination,
+an enabled global scheduler, idle cores and queues, and zero raw IRQ. Before
+pausing the scheduler it checks the same idle state with B's root and enabled
+LSID scheduling. The original handler stays masked and B
 polls its own raw IRQ and command rings within the same finite budgets.
 The first host copy and its status remain immutable, and both DMA owners
 are retained until cold boot after exposure. Any mismatch ends the trial.
