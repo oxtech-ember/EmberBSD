@@ -1138,6 +1138,33 @@ payload over this interval. No independent AXI transaction counter is sampled.
 [Vendor V4L2 stop](https://github.com/minisforum-cix-p1-repo/cix_opensource__vpu_driver/blob/66180b68ba259c230613bb7dd1634ce4b5ad3716/driver/if/v4l2/mvx_v4l2_vidioc.c#L481)
 and [session destructor](https://github.com/minisforum-cix-p1-repo/cix_opensource__vpu_driver/blob/66180b68ba259c230613bb7dd1634ce4b5ad3716/driver/if/mvx_session.c#L3481).
 
+On 2026-12-03 the physical P1 at source `7b55861f2b05` completed the
+two-owner profile. Both canary comparisons passed, the hardware controls
+were released, and both owners returned 679 DMA pages. The board also
+completed a normal reboot after the trial.
+
+## Reopen after returning all DMA and power resources
+
+VPU flags `0x12` and SCMI flags `0x80` start a third owner after the
+complete release above. C reopens and validates the firmware file, allocates
+its own CPU and DMA storage, and acquires a fresh masked interrupt, clock
+and power leases. The firmware sees a new queue identity (input handle 7,
+output handle 8, input tag 9). The 128×128 NV12 input has luma
+`16 + 28 * ((x / 16 + y / 16) % 8)` using integer division; U and V are
+110 and 140. Unit zero exports its frozen stream at `hw.cixvpu0_c.hevc_frame`
+and its 96-byte status at `hw.cixvpu0_c.frame_status`. The original A and
+B exports remain readable throughout.
+
+C must return both buffers, complete the normal STOP and two flushes,
+terminate and free its slot, and drain the CPU interrupt. Releasing C's
+DMA also requires checking all four idle slots, verifying its own returned
+output canary, retiring the new interrupt and power leases, and repeating
+the complete canary comparison after power-off. The UART line beginning
+`new session after release` records C's last hardware stage, individual
+handshakes, output length, controls release, actual freed pages and final
+error. A successful run reports stage 25 and 679 pages for C. A failure
+after exposure retains that generation's mappings.
+
 ## Physical acceptance and recovery
 
 Record board revision, firmware, source, selected kernel/modules and all hashes.

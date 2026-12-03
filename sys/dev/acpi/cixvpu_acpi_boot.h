@@ -123,6 +123,7 @@ int cixvpu_acpi_boot_create_rpc(device_t, const struct acpi_attach_args *,
 #define CIXVPU_BOOT_FRAME_UNMAP_FLAGS 15U
 #define CIXVPU_BOOT_FRAME_PAIR_FLAGS 16U
 #define CIXVPU_BOOT_FRAME_RECLAIM_FLAGS 17U
+#define CIXVPU_BOOT_FRAME_REOPEN_FLAGS 18U
 
 #define CIXVPU_BOOT_FRAME_EXPORT_API 1
 #define CIXVPU_BOOT_FRAME_BYTES 262144U
@@ -132,6 +133,8 @@ int cixvpu_acpi_boot_once(struct cixvpu_acpi_boot *, struct cixvpu_prepared **);
 /* A second synthetic owner, only after the first slot is verified free.
  * The original address space and MMIO/PIC ownership remain pinned. */
 int cixvpu_acpi_boot_next(struct cixvpu_acpi_boot *, struct cixvpu_prepared **,
+    struct cixvpu_acpi_boot **);
+int cixvpu_acpi_boot_reopen(struct cixvpu_acpi_boot *, struct cixvpu_prepared **,
     struct cixvpu_acpi_boot **);
 int cixvpu_acpi_boot_report(const struct cixvpu_acpi_boot *,
     struct cixvpu_boot_report *);

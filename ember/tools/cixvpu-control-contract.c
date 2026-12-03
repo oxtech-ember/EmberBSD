@@ -556,7 +556,7 @@ static int acpi_resource_parse_ops_quiet;
 static struct test_cfdata attach_cf;
 static bool frame_mode(void)
 {
-    return attach_cf.cf_flags >= 10 && attach_cf.cf_flags <= 17;
+    return attach_cf.cf_flags >= 10 && attach_cf.cf_flags <= 18;
 }
 static void *attach_private;
 static void (*deferred_callback)(device_t);
@@ -659,7 +659,7 @@ static int firmware_close(firmware_handle_t handle)
 { CHECK(handle == fw_image); fw_closes++; fw_event('c'); return fw_fault == 4 || fw_fault == 13 ? EBADF : 0; }
 static int SHA256_Init(SHA256_CTX *ctx) { ctx->state = 1; return 1; }
 static int SHA256_Update(SHA256_CTX *ctx, const uint8_t *p, size_t n)
-{ CHECK(ctx->state == 1 && fw_live == 1 && fw_closes == 1 && n == (size_t)fw_size && memcmp(p, fw_image, n) == 0); ctx->state = 2; fw_hashes++; fw_event('h'); return 1; }
+{ CHECK(ctx->state == 1 && fw_live == 1 && (fw_closes == 1 || (attach_cf.cf_flags == 18 && fw_closes == 2)) && n == (size_t)fw_size && memcmp(p, fw_image, n) == 0); ctx->state = 2; fw_hashes++; fw_event('h'); return 1; }
 static int SHA256_Final(uint8_t out[32], SHA256_CTX *ctx)
 {
     CHECK(ctx->state == 2); ctx->state = 3;
@@ -767,6 +767,16 @@ int cixvpu_prepare_frame_slots_cpu(struct cixvpu_dma **owner,
     const uint8_t pin[32], const struct cixvpu_frame_source *source,
     struct cixvpu_prepared **out)
 {
+    if (attach_cf.cf_flags == 18 && dma_allocs == 3) {
+        CHECK(fw_opens==2 && fw_closes==2 && fw_hashes==2 && fw_live==1);
+        CHECK(dma_live && !prepared_live && !second_dma_live && !second_prepared_live);
+        CHECK(*owner==&dma_owner && *out==NULL && source->y_bytes==16384 && source->uv_bytes==8192);
+        for(unsigned int y=0;y<128;y++)for(unsigned int x=0;x<128;x++)
+            CHECK(((const uint8_t *)source->y)[128*y+x]==(uint8_t)(16+28*((x/16+y/16)%8)));
+        for(unsigned int j=0;j<8192;j++)CHECK(((const uint8_t *)source->uv)[j]==(j%2?140:110));
+        prepared_owner.owner=*owner; *out=&prepared_owner; *owner=NULL; prepared_live=true;
+        return 0;
+    }
     CHECK((attach_cf.cf_flags == 9 || frame_mode()) && slot_live == 1 && slot_frees == 0);
     if (*owner == &second_dma) {
         CHECK(attach_cf.cf_flags >= 16 && second_dma_live && prepared_live && dma_live);
@@ -871,6 +881,21 @@ int cixvpu_acpi_boot_next(struct cixvpu_acpi_boot *first, struct cixvpu_prepared
     if (fw_fault == 31) return EBUSY;
     second_boot.prepared = *owner; *owner = NULL; *out = &second_boot;
     second_boot.report.last_stage = CIXVPU_BOOT_FRAME_LSID_FREE;
+    if (attach_cf.cf_flags == 18) {
+        dma_live=prepared_live=second_dma_live=second_prepared_live=false;
+        first->report.resources_released=true;
+        first->report.released_owner_pages=second_boot.report.released_owner_pages=679;
+    }
+    return 0;
+}
+static struct cixvpu_acpi_boot third_boot;
+int cixvpu_acpi_boot_reopen(struct cixvpu_acpi_boot *first, struct cixvpu_prepared **owner,
+    struct cixvpu_acpi_boot **out)
+{
+    CHECK(first==&attachment_boot && first->report.released_owner_pages==679);
+    CHECK(*owner==&prepared_owner && *out==NULL && prepared_live && dma_live && !fw_live && !slot_live);
+    *out=&third_boot; *owner=NULL; prepared_live=dma_live=false;
+    third_boot.report.released_owner_pages=679;
     return 0;
 }
 int cixvpu_acpi_boot_once(struct cixvpu_acpi_boot *ctx,
@@ -908,7 +933,7 @@ int cixvpu_acpi_boot_once(struct cixvpu_acpi_boot *ctx,
 int cixvpu_acpi_boot_report(const struct cixvpu_acpi_boot *ctx,
     struct cixvpu_boot_report *out)
 {
-    if (ctx == &second_boot) { *out = ctx->report; return 0; }
+    if (ctx == &second_boot || ctx == &third_boot) { *out = ctx->report; return 0; }
     CHECK(ctx==&attachment_boot && fw_live==0 && boot_once_calls==1);
     boot_report_calls++; fw_event('V');
     if(fw_fault==23) return EIO;
@@ -1189,9 +1214,9 @@ static void pair_attach_tests(unsigned int flags)
         unsigned int fault = faults[i];
         boot_attach_fixture(fault); slot_probe_fixture(fault); attach_cf.cf_flags = flags;
         boot_attach_run();
-        CHECK(dma_allocs == 2);
+        CHECK(dma_allocs == (flags == 18 && fault == 0 ? 3U : 2U));
         CHECK(second_next_calls == (fault == 0 || fault == 31 ? 1U : 0U));
-        CHECK(second_prepared_live == (fault == 0) && second_dma_live == (fault == 0));
+        CHECK(second_prepared_live == (fault == 0 && flags != 18) && second_dma_live == (fault == 0 && flags != 18));
         CHECK(fw_live == 0 && slot_live == 0);
         boot_attach_drop();
     }
@@ -1378,7 +1403,7 @@ static void attach_tests(void)
     CHECK(defer_calls == 0 && deferred_callback != NULL && nevents == 0 && maps == 0);
     attach_fixture(11); cixvpu_acpi_attach(NULL, VPU, &fixture_aa);
     CHECK(parser_calls == 1 && mountroot_calls == 1 && defer_calls == 0);
-    const unsigned int invalid_flags[] = {18, 0xffff, UINT32_MAX};
+    const unsigned int invalid_flags[] = {19, 0xffff, UINT32_MAX};
     for (unsigned int i = 0; i < sizeof(invalid_flags)/sizeof(invalid_flags[0]); i++) {
         attach_fixture(invalid_flags[i]); cixvpu_acpi_attach(NULL, VPU, &fixture_aa);
         CHECK(parser_calls == 0 && defer_calls == 0 && nevents == 0);
@@ -1696,7 +1721,7 @@ int main(void)
     (void)cixclk_acpi_get_native;
     metadata_tests(); query_tests(); active_tests(); failures_tests(); rate_separation_tests(); retention_tests();
 #ifdef CIXVPU_ATTACH_API
-    attach_tests(); native_tests(); allocation_tests(); prepare_tests(); slot_probe_tests(); profile_tests(); boot_attach_tests(); frame_attach_tests(10); frame_attach_tests(11); frame_attach_tests(12); frame_attach_tests(13); frame_attach_tests(14); frame_attach_tests(15); pair_attach_tests(16); pair_attach_tests(17);
+    attach_tests(); native_tests(); allocation_tests(); prepare_tests(); slot_probe_tests(); profile_tests(); boot_attach_tests(); frame_attach_tests(10); frame_attach_tests(11); frame_attach_tests(12); frame_attach_tests(13); frame_attach_tests(14); frame_attach_tests(15); pair_attach_tests(16); pair_attach_tests(17); pair_attach_tests(18);
 #endif
     CHECK(live == 0 && allocations != 0);
 #else

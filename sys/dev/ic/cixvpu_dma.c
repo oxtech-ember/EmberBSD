@@ -1381,11 +1381,13 @@ bool
 cixvpu_dma_retirement_authorized(const struct cixvpu_dma *a, const struct cixvpu_dma *b,
     struct cixvpu_retire_key *key, bool consume)
 {
-	return key != NULL && a != NULL && b != NULL && a != b &&
-	    (!consume || (a->retire_canary_step == CIXVPU_CANARY_FINAL + 1 &&
-	    b->retire_canary_step == CIXVPU_CANARY_ARM)) && a->retire_key == key &&
-	    b->retire_key == key && a->retire_authority != NULL && a->retire_authority == b->retire_authority &&
-	    a->retire_authority(key, a->prepared_owner, b->prepared_owner, consume);
+	if (key == NULL || a == NULL || a == b || a->retire_key != key || a->retire_authority == NULL ||
+	    (consume && a->retire_canary_step != CIXVPU_CANARY_FINAL + 1))
+		return false;
+	if (b != NULL && (b->retire_key != key || a->retire_authority != b->retire_authority ||
+	    (consume && b->retire_canary_step != CIXVPU_CANARY_ARM)))
+		return false;
+	return a->retire_authority(key, a->prepared_owner, b == NULL ? NULL : b->prepared_owner, consume);
 }
 
 /* Exclusive ownership and the verified normal-stop hardware contract are
@@ -1495,6 +1497,22 @@ cixvpu_dma_stopped_release(struct cixvpu_dma **owned, bool output_canary_verifie
 	}
 	cixvpu_dma_release(dma);
 	*owned = NULL;
+}
+
+int
+cixvpu_dma_stopped_release_one(struct cixvpu_dma **owned, const struct cixvpu_prepared *p,
+    const struct cixvpu_fw_plan *plan, struct cixvpu_retire_key *key)
+{
+	int error;
+	if (owned == NULL)
+		return EINVAL;
+	error = cixvpu_dma_stopped_check(*owned, p, plan);
+	if (error != 0)
+		return error;
+	if (!cixvpu_dma_retirement_authorized(*owned, NULL, key, true))
+		return EBUSY;
+	cixvpu_dma_stopped_release(owned, true);
+	return 0;
 }
 
 int

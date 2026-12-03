@@ -1536,6 +1536,35 @@ cixvpu_prepared_stopped_pair_check(struct cixvpu_prepared *a, struct cixvpu_prep
 	return result;
 }
 
+struct cixvpu_stopped_owner
+cixvpu_prepared_stopped_release_one(struct cixvpu_prepared **owned, struct cixvpu_retire_key *key)
+{
+	struct cixvpu_stopped_owner result = { .error = EINVAL };
+	struct cixvpu_prepared *p;
+
+	if (owned == NULL || (p = *owned) == NULL)
+		return result;
+	result.error = cixvpu_prepared_stopped_check(p);
+	if (result.error != 0)
+		return result;
+	if (!p->canary_verified || !cixvpu_dma_retirement_authorized(p->dma, NULL, key, false)) {
+		result.error = EBUSY;
+		return result;
+	}
+	result.error = cixvpu_dma_stopped_canary(p->dma, p, &p->plan, CIXVPU_CANARY_FINAL);
+	if (result.error != 0) {
+		p->canary_failed = true;
+		return result;
+	}
+	result.error = cixvpu_dma_stopped_release_one(&p->dma, p, &p->plan, key);
+	if (result.error != 0)
+		return result;
+	result.pages = p->plan.backing_pages;
+	kmem_free(p, p->bytes);
+	*owned = NULL;
+	return result;
+}
+
 int
 cixvpu_prepared_stopped_release_pair(struct cixvpu_prepared **a, struct cixvpu_prepared **b,
     struct cixvpu_retire_key *key)

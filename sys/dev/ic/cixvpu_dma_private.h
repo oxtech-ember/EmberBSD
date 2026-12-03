@@ -111,6 +111,8 @@ enum cixvpu_canary_operation {
 };
 int cixvpu_dma_stopped_canary(struct cixvpu_dma *, const struct cixvpu_prepared *,
     const struct cixvpu_fw_plan *, enum cixvpu_canary_operation);
+int cixvpu_dma_stopped_release_one(struct cixvpu_dma **, const struct cixvpu_prepared *,
+    const struct cixvpu_fw_plan *, struct cixvpu_retire_key *);
 int cixvpu_dma_stopped_release_pair(struct cixvpu_dma **, const struct cixvpu_prepared *,
     const struct cixvpu_fw_plan *, struct cixvpu_dma **, const struct cixvpu_prepared *,
     const struct cixvpu_fw_plan *, struct cixvpu_retire_key *);

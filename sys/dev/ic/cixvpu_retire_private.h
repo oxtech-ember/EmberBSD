@@ -23,6 +23,12 @@ struct cixvpu_stopped_pair {
 };
 struct cixvpu_stopped_pair cixvpu_prepared_stopped_pair_check(
     struct cixvpu_prepared *, struct cixvpu_prepared *);
+struct cixvpu_stopped_owner {
+	int error;
+	uint32_t pages;
+};
+struct cixvpu_stopped_owner cixvpu_prepared_stopped_release_one(struct cixvpu_prepared **,
+    struct cixvpu_retire_key *);
 int cixvpu_prepared_stopped_release_pair(struct cixvpu_prepared **, struct cixvpu_prepared **,
     struct cixvpu_retire_key *);
 

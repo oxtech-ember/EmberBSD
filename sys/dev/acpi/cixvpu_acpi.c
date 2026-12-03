@@ -28,9 +28,9 @@ struct cixvpu_acpi_softc {
 	struct cixvpu_resources sc_resources;
 	struct cixvpu_acpi_control sc_control;
 	/* Retain CPU owners on failed cleanup or after a boot attempt. */
-	struct cixvpu_dma *sc_dma, *sc_next_dma;
-	struct cixvpu_prepared *sc_prepared, *sc_next_prepared;
-	struct cixvpu_acpi_boot *sc_boot, *sc_next_boot;
+	struct cixvpu_dma *sc_dma, *sc_next_dma, *sc_reopen_dma;
+	struct cixvpu_prepared *sc_prepared, *sc_next_prepared, *sc_reopen_prepared;
+	struct cixvpu_acpi_boot *sc_boot, *sc_next_boot, *sc_reopen_boot;
 	struct cixvpu_boot_report sc_boot_report;
 	bool sc_boot_once_invoked;
 	unsigned int sc_mode;
@@ -197,15 +197,117 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 	}
 }
 
+static const uint8_t cixvpu_hevc_digest[SHA256_DIGEST_LENGTH] = {
+	0x2f, 0x74, 0x53, 0x94, 0xcc, 0x87, 0x00, 0x23,
+	0x34, 0x48, 0xd7, 0x4c, 0xf4, 0xfb, 0x14, 0xd1,
+	0x8e, 0xba, 0x54, 0x7d, 0x22, 0x59, 0xde, 0x5e,
+	0x0b, 0xbf, 0x82, 0x5a, 0x1e, 0xfe, 0xf5, 0x6d
+};
+
+static int
+cixvpu_acpi_firmware(void **out, size_t *size, int *close_error)
+{
+	firmware_handle_t handle;
+	SHA256_CTX hash;
+	uint8_t digest[SHA256_DIGEST_LENGTH];
+	off_t extent;
+	int error;
+
+	error = firmware_open("cixvpu", "hevcenc.fwb", &handle);
+	if (error != 0)
+		return error;
+	extent = firmware_get_size(handle);
+	if (extent != 420736) {
+		error = EINVAL;
+	} else {
+		*size = (size_t)extent;
+		*out = firmware_malloc(*size);
+		error = *out == NULL ? ENOMEM : firmware_read(handle, 0, *out, *size);
+	}
+	*close_error = firmware_close(handle);
+	if (error != 0 || *close_error != 0)
+		return error;
+	(void)SHA256_Init(&hash);
+	(void)SHA256_Update(&hash, *out, *size);
+	(void)SHA256_Final(digest, &hash);
+	return memcmp(digest, cixvpu_hevc_digest, sizeof(digest)) == 0 ? 0 : EINVAL;
+}
+
+static int
+cixvpu_acpi_reopen_frame(struct cixvpu_acpi_softc *sc, const struct cixvpu_fw_plan *plan)
+{
+	struct cixvpu_boot_report r;
+	struct cixvpu_frame_source source;
+	void *image = NULL;
+	uint8_t *data = NULL;
+	size_t size = 0;
+	int error, close_error = 0;
+
+	error = cixvpu_acpi_firmware(&image, &size, &close_error);
+	if (error == 0)
+		error = close_error;
+	if (error != 0)
+		goto out;
+	data = kmem_alloc(24576, KM_NOSLEEP);
+	if (data == NULL) {
+		error = ENOMEM;
+		goto out;
+	}
+	for (unsigned int y = 0; y < 128; y++)
+		for (unsigned int x = 0; x < 128; x++)
+			data[128*y+x] = (uint8_t)(16 + 28 * ((x/16 + y/16) % 8));
+	for (unsigned int i = 16384; i < 24576; i += 2) {
+		data[i] = 110;
+		data[i+1] = 140;
+	}
+	source = (struct cixvpu_frame_source){data, data + 16384, 16384, 8192};
+	error = cixvpu_dma_alloc(sc->sc_aa.aa_dmat, sc->sc_aa.aa_dmat64, plan, &sc->sc_reopen_dma);
+	if (error == 0)
+		error = cixvpu_prepare_frame_slots_cpu(&sc->sc_reopen_dma, plan, image, size,
+		    cixvpu_hevc_digest, &source, &sc->sc_reopen_prepared);
+out:
+	if (data != NULL)
+		kmem_free(data, 24576);
+	if (image != NULL)
+		firmware_free(image, size);
+	if (error == 0)
+		error = cixvpu_acpi_boot_reopen(sc->sc_boot, &sc->sc_reopen_prepared, &sc->sc_reopen_boot);
+	if (sc->sc_reopen_prepared != NULL) {
+		int cleanup = cixvpu_prepared_free(&sc->sc_reopen_prepared);
+		if (cleanup != 0) {
+			aprint_error_dev(sc->sc_dev, "reopen prepared cleanup %d\n", cleanup);
+			if (error == 0)
+				error = cleanup;
+		}
+	}
+	if (sc->sc_reopen_dma != NULL) {
+		int cleanup = cixvpu_dma_free(&sc->sc_reopen_dma);
+		if (cleanup != 0) {
+			aprint_error_dev(sc->sc_dev, "reopen DMA cleanup %d\n", cleanup);
+			if (error == 0)
+				error = cleanup;
+		}
+	}
+	if (sc->sc_reopen_boot != NULL) {
+		int report_error = cixvpu_acpi_boot_report(sc->sc_reopen_boot, &r);
+		if (report_error != 0) {
+			aprint_error_dev(sc->sc_dev, "new session report %d\n", report_error);
+			return error != 0 ? error : report_error;
+		}
+		aprint_normal_dev(sc->sc_dev, "new session after release: stage %u error %d "
+		    "complete %u HEVC bytes %u STOPPED %u flush %u/%u TERMINATE %u LSID free %u "
+		    "controls released %u DMA pages %u final errno %d\n",
+		    (unsigned int)r.last_stage, r.error, (unsigned int)r.frame_complete, r.frame_output_bytes,
+		    (unsigned int)r.stopped_observed, (unsigned int)r.input_flushed, (unsigned int)r.output_flushed,
+		    (unsigned int)r.term_cleared, (unsigned int)r.lsid_free_written,
+		    (unsigned int)r.resources_released, r.released_owner_pages, error);
+	}
+	return error;
+}
+
 static void
 cixvpu_acpi_allocation(device_t self)
 {
-	static const uint8_t digest_expected[SHA256_DIGEST_LENGTH] = {
-		0x2f, 0x74, 0x53, 0x94, 0xcc, 0x87, 0x00, 0x23,
-		0x34, 0x48, 0xd7, 0x4c, 0xf4, 0xfb, 0x14, 0xd1,
-		0x8e, 0xba, 0x54, 0x7d, 0x22, 0x59, 0xde, 0x5e,
-		0x0b, 0xbf, 0x82, 0x5a, 0x1e, 0xfe, 0xf5, 0x6d
-	};
 	struct cixvpu_acpi_softc *sc = device_private(self);
 	struct cixvpu_fw_plan plan;
 	struct cixvpu_dma_page page;
@@ -229,12 +331,8 @@ cixvpu_acpi_allocation(device_t self)
 	struct cixvpu_frame_source pixels = { 0 };
 
 	uint8_t *pixel_data = NULL;
-	firmware_handle_t firmware;
-	SHA256_CTX hash;
-	uint8_t digest[SHA256_DIGEST_LENGTH];
 	unsigned int roles[CIXVPU_FW_PLAN_FRAME_RPC_DATA + 1] = { 0 };
 	unsigned int i, j, pages = 0, checked = 0;
-	off_t extent;
 	size_t size = 0;
 	void *image = NULL;
 	int error, close_error = 0, cleanup_error = 0;
@@ -248,30 +346,9 @@ cixvpu_acpi_allocation(device_t self)
 		return;
 	sc->sc_probe_ran = true;
 	/* Load and audit one fixed image before the selected owner transition. */
-	error = firmware_open("cixvpu", "hevcenc.fwb", &firmware);
-	if (error != 0)
-		goto out;
-	extent = firmware_get_size(firmware);
-	if (extent < CIXVPU_FW_HEADER_SIZE || extent > 1048576 ||
-	    extent != 420736) {
-		error = EINVAL;
-	} else {
-		size = (size_t)extent;
-		image = firmware_malloc(size);
-		error = image == NULL ? ENOMEM :
-		    firmware_read(firmware, 0, image, size);
-	}
-	/* firmware_close consumes its handle even on failure. */
-	close_error = firmware_close(firmware);
+	error = cixvpu_acpi_firmware(&image, &size, &close_error);
 	if (error != 0 || close_error != 0)
 		goto out;
-	(void)SHA256_Init(&hash);
-	(void)SHA256_Update(&hash, image, size);
-	(void)SHA256_Final(digest, &hash);
-	if (memcmp(digest, digest_expected, sizeof(digest)) != 0) {
-		error = EINVAL;
-		goto out;
-	}
 	if (frame)
 		error = cixvpu_fw_plan_build_frame_probe(image, size, 1,
 		    &frame_slots, &plan);
@@ -344,14 +421,14 @@ cixvpu_acpi_allocation(device_t self)
 		prepare_attempted = true;
 		if (sc->sc_mode == 9 || frame)
 			prepare_error = cixvpu_prepare_frame_slots_cpu(&sc->sc_dma,
-			    &plan, image, size, digest_expected, &pixels,
+			    &plan, image, size, cixvpu_hevc_digest, &pixels,
 			    &sc->sc_prepared);
 		else if (sc->sc_mode == 7 || sc->sc_mode == 8)
 			prepare_error = cixvpu_prepare_boot_cpu(&sc->sc_dma,
-			    &plan, image, size, digest_expected, &sc->sc_prepared);
+			    &plan, image, size, cixvpu_hevc_digest, &sc->sc_prepared);
 		else
 			prepare_error = cixvpu_prepare_cpu(&sc->sc_dma, &plan,
-			    image, size, digest_expected, &sc->sc_prepared);
+			    image, size, cixvpu_hevc_digest, &sc->sc_prepared);
 		error = prepare_error;
 	}
 	if (sc->sc_mode >= CIXVPU_BOOT_FRAME_PAIR_FLAGS && error == 0) {
@@ -364,7 +441,7 @@ cixvpu_acpi_allocation(device_t self)
 		    &plan, &sc->sc_next_dma);
 		if (error == 0)
 			error = cixvpu_prepare_frame_slots_cpu(&sc->sc_next_dma, &plan,
-			    image, size, digest_expected, &pixels, &sc->sc_next_prepared);
+			    image, size, cixvpu_hevc_digest, &pixels, &sc->sc_next_prepared);
 	}
 	if ((sc->sc_mode == 7 || sc->sc_mode == 8 || frame) && error == 0) {
 		firmware_free(image, size);
@@ -427,7 +504,7 @@ cixvpu_acpi_allocation(device_t self)
 				if (next.exposed)
 					aprint_normal_dev(self, "second final raw IRQ %#x\n", next.final_irq);
 			}
-			if (sc->sc_mode == CIXVPU_BOOT_FRAME_RECLAIM_FLAGS) {
+			if (sc->sc_mode >= CIXVPU_BOOT_FRAME_RECLAIM_FLAGS) {
 				struct cixvpu_boot_report prior;
 				boot_report_error = cixvpu_acpi_boot_report(sc->sc_boot, &prior);
 				if (error == 0)
@@ -444,6 +521,8 @@ cixvpu_acpi_allocation(device_t self)
 			}
 		}
 	}
+	if (error == 0 && sc->sc_mode == CIXVPU_BOOT_FRAME_REOPEN_FLAGS)
+		error = cixvpu_acpi_reopen_frame(sc, &plan);
 out:
 	if (image != NULL) {
 		firmware_free(image, size);
@@ -642,9 +721,9 @@ cixvpu_acpi_attach(device_t parent, device_t self, void *aux)
 	aprint_normal(": CIX P1 video codec (diagnostic attachment)\n");
 	sc->sc_dev = self;
 	sc->sc_mode = device_cfdata(self)->cf_flags;
-	if (sc->sc_mode > CIXVPU_BOOT_FRAME_RECLAIM_FLAGS) {
+	if (sc->sc_mode > CIXVPU_BOOT_FRAME_REOPEN_FLAGS) {
 		aprint_error_dev(self, "unsupported flags %#x; use 0 through %u\n",
-		    sc->sc_mode, CIXVPU_BOOT_FRAME_RECLAIM_FLAGS);
+		    sc->sc_mode, CIXVPU_BOOT_FRAME_REOPEN_FLAGS);
 		return;
 	}
 
