@@ -23,6 +23,18 @@ main(int argc, char **argv)
 	int a = open(argv[1], O_RDWR), b = open(argv[1], O_RDWR);
 	assert(a >= 0 && b >= 0);
 	const uint32_t rate = V4L2_CID_MPEG_VIDEO_BITRATE, gop = V4L2_CID_MPEG_VIDEO_GOP_SIZE;
+	const uint32_t profile = V4L2_CID_MPEG_VIDEO_HEVC_PROFILE;
+	const uint32_t level = V4L2_CID_MPEG_VIDEO_HEVC_LEVEL;
+	read_scalar(a,profile,V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN);
+	read_scalar(a,level,V4L2_MPEG_VIDEO_HEVC_LEVEL_4_1);
+	struct v4l2_querymenu menu = {.id = level, .index = V4L2_MPEG_VIDEO_HEVC_LEVEL_5};
+	assert(ioctl(a,VIDIOC_QUERYMENU,&menu)==0 && strcmp((char *)menu.name, "5")==0);
+	menu.index = V4L2_MPEG_VIDEO_HEVC_LEVEL_6;
+	assert(ioctl(a,VIDIOC_QUERYMENU,&menu)<0 && errno==EINVAL);
+	struct v4l2_control choice = {.id=level,.value=V4L2_MPEG_VIDEO_HEVC_LEVEL_5};
+	assert(ioctl(a,VIDIOC_S_CTRL,&choice)==0);
+	read_scalar(a,level,V4L2_MPEG_VIDEO_HEVC_LEVEL_5);
+	read_scalar(b,level,V4L2_MPEG_VIDEO_HEVC_LEVEL_4_1);
 	const uint32_t force = V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME;
 	struct v4l2_queryctrl q = { .id = V4L2_CTRL_FLAG_NEXT_CTRL };
 	unsigned count = 0;
@@ -33,7 +45,7 @@ main(int argc, char **argv)
 	assert(errno == EINVAL && count >= 3);
 	struct v4l2_query_ext_ctrl qe = { .id = rate };
 	assert(ioctl(a, VIDIOC_QUERY_EXT_CTRL, &qe) == 0 && qe.id == rate &&
-	    qe.minimum == 1000 && qe.maximum == 480000000 && qe.default_value == 500000);
+	    qe.minimum == 1000 && qe.maximum == 25000000 && qe.default_value == 500000);
 	struct v4l2_streamparm parm = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT };
 	parm.parm.output.timeperframe.numerator = 1001;
 	parm.parm.output.timeperframe.denominator = 30000;
