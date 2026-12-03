@@ -652,6 +652,52 @@ cixvpu_frame_local_jobs(uint32_t queue, uint32_t cores)
 	return true;
 }
 
+static bool
+cixvpu_frame_slots_idle(uint32_t cores, uint32_t jobs, uint32_t irq)
+{
+
+	return (cores & 0xffff) == 0xffff &&
+	    (jobs & 0x0f0f0f0f) == 0x0f0f0f0f && irq == 0;
+}
+
+static void
+cixvpu_frame_read_gate(struct cixvpu_acpi_boot *b)
+{
+	struct cixvpu_boot_report *r = &b->report;
+
+	r->gate_alloc = cixvpu_boot_read(b, false, 0x20c);
+	r->gate_nprot = cixvpu_boot_read(b, false, 0x208);
+	r->gate_sched = cixvpu_boot_read(b, false, 0x214);
+}
+
+/* Close only this LSID. Its allocation and all DMA pages remain held. */
+static int
+cixvpu_frame_gate(struct cixvpu_acpi_boot *b, uint64_t start)
+{
+	struct cixvpu_boot_report *r = &b->report;
+	int error;
+
+	r->stage = CIXVPU_BOOT_FRAME_GATE;
+	cixvpu_frame_read_gate(b);
+	if (r->gate_alloc != 1 || r->gate_nprot != 1 || r->gate_sched != 1)
+		return EBUSY;
+	if ((error = cixvpu_frame_guard(b, start)) != 0)
+		return error;
+	r->gate_requested = true;
+	cixvpu_boot_write(b, false, 0x214, 0);
+	cixvpu_frame_read_gate(b);
+	r->gate_corelsid = cixvpu_boot_read(b, false, 0x10);
+	r->gate_jobqueue = cixvpu_boot_read(b, false, 0x14);
+	r->gate_irq = cixvpu_boot_read(b, false, 0x18);
+	if ((error = cixvpu_frame_guard(b, start)) != 0)
+		return error;
+	if (r->gate_alloc != 1 || r->gate_nprot != 1 || r->gate_sched != 0 ||
+	    !cixvpu_frame_slots_idle(r->gate_corelsid, r->gate_jobqueue, r->gate_irq))
+		return EBUSY;
+	r->stage = CIXVPU_BOOT_FRAME_GATED;
+	return 0;
+}
+
 static int
 cixvpu_frame_terminate(struct cixvpu_acpi_boot *b, uint64_t start)
 {
@@ -690,10 +736,11 @@ cixvpu_frame_terminate(struct cixvpu_acpi_boot *b, uint64_t start)
 	r->term_irq = cixvpu_boot_read(b, false, 0x18);
 	if ((error = cixvpu_frame_guard(b, start)) != 0)
 		return error;
-	if ((r->term_corelsid & 0xffff) != 0xffff ||
-	    (r->term_jobqueue & 0x0f0f0f0f) != 0x0f0f0f0f || r->term_irq != 0)
+	if (!cixvpu_frame_slots_idle(r->term_corelsid, r->term_jobqueue, r->term_irq))
 		return EBUSY;
 	r->stage = CIXVPU_BOOT_FRAME_LSID_IDLE;
+	if (device_cfdata(b->dev)->cf_flags == CIXVPU_BOOT_FRAME_GATE_FLAGS)
+		return cixvpu_frame_gate(b, start);
 	return 0;
 }
 
@@ -984,7 +1031,7 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 						b->report.stop_corelsid = cixvpu_boot_read(b, false, 0x10);
 						b->report.stop_jobqueue = cixvpu_boot_read(b, false, 0x14);
 						b->report.stage = CIXVPU_BOOT_FRAME_STOPPED;
-						if (device_cfdata(b->dev)->cf_flags == CIXVPU_BOOT_FRAME_TERMINATE_FLAGS)
+						if (device_cfdata(b->dev)->cf_flags >= CIXVPU_BOOT_FRAME_TERMINATE_FLAGS)
 							return cixvpu_frame_terminate(b, start);
 						return 0;
 					}

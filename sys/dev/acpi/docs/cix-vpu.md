@@ -967,7 +967,19 @@ groups product ID `0x5664` with the V52/V76 register family. The
 and [single-session scheduler RFC](https://lore.kernel.org/all/20261119153758.1426673-18-charvi.mehta@arm.com/)
 describe queue removal followed by termination and reset on timeout for
 the Mali-V76 decoder. Neither source establishes a CIX interconnect drain
-predicate. Keep IRQ synchronization and DMA reclamation open.
+predicate. The CPU dispatch barrier covers in-flight IRQ handlers. A platform
+transaction-completion predicate is still needed for DMA reclamation.
+
+## Gate scheduling for the terminated LSID
+
+VPU flags `0xd` with SCMI flags `0x80` extend the termination trial. After
+stage 19, stage 20 checks that LSID0 remains allocated in non-protected
+mode with scheduling enabled. It writes zero to LSID0 SCHED once and reads
+back ALLOC, NPROT and SCHED. Stage 21 requires ALLOC=1, NPROT=1, SCHED=0,
+four idle cores, four invalid job slots and no raw IRQ. UART reports the
+register values, including failed checks. The global scheduler keeps its
+prior state. This gate preserves the LSID allocation, its address space and
+all quarantined resources until a cold boot.
 
 ## Physical acceptance and recovery
 

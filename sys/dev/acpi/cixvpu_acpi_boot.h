@@ -17,7 +17,8 @@ enum cixvpu_boot_stage {
 	CIXVPU_BOOT_FRAME_OPEN, CIXVPU_BOOT_FRAME_SETUP, CIXVPU_BOOT_FRAME_RUN,
 	CIXVPU_BOOT_FRAME_COPY, CIXVPU_BOOT_FRAME_COMPLETE,
 	CIXVPU_BOOT_FRAME_STOP, CIXVPU_BOOT_FRAME_STOPPED,
-	CIXVPU_BOOT_FRAME_TERMINATE, CIXVPU_BOOT_FRAME_LSID_IDLE
+	CIXVPU_BOOT_FRAME_TERMINATE, CIXVPU_BOOT_FRAME_LSID_IDLE,
+	CIXVPU_BOOT_FRAME_GATE, CIXVPU_BOOT_FRAME_GATED
 };
 struct cixvpu_boot_report {
 	struct cixvpu_acpi_report control;
@@ -39,6 +40,8 @@ struct cixvpu_boot_report {
 	uint32_t rejected_code, rejected_length, rejected_event;
 	int frame_rpc_error, frame_receive_error;
 	uint32_t term_corelsid, term_jobqueue, term_irq;
+	uint32_t gate_alloc, gate_nprot, gate_sched;
+	uint32_t gate_corelsid, gate_jobqueue, gate_irq;
 	uint8_t rpc_alloc_region, rpc_alloc_log2_alignment;
 	enum cixvpu_boot_stage stage, last_stage;
 	int error, cleanup_error, rpc_header_error;
@@ -49,7 +52,7 @@ struct cixvpu_boot_report {
 	bool rpc_header_valid; /* One-copy observation, not transaction stability. */
 	bool frame_input_accepted, frame_output_eof, frame_complete;
 	bool stop_published, stopped_observed;
-	bool term_requested, term_cleared;
+	bool term_requested, term_cleared, gate_requested;
 };
 /*
  * Process context, external serialization, one manual boot-long object.
@@ -93,6 +96,7 @@ int cixvpu_acpi_boot_create_rpc(device_t, const struct acpi_attach_args *,
 #define CIXVPU_BOOT_FRAME_API 1
 #define CIXVPU_BOOT_FRAME_STOP_FLAGS 11U
 #define CIXVPU_BOOT_FRAME_TERMINATE_FLAGS 12U
+#define CIXVPU_BOOT_FRAME_GATE_FLAGS 13U
 
 #define CIXVPU_BOOT_FRAME_EXPORT_API 1
 #define CIXVPU_BOOT_FRAME_BYTES 262144U

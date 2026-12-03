@@ -121,12 +121,23 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 	if (r->stopped_observed)
 		aprint_normal_dev(self, "after STOPPED: CORELSID %#x JOBQUEUE %#x\n",
 		    r->stop_corelsid, r->stop_jobqueue);
-	if (sc->sc_mode == CIXVPU_BOOT_FRAME_TERMINATE_FLAGS) {
+	if (sc->sc_mode >= CIXVPU_BOOT_FRAME_TERMINATE_FLAGS) {
 		aprint_normal_dev(self, "LSID0 TERMINATE requested %s cleared %s\n",
 		    r->term_requested ? "yes" : "no", r->term_cleared ? "yes" : "no");
 		if (r->term_cleared)
 			aprint_normal_dev(self, "after TERMINATE: CORELSID %#x JOBQUEUE %#x IRQ %#x\n",
 			    r->term_corelsid, r->term_jobqueue, r->term_irq);
+	}
+	if (sc->sc_mode == CIXVPU_BOOT_FRAME_GATE_FLAGS &&
+	    r->last_stage >= CIXVPU_BOOT_FRAME_GATE) {
+		aprint_normal_dev(self, "LSID0 scheduling gate requested %s, "
+		    "ALLOC %#x NPROT %#x SCHED %#x\n",
+		    r->gate_requested ? "yes" : "no", r->gate_alloc,
+		    r->gate_nprot, r->gate_sched);
+		if (r->gate_requested)
+			aprint_normal_dev(self, "after LSID0 gate: CORELSID %#x "
+			    "JOBQUEUE %#x IRQ %#x\n", r->gate_corelsid,
+			    r->gate_jobqueue, r->gate_irq);
 	}
 	for (i = 0; i < __arraycount(r->core_status); i++) {
 		aprint_normal_dev(self,
@@ -508,7 +519,7 @@ cixvpu_acpi_attach(device_t parent, device_t self, void *aux)
 	aprint_normal(": CIX P1 video codec (diagnostic attachment)\n");
 	sc->sc_dev = self;
 	sc->sc_mode = device_cfdata(self)->cf_flags;
-	if (sc->sc_mode > CIXVPU_BOOT_FRAME_TERMINATE_FLAGS) {
+	if (sc->sc_mode > CIXVPU_BOOT_FRAME_GATE_FLAGS) {
 		aprint_error_dev(self, "unsupported flags %#x; use 0 through 12\n",
 		    sc->sc_mode);
 		return;
