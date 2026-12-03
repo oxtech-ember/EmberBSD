@@ -153,6 +153,7 @@ pci_device_foreach(pci_chipset_tag_t pc, int maxbus,
 }
 
 #include "x86-fb-owner.h"
+#include "gop-pci-owner.h"
 
 #define M64 PCI_MAPREG_MEM_TYPE_64BIT
 #define M32 PCI_MAPREG_MEM_TYPE_32BIT
@@ -173,12 +174,42 @@ candidate(struct machine *m, pcitag_t tag, uint64_t addr)
 	return x86_fb_console_candidate(m, tag, &search);
 }
 
+static void
+test_gop_owner(void)
+{
+	struct btinfo_framebuffer fb = { .physaddr = 0x70800000,
+	    .width = 2560, .height = 1600, .stride = 10240 };
+
+	/* The original ABI leaves bytes 40 through 53 reserved. */
+	assert(sizeof(fb) == 56);
+	assert(offsetof(struct btinfo_framebuffer, pci) == 40);
+	assert(btinfo_fb_pci_relation(&fb, 0, 1, 0, 0) == BI_FB_OWNER_NONE);
+
+	fb.pci.segment = 0;
+	fb.pci.bus = 0;
+	fb.pci.device = 2;
+	fb.pci.function = 0;
+	fb.flags = BI_FB_PCI_VALID;
+	assert(btinfo_fb_pci_relation(&fb, 0, 0, 2, 0) == BI_FB_OWNER_MATCH);
+	assert(btinfo_fb_pci_relation(&fb, 0, 1, 0, 0) == BI_FB_OWNER_OTHER);
+	assert(btinfo_fb_pci_relation(&fb, 1, 0, 2, 0) == BI_FB_OWNER_OTHER);
+	assert(btinfo_fb_pci_relation(&fb, 0, 0, 2, 1) == BI_FB_OWNER_OTHER);
+
+	fb.flags |= BI_FB_PCI_AMBIGUOUS;
+	assert(btinfo_fb_pci_relation(&fb, 0, 0, 2, 0) == BI_FB_OWNER_CONFLICT);
+	fb.flags = BI_FB_PCI_VALID;
+	fb.pci.device = 32;
+	assert(btinfo_fb_pci_relation(&fb, 0, 1, 0, 0) == BI_FB_OWNER_CONFLICT);
+}
+
 int
 main(void)
 {
 	struct function f[6];
 	struct machine m = { f, 0, 0, 0 };
 	struct x86_fb_search search;
+
+	test_gop_owner();
 
 	/* Hybrid laptop: the discrete function attaches first. */
 	memset(f, 0, sizeof(f));

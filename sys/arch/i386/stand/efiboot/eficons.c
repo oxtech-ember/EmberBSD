@@ -34,6 +34,7 @@
 #include <comio_direct.h>
 
 #include "efiboot.h"
+#include <efipciio.h>
 
 #include "bootinfo.h"
 #include "bootcfg.h"
@@ -514,6 +515,141 @@ setpixelformat(UINT32 mask, uint8_t *num, uint8_t *pos)
 	*pos = p;
 }
 
+/* BEGIN EFI GOP PCI OWNER */
+enum efi_gop_pci_status {
+	EFI_GOP_NOT_PCI,
+	EFI_GOP_PCI_FOUND,
+	EFI_GOP_PCI_UNRESOLVED,
+};
+
+static enum efi_gop_pci_status
+efi_gop_pci_location(EFI_HANDLE handle, struct btinfo_fb_pci *location)
+{
+	static EFI_GUID pci_io_guid = EFI_PCI_IO_PROTOCOL_GUID;
+	EFI_DEVICE_PATH *path, *remaining, *node;
+	EFI_PCI_IO_PROTOCOL *io;
+	EFI_HANDLE pci;
+	EFI_STATUS status;
+	UINTN segment, bus, device, function;
+
+	status = uefi_call_wrapper(BS->HandleProtocol, 3, handle,
+	    &DevicePathProtocol, (void **)&path);
+	if (status == EFI_UNSUPPORTED)
+		return EFI_GOP_NOT_PCI;
+	if (EFI_ERROR(status) || path == NULL)
+		return EFI_GOP_PCI_UNRESOLVED;
+	remaining = path;
+	status = uefi_call_wrapper(BS->LocateDevicePath, 3, &pci_io_guid,
+	    &remaining, &pci);
+	if (status == EFI_NOT_FOUND)
+		remaining = path;
+	else if (EFI_ERROR(status) || remaining == NULL)
+		return EFI_GOP_PCI_UNRESOLVED;
+
+	/* A resolved bridge does not identify an unresolved PCI child. */
+	for (node = remaining; !IsDevicePathEnd(node);
+	    node = NextDevicePathNode(node)) {
+		if (DevicePathNodeLength(node) < sizeof(*node) ||
+		    (DevicePathType(node) == HARDWARE_DEVICE_PATH &&
+		     DevicePathSubType(node) == HW_PCI_DP))
+			return EFI_GOP_PCI_UNRESOLVED;
+	}
+	if (status == EFI_NOT_FOUND)
+		return EFI_GOP_NOT_PCI;
+
+	status = uefi_call_wrapper(BS->HandleProtocol, 3, pci, &pci_io_guid,
+	    (void **)&io);
+	if (EFI_ERROR(status) || io == NULL)
+		return EFI_GOP_PCI_UNRESOLVED;
+	status = uefi_call_wrapper(io->GetLocation, 5, io, &segment, &bus,
+	    &device, &function);
+	if (EFI_ERROR(status) || segment > UINT16_MAX || bus > UINT8_MAX ||
+	    device > 31 || function > 7)
+		return EFI_GOP_PCI_UNRESOLVED;
+	memset(location, 0, sizeof(*location));
+	location->segment = segment;
+	location->bus = bus;
+	location->device = device;
+	location->function = function;
+	return EFI_GOP_PCI_FOUND;
+}
+
+static void
+efi_gop_framebuffer_owner(struct btinfo_framebuffer *fb)
+{
+	const EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *active = efi_gop->Mode;
+	const EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *mode;
+	EFI_GRAPHICS_OUTPUT_PROTOCOL *gop;
+	EFI_HANDLE *handles;
+	EFI_STATUS status;
+	UINTN i, count;
+	uint64_t length = (uint64_t)fb->height * fb->stride;
+	uint64_t last;
+	bool exact_pci = false;
+
+	if (fb->physaddr == 0 || length == 0)
+		return;
+	if (length > active->FrameBufferSize ||
+	    length - 1 > UINT64_MAX - fb->physaddr) {
+		fb->flags |= BI_FB_PCI_AMBIGUOUS;
+		return;
+	}
+	last = fb->physaddr + (length - 1);
+	status = LibLocateHandle(ByProtocol, &GraphicsOutputProtocol, NULL,
+	    &count, &handles);
+	if (EFI_ERROR(status))
+		return;
+
+	/* A console splitter can expose the same complete framebuffer. */
+	for (i = 0; i < count; i++) {
+		struct btinfo_fb_pci location;
+		enum efi_gop_pci_status match;
+		bool exact;
+
+		status = uefi_call_wrapper(BS->HandleProtocol, 3, handles[i],
+		    &GraphicsOutputProtocol, (void **)&gop);
+		if (EFI_ERROR(status) || gop == NULL) {
+			fb->flags |= BI_FB_PCI_AMBIGUOUS;
+			break;
+		}
+		mode = gop->Mode;
+		if (mode == NULL || mode->FrameBufferBase == 0 ||
+		    mode->FrameBufferSize == 0 || mode->FrameBufferBase > last)
+			continue;
+		if (mode->FrameBufferSize - 1 >
+		    UINT64_MAX - mode->FrameBufferBase) {
+			fb->flags |= BI_FB_PCI_AMBIGUOUS;
+			break;
+		}
+		if (mode->FrameBufferBase + (mode->FrameBufferSize - 1) <
+		    fb->physaddr)
+			continue;
+		exact = mode->FrameBufferBase == active->FrameBufferBase &&
+		    mode->FrameBufferSize == active->FrameBufferSize;
+		match = efi_gop_pci_location(handles[i], &location);
+		/* The virtual console can retain a different mode at this base. */
+		if (match == EFI_GOP_NOT_PCI &&
+		    (exact || (handles[i] == ST->ConsoleOutHandle &&
+		    mode->FrameBufferBase == active->FrameBufferBase)))
+			continue;
+		if (match != EFI_GOP_PCI_FOUND ||
+		    btinfo_fb_pci_relation(fb, location.segment, location.bus,
+		    location.device, location.function) == BI_FB_OWNER_OTHER) {
+			fb->flags |= BI_FB_PCI_AMBIGUOUS;
+			break;
+		}
+		fb->pci = location;
+		fb->flags |= BI_FB_PCI_VALID;
+		exact_pci |= exact;
+	}
+	if ((fb->flags & BI_FB_PCI_VALID) != 0 && !exact_pci)
+		fb->flags |= BI_FB_PCI_AMBIGUOUS;
+	if ((fb->flags & BI_FB_PCI_AMBIGUOUS) != 0)
+		fb->flags &= ~BI_FB_PCI_VALID;
+	FreePool(handles);
+}
+/* END EFI GOP PCI OWNER */
+
 static void
 bi_framebuffer(void)
 {
@@ -594,6 +730,7 @@ bi_framebuffer(void)
 		break;
 	}
 
+	efi_gop_framebuffer_owner(&fb);
 	framebuffer_configure(&fb);
 	return;
 

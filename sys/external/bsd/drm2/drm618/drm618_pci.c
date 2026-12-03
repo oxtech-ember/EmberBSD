@@ -188,6 +188,7 @@ drm618_pci_boot_display_is_other(const struct pci_attach_args *pa)
 {
 #if defined(__x86_64__) || defined(__i386__)
 	const struct btinfo_framebuffer *fb;
+	enum bi_fb_owner owner;
 	uint64_t length;
 	deviter_t di;
 	device_t d;
@@ -201,8 +202,12 @@ drm618_pci_boot_display_is_other(const struct pci_attach_args *pa)
 	length = (uint64_t)fb->height * fb->stride;
 	if (length == 0)
 		return false;
+	owner = btinfo_fb_pci_relation(fb, pci_get_segment(pa->pa_pc),
+	    pa->pa_bus, pa->pa_device, pa->pa_function);
+	if (owner == BI_FB_OWNER_MATCH || owner == BI_FB_OWNER_CONFLICT)
+		return false;
 
-	/* Verify a PCI genfb already attached to a different BAR aperture. */
+	/* Verify the firmware owner or a different saved BAR aperture. */
 	for (d = deviter_first(&di, 0); d != NULL; d = deviter_next(&di)) {
 		const struct pci_genfb_softc *sc;
 		device_t parent = device_parent(d);
@@ -217,6 +222,15 @@ drm618_pci_boot_display_is_other(const struct pci_attach_args *pa)
 		    sc->sc_gen.sc_fbsize < length)
 			continue;
 		pci_decompose_tag(sc->sc_pc, sc->sc_pcitag, &bus, &slot, &function);
+		if (owner == BI_FB_OWNER_OTHER) {
+			if (btinfo_fb_pci_relation(fb, pci_get_segment(sc->sc_pc),
+			    bus, slot, function) != BI_FB_OWNER_MATCH) {
+				match = false;
+				break;
+			}
+			match = true;
+			continue;
+		}
 		if (pci_get_segment(sc->sc_pc) == pci_get_segment(pa->pa_pc) &&
 		    bus == pa->pa_bus && slot == pa->pa_device &&
 		    function == pa->pa_function)
