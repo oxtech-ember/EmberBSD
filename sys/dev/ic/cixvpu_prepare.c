@@ -1550,6 +1550,21 @@ cixvpu_prepared_bind_retirement(struct cixvpu_prepared *p, struct cixvpu_retire_
 	return cixvpu_dma_bind_retirement(p->dma, p, key, authority);
 }
 
+/* The live owner must have both firmware credits before normal STREAMOFF. */
+int
+cixvpu_prepared_stream_returned(struct cixvpu_prepared *p)
+{
+	if (cpu_intr_p() || cpu_softintr_p())
+		return EWOULDBLOCK;
+	if (p == NULL)
+		return EINVAL;
+	if (!p->boot.published || p->boot.error != 0 || !p->queue.enabled ||
+	    !p->queue.streaming || p->queue.held || p->queue.pending != 0 || p->queue.input_state != 2 ||
+	    p->queue.output_state != 2 || !p->queue.output_eof || p->canary_failed)
+		return EBUSY;
+	return cixvpu_dma_stopped_check(p->dma, p, &p->plan);
+}
+
 static int
 cixvpu_prepared_stopped_check(struct cixvpu_prepared *p)
 {

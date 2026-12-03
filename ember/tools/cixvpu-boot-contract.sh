@@ -40,7 +40,7 @@ RUBY_NODE
 extra=
 if [ -f "$src/sys/dev/acpi/cixvpu_acpi_boot.c" ]; then
     api="$api -DCIXVPU_BOOT_ORCH_API"
-    for item in boot-source:sys/dev/acpi/cixvpu_acpi_boot.c boot-header:sys/dev/acpi/cixvpu_acpi_boot.h real-prepare-header:sys/dev/ic/cixvpu_prepare.h; do
+    for item in boot-source:sys/dev/acpi/cixvpu_acpi_boot.c boot-header:sys/dev/acpi/cixvpu_acpi_boot.h engine-irq:sys/dev/acpi/cixvpu_acpi_runtime_irq.h engine-header:sys/dev/acpi/cixvpu_acpi_engine.h real-prepare-header:sys/dev/ic/cixvpu_prepare.h; do
         name=${item%%:*}; input=${item#*:}
         case "$name" in
             boot-source) input=${CIXVPU_BOOT_SOURCE:-"$src/$input"};;
@@ -240,6 +240,38 @@ static void frame_wire_buffer(unsigned int q,uint16_t code,const uint8_t *data,s
     for(size_t i=0;i<n;i++)m[16+(4*(pos+1)+i)%4080]=data[i];
     pos=(uint16_t)((pos+1+(n+3)/4)%1020);m[0]=(uint8_t)pos;m[1]=(uint8_t)(pos>>8);
     frame_wire_buffers[q-1]=pos;
+}
+/* Real streaming queue and credits; model the firmware's returned payload. */
+void boot_fixture_stream_frame(struct cixvpu_prepared *p, unsigned int generation)
+{
+    struct cixvpu_queue_identity id = { 3 * generation + 1, 3 * generation + 2, 3 * generation + 3 };
+    struct cixvpu_queue_event e;
+    struct cixvpu_buffer_frame_result input;
+    struct cixvpu_buffer_bitstream_result output;
+    uint8_t payload[40], dest[8] = {0};
+
+    CHECK(cixvpu_prepared_queue_open_stream(p, &id) == 0);
+    CHECK(cixvpu_prepared_queue_submit(p, CIXVPU_Q_INPUT_ONCE) == 0);
+    CHECK(cixvpu_prepared_queue_submit(p, CIXVPU_Q_OUTPUT_EMPTY) == 0);
+    for (unsigned i = 120; i <= 122; i += 2) {
+        device_memory[i+1][2] = device_memory[i][2];
+        device_memory[i+1][3] = device_memory[i][3];
+    }
+    frame_wire_buffer(1, 3001, p->queue.frame_wire, sizeof(p->queue.frame_wire));
+    frame_wire_message(2005, NULL, 0);
+    CHECK(cixvpu_prepared_queue_receive(p, &e) == 0 && e.kind == CIXVPU_Q_INPUT_AVAILABLE);
+    CHECK(cixvpu_prepared_queue_input_return(p, &input) == 0 && !input.corrupt && !input.rejected);
+    memcpy(payload, p->queue.output_wire, sizeof(payload));
+    put32(payload+16, 0x10);
+    put32(payload+24, 0);
+    put32(payload+28, sizeof(dest));
+    memset(device_memory[391], 0x35 + generation, sizeof(dest));
+    frame_wire_buffer(2, 3002, payload, sizeof(payload));
+    frame_wire_message(2006, NULL, 0);
+    CHECK(cixvpu_prepared_queue_receive(p, &e) == 0 && e.kind == CIXVPU_Q_OUTPUT_AVAILABLE);
+    CHECK(cixvpu_prepared_queue_output_copy(p, dest, sizeof(dest), &output) == 0);
+    CHECK(output.filled == sizeof(dest) && dest[0] == 0x35 + generation);
+    frame_wire_step = 13;
 }
 void boot_fixture_change_returned_output(void) { device_memory[391][17] ^= 1; }
 void boot_fixture_frame_resumed(void) {

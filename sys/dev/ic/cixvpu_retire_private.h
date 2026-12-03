@@ -16,6 +16,7 @@ int cixvpu_prepared_bind_retirement(struct cixvpu_prepared *, struct cixvpu_reti
 /* The exclusive hardware backend must validate the exact normal completion
  * of each specific owner under its slot lock. RAW/timeout paths retain RAM.
  * Arm the first returned CAPTURE payload before a disjoint hardware session. */
+int cixvpu_prepared_stream_returned(struct cixvpu_prepared *);
 int cixvpu_prepared_stopped_canary(struct cixvpu_prepared *, bool);
 struct cixvpu_stopped_pair {
 	int error;
