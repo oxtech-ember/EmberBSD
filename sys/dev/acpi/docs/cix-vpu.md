@@ -281,15 +281,17 @@ pages, consumer/producer interleavings, cross-page partial-tail copy, queue
 wrap/full conditions and fault injection. Only the separate manual first-frame
 policy selects active operations. The CPU-only probe and strict bootstrap
 profiles keep their existing behavior.
-Native active queue traffic, device DMA data correctness, one HEVC frame and
-host decode remain unqualified.
+The physical CIX P1 trial below exercised the active queues and returned
+one independently decoded diagnostic frame. Reuse of an exposed owner and
+sustained encoding still require board qualification.
 
 ## Manual first-frame experiment
 
 A trial configuration with SCMI flags 0x80 and VPU flags 0xa on `EMBER64`
-is a source-only manual experiment. The default remains inactive.
-Its complete kernel build, native trial and host decode remain pending. Preserve working
-default and recovery entries. Do not reuse a boot-long held owner.
+selects the opt-in single-frame test. On 2026-11-20 the board exported
+389 bytes of HEVC for the fixed NV12 fixture. An independent decoder
+returned the expected pixels. Preserve working default and recovery entries.
+Do not reuse a boot-long held owner.
 
 The selected synthetic fixture is 128×128 progressive NV12 with both strides 128.
 Y uses `16+28*((x/16+2*(y/16))%8)`; UV pairs use 90,160. The 24576-byte fixture
@@ -991,10 +993,12 @@ transaction-completion predicate is still needed for DMA reclamation.
 
 VPU flags `0xd` with SCMI flags `0x80` extend the termination trial. After
 stage 19, stage 20 checks that LSID0 remains allocated in non-protected
-mode with scheduling enabled. It writes zero to LSID0 SCHED once and reads
-back ALLOC, NPROT and SCHED. Stage 21 requires ALLOC=1, NPROT=1, SCHED=0,
-four idle cores, four invalid job slots and no raw IRQ. UART reports the
-register values, including failed checks. The global scheduler keeps its
+mode with the retained MMU root, four idle cores, four invalid job slots and
+no raw IRQ. If LSID0 SCHED is 1, the driver writes zero once. If SCHED is
+already 0 it skips the write. A second full sample must still match the
+same allocation, protection and root with SCHED=0, idle cores and slots and
+no raw IRQ to reach stage 21. UART reports the last sample and whether the
+driver wrote SCHED. The global scheduler keeps its
 prior state. This gate preserves the LSID allocation, its address space and
 all quarantined resources until a cold boot.
 
@@ -1017,6 +1021,13 @@ the termination and per-LSID scheduling-gate checks. Unsolicited, duplicate,
 malformed and missing acknowledgements retain the mappings. No second frame
 or session is submitted. The final raw interrupt sample follows the CPU
 dispatch barrier and preserves unexpected pending bits without acknowledging them.
+
+On 2026-12-03 a CIX P1 with kernel `951a5ed97e24` returned the 389-byte
+128×128 HEVC frame, a fresh STOPPED and both port flush acknowledgements.
+LSID0 TERMINATE self-cleared. The four cores and job slots were idle, with
+zero raw IRQ. SCHED read zero after termination with ALLOC=1, NPROT=1
+and the original MMU root. That kernel returned EBUSY in stage 20 before
+a SCHED write. The run retained all device-visible storage and IRQ ownership.
 
 The pinned Sky1 source, `mvx_session_streamoff`, waits for pending commands,
 requests STOP, flushes each active port and waits for the corresponding

@@ -732,6 +732,19 @@ cixvpu_frame_resume_stop(struct cixvpu_acpi_boot *b, uint64_t start)
 	return cixvpu_frame_guard(b, start);
 }
 
+static bool
+cixvpu_frame_sample_gate(struct cixvpu_acpi_boot *b)
+{
+	struct cixvpu_boot_report *r = &b->report;
+
+	cixvpu_frame_read_gate(b);
+	r->gate_corelsid = cixvpu_boot_read(b, false, 0x10);
+	r->gate_jobqueue = cixvpu_boot_read(b, false, 0x14);
+	r->gate_irq = cixvpu_boot_read(b, false, 0x18);
+	return r->gate_root_matches && r->gate_alloc == 1 && r->gate_nprot == 1 &&
+	    cixvpu_frame_slots_idle(r->gate_corelsid, r->gate_jobqueue, r->gate_irq);
+}
+
 /* Close only this LSID. Its allocation and all DMA pages remain held. */
 static int
 cixvpu_frame_gate(struct cixvpu_acpi_boot *b, uint64_t start)
@@ -740,23 +753,19 @@ cixvpu_frame_gate(struct cixvpu_acpi_boot *b, uint64_t start)
 	int error;
 
 	r->stage = CIXVPU_BOOT_FRAME_GATE;
-	cixvpu_frame_read_gate(b);
-	if (r->gate_alloc != 1 || r->gate_nprot != 1 || r->gate_sched != 1 ||
-	    !r->gate_root_matches)
+	if (!cixvpu_frame_sample_gate(b) || r->gate_sched > 1)
 		return EBUSY;
 	if ((error = cixvpu_frame_guard(b, start)) != 0)
 		return error;
-	r->gate_requested = true;
-	cixvpu_boot_write(b, false, 0x214, 0);
-	cixvpu_frame_read_gate(b);
-	r->gate_corelsid = cixvpu_boot_read(b, false, 0x10);
-	r->gate_jobqueue = cixvpu_boot_read(b, false, 0x14);
-	r->gate_irq = cixvpu_boot_read(b, false, 0x18);
+	/* TERMINATE can already have disabled scheduling for this LSID. */
+	if (r->gate_sched == 1) {
+		r->gate_requested = true;
+		cixvpu_boot_write(b, false, 0x214, 0);
+	}
+	if (!cixvpu_frame_sample_gate(b) || r->gate_sched != 0)
+		return EBUSY;
 	if ((error = cixvpu_frame_guard(b, start)) != 0)
 		return error;
-	if (!r->gate_root_matches || r->gate_alloc != 1 || r->gate_nprot != 1 ||
-	    r->gate_sched != 0 || !cixvpu_frame_slots_idle(r->gate_corelsid, r->gate_jobqueue, r->gate_irq))
-		return EBUSY;
 	r->stage = CIXVPU_BOOT_FRAME_GATED;
 	return 0;
 }

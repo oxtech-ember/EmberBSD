@@ -109,11 +109,12 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 		    "immutable host export hw.%s.frame_status and hw.%s.hevc_frame\n",
 		    device_xname(self), device_xname(self));
 	}
-	if (sc->sc_mode >= CIXVPU_BOOT_FRAME_STOP_FLAGS)
-		aprint_normal_dev(self,
-		    "firmware STOP published %s, STOPPED observed %s, final raw IRQ %#x\n",
-		    r->stop_published ? "yes" : "no", r->stopped_observed ? "yes" : "no",
-		    r->final_irq);
+	if (sc->sc_mode >= CIXVPU_BOOT_FRAME_STOP_FLAGS) {
+		aprint_normal_dev(self, "firmware STOP published %s, STOPPED observed %s\n",
+		    r->stop_published ? "yes" : "no", r->stopped_observed ? "yes" : "no");
+		if (r->exposed)
+			aprint_normal_dev(self, "final raw IRQ %#x\n", r->final_irq);
+	}
 	if (r->frame_rpc_error != 0 || r->frame_receive_error != 0)
 		aprint_normal_dev(self, "frame RPC errno %d, message errno %d "
 		    "code %u length %u event %u\n", r->frame_rpc_error,
@@ -171,10 +172,9 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 		    "ALLOC %#x NPROT %#x SCHED %#x root matches %u\n",
 		    r->gate_requested ? "yes" : "no", r->gate_alloc,
 		    r->gate_nprot, r->gate_sched, (unsigned int)r->gate_root_matches);
-		if (r->gate_requested)
-			aprint_normal_dev(self, "after LSID0 gate: CORELSID %#x "
-			    "JOBQUEUE %#x IRQ %#x\n", r->gate_corelsid,
-			    r->gate_jobqueue, r->gate_irq);
+		aprint_normal_dev(self, "LSID0 gate sample: CORELSID %#x "
+		    "JOBQUEUE %#x IRQ %#x\n", r->gate_corelsid,
+		    r->gate_jobqueue, r->gate_irq);
 	}
 	for (i = 0; i < __arraycount(r->core_status); i++) {
 		aprint_normal_dev(self,

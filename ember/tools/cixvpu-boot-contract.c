@@ -234,7 +234,7 @@ static const struct {
     {186048,186048,0x70800000U,1}
 };
 static bool boot_term_issued, boot_fw_running;
-static unsigned int frame_term_requests, frame_scheduler_pauses;
+static unsigned int frame_term_requests, frame_scheduler_pauses, frame_gate_samples;
 enum frame_lsid_fault {
     LSID_OK, LSID_FOREIGN, LSID_FOREIGN_GATED, LSID_QUEUE_STUCK,
     LSID_TERM_TIMEOUT, LSID_CORE_BUSY, LSID_LATE_IRQ, LSID_DISPATCHING_IRQ,
@@ -242,7 +242,8 @@ enum frame_lsid_fault {
     LSID_GATE_LOST, LSID_GATE_PROTECTION_CHANGED, LSID_GATE_CORE, LSID_GATE_JOB,
     LSID_GATE_IRQ, LSID_GLOBAL_PAUSE_STUCK, LSID_GLOBAL_RESUME_STUCK,
     LSID_ALLOC_FOREIGN, LSID_ALLOC_GATED, LSID_TWO_JOBS, LSID_TWO_CORES, LSID_RAW_AT_FREEZE, LSID_ROOT_FOREIGN,
-    LSID_ROOT_AFTER_RESTORE
+    LSID_ROOT_AFTER_RESTORE, LSID_GATE_RESERVED, LSID_GATE_INITIAL_JOB,
+    LSID_GATE_REOPENED, LSID_GATE_CLOSED_ROOT_LOST, LSID_GATE_CLOSED_IRQ
 };
 static enum frame_lsid_fault frame_lsid_fault;
 static uint64_t boot_now;
@@ -314,7 +315,20 @@ static uint32_t bus_space_read_4(bus_space_tag_t t, bus_space_handle_t h, bus_si
         if (offset == 0x14 && frame_scenario == 44) return 0xffffff03U;
     }
     if (h == 1 && frame_term_requests != 0) {
+        if (offset == 0x20c) frame_gate_samples++;
         if (offset == 0x20c && frame_lsid_fault == LSID_GATE_ALLOC) return 2;
+        if (offset == 0x214 && frame_lsid_fault == LSID_GATE_RESERVED) return 2;
+        if (offset == 0x14 && frame_lsid_fault == LSID_GATE_INITIAL_JOB && frame_gate_samples == 1)
+            return 0xffffff03;
+        if (offset == 0x214 && frame_lsid_fault == LSID_GATE_REOPENED)
+            return frame_gate_samples == 1 ? 0 : 1;
+        if (frame_lsid_fault == LSID_GATE_CLOSED_ROOT_LOST || frame_lsid_fault == LSID_GATE_CLOSED_IRQ) {
+            if (offset == 0x214) return 0;
+            if (frame_gate_samples == 2 && offset == 0x204 && frame_lsid_fault == LSID_GATE_CLOSED_ROOT_LOST)
+                return boot_regs[1][offset / 4] ^ 0x1000U;
+            if (frame_gate_samples == 2 && offset == 0x18 && frame_lsid_fault == LSID_GATE_CLOSED_IRQ)
+                return 2;
+        }
         if (offset == 0x214 && frame_lsid_fault == LSID_GATE_PRE_DISABLED) return 0;
         if (offset == 0x208) {
             if (frame_lsid_fault == LSID_GATE_NPROT ||
@@ -635,7 +649,7 @@ static void boot_fixture(void)
     boot_term_reads = boot_writes = boot_delays = boot_barriers = 0; boot_now = 0; boot_fault = 0;
     boot_handler = NULL; boot_handler_arg = NULL; boot_pic_mask_count = 0;
     boot_term_issued = boot_fw_running = false;
-    frame_term_requests = frame_scheduler_pauses = dispatch_barriers = 0;
+    frame_term_requests = frame_scheduler_pauses = frame_gate_samples = dispatch_barriers = 0;
     frame_lsid_fault = LSID_OK;
     boot_rpc_test=false; boot_rpc_commit_events=boot_rpc_notify_events=0;
     boot_rpc_deferrals=0;
@@ -858,7 +872,10 @@ static void frame_lsid_gate_tests(void)
     } cases[] = {
         { LSID_OK, 0, true }, { LSID_TERM_TIMEOUT, ETIMEDOUT, false },
         { LSID_GATE_ALLOC, EBUSY, false }, { LSID_GATE_NPROT, EBUSY, false },
-        { LSID_GATE_PRE_DISABLED, EBUSY, false }, { LSID_GATE_STUCK, EBUSY, true },
+        { LSID_GATE_PRE_DISABLED, 0, false }, { LSID_GATE_STUCK, EBUSY, true },
+        { LSID_GATE_RESERVED, EBUSY, false }, { LSID_GATE_INITIAL_JOB, EBUSY, false },
+        { LSID_GATE_REOPENED, EBUSY, false }, { LSID_GATE_CLOSED_ROOT_LOST, EBUSY, false },
+        { LSID_GATE_CLOSED_IRQ, EBUSY, false },
         { LSID_GATE_LOST, EBUSY, true }, { LSID_GATE_PROTECTION_CHANGED, EBUSY, true },
         { LSID_GATE_CORE, EBUSY, true },
         { LSID_GATE_JOB, EBUSY, true }, { LSID_GATE_IRQ, EBUSY, true }
@@ -889,6 +906,7 @@ static void frame_lsid_gate_tests(void)
         CHECK(b->report.last_stage == expected_stage);
         CHECK(b->report.gate_requested == cases[i].write);
         if (cases[i].error == 0) {
+            CHECK(frame_gate_samples == 2);
             CHECK(b->report.gate_alloc == 1 && b->report.gate_nprot == 1 && b->report.gate_sched == 0);
             CHECK(cixvpu_frame_slots_idle(b->report.gate_corelsid,
                 b->report.gate_jobqueue, b->report.gate_irq));
