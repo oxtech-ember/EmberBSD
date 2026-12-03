@@ -827,7 +827,7 @@ cixvpu_frame_event(struct cixvpu_acpi_boot *b,
 		*waiting = false;
 		return 0;
 	case CIXVPU_COMMAND_FRAME_PROCESSED:
-		*size += CIXVPU_COMMAND_PROCESSED_BYTES;
+		*size += r->processed_bytes;
 		return 0;
 	case CIXVPU_COMMAND_JOB_DEQUEUED:
 	case CIXVPU_COMMAND_STATE:

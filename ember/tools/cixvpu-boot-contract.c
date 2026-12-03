@@ -682,6 +682,7 @@ static void frame_stop_tests(void)
 /* The full frame path must retain every exposed mapping after LSID termination. */
 static void frame_lsid_tests(void)
 {
+    uint32_t full_event_total = 0;
     static const struct {
         unsigned int scenario;
         enum frame_lsid_fault fault;
@@ -691,7 +692,8 @@ static void frame_lsid_tests(void)
         {34, LSID_OK, 0, true, true, true, true},
         {38, LSID_OK, 0, true, true, true, true},
         {39, LSID_OK, ENOTSUP, false, false, false, false},
-        {40, LSID_OK, EPROTO, false, false, false, false},
+        {40, LSID_OK, 0, true, true, true, true},
+        {41, LSID_OK, EPROTO, false, false, false, false},
         {35, LSID_OK, ETIMEDOUT, false, false, false, false},
         {36, LSID_OK, ETIMEDOUT, false, false, false, false},
         {37, LSID_OK, EIO, false, false, false, false},
@@ -721,13 +723,16 @@ static void frame_lsid_tests(void)
             if (boot_trace[j].h == 1 && boot_trace[j].offset == 0x218 && boot_trace[j].value == 1)
                 term_writes++;
         CHECK(term_writes == (cases[i].requested ? 2U : 1U));
-        CHECK(b->report.stop_published == (cases[i].scenario != 39 && cases[i].scenario != 40));
+        CHECK(b->report.stop_published == (cases[i].scenario != 39 && cases[i].scenario != 41));
         CHECK(b->report.stopped_observed == cases[i].stopped);
-        if (cases[i].scenario == 39 || cases[i].scenario == 40) {
+        if (cases[i].scenario == 39 || cases[i].scenario == 41) {
             CHECK(b->report.frame_receive_error == cases[i].error && b->report.rejected_code == 2016);
             CHECK(b->report.rejected_event == (cases[i].scenario == 39 ? 0x81U : 3U));
-            CHECK(b->report.rejected_length == (cases[i].scenario == 39 ? 76U : 4U));
+            CHECK(b->report.rejected_length == (cases[i].scenario == 39 ? 76U : 8U));
         }
+        if (cases[i].scenario == 38) full_event_total = b->report.frame_received_bytes;
+        if (cases[i].scenario == 40)
+            CHECK(full_event_total == b->report.frame_received_bytes + 72U);
         CHECK(b->report.term_requested == cases[i].requested);
         CHECK(b->report.term_cleared == cases[i].cleared);
         CHECK((b->report.last_stage == CIXVPU_BOOT_FRAME_LSID_IDLE) == cases[i].idle);

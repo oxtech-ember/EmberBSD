@@ -953,8 +953,10 @@ post-exposure outcome. The board must cold-start before another trial.
 An RPC or message error records its operation on UART. A rejected decoded
 message records its numeric code and payload length. EVENT records its
 subtype without copying payload data to the log. The bounded frame loop
-accepts the fixed 76-byte PROCESSED performance event of protocol 3.5.
-It does not advance frame or stop completion.
+accepts two PROCESSED forms. A CIX P1 running the pinned HEVC firmware
+sent only the four-byte discriminator after EOF on 2026-12-03. The full
+76-byte form adds the protocol 3.5 performance counters. Both carry the
+same advisory subtype and neither grants frame or stop completion.
 
 The [Sky1 driver](https://github.com/Sky1-Linux/linux-sky1/blob/57e018a398248d7e5e4d798610df79a557c0629f/patches/0010-media-cix-Add-Sky1-video-codec-VPU-driver.patch)
 groups product ID `0x5664` with the V52/V76 register family. The

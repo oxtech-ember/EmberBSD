@@ -59,7 +59,7 @@ enum cixvpu_command_response_kind {
 };
 struct cixvpu_command_response {
 	enum cixvpu_command_response_kind kind;
-	uint32_t index, state, error, valid_job;
+	uint32_t index, state, error, valid_job, processed_bytes;
 	bool index_valid;
 	uint8_t text[CIXVPU_COMMAND_TEXT_BYTES]; /* Raw bytes, not a C string. */
 };
