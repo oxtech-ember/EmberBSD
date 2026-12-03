@@ -604,6 +604,50 @@ team_frame_tests(void)
     CHECK(build_slots(image, 420736, 1, &request, &bad) == E2BIG);
 }
 
+static void session_work_layout_tests(void)
+{
+    uint8_t image[CIXVPU_FW_HEADER_SIZE];
+    const struct cixvpu_fw_slot_request slots = {2048, 1500, 2048, 2048, 65536};
+    struct cixvpu_fw_plan plan, original;
+    struct cixvpu_fw_plan_mapping map;
+    struct cixvpu_fw_plan_page page;
+    fixture(image);
+    put32(image + 96, 420736);
+    put32(image + 100, 0x70000);
+    put32(image + 104, 15);
+    put32(image + 108, 0x7fff);
+    put32(image + 172, 0x7f000);
+    put32(image + 176, 0);
+    CHECK(
+        cixvpu_fw_plan_build_frame_session(image, 420736, 1, &slots, 1025, 2050, &plan) == 0);
+    CHECK(plan.protected_pages == 1025 && plan.outbuf_pages == 2050);
+    const unsigned int start = plan.mappings - 3075;
+    for (unsigned int i = 0; i < 3075; i++) {
+        const unsigned int offset = i < 1025 ? i : i - 1025;
+        const uint32_t base = i < 1025 ? 0x24800000U : 0x70800000U;
+        CHECK(cixvpu_fw_plan_mapping(&plan, start + i, &map) == 0);
+        CHECK(
+            map.address == base + offset * 4096 && map.role == CIXVPU_FW_PLAN_FRAME_RPC_DATA);
+        CHECK(cixvpu_fw_plan_page(&plan, map.leaf_backing_index, &page) == 0);
+        CHECK(page.role == CIXVPU_FW_PLAN_LEAF &&
+              page.leaf_address == (map.address & ~0x3fffffU));
+        CHECK(cixvpu_fw_plan_page(&plan, map.backing_index, &page) == 0);
+        CHECK(page.role == CIXVPU_FW_PLAN_FRAME_RPC_DATA && page.ordinal == i);
+    }
+    original = plan;
+    CHECK(cixvpu_fw_plan_build_frame_session(image, 420736, 1, &slots, 0, 2, &plan) == EINVAL);
+    CHECK(cixvpu_fw_plan_build_frame_session(image, 420736, 1, &slots, 1, 0, &plan) == EINVAL);
+    CHECK(cixvpu_fw_plan_build_frame_session(image, 420736, 1, &slots, UINT32_MAX, 2, &plan) ==
+          E2BIG);
+    CHECK(memcmp(&original, &plan, sizeof(plan)) == 0);
+    /* Each reservation fits alone, yet their combined backing exceeds quota. */
+    CHECK(cixvpu_fw_plan_build_frame_session(image, 420736, 1, &slots, 8192, 8192, &plan) ==
+          E2BIG);
+    CHECK(memcmp(&original, &plan, sizeof(plan)) == 0);
+    plan.tables--;
+    CHECK(cixvpu_fw_plan_mapping(&plan, start, &map) == EINVAL);
+}
+
 static void
 frame_probe_tests(void)
 {
@@ -890,6 +934,7 @@ main(void)
     team_frame_tests();
     slot_tests();
     frame_probe_tests();
+    session_work_layout_tests();
     printf("CIX VPU firmware plan: %u checks, 0 failures\n", checks);
     return 0;
 }
