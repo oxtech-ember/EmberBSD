@@ -1285,6 +1285,44 @@ cixvpu_dma_queue_ack(struct cixvpu_dma *dma,
 }
 
 int
+cixvpu_dma_queue_fill_nv12(struct cixvpu_dma *dma,
+    const struct cixvpu_prepared *owner, const struct cixvpu_fw_plan *plan,
+    const uint8_t *pixels, size_t bytes)
+{
+	struct cixvpu_dma_owner *host, *mve, *rpc;
+	struct cixvpu_fw_slot_span plane[2];
+	int error = cixvpu_dma_queue_pages(dma, owner, plan, CIXVPU_DMA_INPUT,
+	    &host, &mve, &rpc);
+	if (error == 0)
+		error = cixvpu_fw_plan_slot(plan, CIXVPU_FW_SLOT_Y, &plane[0]);
+	if (error == 0)
+		error = cixvpu_fw_plan_slot(plan, CIXVPU_FW_SLOT_UV, &plane[1]);
+	if (error)
+		return error;
+	if ((uint64_t)plane[0].bytes + plane[1].bytes != bytes)
+		return EINVAL;
+	bool fault;
+	error = cixvpu_dma_boot_output(dma, owner, pixels, bytes, &fault);
+	if (error)
+		return error;
+	for (unsigned int n = 0; n < 2; n++) {
+		size_t remaining = plane[n].bytes;
+		for (unsigned int i = 0; i < plane[n].pages; i++) {
+			struct cixvpu_dma_owner *page =
+			    &dma->owners[plane[n].first_backing + i];
+			size_t written = remaining < CIXVPU_FW_PAGE_SIZE ?
+			    remaining : CIXVPU_FW_PAGE_SIZE;
+			memcpy(page->kva, pixels, written);
+			bus_dmamap_sync(dma->tag, page->map, 0,
+			    CIXVPU_FW_PAGE_SIZE, BUS_DMASYNC_PREWRITE);
+			pixels += written;
+			remaining -= written;
+		}
+	}
+	return 0;
+}
+
+int
 cixvpu_dma_queue_return(struct cixvpu_dma *dma,
     const struct cixvpu_prepared *owner, const struct cixvpu_fw_plan *plan,
     enum cixvpu_dma_queue queue, uint16_t cursor, uint32_t offset,

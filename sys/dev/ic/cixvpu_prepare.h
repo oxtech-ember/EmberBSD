@@ -244,6 +244,16 @@ struct cixvpu_queue_event {
  */
 int cixvpu_prepared_queue_open(struct cixvpu_prepared *,
     const struct cixvpu_queue_identity *);
+/* The first streaming frame uses the prepared input, requests IDR and leaves
+ * EOS clear. Each following frame needs a returned input and a completed
+ * output AU. Supply a strictly increasing tag, the full contiguous padded
+ * NV12 image and its flags. On success submit both buffers normally.
+ * No firmware publication or notification occurs while changing frames. */
+int cixvpu_prepared_queue_open_stream(struct cixvpu_prepared *,
+    const struct cixvpu_queue_identity *);
+int cixvpu_prepared_queue_next_frame(struct cixvpu_prepared *, const void *,
+    size_t, uint64_t, bool, bool);
+
 #define CIXVPU_QUEUE_RPC_PENDING_API 1
 /*
  * Fresh read-only RPC gate for a caller with no publication credit left.

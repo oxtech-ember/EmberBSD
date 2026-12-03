@@ -75,6 +75,8 @@
 #define cixvpu_prepared_queue_rejection MODEL_cixvpu_prepared_queue_rejection
 #define cixvpu_queue_event MODEL_cixvpu_queue_event
 #define cixvpu_prepared_queue_open MODEL_cixvpu_prepared_queue_open
+#define cixvpu_prepared_queue_next_frame MODEL_cixvpu_prepared_queue_next_frame
+#define cixvpu_prepared_queue_open_stream MODEL_cixvpu_prepared_queue_open_stream
 #define cixvpu_prepared_queue_rpc_pending MODEL_cixvpu_prepared_queue_rpc_pending
 #define cixvpu_prepared_queue_command MODEL_cixvpu_prepared_queue_command
 #define cixvpu_prepared_queue_input_param MODEL_cixvpu_prepared_queue_input_param
@@ -169,6 +171,8 @@
 #undef cixvpu_prepared_queue_rejection
 #undef cixvpu_queue_event
 #undef cixvpu_prepared_queue_open
+#undef cixvpu_prepared_queue_next_frame
+#undef cixvpu_prepared_queue_open_stream
 #undef cixvpu_prepared_queue_rpc_pending
 #undef cixvpu_prepared_queue_command
 #undef cixvpu_prepared_queue_input_param

@@ -2495,6 +2495,79 @@ static void queue_transfer_tests(void)
     CHECK(cixvpu_prepared_boot_rpc_step(p,&rpc)==EBUSY && native_calls==calls);
     CHECK(cixvpu_prepared_free(&p)==EBUSY);boot_drop(p);
 }
+static void queue_next_frame_tests(bool stale)
+{
+    const struct cixvpu_queue_identity id = { 1, 2, 3 };
+    struct cixvpu_prepared *p = queue_owner();
+    struct cixvpu_queue_event event;
+    struct cixvpu_buffer_frame_result input;
+    struct cixvpu_buffer_bitstream_result output;
+    static uint8_t pixels[16388 + 4102];
+    uint8_t returned[40], src_wire[72], dst_wire[40], out[8];
+    struct cixvpu_fw_slot_span y, uv;
+
+    queue_bootstrap(p);
+    CHECK(cixvpu_prepared_queue_open_stream(p, &id) == 0);
+    CHECK(p->queue.frame.force_idr && !p->queue.frame.eos);
+    queue_check_copy = queue_refill = queue_churn = queue_consumer_churn = false;
+    queue_reads = queue_pre_reads = queue_acks = 0;
+    sync_observer = queue_observe;
+    device_memory[119][2] = 2;
+    memset(pixels, 0xd2, 16388);
+    memset(pixels + 16388, 0x4e, 4102);
+    CHECK(cixvpu_prepared_queue_next_frame(p, pixels, sizeof(pixels), 4, false, false) == EBUSY);
+    CHECK(cixvpu_prepared_queue_submit(p, CIXVPU_Q_OUTPUT_EMPTY) == 0);
+    CHECK(cixvpu_prepared_queue_submit(p, CIXVPU_Q_INPUT_ONCE) == 0);
+    memcpy(src_wire, p->queue.frame_wire, sizeof(src_wire));
+    memcpy(dst_wire, p->queue.output_wire, sizeof(dst_wire));
+    queue_notify(p, 2005);
+    queue_return_wire(121, 0, 3001, src_wire, sizeof(src_wire));
+    CHECK(cixvpu_prepared_queue_receive(p, &event) == 0);
+    CHECK(cixvpu_prepared_queue_input_return(p, &input) == 0);
+    CHECK(cixvpu_prepared_queue_next_frame(p, pixels, sizeof(pixels), 4, false, false) == EBUSY);
+    memcpy(returned, dst_wire, sizeof(returned));
+    put32(returned + 16, 0x10);
+    put32(returned + 28, 4);
+    queue_notify(p, 2006);
+    queue_return_wire(123, 0, 3002, returned, sizeof(returned));
+    CHECK(cixvpu_prepared_queue_receive(p, &event) == 0);
+    CHECK(cixvpu_prepared_queue_output_copy(p, out, sizeof(out), &output) == 0);
+    unsigned calls = native_calls;
+    CHECK(cixvpu_prepared_queue_next_frame(p, pixels, sizeof(pixels), 3, false, false) == EINVAL);
+    CHECK(cixvpu_prepared_queue_next_frame(p, pixels, sizeof(pixels)-1, 4, false, false) == EINVAL);
+    CHECK(cixvpu_prepared_queue_next_frame(p, resources[0].kva, sizeof(pixels), 4, false, false) == EINVAL);
+    CHECK(native_calls == calls && p->queue.frame.tag == 3);
+    CHECK(cixvpu_prepared_queue_next_frame(p, pixels, sizeof(pixels), 4, false, true) == 0);
+    CHECK(cixvpu_fw_plan_slot(&p->plan, CIXVPU_FW_SLOT_Y, &y) == 0);
+    CHECK(cixvpu_fw_plan_slot(&p->plan, CIXVPU_FW_SLOT_UV, &uv) == 0);
+    CHECK(device_memory[y.first_backing][0] == 0xd2 && device_memory[y.first_backing+4][3] == 0xd2);
+    CHECK(device_memory[uv.first_backing][0] == 0x4e && device_memory[uv.first_backing+1][5] == 0x4e);
+    CHECK(device_memory[uv.first_backing+1][6] == 0);
+    CHECK(p->queue.frame.tag == 4 && p->queue.output.tag == 4);
+    CHECK(!p->queue.frame.force_idr && p->queue.frame.eos);
+    CHECK(cixvpu_prepared_queue_submit(p, CIXVPU_Q_OUTPUT_EMPTY) == 0);
+    CHECK(cixvpu_prepared_queue_submit(p, CIXVPU_Q_INPUT_ONCE) == 0);
+    if (!stale) {
+        /* The final output can arrive before the final input credit. */
+        memcpy(returned, p->queue.output_wire, sizeof(returned));
+        put32(returned + 16, 0x11);
+        put32(returned + 28, 4);
+        queue_notify(p, 2006);
+        queue_return_wire(123, p->queue.rx[1], 3002, returned, sizeof(returned));
+        CHECK(cixvpu_prepared_queue_receive(p, &event) == 0);
+        CHECK(cixvpu_prepared_queue_output_copy(p, out, sizeof(out), &output) == 0);
+        CHECK(output.flags == 0x11 && output.filled == 4);
+        memcpy(src_wire, p->queue.frame_wire, sizeof(src_wire));
+    }
+    /* Injecting the old FRAME here checks late delivery across generations. */
+    queue_notify(p, 2005);
+    queue_return_wire(121, p->queue.rx[0], 3001, src_wire, sizeof(src_wire));
+    CHECK(cixvpu_prepared_queue_receive(p, &event) == 0);
+    CHECK(cixvpu_prepared_queue_input_return(p, &input) == (stale ? EPROTO : 0));
+    CHECK(cixvpu_prepared_queue_next_frame(p, pixels, sizeof(pixels), 5, false, false) ==
+        (stale ? EPROTO : EBUSY));
+    boot_drop(p);
+}
 static void queue_failure_tests(void)
 {
     for(unsigned int kind=0;kind<9;kind++) {
@@ -2836,7 +2909,7 @@ int main(void)
 #ifdef CIXVPU_FW_PLAN_FRAME_ADDRESS
     team_frame_owner_tests(); team_frame_failure_tests();
     boot_rpc_frame_tests();
-    queue_transfer_tests();
+    queue_transfer_tests(); queue_next_frame_tests(false); queue_next_frame_tests(true);
     queue_failure_tests(); queue_wrap_tests();
     queue_admission_tests(); queue_response_tests(); queue_atomic_tests();
     queue_capacity_tests();

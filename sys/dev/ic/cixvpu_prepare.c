@@ -35,7 +35,7 @@ struct cixvpu_prepare_tx {
 };
 struct cixvpu_prepare_queue {
 	struct cixvpu_queue_rejection rejection;
-	bool enabled, held, output_eof;
+	bool enabled, held, output_eof, streaming, cannot_continue;
 	struct cixvpu_queue_identity identity;
 	struct cixvpu_buffer_nv12 frame;
 	struct cixvpu_buffer_bitstream output;
@@ -908,9 +908,9 @@ cixvpu_prepared_boot_receive_rpc(struct cixvpu_prepared *p,
 	return cixvpu_prepared_boot_receive_common(p, out, true);
 }
 
-int
-cixvpu_prepared_queue_open(struct cixvpu_prepared *p,
-    const struct cixvpu_queue_identity *identity)
+static int
+cixvpu_prepare_queue_open(struct cixvpu_prepared *p,
+    const struct cixvpu_queue_identity *identity, bool streaming)
 {
 	struct cixvpu_prepare_queue queue = { 0 };
 	struct cixvpu_fw_slot_span y, uv, output;
@@ -947,12 +947,13 @@ cixvpu_prepared_queue_open(struct cixvpu_prepared *p,
 		return error;
 	}
 	queue.identity = *identity;
+	queue.streaming = streaming;
 	queue.frame = (struct cixvpu_buffer_nv12){
 		.handle = identity->frame_handle, .tag = identity->input_tag,
 		.width = p->plan.slots.width, .height = p->plan.slots.height,
 		.stride_y = p->plan.slots.stride_y, .stride_uv = p->plan.slots.stride_uv,
 		.y = { y.address, y.bytes }, .uv = { uv.address, uv.bytes },
-		.force_idr = true, .eos = true
+		.force_idr = true, .eos = !streaming
 	};
 	queue.output = (struct cixvpu_buffer_bitstream){
 		.handle = identity->output_handle, .tag = identity->input_tag,
@@ -969,6 +970,20 @@ cixvpu_prepared_queue_open(struct cixvpu_prepared *p,
 	queue.enabled = true;
 	p->queue = queue;
 	return 0;
+}
+
+int
+cixvpu_prepared_queue_open(struct cixvpu_prepared *p,
+    const struct cixvpu_queue_identity *identity)
+{
+	return cixvpu_prepare_queue_open(p, identity, false);
+}
+
+int
+cixvpu_prepared_queue_open_stream(struct cixvpu_prepared *p,
+    const struct cixvpu_queue_identity *identity)
+{
+	return cixvpu_prepare_queue_open(p, identity, true);
 }
 
 static int
@@ -1216,6 +1231,49 @@ cixvpu_prepared_queue_input_param(struct cixvpu_prepared *p,
 }
 
 int
+cixvpu_prepared_queue_next_frame(struct cixvpu_prepared *p, const void *pixels,
+    size_t bytes, uint64_t tag, bool force_idr, bool last)
+{
+	int error = cixvpu_prepare_queue_context(p);
+	if (error)
+		return error;
+	struct cixvpu_prepare_queue *q = &p->queue;
+	if (!q->streaming || q->input_state != 2 || q->output_state != 2 ||
+	    q->pending != 0 || !q->output_eof || q->frame.eos || q->cannot_continue)
+		return EBUSY;
+	if (tag <= q->identity.input_tag ||
+	    bytes != (uint64_t)q->frame.y.bytes + q->frame.uv.bytes)
+		return EINVAL;
+	error = cixvpu_prepare_queue_value(p, pixels, bytes, 1);
+	if (error)
+		return error;
+	struct cixvpu_buffer_nv12 frame = q->frame;
+	struct cixvpu_buffer_bitstream output = q->output;
+	uint8_t frame_wire[CIXVPU_BUFFER_FRAME_BYTES];
+	uint8_t output_wire[CIXVPU_BUFFER_BITSTREAM_BYTES];
+	size_t length;
+	frame.tag = output.tag = tag;
+	frame.force_idr = force_idr;
+	frame.eos = last;
+	error = cixvpu_buffer_frame_nv12(&frame, frame_wire, sizeof(frame_wire), &length);
+	if (error == 0)
+		error = cixvpu_buffer_bitstream(&output, output_wire, sizeof(output_wire), &length);
+	if (error == 0)
+		error = cixvpu_dma_queue_fill_nv12(p->dma, p, &p->plan, pixels, bytes);
+	if (error)
+		return cixvpu_prepare_queue_failure(p, error);
+	q->identity.input_tag = tag;
+	q->frame = frame;
+	q->output = output;
+	memcpy(q->frame_wire, frame_wire, sizeof(frame_wire));
+	memcpy(q->output_wire, output_wire, sizeof(output_wire));
+	q->input_state = 0;
+	q->output_eof = false;
+	/* Keep output_state returned so the next submission performs PREREAD. */
+	return 0;
+}
+
+int
 cixvpu_prepared_queue_submit(struct cixvpu_prepared *p, enum cixvpu_queue_slot slot)
 {
 	unsigned int *state;
@@ -1392,6 +1450,7 @@ cixvpu_prepared_queue_input_return(struct cixvpu_prepared *p,
 		return cixvpu_prepare_queue_failure(p, error);
 	p->queue.rx[0] = next;
 	p->queue.input_state = 2;
+	p->queue.cannot_continue |= result.rejected || result.corrupt;
 	p->queue.pending = 0;
 	p->queue.returns++;
 	*out = result;
@@ -1444,6 +1503,7 @@ cixvpu_prepared_queue_output_copy(struct cixvpu_prepared *p, void *destination,
 		return cixvpu_prepare_queue_failure(p, error);
 	p->queue.rx[1] = next;
 	p->queue.output_state = 2;
+	p->queue.cannot_continue |= (result.flags & 1) != 0; /* firmware EOS */
 	p->queue.output_eof = (result.flags & UINT32_C(0x100010)) != 0;
 	p->queue.pending = 0;
 	p->queue.returns++;
