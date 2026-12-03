@@ -11,6 +11,13 @@
 
 #define CIXVPU_QUEUE_MAX 32
 
+enum cixvpu_buffer_state {
+	CIX_BUFFER_USER,
+	CIX_BUFFER_QUEUED,
+	CIX_BUFFER_ACTIVE,
+	CIX_BUFFER_DONE
+};
+
 struct cixvpu_ticket {
 	uint64_t owner;
 	uint64_t sequence;
@@ -33,7 +40,7 @@ struct cixvpu_queue {
 	unsigned int count, active;
 	struct {
 		uint64_t sequence;
-		unsigned int state;
+		enum cixvpu_buffer_state state;
 	} buffers[CIXVPU_QUEUE_MAX];
 	struct cixvpu_queue_fifo pending, done;
 };
