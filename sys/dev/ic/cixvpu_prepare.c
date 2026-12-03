@@ -1287,27 +1287,28 @@ cixvpu_prepared_queue_receive(struct cixvpu_prepared *p,
 	    &code, payload, sizeof(payload), &length, &next, &next_sum);
 	if (error != 0)
 		return error;
+	event.wire.code = code;
+	event.wire.length = (uint16_t)length;
+	if (code == 2016 && length >= 4)
+		event.wire.event_code = cixvpu_prepare_get32(payload);
+	memcpy(event.wire.prefix, payload, length < sizeof(event.wire.prefix) ?
+	    length : sizeof(event.wire.prefix));
 	if (code == 2005 || code == 2006) {
 		if (length != 0 || (code == 2005 ? p->queue.input_state :
 		    p->queue.output_state) != 1)
-			return cixvpu_prepare_queue_failure(p, EPROTO);
+			goto bad_shape;
 		event.kind = code == 2005 ? CIXVPU_Q_INPUT_AVAILABLE : CIXVPU_Q_OUTPUT_AVAILABLE;
 		pending = code == 2005 ? 1 : 2;
 	} else if (code == 2007 || code == 2008 || code == 2009 || code == 2013) {
 		if (length != 0)
-			return cixvpu_prepare_queue_failure(p, EPROTO);
+			goto bad_shape;
 		event.kind = code == 2007 ? CIXVPU_Q_INPUT_FLUSHED : code == 2008 ?
 		    CIXVPU_Q_OUTPUT_FLUSHED : code == 2009 ? CIXVPU_Q_PONG : CIXVPU_Q_IDLE;
 	} else {
 		event.kind = CIXVPU_Q_RESPONSE;
 		error = cixvpu_command_response(code, payload, length, &event.response);
-		if (error != 0) {
-			p->queue.rejection.code = code;
-			p->queue.rejection.length = (uint16_t)length;
-			if (code == 2016 && length >= 4)
-				p->queue.rejection.event_code = cixvpu_prepare_get32(payload);
-			return cixvpu_prepare_queue_failure(p, error);
-		}
+		if (error != 0)
+			goto rejected;
 		fatal = event.response.kind == CIXVPU_COMMAND_FATAL ||
 		    event.response.kind == CIXVPU_COMMAND_OPTION_FAILED;
 	}
@@ -1321,6 +1322,11 @@ cixvpu_prepared_queue_receive(struct cixvpu_prepared *p,
 	if (fatal)
 		(void)cixvpu_prepare_queue_failure(p, EIO);
 	return 0;
+bad_shape:
+	error = EPROTO;
+rejected:
+	p->queue.rejection = event.wire;
+	return cixvpu_prepare_queue_failure(p, error);
 }
 
 int

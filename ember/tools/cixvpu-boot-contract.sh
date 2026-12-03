@@ -169,6 +169,11 @@ static void frame_wire_buffer(unsigned int q,uint16_t code,const uint8_t *data,s
     pos=(uint16_t)((pos+1+(n+3)/4)%1020);m[0]=(uint8_t)pos;m[1]=(uint8_t)(pos>>8);
     frame_wire_buffers[q-1]=pos;
 }
+void boot_fixture_frame_resumed(void) {
+    uint8_t word0[4] = { 0 };
+    frame_wire_message(2001, word0, 4);
+    frame_wire_message(2011, word0, 4);
+}
 void boot_fixture_frame_notify(void) {
     if(frame_wire_rpc<3) {
         CHECK(boot_fixture_rpc_word(0)==2);frame_wire_rpc++;
@@ -311,6 +316,13 @@ void boot_fixture_frame_notify(void) {
             uint8_t perf[76] = {0};
             put32(perf, frame_wire_scenario == 39 ? 0x81U : 3U);
             frame_wire_message(2016, perf, frame_wire_scenario == 40 ? 4 : frame_wire_scenario == 41 ? 8 : sizeof(perf));
+        }
+        if (step == 12 && frame_wire_scenario >= 42 && frame_wire_scenario <= 46) {
+            uint8_t status[12] = { 0 };
+            put32(status + 4, 7);
+            put32(status + 8, 11);
+            frame_wire_message(2002, status, frame_wire_scenario == 43 ? 8 : 12);
+            if (frame_wire_scenario == 45) frame_wire_message(2002, status, 12);
         }
         /* Scenario 33: one more request waits when publication 32 is spent. */
         if(frame_wire_scenario==33 && step==14)boot_fixture_rpc_words(1,1,1012,0,0,0,0);

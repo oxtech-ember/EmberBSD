@@ -226,7 +226,7 @@ response_tests(void)
 {
 	struct cixvpu_command_response out, before;
 	uint8_t data[134];
-	const uint16_t codes[] = {2003, 2004, 2010, 2011, 2017};
+	const uint16_t codes[] = {2001, 2002, 2003, 2004, 2010, 2011, 2017, 2050};
 
 	memset(&out, 0xa5, sizeof(out));
 	CHECK(cixvpu_command_response(2003, NULL, 0, &out) == 0);
@@ -249,10 +249,21 @@ response_tests(void)
 	CHECK(out.index_valid && memcmp(out.text, data + 5, 128) == 0);
 	CHECK(cixvpu_command_response(2004, data + 1, 4, &out) == 0);
 	CHECK(out.kind == CIXVPU_COMMAND_JOB_DEQUEUED && out.valid_job == UINT32_MAX);
+	memset(data, 0, 16); data[1] = 1; data[5] = 7; data[9] = 11;
+	CHECK(cixvpu_command_response(2002, data + 1, 12, &out) == 0);
+	CHECK(out.kind == CIXVPU_COMMAND_SWITCH_OUT && out.switch_core == 1 &&
+	    out.switch_reason == 7 && out.switch_subreason == 11);
+	CHECK(cixvpu_command_response(2001, data + 1, 4, &out) == 0);
+	CHECK(out.kind == CIXVPU_COMMAND_SWITCH_IN && out.switch_core == 1);
+	CHECK(cixvpu_command_response(2050, data, 8, &out) == 0 && out.kind == CIXVPU_COMMAND_TRACE);
+	CHECK(cixvpu_command_response(2016, data + 1, 4, &out) == EIO);
+	data[1] = 2; CHECK(cixvpu_command_response(2016, data + 1, 4, &out) == EIO);
 	for (size_t c = 0; c < sizeof(codes) / sizeof(codes[0]); c++) {
 		for (size_t length = 0; length <= 133; length++) {
 			bool valid = codes[c] == 2003 ? (length == 0 || length == 4) :
 			    (codes[c] == 2010 || codes[c] == 2017 ? length == 132 : length == 4);
+			if (codes[c] == 2002) valid = length == 12;
+			if (codes[c] == 2050) valid = length == 8;
 			if (valid) continue;
 			memset(&out, 0xa5, sizeof(out)); memcpy(&before, &out, sizeof(out));
 			CHECK(cixvpu_command_response(codes[c], data, length, &out) == EPROTO);

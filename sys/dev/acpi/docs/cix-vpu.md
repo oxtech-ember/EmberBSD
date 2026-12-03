@@ -955,11 +955,25 @@ error. The board must cold-start before another trial.
 
 An RPC or message error records its operation on UART. A rejected decoded
 message records its numeric code and payload length. EVENT records its
-subtype without copying payload data to the log. The bounded frame loop
+subtype. These opt-in stop trials also print up to the first twelve bytes of
+a rejected, size-checked response on UART, including unsolicited replies. The bounded frame loop
 accepts two PROCESSED forms. A CIX P1 running the pinned HEVC firmware
 sent only the four-byte discriminator after EOF on 2026-12-03. The full
 76-byte form adds the protocol 3.5 performance counters. Both carry the
 same advisory subtype and neither grants frame or stop completion.
+
+A physical CIX P1 subsequently returned SWITCHED_OUT (2002, twelve bytes)
+after both buffer returns. The driver accepts one such core-zero transition
+and one matching SWITCHED_IN (2001, four bytes). A pending STOP can wake the
+same non-protected LSID: after confirming idle cores, it pauses the scheduler,
+rejects foreign or malformed jobs and adds at most one one-core job to an
+empty queue. It reads back the job and restored scheduler. Raw switch reasons,
+whether a wake was attempted and the next switch-in are recorded. The STOPPED
+state reply must still arrive after STOP. PONG, IDLE, JOB_DEQUEUED, the sized
+PROCESSED event and the two-word TRACE remain advisory. Stream-error events
+fail the session. DUMP/DEBUG and FLUSH replies require requests this profile
+did not publish. Decoder allocation, reference-release and optional tracing
+features are outside this fixed encode trial.
 
 The [Sky1 driver](https://github.com/Sky1-Linux/linux-sky1/blob/57e018a398248d7e5e4d798610df79a557c0629f/patches/0010-media-cix-Add-Sky1-video-codec-VPU-driver.patch)
 groups product ID `0x5664` with the V52/V76 register family. The

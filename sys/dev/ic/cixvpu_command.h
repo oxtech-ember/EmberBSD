@@ -55,11 +55,13 @@ enum cixvpu_command_response_kind {
 	CIXVPU_COMMAND_FATAL,
 	CIXVPU_COMMAND_STATE,
 	CIXVPU_COMMAND_JOB_DEQUEUED,
-	CIXVPU_COMMAND_FRAME_PROCESSED
+	CIXVPU_COMMAND_FRAME_PROCESSED, CIXVPU_COMMAND_SWITCH_IN,
+	CIXVPU_COMMAND_SWITCH_OUT, CIXVPU_COMMAND_TRACE
 };
 struct cixvpu_command_response {
 	enum cixvpu_command_response_kind kind;
 	uint32_t index, state, error, valid_job, processed_bytes;
+	uint32_t switch_core, switch_reason, switch_subreason;
 	bool index_valid;
 	uint8_t text[CIXVPU_COMMAND_TEXT_BYTES]; /* Raw bytes, not a C string. */
 };

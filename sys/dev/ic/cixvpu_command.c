@@ -186,6 +186,19 @@ cixvpu_command_response(uint16_t code, const void *payload, size_t length,
 		return EINVAL;
 	memset(&response, 0, sizeof(response));
 	switch (code) {
+	case 2001:
+	case 2002:
+		if (length != (code == 2001 ? 4U : 12U))
+			return EPROTO;
+		response.switch_core = cixvpu_command_le32(p);
+		if (code == 2001) {
+			response.kind = CIXVPU_COMMAND_SWITCH_IN;
+		} else {
+			response.kind = CIXVPU_COMMAND_SWITCH_OUT;
+			response.switch_reason = cixvpu_command_le32(p + 4);
+			response.switch_subreason = cixvpu_command_le32(p + 8);
+		}
+		break;
 	case 2003:
 		if (length != 0 && length != 4)
 			return EPROTO;
@@ -225,12 +238,22 @@ cixvpu_command_response(uint16_t code, const void *payload, size_t length,
 		break;
 	case 2016:
 		/* The board can omit the optional performance counters. */
-		if (length < 4 || cixvpu_command_le32(p) != 3)
+		if (length < 4)
+			return EPROTO;
+		if (cixvpu_command_le32(p) == 1 || cixvpu_command_le32(p) == 2)
+			return EIO;
+		if (cixvpu_command_le32(p) != 3)
 			return ENOTSUP;
 		if (length != 4 && length != CIXVPU_COMMAND_PROCESSED_BYTES)
 			return EPROTO;
 		response.processed_bytes = (uint32_t)length;
 		response.kind = CIXVPU_COMMAND_FRAME_PROCESSED;
+		break;
+	case 2050:
+		/* An informational firmware counter and checksum. */
+		if (length != 8)
+			return EPROTO;
+		response.kind = CIXVPU_COMMAND_TRACE;
 		break;
 	default:
 		return ENOTSUP;

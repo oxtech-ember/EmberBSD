@@ -670,6 +670,53 @@ cixvpu_frame_read_gate(struct cixvpu_acpi_boot *b)
 	r->gate_sched = cixvpu_boot_read(b, false, 0x214);
 }
 
+/* Wake an already switched-out session for the pending STOP only. */
+static int
+cixvpu_frame_resume_stop(struct cixvpu_acpi_boot *b, uint64_t start)
+{
+	struct cixvpu_boot_report *r = &b->report;
+	uint32_t queue, cores;
+	int error;
+
+	if ((error = cixvpu_frame_guard(b, start)) != 0)
+		return error;
+	r->resume_attempted = true;
+	cixvpu_frame_read_gate(b);
+	if (r->gate_alloc != 1 || r->gate_nprot != 1 || r->gate_sched != 1 ||
+	    cixvpu_boot_read(b, false, 4) != 1)
+		return EBUSY;
+	r->wake_corelsid = cores = cixvpu_boot_read(b, false, 0x10);
+	r->wake_jobqueue = queue = cixvpu_boot_read(b, false, 0x14);
+	if (!cixvpu_frame_local_jobs(queue, cores))
+		return EBUSY;
+	if ((cores & 0xffff) != 0xffff)
+		return EAGAIN;
+	cixvpu_boot_write(b, false, 4, 0);
+	r->wake_corelsid = cores = cixvpu_boot_read(b, false, 0x10);
+	r->wake_jobqueue = queue = cixvpu_boot_read(b, false, 0x14);
+	if (cixvpu_boot_read(b, false, 4) != 0 ||
+	    !cixvpu_frame_local_jobs(queue, cores)) {
+		error = EBUSY;
+	} else if ((cores & 0xffff) != 0xffff) {
+		error = EBUSY;
+	} else if ((queue & 0x0f0f0f0f) == 0x0f0f0f0f) {
+		/* All four slots are empty. Slot zero holds our one-core job. */
+		queue &= ~0xffU;
+		cixvpu_boot_write(b, false, 0x14, queue);
+		r->resume_written = true;
+		r->wake_jobqueue = cixvpu_boot_read(b, false, 0x14);
+		if (r->wake_jobqueue != queue)
+			error = EBUSY;
+	}
+	cixvpu_boot_write(b, false, 4, 1);
+	if (cixvpu_boot_read(b, false, 4) != 1)
+		return EBUSY;
+	if (error != 0)
+		return error;
+	r->resume_checked = true;
+	return cixvpu_frame_guard(b, start);
+}
+
 /* Close only this LSID. Its allocation and all DMA pages remain held. */
 static int
 cixvpu_frame_gate(struct cixvpu_acpi_boot *b, uint64_t start)
@@ -843,6 +890,19 @@ cixvpu_frame_publish(struct cixvpu_acpi_boot *b, unsigned int action,
 	return cixvpu_prepared_queue_command(b->prepared, &command);
 }
 
+static void
+cixvpu_frame_rejection(struct cixvpu_boot_report *r,
+    const struct cixvpu_queue_rejection *wire, int error)
+{
+	r->frame_receive_error = error;
+	r->rejected_code = wire->code;
+	r->rejected_length = wire->length;
+	r->rejected_event = wire->event_code;
+	_Static_assert(sizeof(r->rejected_prefix) == sizeof(wire->prefix),
+	    "rejection prefix size");
+	memcpy(r->rejected_prefix, wire->prefix, sizeof(wire->prefix));
+}
+
 static int
 cixvpu_frame_event(struct cixvpu_acpi_boot *b,
     const struct cixvpu_queue_event *event, bool *waiting,
@@ -876,6 +936,24 @@ cixvpu_frame_event(struct cixvpu_acpi_boot *b,
 		if (!*waiting || (r->index_valid && r->index != b->report.frame_option))
 			return EPROTO;
 		*waiting = false;
+		return 0;
+	case CIXVPU_COMMAND_SWITCH_OUT:
+		*size += 12;
+		b->report.switch_core = r->switch_core;
+		b->report.switch_reason = r->switch_reason;
+		b->report.switch_subreason = r->switch_subreason;
+		if (!b->report.frame_complete || r->switch_core != 0 || b->report.switch_out_seen)
+			return EPROTO;
+		b->report.switch_out_seen = true;
+		return 0;
+	case CIXVPU_COMMAND_SWITCH_IN:
+		*size += 4;
+		if (!b->report.switch_out_seen || b->report.switch_in_seen || r->switch_core != 0)
+			return EPROTO;
+		b->report.switch_in_seen = true;
+		return 0;
+	case CIXVPU_COMMAND_TRACE:
+		*size += 8;
 		return 0;
 	case CIXVPU_COMMAND_FRAME_PROCESSED:
 		*size += r->processed_bytes;
@@ -1018,10 +1096,12 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 					error = cixvpu_frame_event(b, &event, &waiting,
 					    &pending, &idle_ack, &size);
 					cixvpu_frame_charge(b, &bytes, size);
-					if (error != 0)
+					if (error == 0 && b->report.frame_complete && pending != 0)
+						error = EPROTO;
+					if (error != 0) {
+						cixvpu_frame_rejection(&b->report, &event.wire, error);
 						return error;
-					if (b->report.frame_complete && pending != 0)
-						return EPROTO;
+					}
 					/* A firmware state report does not drain device DMA. */
 					if (b->report.stop_published &&
 					    event.kind == CIXVPU_Q_RESPONSE &&
@@ -1049,10 +1129,7 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 				struct cixvpu_queue_rejection rejection =
 				    cixvpu_prepared_queue_rejection(b->prepared);
 
-				b->report.frame_receive_error = error;
-				b->report.rejected_code = rejection.code;
-				b->report.rejected_length = rejection.length;
-				b->report.rejected_event = rejection.event_code;
+				cixvpu_frame_rejection(&b->report, &rejection, error);
 				return error;
 			}
 			/*
@@ -1062,6 +1139,16 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 			 * acknowledgement. Each command permits one
 			 * acknowledgement at most.
 			 */
+			if (b->report.stop_published && b->report.switch_out_seen &&
+			    !b->report.switch_in_seen && !b->report.resume_checked) {
+				error = cixvpu_frame_resume_stop(b, start);
+				if (error == EAGAIN)
+					break;
+				if (error != 0)
+					return error;
+				progress = true;
+				continue;
+			}
 			command = !waiting && (refill || action < 12 ||
 			    (action == 12 && b->report.frame_complete && observe_stop));
 			ack = idle_ack && !command;

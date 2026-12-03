@@ -199,6 +199,7 @@ extern void boot_fixture_set_rpc_commit(void (*)(void));
 extern struct cixvpu_prepared *boot_fixture_prepare_frame(void);
 extern void boot_fixture_frame_start(unsigned int);
 extern void boot_fixture_frame_notify(void);
+extern void boot_fixture_frame_resumed(void);
 extern unsigned int boot_fixture_frame_publications(void);
 extern void boot_fixture_frame_tick(void);
 
@@ -290,6 +291,11 @@ static uint32_t bus_space_read_4(bus_space_tag_t t, bus_space_handle_t h, bus_si
             (frame_lsid_fault == LSID_FOREIGN_GATED && frame_scheduler_pauses != 0))
             return UINT32_C(0xffffff03);
     }
+    if (h == 1 && frame_trial && frame_scenario >= 42 && frame_scenario <= 46 &&
+        boot_fw_running && boot_fixture_frame_publications() >= 13) {
+        if (offset == 0x208) return 1;
+        if (offset == 0x14 && frame_scenario == 44) return 0xffffff03U;
+    }
     if (h == 1 && frame_term_requests != 0) {
         if (offset == 0x20c && frame_lsid_fault == LSID_GATE_ALLOC) return 2;
         if (offset == 0x214 && frame_lsid_fault == LSID_GATE_PRE_DISABLED) return 0;
@@ -343,6 +349,11 @@ static void bus_space_write_4(bus_space_tag_t t, bus_space_handle_t h,
         if (offset == 0x218 && value == 1) frame_term_requests++;
         if (offset == 0x14 && frame_lsid_fault == LSID_QUEUE_STUCK) return;
     }
+    if (h == 1 && frame_trial && frame_scenario >= 42 && frame_scenario <= 46 &&
+        boot_fw_running && offset == 4 && value == 1 &&
+        frame_term_requests == 0 && boot_fixture_frame_publications() == 14 &&
+        (boot_regs[1][0x14 / 4] & 0xf) == 0)
+        boot_fixture_frame_resumed();
     boot_regs[h == 1 ? 1 : 0][offset / 4] = value;
     if (h==1 && offset==0x218 && value==1) boot_term_issued=true;
     if (h==1 && offset==4 && value==1 && !boot_fw_running) {
@@ -358,6 +369,9 @@ static void bus_space_write_4(bus_space_tag_t t, bus_space_handle_t h,
         if (boot_fault == 25) boot_fixture_rpc_alloc();
     }
     if(h==1 && offset==0x220 && value==1 && boot_regs[1][1]==1 && frame_trial) {
+        if (frame_scenario >= 42 && frame_scenario <= 46 &&
+            boot_fixture_frame_publications() == 13)
+            boot_regs[1][0x14 / 4] = 0x0f0f0f0f;
         if (frame_alloc_pending!=0) {
             CHECK(frame_alloc_pending<=__arraycount(frame_alloc_wire));
             CHECK(boot_fixture_rpc_word(0)==2 && boot_fixture_rpc_word(1)==2 &&
@@ -742,7 +756,11 @@ static void frame_lsid_tests(void)
         {34, LSID_TERM_TIMEOUT, ETIMEDOUT, true, true, false, false},
         {34, LSID_CORE_BUSY, EBUSY, true, true, true, false},
         {34, LSID_LATE_IRQ, EBUSY, true, true, true, false},
-        {34, LSID_DISPATCHING_IRQ, EIO, true, true, true, true}
+        {34, LSID_DISPATCHING_IRQ, EIO, true, true, true, true},
+        {42, LSID_OK, 0, true, true, true, true},
+        {43, LSID_OK, EPROTO, false, false, false, false},
+        {44, LSID_OK, EBUSY, false, false, false, false},
+        {45, LSID_OK, EPROTO, false, false, false, false}
     };
 
     for (unsigned int i = 0; i < __arraycount(cases); i++) {
@@ -763,12 +781,22 @@ static void frame_lsid_tests(void)
             if (boot_trace[j].h == 1 && boot_trace[j].offset == 0x218 && boot_trace[j].value == 1)
                 term_writes++;
         CHECK(term_writes == (cases[i].requested ? 2U : 1U));
-        CHECK(b->report.stop_published == (cases[i].scenario != 39 && cases[i].scenario != 41));
+        CHECK(b->report.stop_published == (cases[i].scenario != 39 && cases[i].scenario != 41 &&
+            cases[i].scenario != 43 && cases[i].scenario != 45));
         CHECK(b->report.stopped_observed == cases[i].stopped);
         if (cases[i].scenario == 39 || cases[i].scenario == 41) {
             CHECK(b->report.frame_receive_error == cases[i].error && b->report.rejected_code == 2016);
             CHECK(b->report.rejected_event == (cases[i].scenario == 39 ? 0x81U : 3U));
             CHECK(b->report.rejected_length == (cases[i].scenario == 39 ? 76U : 8U));
+        }
+        if (cases[i].scenario == 43) {
+            CHECK(b->report.rejected_code == 2002 && b->report.rejected_length == 8);
+            CHECK(b->report.rejected_prefix[4] == 7 && b->report.rejected_prefix[8] == 0);
+        }
+        if (cases[i].scenario == 42) {
+            CHECK(b->report.switch_out_seen && b->report.switch_in_seen);
+            CHECK(b->report.resume_checked && b->report.resume_written);
+            CHECK(b->report.switch_reason == 7 && b->report.switch_subreason == 11);
         }
         if (cases[i].scenario == 38) full_event_total = b->report.frame_received_bytes;
         if (cases[i].scenario == 40)

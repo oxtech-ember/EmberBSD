@@ -38,6 +38,10 @@ struct cixvpu_boot_report {
 	uint32_t frame_input_flags, frame_output_flags;
 	uint32_t stop_corelsid, stop_jobqueue;
 	uint32_t rejected_code, rejected_length, rejected_event;
+	uint8_t rejected_prefix[12];
+	uint32_t switch_core, switch_reason, switch_subreason;
+	uint32_t wake_corelsid, wake_jobqueue;
+	bool switch_out_seen, switch_in_seen, resume_attempted, resume_checked, resume_written;
 	int frame_rpc_error, frame_receive_error;
 	uint32_t term_corelsid, term_jobqueue, term_irq;
 	uint32_t gate_alloc, gate_nprot, gate_sched;

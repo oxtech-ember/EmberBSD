@@ -196,10 +196,12 @@ enum cixvpu_queue_event_kind {
 struct cixvpu_queue_rejection {
 	uint16_t code, length;
 	uint32_t event_code; /* Numeric discriminator for EVENT only. */
+	uint8_t prefix[12]; /* Fixed prefix of a validated response-ring payload. */
 };
 struct cixvpu_queue_rejection cixvpu_prepared_queue_rejection(const struct cixvpu_prepared *);
 struct cixvpu_queue_event {
 	enum cixvpu_queue_event_kind kind;
+	struct cixvpu_queue_rejection wire;
 	struct cixvpu_command_response response;
 };
 /*

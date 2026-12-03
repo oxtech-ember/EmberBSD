@@ -118,6 +118,31 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 		    "code %u length %u event %u\n", r->frame_rpc_error,
 		    r->frame_receive_error, r->rejected_code, r->rejected_length,
 		    r->rejected_event);
+	if (sc->sc_mode >= CIXVPU_BOOT_FRAME_STOP_FLAGS && r->rejected_length != 0) {
+		static const char digits[] = "0123456789abcdef";
+		char hex[2 * sizeof(r->rejected_prefix) + 1];
+		size_t n = r->rejected_length;
+
+		if (n > sizeof(r->rejected_prefix))
+			n = sizeof(r->rejected_prefix);
+
+		for (size_t j = 0; j < n; j++) {
+			hex[2 * j] = digits[r->rejected_prefix[j] >> 4];
+			hex[2 * j + 1] = digits[r->rejected_prefix[j] & 15];
+		}
+		hex[2 * n] = 0;
+		aprint_normal_dev(self, "rejected firmware payload prefix (%u bytes) %s\n",
+		    (unsigned int)n, hex);
+	}
+	if (r->switch_out_seen)
+		aprint_normal_dev(self, "tail SWITCHED_OUT core %u reason %#x subreason %#x, "
+		    "resume checked %u written %u SWITCHED_IN %u\n", r->switch_core,
+		    r->switch_reason, r->switch_subreason, (unsigned int)r->resume_checked,
+		    (unsigned int)r->resume_written, (unsigned int)r->switch_in_seen);
+	if (r->resume_attempted && !r->stopped_observed)
+		aprint_normal_dev(self, "pending STOP wake: ALLOC %#x NPROT %#x SCHED %#x "
+		    "CORELSID %#x JOBQUEUE %#x\n", r->gate_alloc, r->gate_nprot,
+		    r->gate_sched, r->wake_corelsid, r->wake_jobqueue);
 	if (r->stopped_observed)
 		aprint_normal_dev(self, "after STOPPED: CORELSID %#x JOBQUEUE %#x\n",
 		    r->stop_corelsid, r->stop_jobqueue);
