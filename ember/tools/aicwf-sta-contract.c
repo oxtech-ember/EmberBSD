@@ -3,6 +3,7 @@
 #if defined(__linux__) && !defined(_DEFAULT_SOURCE)
 #define _DEFAULT_SOURCE 1
 #endif
+#include <sys/param.h>
 #include <assert.h>
 #include <stdbool.h>
 #ifndef atomic_load_relaxed
@@ -63,13 +64,9 @@ enum ieee80211_state {
 #define AICWF_SCANU_CANCEL_REQ 0x100a
 #define AICWF_SCANU_CANCEL_CFM 0x100b
 #define PR_NOWAIT 0
-#define MIN(a,b) ((a) < (b) ? (a) : (b))
 #ifndef __arraycount
 #define __arraycount(a) (sizeof(a) / sizeof((a)[0]))
 #endif
-#define roundup(x,y) (((x)+(y)-1)/(y)*(y))
-#define isset(a,n) ((a)[(n)/8] & (1u << ((n)%8)))
-#define setbit(a,n) ((a)[(n)/8] |= (1u << ((n)%8)))
 #define explicit_memset memset
 #define KM_SLEEP 0
 #define KM_NOSLEEP 1
