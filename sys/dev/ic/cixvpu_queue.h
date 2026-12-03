@@ -6,6 +6,7 @@
 #ifdef _KERNEL
 #include <sys/types.h>
 #else
+#include <stdbool.h>
 #include <stdint.h>
 #endif
 
@@ -48,6 +49,12 @@ struct cixvpu_queue {
 int cixvpu_queue_configure(struct cixvpu_queue *, uint64_t, unsigned int);
 int cixvpu_queue_put(struct cixvpu_queue *, unsigned int);
 int cixvpu_queue_take(struct cixvpu_queue *, struct cixvpu_ticket *);
+/* Acquire both directions atomically under the caller's serialization. */
+int cixvpu_queue_take_pair(struct cixvpu_queue *, struct cixvpu_ticket *,
+    struct cixvpu_queue *, struct cixvpu_ticket *);
+/* Check under the same lock that protects transfer and completion. */
+bool cixvpu_queue_active_ticket(const struct cixvpu_queue *,
+    const struct cixvpu_ticket *);
 int cixvpu_queue_complete(struct cixvpu_queue *, const struct cixvpu_ticket *);
 int cixvpu_queue_get(struct cixvpu_queue *, unsigned int *);
 /* Returns EBUSY while any submitted buffer still awaits a backend return. */
