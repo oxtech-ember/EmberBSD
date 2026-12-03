@@ -44,6 +44,7 @@ static void *intr_establish_xname_masked(unsigned irq,int ipl,int flags,int (*fn
 static void intr_mask(void *ih) {CHECK(ih==interrupt_arg&&mask_count==0);mask_count++;}
 static void intr_unmask(void *ih) {CHECK(ih==interrupt_arg&&mask_count==1);mask_count--;}
 static void intr_disestablish(void *ih) {CHECK(!lock_held&&!in_irq&&ih==interrupt_arg&&mask_count==1);interrupt_fn=NULL;interrupt_arg=NULL;barriers++;}
+static void xc_barrier(unsigned flags) {CHECK(flags==0&&!lock_held&&!in_irq&&mask_count==1);barriers++;}
 static uint32_t bus_space_read_4(bus_space_tag_t t,bus_space_handle_t h,bus_size_t off)
 { (void)t;(void)h;CHECK(off<sizeof(regs)&&lock_held);return regs[off/4]; }
 static void bus_space_write_4(bus_space_tag_t t,bus_space_handle_t h,bus_size_t off,uint32_t v)
@@ -94,6 +95,7 @@ int main(void) {
     CHECK(cixvpu_runtime_irq_bind(engine,0,0x2003,wake,&a,&a.generation)==EBUSY);
     CHECK(cixvpu_runtime_irq_bind(engine,0,0x1003,wake,&a,&a.generation)==0&&mask_count==0);
     CHECK(cixvpu_runtime_irq_bind(engine,2,0x2003,wake,&b,&b.generation)==0&&b.generation!=a.generation);
+    CHECK(cixvpu_runtime_irq_quiet(engine,0,a.generation)==EBUSY&&mask_count==0);
     CHECK(cixvpu_runtime_irq_notify(engine,0,b.generation)==ESTALE&&writes==0);
     regs[0x298/4]=1;
     CHECK(cixvpu_runtime_irq_notify(engine,2,b.generation)==EBUSY&&writes==0);
@@ -121,7 +123,21 @@ int main(void) {
     hw(0,0x2003);regs[6]=1;before=writes;
     CHECK(fire()==1&&mask_count==1&&regs[6]==1&&writes==before);
     run_worker();CHECK(c.error==EIO);
+    CHECK(cixvpu_runtime_irq_quiet(engine,0,c.generation)==0&&mask_count==1);
+    CHECK(cixvpu_runtime_irq_notify(engine,0,c.generation)==ESTALE);
+    CHECK(cixvpu_runtime_irq_unbind(engine,0,c.generation)==EBUSY);
     regs[6]=0;hw(0,0);
+    CHECK(cixvpu_runtime_irq_unbind(engine,0,c.generation)==0);
+    CHECK(cixvpu_runtime_irq_destroy(&engine)==0);
+    CHECK(cixvpu_runtime_irq_create(&control,&r,&engine)==0);hw(0,0x1003);
+    CHECK(cixvpu_runtime_irq_bind(engine,0,0x1003,wake,&c,&c.generation)==0);
+    regs[6]=1;CHECK(fire()==1&&queue_len==1);
+    unsigned wake_count=c.wakes;
+    CHECK(cixvpu_runtime_irq_quiet(engine,0,c.generation)==0&&mask_count==1&&queue_len==0&&c.wakes==wake_count);
+    hw(2,0x2003);CHECK(cixvpu_runtime_irq_bind(engine,2,0x2003,wake,&b,&b.generation)==EBUSY);
+    regs[6]=1;before=writes;CHECK(fire()==0&&writes==before&&regs[6]==1&&queue_len==0);
+    CHECK(cixvpu_runtime_irq_quiet(engine,0,c.generation)==0&&mask_count==1);
+    regs[6]=0;hw(0,0);hw(2,0);
     CHECK(cixvpu_runtime_irq_unbind(engine,0,c.generation)==0);
     CHECK(cixvpu_runtime_irq_destroy(&engine)==0);
     CHECK(interrupt_fn==NULL&&workers>=4);

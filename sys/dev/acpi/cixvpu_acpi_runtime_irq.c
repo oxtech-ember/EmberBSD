@@ -9,6 +9,7 @@
 #include <sys/mutex.h>
 #include <sys/proc.h>
 #include <sys/workqueue.h>
+#include <sys/xcall.h>
 #include <arm/pic/picvar.h>
 #include <dev/acpi/acpivar.h>
 #include <dev/acpi/cixvpu_acpi_control.h>
@@ -43,7 +44,7 @@ struct cixvpu_acpi_runtime_irq {
 	void *interrupt;
 	uint64_t sequence;
 	uint32_t active;
-	bool masked, fault;
+	bool masked, fault, quiet;
 	struct cixvpu_runtime_slot slots[CIX_IRQ_SLOTS];
 };
 
@@ -207,6 +208,8 @@ cixvpu_runtime_irq_bind(struct cixvpu_acpi_runtime_irq *e, unsigned int i,
 	mutex_enter(&e->lock);
 	if (e->fault)
 		error = EIO;
+	else if (e->quiet)
+		error = EBUSY;
 	else if (e->sequence == UINT64_MAX)
 		error = EOVERFLOW;
 	else if (s->generation != 0 || !slot_owned(e, i, root) ||
@@ -253,6 +256,39 @@ cixvpu_runtime_irq_notify(struct cixvpu_acpi_runtime_irq *e, unsigned int i,
 }
 
 int
+cixvpu_runtime_irq_quiet(struct cixvpu_acpi_runtime_irq *e, unsigned int i,
+    uint64_t generation)
+{
+	if (cpu_intr_p() || cpu_softintr_p())
+		return EWOULDBLOCK;
+	if (e == NULL || i >= CIX_IRQ_SLOTS || generation == 0)
+		return EINVAL;
+	struct cixvpu_runtime_slot *s = &e->slots[i];
+	mutex_enter(&e->lock);
+	int error = 0;
+	if (s->generation != generation)
+		error = ESTALE;
+	else if (e->worker == curlwp)
+		error = EDEADLK;
+	else if (e->active != (1U << i))
+		error = EBUSY;
+	if (error != 0) {
+		mutex_exit(&e->lock);
+		return error;
+	}
+	e->quiet = true;
+	irq_mask(e);
+	s->wake = NULL;
+	mutex_exit(&e->lock);
+	xc_barrier(0);
+	workqueue_wait(e->wq, &s->work);
+	mutex_enter(&e->lock);
+	s->cookie = NULL;
+	mutex_exit(&e->lock);
+	return 0;
+}
+
+int
 cixvpu_runtime_irq_unbind(struct cixvpu_acpi_runtime_irq *e, unsigned int i,
     uint64_t generation)
 {
@@ -267,7 +303,7 @@ cixvpu_runtime_irq_unbind(struct cixvpu_acpi_runtime_irq *e, unsigned int i,
 		mutex_exit(&e->lock);
 		return EDEADLK;
 	}
-	if (s->generation != generation || s->wake == NULL) {
+	if (s->generation != generation) {
 		mutex_exit(&e->lock);
 		return ESTALE;
 	}
@@ -288,6 +324,7 @@ cixvpu_runtime_irq_unbind(struct cixvpu_acpi_runtime_irq *e, unsigned int i,
 	s->cookie = NULL;
 	s->generation = 0;
 	s->root = 0;
+	e->quiet = false;
 	mutex_exit(&e->lock);
 	return 0;
 }
