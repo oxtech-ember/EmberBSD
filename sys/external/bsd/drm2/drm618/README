@@ -747,7 +747,9 @@ Checks: drm2-i915-layer-c.
 Calls with no counterpart here, group two, in drm618_kobject.c and drm618_sysfs.c (30 names off the list): no sysfs, no sysctl nodes for the driver, no relay
 channels, no bus notifiers.  Nothing is registered and nothing pretends to be; each registration is refused with the error that the calling code of the
 driver reads as failure (it writes a warning, or goes on without the file) and is said once.  What was chosen, and why:
- - kobjects: a count and a release, and no node.  kobject_init, kobject_add, kobject_init_and_add, kobject_create_and_add, kobject_put and the release are
+ - kobjects: a count, a name and a release, and no node.  The name is made from the format of the add, as in Linux, and freed at the release; the
+   driver tells its directories apart by it (is_object_gt: "gt0" against the node of the device, which carries the name of the device, "card0").
+   struct kobject is embedded in the structures of i915: the 6.18 modules are installed as one set.  kobject_init, kobject_add, kobject_init_and_add, kobject_create_and_add, kobject_put and the release are
    real: an add succeeds (one record: "no sysfs interface is provided"), the object lives with a true count, the release runs once at the last put.
    The drivers pair the calls: intel_gt_sysfs_register puts the gt object after a failed add and intel_gt_sysfs_unregister puts it again, so an add
    that refused would put twice (kref: "overreleasing", a panic with DIAGNOSTIC, a wrapped count without); the pairs of the working set (the gt and its

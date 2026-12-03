@@ -72,6 +72,7 @@ drm618_kdev_create(unsigned int devt, void *drvdata, const char *fmt, ...)
 	va_start(ap, fmt);
 	vsnprintf(kd->kd_name, sizeof(kd->kd_name), fmt, ap);
 	va_end(ap);
+	kd->kd_kobj.name = kd->kd_name;		/* the node of the device has its name ("card0"), as in Linux */
 	return (struct device *)kd;
 }
 

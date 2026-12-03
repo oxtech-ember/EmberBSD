@@ -1566,6 +1566,8 @@ t_ko_pairs(void)
 		defaults = kobject_create_and_add(".defaults", &gtk);
 		if (defaults == NULL)
 			failed = 1;
+		else
+			CHECK(strcmp(defaults->name, ".defaults") == 0 && defaults->parent == &gtk);
 	}
 	if (failed)
 		kobject_put(&gtk);			/* exit_fail */
@@ -1630,10 +1632,12 @@ t_unavail2(void)
 	kobject_init(&ko, &t_ko_type);
 	CHECK(kobject_add(&ko, NULL, "x%d", 1) == 0);
 	CHECK(ko.kref.kr_count == 1);
+	CHECK(ko.name != NULL && strcmp(ko.name, "x1") == 0);	/* the name of the format, as in Linux */
 	kobject_put(&ko);
 	CHECK(t_ko_released == 1 && ko.kref.kr_count == 0);
 	CHECK(kobject_init_and_add(&ko2, &t_ko_type, NULL, "gt%d", 0) == 0);
 	CHECK(ko2.kref.kr_count == 1);
+	CHECK(ko2.name != NULL && strncmp(ko2.name, "gt", 2) == 0);	/* is_object_gt of gt/intel_gt_sysfs.c reads it */
 	kobject_put(&ko2);
 	CHECK(t_ko_released == 2 && ko2.kref.kr_count == 0);
 	{
@@ -1670,6 +1674,8 @@ t_unavail2(void)
 		struct kobject *k = drm618_kdev_kobj(kd);
 
 		CHECK(k != NULL && drm618_kobj_to_dev(k) == kd && drm618_kdev_kobj(kd) == k);
+		/* the node of the device has the name of the device, not that of a gt directory (is_object_gt) */
+		CHECK(k != NULL && k->name != NULL && strcmp(k->name, "t618k1") == 0 && strncmp(k->name, "gt", 2) != 0);
 		drm618_kdev_put(kd);
 	}
 

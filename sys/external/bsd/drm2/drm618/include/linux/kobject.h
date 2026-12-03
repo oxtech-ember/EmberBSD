@@ -22,6 +22,7 @@ struct kobj_type;
 
 struct kobject {
 	const char		*name;
+	char			*name_made;	/* the name that kobject_add made: given back at the release */
 	struct list_head	entry;
 	struct kobject		*parent;
 	struct kref		kref;

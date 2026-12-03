@@ -9,7 +9,9 @@
  * pretends to be: a registration is refused with the error that the driver reads as failure and goes on (it writes a warning or keeps
  * running without the file), once on the console for each call (drm618_refused.h).
  *
- *   kobject_*              a kobject is a count and a release: init, add, init_and_add, create_and_add, put and the release are real
+ *   kobject_*              a kobject is a count, a name and a release: init, add, init_and_add, create_and_add, put and the release
+ *                          are real; the name is made from the format of the add as in Linux (the driver tells its directories
+ *                          apart by it: is_object_gt) and given back at the release
  *                          (an add succeeds, said once: the driver puts the object at its unregister, and an add that refused
  *                          would be a second put); the nodes are not made (sysfs_create_*), uevents are refused (-ENODEV)
  *   sysfs_*, bin files     creation refused (-ENODEV); removal of what was never made is nothing
@@ -69,6 +71,7 @@ kobject_init(struct kobject *kobj, const struct kobj_type *ktype)
 {
 
 	kobj->name = NULL;
+	kobj->name_made = NULL;
 	kobj->parent = NULL;
 	kobj->ktype = ktype;
 	kref_init(&kobj->kref);
@@ -78,9 +81,11 @@ static void
 kobject_release(struct kref *kref)
 {
 	struct kobject *kobj = container_of(kref, struct kobject, kref);
+	char *name = kobj->name_made;	/* the release may free the kobject: the name is taken first */
 
 	if (kobj->ktype != NULL && kobj->ktype->release != NULL)
 		(*kobj->ktype->release)(kobj);
+	kfree(name);
 }
 
 void
@@ -98,22 +103,45 @@ kobject_put(struct kobject *kobj)
  * failed add), so that an add that refused would put twice.  The parent is not referenced: there is no tree.  What the
  * driver hands to the tree (the engine directories of i915) is not given back by anyone, as in Linux.
  */
-int
-kobject_add(struct kobject *kobj, struct kobject *parent, const char *fmt __unused, ...)
+static int
+kobject_vadd(struct kobject *kobj, struct kobject *parent, const char *fmt, va_list ap)
 {
+	char *name;
 
-	DRM618_NOTE("no sysfs: a kobject is a count and a release, it has no node");
+	name = kvasprintf(GFP_KERNEL, fmt, ap);
+	if (name == NULL)
+		return -ENOMEM;
+	DRM618_NOTE("no sysfs: a kobject is a count, a name and a release, it has no node");
+	kfree(kobj->name_made);			/* a second add renames it */
+	kobj->name = kobj->name_made = name;
 	kobj->parent = parent;
 	return 0;
 }
 
 int
-kobject_init_and_add(struct kobject *kobj, const struct kobj_type *ktype, struct kobject *parent,
-    const char *fmt __unused, ...)
+kobject_add(struct kobject *kobj, struct kobject *parent, const char *fmt, ...)
 {
+	va_list ap;
+	int error;
+
+	va_start(ap, fmt);
+	error = kobject_vadd(kobj, parent, fmt, ap);
+	va_end(ap);
+	return error;
+}
+
+int
+kobject_init_and_add(struct kobject *kobj, const struct kobj_type *ktype, struct kobject *parent,
+    const char *fmt, ...)
+{
+	va_list ap;
+	int error;
 
 	kobject_init(kobj, ktype);
-	return kobject_add(kobj, parent, "%s", "");
+	va_start(ap, fmt);
+	error = kobject_vadd(kobj, parent, fmt, ap);
+	va_end(ap);
+	return error;
 }
 
 static void
@@ -130,7 +158,7 @@ static const struct kobj_type kobject_dyn_type = {
 };
 
 struct kobject *
-kobject_create_and_add(const char *name __unused, struct kobject *parent)
+kobject_create_and_add(const char *name, struct kobject *parent)
 {
 	struct kobject *kobj;
 
@@ -139,7 +167,10 @@ kobject_create_and_add(const char *name __unused, struct kobject *parent)
 		return NULL;
 	kobject_init(kobj, &kobject_dyn_type);
 	atomic_inc_uint(&drm618_kobject_live);
-	(void)kobject_add(kobj, parent, "%s", "");
+	if (kobject_add(kobj, parent, "%s", name) != 0) {
+		kobject_put(kobj);
+		return NULL;
+	}
 	return kobj;
 }
 
