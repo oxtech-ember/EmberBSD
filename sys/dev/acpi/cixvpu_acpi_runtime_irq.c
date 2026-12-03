@@ -289,6 +289,22 @@ cixvpu_runtime_irq_quiet(struct cixvpu_acpi_runtime_irq *e, unsigned int i,
 }
 
 int
+cixvpu_runtime_irq_status(struct cixvpu_acpi_runtime_irq *e, unsigned int i,
+    uint64_t generation)
+{
+	if (e == NULL || i >= CIX_IRQ_SLOTS || generation == 0)
+		return EINVAL;
+	int error = 0;
+	mutex_enter(&e->lock);
+	if (e->slots[i].generation != generation || (e->active & (1U << i)) == 0)
+		error = ESTALE;
+	else if (e->fault)
+		error = EIO;
+	mutex_exit(&e->lock);
+	return error;
+}
+
+int
 cixvpu_runtime_irq_unbind(struct cixvpu_acpi_runtime_irq *e, unsigned int i,
     uint64_t generation)
 {

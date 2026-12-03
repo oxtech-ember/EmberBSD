@@ -131,14 +131,20 @@ int main(void) {
     CHECK(cixvpu_runtime_irq_destroy(&engine)==0);
     CHECK(cixvpu_runtime_irq_create(&control,&r,&engine)==0);hw(0,0x1003);
     CHECK(cixvpu_runtime_irq_bind(engine,0,0x1003,wake,&c,&c.generation)==0);
-    regs[6]=1;CHECK(fire()==1&&queue_len==1);
+    CHECK(cixvpu_runtime_irq_status(engine,0,c.generation)==0);
+    CHECK(cixvpu_runtime_irq_status(engine,1,c.generation)==ESTALE);
+    CHECK(cixvpu_runtime_irq_status(engine,0,0)==EINVAL);
+    regs[6]=3;CHECK(fire()==1&&queue_len==1);
+    regs[6]=0; /* Firmware cleared raw status before the error callback ran. */
     unsigned wake_count=c.wakes;
     CHECK(cixvpu_runtime_irq_quiet(engine,0,c.generation)==0&&mask_count==1&&queue_len==0&&c.wakes==wake_count);
-    hw(2,0x2003);CHECK(cixvpu_runtime_irq_bind(engine,2,0x2003,wake,&b,&b.generation)==EBUSY);
+    CHECK(cixvpu_runtime_irq_status(engine,0,c.generation)==EIO);
+    hw(2,0x2003);CHECK(cixvpu_runtime_irq_bind(engine,2,0x2003,wake,&b,&b.generation)==EIO);
     regs[6]=1;before=writes;CHECK(fire()==0&&writes==before&&regs[6]==1&&queue_len==0);
     CHECK(cixvpu_runtime_irq_quiet(engine,0,c.generation)==0&&mask_count==1);
     regs[6]=0;hw(0,0);hw(2,0);
     CHECK(cixvpu_runtime_irq_unbind(engine,0,c.generation)==0);
+    CHECK(cixvpu_runtime_irq_status(engine,0,c.generation)==ESTALE);
     CHECK(cixvpu_runtime_irq_destroy(&engine)==0);
     CHECK(interrupt_fn==NULL&&workers>=4);
     printf("cixvpu runtime IRQ: %u checks, 0 failures\n",checks);return 0;
