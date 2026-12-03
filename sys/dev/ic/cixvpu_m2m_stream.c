@@ -244,18 +244,18 @@ cixvpu_m2m_output_done(struct cixvpu_m2m_mem *m, const struct cixvpu_ticket *t,
 }
 
 int
-cixvpu_m2m_capture_done(struct cixvpu_m2m_mem *m, const struct cixvpu_ticket *t,
+cixvpu_m2m_check_capture(const struct cixvpu_m2m_mem *m, const struct cixvpu_ticket *t,
     uint32_t bytes, uint32_t flags)
 {
-	struct cixvpu_m2m_pool *p = &m->capture;
-	struct cixvpu_m2m_meta *meta;
+	const struct cixvpu_m2m_pool *p = &m->capture;
 	const uint32_t types = V4L2_BUF_FLAG_KEYFRAME | V4L2_BUF_FLAG_PFRAME |
 	    V4L2_BUF_FLAG_BFRAME;
 	uint32_t frame = flags & types;
 	bool last = (flags & V4L2_BUF_FLAG_LAST) != 0;
 	bool failed = (flags & V4L2_BUF_FLAG_ERROR) != 0;
-	int error;
 
+	if (!cixvpu_queue_active_ticket(&p->queue, t))
+		return EINVAL;
 	if ((flags & ~(types | V4L2_BUF_FLAG_LAST | V4L2_BUF_FLAG_ERROR)) != 0 ||
 	    (frame & (frame - 1)) != 0 || bytes > p->sizeimage ||
 	    (failed && (bytes != 0 || flags != V4L2_BUF_FLAG_ERROR)))
@@ -270,6 +270,19 @@ cixvpu_m2m_capture_done(struct cixvpu_m2m_mem *m, const struct cixvpu_ticket *t,
 		    m->drain_remaining != 0 || p->queue.active != 1))
 			return EINVAL;
 	}
+	return 0;
+}
+
+int
+cixvpu_m2m_capture_done(struct cixvpu_m2m_mem *m, const struct cixvpu_ticket *t,
+    uint32_t bytes, uint32_t flags)
+{
+	struct cixvpu_m2m_pool *p = &m->capture;
+	struct cixvpu_m2m_meta *meta;
+	bool last = (flags & V4L2_BUF_FLAG_LAST) != 0;
+	int error = cixvpu_m2m_check_capture(m, t, bytes, flags);
+	if (error)
+		return error;
 	error = cixvpu_queue_complete(&p->queue, t);
 	if (error)
 		return error;

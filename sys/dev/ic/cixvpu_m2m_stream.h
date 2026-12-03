@@ -27,6 +27,8 @@ int cixvpu_m2m_next(struct cixvpu_m2m_mem *, struct cixvpu_m2m_job *);
  */
 int cixvpu_m2m_output_done(struct cixvpu_m2m_mem *, const struct cixvpu_ticket *,
     bool);
+int cixvpu_m2m_check_capture(const struct cixvpu_m2m_mem *,
+    const struct cixvpu_ticket *, uint32_t, uint32_t);
 int cixvpu_m2m_capture_done(struct cixvpu_m2m_mem *, const struct cixvpu_ticket *,
     uint32_t, uint32_t);
 
