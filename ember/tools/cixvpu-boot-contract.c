@@ -39,6 +39,7 @@
 #define CIXVPU_BOOT_RPC_RESIZE_REPLIED MODEL_BOOT_RPC_RESIZE_REPLIED
 #define CIXVPU_BOOT_RPC_SECOND_ALLOC_REPLIED MODEL_BOOT_RPC_SECOND_ALLOC_REPLIED
 #define CIXVPU_BOOT_RPC_FRAME_ALLOC_REPLIED MODEL_BOOT_RPC_FRAME_ALLOC_REPLIED
+#define CIXVPU_BOOT_RPC_FRAME_FREE_REPLIED MODEL_BOOT_RPC_FRAME_FREE_REPLIED
 #define cixvpu_queue_identity MODEL_cixvpu_queue_identity
 #define cixvpu_queue_command_kind MODEL_cixvpu_queue_command_kind
 #define CIXVPU_Q_JOB_ONE MODEL_CIXVPU_Q_JOB_ONE
@@ -132,6 +133,7 @@
 #undef CIXVPU_BOOT_RPC_RESIZE_REPLIED
 #undef CIXVPU_BOOT_RPC_SECOND_ALLOC_REPLIED
 #undef CIXVPU_BOOT_RPC_FRAME_ALLOC_REPLIED
+#undef CIXVPU_BOOT_RPC_FRAME_FREE_REPLIED
 #undef bus_space_read_4
 #undef bus_space_barrier
 #undef delay
@@ -1040,7 +1042,7 @@ static void frame_advisory_tests(void)
 static void frame_fault_tests(void)
 {
     const struct {unsigned int scenario;int error;} cases[]={
-        {2,EPROTO},{3,ETIMEDOUT},{4,EIO},{5,EIO},{6,ENOTSUP},
+        {2,EPROTO},{3,ETIMEDOUT},{4,EIO},{5,EIO},{6,EPROTO},
         {7,EPROTO},{8,EIO},{9,EIO},{10,EPROTO},{11,ENOTSUP},{12,EPROTO},
         {13,0},{14,EIO},{15,EIO},{16,EIO},{17,EIO},{20,0},{21,E2BIG},{22,0},{23,E2BIG},{24,0},{25,E2BIG},{26,EIO},{27,0},{28,0},{29,EPROTO},{30,ETIMEDOUT},{31,0},{32,0},{33,E2BIG}
     };

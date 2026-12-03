@@ -789,6 +789,9 @@ cixvpu_prepared_boot_rpc_step(struct cixvpu_prepared *p,
 	case CIXVPU_DMA_RPC_SECOND_ALLOC_REPLIED:
 		result = CIXVPU_BOOT_RPC_SECOND_ALLOC_REPLIED;
 		break;
+	case CIXVPU_DMA_RPC_FRAME_FREE_REPLIED:
+		result = CIXVPU_BOOT_RPC_FRAME_FREE_REPLIED;
+		break;
 	case CIXVPU_DMA_RPC_FRAME_ALLOC_REPLIED:
 		result = CIXVPU_BOOT_RPC_FRAME_ALLOC_REPLIED;
 		break;

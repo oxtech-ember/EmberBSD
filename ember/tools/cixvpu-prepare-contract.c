@@ -2141,7 +2141,7 @@ static void rpc_frame_request(unsigned int alloc)
 
 static void boot_rpc_frame_tests(void)
 {
-    enum fault { NONE, BOOT_ONLY, NO_QUEUE, BEFORE_SECOND_BOOT, OLD_SLOTS, MIN, MAX, REGION, UNKNOWN_REGION, ALIGN, ZERO, OVERSIZE, OVERFLOW, PADDED_ALIGNMENT, GROW_WORK };
+    enum fault { NONE, BOOT_ONLY, NO_QUEUE, BEFORE_SECOND_BOOT, OLD_SLOTS, MIN, MAX, REGION, UNKNOWN_REGION, ALIGN, ZERO, OVERSIZE, OVERFLOW, PADDED_ALIGNMENT, GROW_WORK, RECYCLE_WORK, INTERIOR_FREE };
     static const struct {
         unsigned int accepted, requested;
         enum fault fault;
@@ -2150,7 +2150,8 @@ static void boot_rpc_frame_tests(void)
     } cases[] = {
         {4,0,NONE,false,EBUSY}, {4,1,NONE,false,EBUSY}, {4,2,NONE,true,ENOSPC},
         {3,4,NONE,false,ENOTSUP}, {4,4,MIN,false,ENOTSUP},
-        {4,4,GROW_WORK,true,ENOSPC}, {4,4,REGION,false,ENOTSUP},
+        {4,4,GROW_WORK,true,ENOSPC}, {4,4,RECYCLE_WORK,false,ENOTSUP},
+        {4,4,INTERIOR_FREE,false,ENOTSUP}, {4,4,REGION,false,ENOTSUP},
         {4,4,UNKNOWN_REGION,false,ENOTSUP}, {4,4,ALIGN,false,ENOTSUP},
         {4,4,ZERO,false,ENOTSUP}, {7,7,OVERSIZE,false,ENOSPC},
         {4,4,OVERFLOW,false,ENOSPC}, {4,4,OLD_SLOTS,false,ENOTSUP},
@@ -2296,6 +2297,37 @@ static void boot_rpc_frame_tests(void)
             CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 &&
                 result==CIXVPU_BOOT_RPC_RESIZE_REPLIED && word(rpc,3)==start);
         }
+        if (fault == RECYCLE_WORK || fault == INTERIOR_FREE) {
+            const uint32_t base = 0x70800000U;
+            static const uint8_t zero_page[4096];
+            sync_observer = boot_observe;
+            rpc_frame_request(4);
+            put32(rpc + 12, 5000);
+            put32(rpc + 16, 3 * 4096);
+            CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 && word(rpc,3)==base);
+            rpc_frame_request(6);
+            CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 && word(rpc,3)==base+3*4096);
+            for (unsigned int j=0; j<4; j++) memset(device_memory[TEAM_ROOT+j], 0x75+j, 4096);
+            if (fault == RECYCLE_WORK) {
+                rpc_resize_request(base, 1);
+                CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 && word(rpc,3)==base);
+                CHECK(device_memory[TEAM_ROOT][0]==0x75);
+                CHECK(memcmp(device_memory[TEAM_ROOT+1],zero_page,4096)==0);
+                rpc_resize_request(base, 3*4096);
+                CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 && word(rpc,3)==base);
+                rpc_request(1,4,4);
+                put32(rpc+12,base);
+                CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 &&
+                    word(rpc,0)==2 && word(rpc,2)==0);
+                for (unsigned int j=0; j<3; j++) CHECK(memcmp(device_memory[TEAM_ROOT+j],zero_page,4096)==0);
+                CHECK(device_memory[TEAM_ROOT+3][0]==0x78);
+                rpc_frame_request(6);
+                CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 && word(rpc,3)==base);
+                rpc_request(1,4,4);
+                put32(rpc+12,base);
+                CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0);
+            }
+        }
         if (fault == PADDED_ALIGNMENT) {
             /* The next 186048-byte request starts at the next 64 KiB boundary. */
             rpc_frame_request(5);
@@ -2322,6 +2354,10 @@ static void boot_rpc_frame_tests(void)
             put32(rpc+16,bytes);
         }
         if (fault == GROW_WORK) rpc_resize_request(0x70800000U, 3 * 4096 + 1);
+        if (fault == RECYCLE_WORK || fault == INTERIOR_FREE) {
+            rpc_request(1,4,4);
+            put32(rpc+12, fault == RECYCLE_WORK ? 0x70800000U : 0x70801000U);
+        }
         const int want=cases[test].error;
         memcpy(original,rpc,sizeof(original));
         result=CIXVPU_BOOT_RPC_IDLE;
