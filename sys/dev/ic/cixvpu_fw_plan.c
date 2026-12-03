@@ -21,7 +21,7 @@
 #define PLAN_COMMON_BASE UINT32_C(0x10079000)
 #define PLAN_PRINT_BASE UINT32_C(0x10100000)
 #define PLAN_COMMON_LEAF UINT32_C(0x10000000)
-#define PLAN_LEAF_BYTES UINT32_C(0x00400000)
+#define PLAN_LEAF_BYTES CIXVPU_FW_SLOT_MAX_BYTES
 #define PLAN_FRAME_LEAVES 2U
 
 /* All products and rounded spans are checked before narrowing to uint32_t. */

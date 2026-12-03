@@ -10,9 +10,10 @@
 #include <uvm/uvm_object.h>
 #include <uvm/uvm_aobj.h>
 #include <dev/ic/cixvpu_m2m_mem.h>
+#include <dev/ic/cixvpu_fw_plan.h>
 
 /* Two 4 MiB firmware leaves cover the largest contiguous NV12 user view. */
-#define CIXVPU_MMAP_STRIDE (8U * 1024U * 1024U)
+#define CIXVPU_MMAP_STRIDE (2U * CIXVPU_FW_SLOT_MAX_BYTES)
 #define CIXVPU_MMAP_CAPTURE (CIXVPU_QUEUE_MAX * CIXVPU_MMAP_STRIDE)
 
 static struct cixvpu_m2m_pool *
