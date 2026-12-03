@@ -70,6 +70,30 @@ cixvpu_fw_rpc_address(const struct cixvpu_fw_rpc_object *object,
 extern const struct cixvpu_fw_rpc_object
     cixvpu_fw_frame_rpc_objects[CIXVPU_FW_FRAME_RPC_COUNT];
 
+/* Protocol v3, union mve_rpc_params. Values are firmware byte counts. */
+enum cixvpu_rpc_memory_op {
+	CIXVPU_RPC_MEM_ALLOC = 2,
+	CIXVPU_RPC_MEM_RESIZE = 3,
+	CIXVPU_RPC_MEM_FREE = 4
+};
+/* Allocation is local to one session. Committed and reserved extents are
+ * page rounded, and describe the request, not the state of a DMA mapping. */
+struct cixvpu_rpc_request {
+	uint32_t call, address, bytes, capacity, region, alignment;
+};
+struct cixvpu_rpc_reservation {
+	uint32_t base, bytes;
+};
+struct cixvpu_rpc_extent {
+	uint32_t address, committed, reserved;
+};
+int cixvpu_rpc_decode_memory(uint32_t, const uint8_t *, size_t,
+    struct cixvpu_rpc_request *);
+int cixvpu_rpc_fit(const struct cixvpu_rpc_reservation *,
+    const struct cixvpu_rpc_request *, uint32_t, struct cixvpu_rpc_extent *);
+int cixvpu_rpc_resize_extent(const struct cixvpu_rpc_extent *,
+    const struct cixvpu_rpc_request *, uint32_t *);
+
 /* Optional stopped-only local slot layout, not an encoder geometry default. */
 #define CIXVPU_FW_PLAN_FRAME_ADDRESS UINT32_C(0x70000000)
 #define CIXVPU_FW_PLAN_BITSTREAM_ADDRESS UINT32_C(0x24400000)
@@ -77,6 +101,8 @@ extern const struct cixvpu_fw_rpc_object
 #define CIXVPU_FW_PLAN_OUTBUF_ADDRESS UINT32_C(0x70800000)
 #define CIXVPU_FW_PLAN_OUTBUF_PAGES 256U
 #define CIXVPU_FW_PLAN_OUTBUF_REGION 1U
+/* Maximum mapped bytes of a single Y, UV or bitstream firmware slot. */
+#define CIXVPU_FW_SLOT_MAX_BYTES UINT32_C(0x00400000)
 struct cixvpu_fw_slot_request {
 	uint32_t width, height, stride_y, stride_uv, bitstream_bytes;
 };

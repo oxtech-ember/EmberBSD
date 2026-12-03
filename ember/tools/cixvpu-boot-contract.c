@@ -51,6 +51,7 @@
 #define CIXVPU_Q_NALU_START_CODES MODEL_CIXVPU_Q_NALU_START_CODES
 #define CIXVPU_Q_BFRAMES_ZERO MODEL_CIXVPU_Q_BFRAMES_ZERO
 #define CIXVPU_Q_PFRAMES_ZERO MODEL_CIXVPU_Q_PFRAMES_ZERO
+#define CIXVPU_Q_PFRAMES MODEL_CIXVPU_Q_PFRAMES
 #define CIXVPU_Q_HEVC_MAIN MODEL_CIXVPU_Q_HEVC_MAIN
 #define CIXVPU_Q_FIXED_QP MODEL_CIXVPU_Q_FIXED_QP
 #define CIXVPU_Q_GO MODEL_CIXVPU_Q_GO
@@ -63,6 +64,7 @@
 #define cixvpu_queue_param_kind MODEL_cixvpu_queue_param_kind
 #define CIXVPU_Q_FRAME_RATE MODEL_CIXVPU_Q_FRAME_RATE
 #define CIXVPU_Q_RC_OFF MODEL_CIXVPU_Q_RC_OFF
+#define CIXVPU_Q_RC_CBR MODEL_CIXVPU_Q_RC_CBR
 #define cixvpu_queue_input_param MODEL_cixvpu_queue_input_param
 #define cixvpu_queue_slot MODEL_cixvpu_queue_slot
 #define CIXVPU_Q_INPUT_ONCE MODEL_CIXVPU_Q_INPUT_ONCE
@@ -81,6 +83,8 @@
 #define cixvpu_prepared_queue_rejection MODEL_cixvpu_prepared_queue_rejection
 #define cixvpu_queue_event MODEL_cixvpu_queue_event
 #define cixvpu_prepared_queue_open MODEL_cixvpu_prepared_queue_open
+#define cixvpu_prepared_queue_next_frame MODEL_cixvpu_prepared_queue_next_frame
+#define cixvpu_prepared_queue_open_stream MODEL_cixvpu_prepared_queue_open_stream
 #define cixvpu_prepared_queue_rpc_pending MODEL_cixvpu_prepared_queue_rpc_pending
 #define cixvpu_prepared_queue_command MODEL_cixvpu_prepared_queue_command
 #define cixvpu_prepared_queue_input_param MODEL_cixvpu_prepared_queue_input_param
@@ -151,6 +155,7 @@
 #undef CIXVPU_Q_NALU_START_CODES
 #undef CIXVPU_Q_BFRAMES_ZERO
 #undef CIXVPU_Q_PFRAMES_ZERO
+#undef CIXVPU_Q_PFRAMES
 #undef CIXVPU_Q_HEVC_MAIN
 #undef CIXVPU_Q_FIXED_QP
 #undef CIXVPU_Q_GO
@@ -163,6 +168,7 @@
 #undef cixvpu_queue_param_kind
 #undef CIXVPU_Q_FRAME_RATE
 #undef CIXVPU_Q_RC_OFF
+#undef CIXVPU_Q_RC_CBR
 #undef cixvpu_queue_input_param
 #undef cixvpu_queue_slot
 #undef CIXVPU_Q_INPUT_ONCE
@@ -181,6 +187,8 @@
 #undef cixvpu_prepared_queue_rejection
 #undef cixvpu_queue_event
 #undef cixvpu_prepared_queue_open
+#undef cixvpu_prepared_queue_next_frame
+#undef cixvpu_prepared_queue_open_stream
 #undef cixvpu_prepared_queue_rpc_pending
 #undef cixvpu_prepared_queue_command
 #undef cixvpu_prepared_queue_input_param

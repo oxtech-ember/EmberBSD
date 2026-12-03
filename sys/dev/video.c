@@ -57,6 +57,7 @@ __KERNEL_RCSID(0, "$NetBSD: video.c,v 1.48 2025/07/05 11:44:23 mlelstv Exp $");
 #include <sys/videoio.h>
 
 #include <dev/video_if.h>
+#include <dev/video_m2mvar.h>
 
 #include "ioconf.h"
 
@@ -190,6 +191,7 @@ struct video_softc {
 	int		sc_opencnt;
 	bool		sc_dying;
 
+	struct video_m2m_node *sc_m2m;
 	struct video_stream sc_stream_in;
 };
 static int	video_print(void *, const char *);
@@ -359,10 +361,14 @@ video_attach(device_t parent, device_t self, void *aux)
 	sc->sc_opencnt = 0;
 	sc->sc_dying = false;
 
-	video_stream_init(&sc->sc_stream_in, device_xname(self));
-
 	aprint_naive("\n");
-	aprint_normal(": %s\n", sc->hw_if->get_devname(sc->hw_softc));
+	if (sc->hw_if != NULL) {
+		video_stream_init(&sc->sc_stream_in, device_xname(self));
+		aprint_normal(": %s\n", sc->hw_if->get_devname(sc->hw_softc));
+	} else {
+		sc->sc_m2m = video_m2m_node_create(args->m2m_if, sc->hw_softc);
+		aprint_normal(": %s\n", args->m2m_if->get_devname(sc->hw_softc));
+	}
 
 	DPRINTF(("video_attach: sc=%p hwif=%p\n", sc, sc->hw_if));
 
@@ -380,6 +386,8 @@ video_activate(device_t self, enum devact act)
 	switch (act) {
 	case DVACT_DEACTIVATE:
 		sc->sc_dying = true;
+		if (sc->hw_if == NULL)
+			video_m2m_node_deactivate(&sc->sc_m2m);
 		return 0;
 	default:
 		return EOPNOTSUPP;
@@ -397,6 +405,10 @@ video_detach(device_t self, int flags)
 	DPRINTF(("video_detach: sc=%p flags=%d\n", sc, flags));
 
 	sc->sc_dying = true;
+	if (sc->hw_if == NULL) {
+		config_detach_commit(self);
+		video_m2m_node_deactivate(&sc->sc_m2m);
+	}
 
 	pmf_device_deregister(self);
 
@@ -405,7 +417,10 @@ video_detach(device_t self, int flags)
 	/* close open instances */
 	vdevgone(maj, mn, mn, VCHR);
 
-	video_stream_fini(&sc->sc_stream_in);
+	if (sc->hw_if == NULL)
+		video_m2m_node_detach(&sc->sc_m2m);
+	else
+		video_stream_fini(&sc->sc_stream_in);
 
 	return 0;
 }
@@ -431,12 +446,29 @@ video_print(void *aux, const char *pnp)
 device_t
 video_attach_mi(const struct video_hw_if *hw_if, device_t parent, void *sc)
 {
-	struct video_attach_args args;
+	struct video_attach_args args = {0};
 
 	args.hw_if = hw_if;
 	args.hw_softc = sc;
 	return config_found(parent, &args, video_print,
 	    CFARGS(.iattr = "videobus"));
+}
+
+device_t
+video_m2m_attach_mi(const struct video_m2m_hw_if *m2m, device_t parent,
+    void *cookie)
+{
+	struct video_attach_args args = { .hw_softc = cookie, .m2m_if = m2m };
+
+	KASSERT(m2m->get_devname != NULL && m2m->open != NULL &&
+	    m2m->close != NULL && m2m->deactivate != NULL &&
+	    m2m->ioctl != NULL && m2m->poll != NULL && m2m->mmap != NULL);
+	int error = video_m2m_init();
+	if (error) {
+		aprint_error_dev(parent, "video M2M initialization failed: %d\n", error);
+		return NULL;
+	}
+	return config_found(parent, &args, video_print, CFARGS(.iattr = "videobus"));
 }
 
 /* video_submit_payload - called by hardware driver to submit payload data */
@@ -447,7 +479,7 @@ video_submit_payload(device_t self, const struct video_payload *payload)
 
 	sc = device_private(self);
 
-	if (sc == NULL)
+	if (sc == NULL || sc->hw_if == NULL)
 		return;
 
 	video_stream_write(&sc->sc_stream_in, payload);
@@ -1711,27 +1743,12 @@ video_stream_off(struct video_softc *sc, enum v4l2_buf_type type)
 	return 0;
 }
 
-int
-videoopen(dev_t dev, int flags, int ifmt, struct lwp *l)
+static int
+video_capture_open(struct video_softc *sc, int flags)
 {
-	struct video_softc *sc;
 	const struct video_hw_if *hw;
 	struct video_stream *vs;
 	int err;
-
-	DPRINTF(("videoopen\n"));
-
-	sc = device_private(device_lookup(&video_cd, VIDEOUNIT(dev)));
-	if (sc == NULL) {
-		DPRINTF(("videoopen: failed to get softc for unit %d\n",
-			VIDEOUNIT(dev)));
-		return ENXIO;
-	}
-
-	if (sc->sc_dying) {
-		DPRINTF(("videoopen: dying\n"));
-		return EIO;
-	}
 
 	sc->sc_stream_in.vs_flags = flags;
 
@@ -1764,6 +1781,27 @@ videoopen(dev_t dev, int flags, int ifmt, struct lwp *l)
 	return 0;
 }
 
+
+int
+videoopen(dev_t dev, int flags, int ifmt, struct lwp *l)
+{
+	device_t self = device_lookup_acquire(&video_cd, VIDEOUNIT(dev));
+	if (self == NULL)
+		return ENXIO;
+	struct video_softc *sc = device_private(self);
+	if (sc->hw_if == NULL) {
+		struct video_m2m_node *node = video_m2m_node_get(&sc->sc_m2m);
+		device_release(self);
+		if (node == NULL)
+			return ENXIO;
+		int error = video_m2m_node_open(node, dev, flags);
+		video_m2m_node_rele(node);
+		return error;
+	}
+	int error = sc->sc_dying ? EIO : video_capture_open(sc, flags);
+	device_release(self);
+	return error;
+}
 
 int
 videoclose(dev_t dev, int flags, int ifmt, struct lwp *l)
@@ -1813,6 +1851,8 @@ videoread(dev_t dev, struct uio *uio, int ioflag)
 	if (sc == NULL)
 		return ENXIO;
 
+	if (sc->hw_if == NULL)
+		return ENXIO;
 	if (sc->sc_dying)
 		return EIO;
 
@@ -2002,8 +2042,9 @@ videoioctl(dev_t dev, u_long cmd, void *data, int flag, struct lwp *l)
 	int error;
 #endif
 
-	sc = device_private(device_lookup(&video_cd, VIDEOUNIT(dev)));
-
+	sc = device_lookup_private(&video_cd, VIDEOUNIT(dev));
+	if (sc == NULL)
+		return ENXIO;
 	if (sc->sc_dying)
 		return EIO;
 
@@ -2366,10 +2407,9 @@ videopoll(dev_t dev, int events, struct lwp *l)
 	int err, revents = 0;
 
 	sc = device_private(device_lookup(&video_cd, VIDEOUNIT(dev)));
-	vs = &sc->sc_stream_in;
-
-	if (sc->sc_dying)
+	if (sc == NULL || sc->hw_if == NULL || sc->sc_dying)
 		return (POLLHUP);
+	vs = &sc->sc_stream_in;
 
 	/* userspace has chosen read() method */
 	if (vs->vs_method == VIDEO_STREAM_METHOD_NONE) {
@@ -2403,7 +2443,7 @@ videommap(dev_t dev, off_t off, int prot)
 	/* paddr_t pa; */
 
 	sc = device_lookup_private(&video_cd, VIDEOUNIT(dev));
-	if (sc->sc_dying)
+	if (sc == NULL || sc->hw_if == NULL || sc->sc_dying)
 		return -1;
 
 	vs = &sc->sc_stream_in;

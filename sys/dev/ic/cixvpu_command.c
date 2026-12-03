@@ -153,9 +153,9 @@ cixvpu_command_input_frame_rate(uint32_t fps_q16, void *out, size_t capacity,
 	return 0;
 }
 
-int
-cixvpu_command_input_rate_control_off(void *out, size_t capacity,
-    size_t *length)
+static int
+cixvpu_command_input_rate_control(uint32_t mode, uint32_t bitrate, void *out,
+    size_t capacity, size_t *length)
 {
 	uint8_t *p = out;
 	int error;
@@ -164,11 +164,27 @@ cixvpu_command_input_rate_control_off(void *out, size_t capacity,
 	if (error != 0)
 		return error;
 	cixvpu_command_put32(p, CIXVPU_COMMAND_RATE_CONTROL);
-	cixvpu_command_put32(p + 4, 0);
-	cixvpu_command_put32(p + 8, 0);
+	cixvpu_command_put32(p + 4, mode);
+	cixvpu_command_put32(p + 8, bitrate);
 	cixvpu_command_put32(p + 12, 0);
 	*length = 16;
 	return 0;
+}
+
+int
+cixvpu_command_input_rate_control_off(void *out, size_t capacity, size_t *length)
+{
+	return cixvpu_command_input_rate_control(0, 0, out, capacity, length);
+}
+
+int
+cixvpu_command_input_rate_control_cbr(uint32_t bits_per_second, void *out,
+    size_t capacity, size_t *length)
+{
+	if (bits_per_second < 1000 || bits_per_second > 480000000)
+		return EINVAL;
+	return cixvpu_command_input_rate_control(3, bits_per_second, out,
+	    capacity, length);
 }
 
 int

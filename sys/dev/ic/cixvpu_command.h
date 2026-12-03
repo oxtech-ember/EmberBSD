@@ -116,6 +116,9 @@ int cixvpu_command_hevc_main(uint32_t main_tier_level, void *out,
     size_t capacity, size_t *length);
 int cixvpu_command_input_frame_rate(uint32_t fps_q16, void *out,
     size_t capacity, size_t *length);
+/* INPUT/PARAM type 10. Constant mode is 3; target in bits/s and maximum zero. */
+int cixvpu_command_input_rate_control_cbr(uint32_t bits_per_second, void *out,
+    size_t capacity, size_t *length);
 int cixvpu_command_input_rate_control_off(void *out, size_t capacity,
     size_t *length);
 int cixvpu_command_response(uint16_t code, const void *payload, size_t length,

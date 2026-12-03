@@ -93,6 +93,10 @@ int cixvpu_dma_queue_publish(struct cixvpu_dma *,
 int cixvpu_dma_queue_ack(struct cixvpu_dma *,
     const struct cixvpu_prepared *, const struct cixvpu_fw_plan *,
     enum cixvpu_dma_queue, uint16_t);
+/* Source is CPU-only and externally serialized; both hardware input planes
+ * have already returned and completed POSTWRITE. */
+int cixvpu_dma_queue_fill_nv12(struct cixvpu_dma *, const struct cixvpu_prepared *,
+    const struct cixvpu_fw_plan *, const uint8_t *, size_t);
 int cixvpu_dma_queue_return(struct cixvpu_dma *,
     const struct cixvpu_prepared *, const struct cixvpu_fw_plan *,
     enum cixvpu_dma_queue, uint16_t, uint32_t, uint32_t, void *, size_t);

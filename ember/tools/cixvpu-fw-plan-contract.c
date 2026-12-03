@@ -656,6 +656,65 @@ frame_probe_tests(void)
 }
 
 
+static void
+rpc_memory(void)
+{
+	uint8_t wire[12] = {0};
+	struct cixvpu_rpc_request r = {0};
+	const struct cixvpu_rpc_reservation region = { 0x30000000, 0x10000000 };
+	struct cixvpu_rpc_extent extent = {0};
+	put32(wire, 19176); put32(wire + 4, 1733208);
+	wire[8] = 0; wire[9] = 12;
+	CHECK(cixvpu_rpc_decode_memory(2, wire, sizeof(wire), &r) == 0);
+	CHECK(r.bytes == 19176 && r.capacity == 1733208 && r.alignment == 4096 && r.region == 0);
+	CHECK(cixvpu_rpc_fit(&region, &r, 0x30000100, &extent) == 0);
+	CHECK(extent.address == 0x30001000 && extent.committed == 20480 && extent.reserved == 1736704);
+	wire[9] = 22;
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 12, &r) == 0);
+	CHECK(cixvpu_rpc_fit(&region, &r, 0x30000001, &extent) == 0 && extent.address == 0x30400000);
+	/* Reusing any output on rejection must preserve the valid allocation. */
+	struct cixvpu_rpc_extent saved = extent;
+	CHECK(cixvpu_rpc_fit(&region, &r, 0x3ff00000, &extent) == ENOSPC);
+	CHECK(memcmp(&saved, &extent, sizeof(extent)) == 0);
+	wire[8] = 2;
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 12, &r) == EPROTO);
+	wire[8] = 1; wire[9] = 32;
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 12, &r) == EPROTO);
+	wire[9] = 8;
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 11, &r) == EPROTO);
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 12, &r) == 0 && r.alignment == 4096);
+	put32(wire, 42); put32(wire+4, 41);
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 12, &r) == EPROTO);
+	put32(wire, extent.address); put32(wire+4, 30001);
+	CHECK(cixvpu_rpc_decode_memory(3, wire, 8, &r) == 0);
+	uint32_t committed = 0;
+	CHECK(cixvpu_rpc_resize_extent(&extent, &r, &committed) == 0 && committed == 32768);
+	put32(wire+4, extent.reserved+1);
+	CHECK(cixvpu_rpc_decode_memory(3, wire, 8, &r) == 0);
+	CHECK(cixvpu_rpc_resize_extent(&extent, &r, &committed) == ENOSPC && committed == 32768);
+	put32(wire, extent.address+4096);
+	CHECK(cixvpu_rpc_decode_memory(3, wire, 8, &r) == 0);
+	CHECK(cixvpu_rpc_resize_extent(&extent, &r, &committed) == EINVAL);
+	put32(wire, extent.address);
+	CHECK(cixvpu_rpc_decode_memory(4, wire, 4, &r) == 0 && r.address == extent.address);
+	CHECK(cixvpu_rpc_decode_memory(4, wire, 8, &r) == EPROTO);
+	put32(wire, extent.address+1);
+	CHECK(cixvpu_rpc_decode_memory(4, wire, 4, &r) == EPROTO);
+	CHECK(cixvpu_rpc_decode_memory(5, wire, 4, &r) == ENOTSUP);
+	/* Exact end, one additional page and overflow in the frame aperture. */
+	const struct cixvpu_rpc_reservation end = { 0xefffe000, 8192 };
+	wire[8] = 1; wire[9] = 12;
+	put32(wire, 0); put32(wire+4, 8192);
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 12, &r) == 0);
+	CHECK(cixvpu_rpc_fit(&end, &r, end.base, &extent) == 0);
+	CHECK(extent.committed == 0 && extent.reserved == 8192);
+	CHECK(cixvpu_rpc_fit(&end, &r, end.base + 1, &extent) == ENOSPC);
+	CHECK(cixvpu_rpc_fit(&region, &r, region.base, &extent) == EINVAL);
+	put32(wire, UINT32_MAX); put32(wire+4, UINT32_MAX);
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 12, &r) == 0);
+	CHECK(cixvpu_rpc_fit(&end, &r, end.base, &extent) == ENOSPC);
+}
+
 int
 main(void)
 {
@@ -672,6 +731,7 @@ main(void)
         CIXVPU_FW_PLAN_RPC
     };
 
+    rpc_memory();
     fixture(image);
     CHECK(cixvpu_fw_plan_build(image, 8192, 2, &plan) == 0);
     CHECK(plan.backing_pages == 149); /* 2+2*3+2+7+128+1+3. */

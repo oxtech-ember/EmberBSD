@@ -21,8 +21,112 @@
 #define PLAN_COMMON_BASE UINT32_C(0x10079000)
 #define PLAN_PRINT_BASE UINT32_C(0x10100000)
 #define PLAN_COMMON_LEAF UINT32_C(0x10000000)
-#define PLAN_LEAF_BYTES UINT32_C(0x00400000)
+#define PLAN_LEAF_BYTES CIXVPU_FW_SLOT_MAX_BYTES
 #define PLAN_FRAME_LEAVES 2U
+
+static uint32_t
+rpc_word(const uint8_t *field)
+{
+	return (uint32_t)field[0] | (uint32_t)field[1] << 8 |
+	    (uint32_t)field[2] << 16 | (uint32_t)field[3] << 24;
+}
+
+static uint64_t
+rpc_align(uint32_t value, uint32_t alignment)
+{
+	return ((uint64_t)value + alignment - 1) & ~(uint64_t)(alignment - 1);
+}
+
+int
+cixvpu_rpc_decode_memory(uint32_t call, const uint8_t *wire, size_t size,
+    struct cixvpu_rpc_request *out)
+{
+	struct cixvpu_rpc_request r = { .call = call };
+
+	if (wire == NULL || out == NULL)
+		return EINVAL;
+	switch (call) {
+	case CIXVPU_RPC_MEM_ALLOC:
+		if (size != 12 || wire[8] > 1 || wire[9] >= 32)
+			return EPROTO;
+		r.bytes = rpc_word(wire);
+		r.capacity = rpc_word(wire + 4);
+		if (r.capacity == 0 || r.bytes > r.capacity)
+			return EPROTO;
+		r.region = wire[8];
+		r.alignment = wire[9] < 12 ? CIXVPU_FW_PAGE_SIZE :
+		    (UINT32_C(1) << wire[9]);
+		break;
+	case CIXVPU_RPC_MEM_RESIZE:
+	case CIXVPU_RPC_MEM_FREE:
+		if (size != (call == CIXVPU_RPC_MEM_RESIZE ? 8U : 4U))
+			return EPROTO;
+		r.address = rpc_word(wire);
+		if (r.address < UINT32_C(0x20000000) ||
+		    r.address >= UINT32_C(0xf0000000) ||
+		    r.address % CIXVPU_FW_PAGE_SIZE != 0)
+			return EPROTO;
+		if (call == CIXVPU_RPC_MEM_RESIZE)
+			r.bytes = rpc_word(wire + 4);
+		break;
+	default:
+		return ENOTSUP;
+	}
+	*out = r;
+	return 0;
+}
+
+/* The caller supplies a free, contiguous subrange of its own address space. */
+int
+cixvpu_rpc_fit(const struct cixvpu_rpc_reservation *space,
+    const struct cixvpu_rpc_request *r, uint32_t minimum,
+    struct cixvpu_rpc_extent *out)
+{
+	uint64_t base, limit, reserved;
+	uint32_t low, high;
+
+	if (space == NULL || r == NULL || out == NULL ||
+	    r->call != CIXVPU_RPC_MEM_ALLOC ||
+	    r->region > 1 || r->bytes > r->capacity || r->capacity == 0 ||
+	    r->alignment < CIXVPU_FW_PAGE_SIZE ||
+	    (r->alignment & (r->alignment - 1)) != 0 ||
+	    space->base % CIXVPU_FW_PAGE_SIZE != 0 ||
+	    space->bytes % CIXVPU_FW_PAGE_SIZE != 0)
+		return EINVAL;
+	low = r->region == 0 ? UINT32_C(0x20000000) : UINT32_C(0x70000000);
+	high = r->region == 0 ? UINT32_C(0x70000000) : UINT32_C(0xf0000000);
+	limit = (uint64_t)space->base + space->bytes;
+	if (space->base < low || limit > high)
+		return EINVAL;
+	base = rpc_align(minimum > space->base ? minimum : space->base,
+	    r->alignment);
+	reserved = rpc_align(r->capacity, CIXVPU_FW_PAGE_SIZE);
+	if (base + reserved > limit)
+		return ENOSPC;
+	*out = (struct cixvpu_rpc_extent){
+		.address = (uint32_t)base,
+		.committed = (uint32_t)rpc_align(r->bytes, CIXVPU_FW_PAGE_SIZE),
+		.reserved = (uint32_t)reserved
+	};
+	return 0;
+}
+
+int
+cixvpu_rpc_resize_extent(const struct cixvpu_rpc_extent *extent,
+    const struct cixvpu_rpc_request *r, uint32_t *committed)
+{
+	uint64_t rounded;
+
+	if (extent == NULL || r == NULL || committed == NULL ||
+	    r->call != CIXVPU_RPC_MEM_RESIZE ||
+	    r->address != extent->address)
+		return EINVAL;
+	rounded = rpc_align(r->bytes, CIXVPU_FW_PAGE_SIZE);
+	if (rounded > extent->reserved)
+		return ENOSPC;
+	*committed = (uint32_t)rounded;
+	return 0;
+}
 
 /* All products and rounded spans are checked before narrowing to uint32_t. */
 static int

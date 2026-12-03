@@ -374,6 +374,7 @@ attach	cixvpu at acpinodebus with cixvpu_acpi
 file	dev/acpi/cixvpu_acpi.c		cixvpu_acpi
 file	dev/acpi/cixvpu_acpi_control.c	cixvpu_acpi
 file	dev/acpi/cixvpu_acpi_boot.c	cixvpu_acpi
+file	dev/acpi/cixvpu_acpi_runtime_irq.c	cixvpu_acpi
 file	dev/ic/cixvpu_resources.c		cixvpu
 file	dev/ic/cixvpu_fw.c		cixvpu
 file	dev/ic/cixvpu_fw_plan.c		cixvpu
@@ -381,6 +382,7 @@ file	dev/ic/cixvpu_dma.c		cixvpu
 file	dev/ic/cixvpu_mmu.c		cixvpu
 file	dev/ic/cixvpu_ring.c		cixvpu
 file	dev/ic/cixvpu_prepare.c		cixvpu
+file	dev/ic/cixvpu_frame_pump.c	cixvpu
 file	dev/ic/cixvpu_command.c		cixvpu
 file	dev/ic/cixvpu_buffer.c		cixvpu
 

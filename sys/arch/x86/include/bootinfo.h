@@ -199,6 +199,18 @@ struct btinfo_modulelist {
 	/* bi_modulelist_entry list follows */
 };
 
+/* BEGIN GOP PCI OWNER CONTRACT */
+/* Older bootloaders leave the optional PCI owner flags clear. */
+#define BI_FB_PCI_VALID		0x00000100
+#define BI_FB_PCI_AMBIGUOUS	0x00000200
+
+struct btinfo_fb_pci {
+	uint16_t	segment;
+	uint8_t		bus;
+	uint8_t		device;
+	uint8_t		function;
+};
+
 struct btinfo_framebuffer {
 	struct btinfo_common common;
 	uint64_t physaddr;
@@ -214,8 +226,33 @@ struct btinfo_framebuffer {
 	uint8_t gpos;
 	uint8_t bpos;
 	uint16_t vbemode;
-	uint8_t reserved[14];
+	struct btinfo_fb_pci pci;
+	uint8_t reserved[8];
 };
+
+enum bi_fb_owner {
+	BI_FB_OWNER_NONE,
+	BI_FB_OWNER_MATCH,
+	BI_FB_OWNER_OTHER,
+	BI_FB_OWNER_CONFLICT,
+};
+
+static inline enum bi_fb_owner
+btinfo_fb_pci_relation(const struct btinfo_framebuffer *fb, unsigned segment,
+    unsigned bus, unsigned device, unsigned function)
+{
+
+	if ((fb->flags & BI_FB_PCI_AMBIGUOUS) != 0)
+		return BI_FB_OWNER_CONFLICT;
+	if ((fb->flags & BI_FB_PCI_VALID) == 0)
+		return BI_FB_OWNER_NONE;
+	if (fb->pci.device > 31 || fb->pci.function > 7)
+		return BI_FB_OWNER_CONFLICT;
+	return fb->pci.segment == segment && fb->pci.bus == bus &&
+	    fb->pci.device == device && fb->pci.function == function ?
+	    BI_FB_OWNER_MATCH : BI_FB_OWNER_OTHER;
+}
+/* END GOP PCI OWNER CONTRACT */
 
 struct bi_userconfcommand {
 	char text[80];

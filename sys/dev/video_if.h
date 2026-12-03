@@ -499,12 +499,39 @@ struct video_hw_if {
 	int	(*set_framerate)(void *, struct video_fract *);
 };
 
+/*
+ * Optional memory-to-memory driver. One open file description owns one
+ * session (dup and fork share it). ioctl, poll and mmap may run concurrently.
+ * deactivate must prevent new work and wake outstanding operations. close
+ * runs once after outstanding calls for that session have drained, including
+ * on device removal. restart is needed if a file operation can block.
+ *
+ * mmap translates the session's logical offset, validates the complete range
+ * and returns a referenced UVM object. Mappings can outlive close and detach:
+ * their storage and pager must remain valid without the device or session.
+ */
+struct uvm_object;
+struct lwp;
+struct video_m2m_hw_if {
+	const char *	(*get_devname)(void *);
+	int		(*open)(void *, int, void **);
+	void		(*close)(void *);
+	void		(*deactivate)(void *);
+	int		(*ioctl)(void *, u_long, void *, int);
+	int		(*poll)(void *, int, struct lwp *);
+	int		(*mmap)(void *, off_t *, size_t, int,
+			    struct uvm_object **);
+	void		(*restart)(void *);
+};
+
 struct video_attach_args {
 	const struct video_hw_if *hw_if;
 	void	*hw_softc;
+	const struct video_m2m_hw_if *m2m_if;
 };
 
 device_t video_attach_mi(const struct video_hw_if *, device_t, void *);
+device_t video_m2m_attach_mi(const struct video_m2m_hw_if *, device_t, void *);
 void video_submit_payload(device_t, const struct video_payload *);
 
 #endif	/* _SYS_DEV_VIDEO_IF_H_ */

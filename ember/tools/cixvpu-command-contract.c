@@ -51,7 +51,9 @@ static const struct {
 	{1010, 8, {16,0,0,0,0,0,0,0},
 	 {0xf2,3,8,0,2,4,8,0,16,0,0,0,0,0,0,0}},
 	{1010, 8, {56,0,0,0,26,0,0,0},
-	 {0xf2,3,8,0,0x44,4,8,0,56,0,0,0,26,0,0,0}}
+	 {0xf2,3,8,0,0x44,4,8,0,56,0,0,0,26,0,0,0}},
+	{3003,16, {10,0,0,0,3,0,0,0,0,9,0x3d,0,0,0,0,0},
+	 {0xbb,0xb,16,0,0xc8,0x14,0x4d,0,10,0,0,0,3,0,0,0,0,9,0x3d,0,0,0,0,0}}
 };
 
 static int
@@ -63,6 +65,7 @@ setup_write(unsigned int kind, void *out, size_t capacity, size_t *length)
 	case 2: return cixvpu_command_input_rate_control_off(out, capacity, length);
 	case 3: return cixvpu_command_option(16, 0, out, capacity, length);
 	case 4: return cixvpu_command_option(56, 26, out, capacity, length);
+	case 5: return cixvpu_command_input_rate_control_cbr(4000000, out, capacity, length);
 	default: CHECK(false); return EINVAL;
 	}
 }
@@ -143,7 +146,7 @@ setup_ring_tests(void)
 	size_t length;
 
 	for (unsigned int k = 0; k < sizeof(setup) / sizeof(setup[0]); k++) {
-		uint16_t transport = k == 1 || k == 2 ?
+		uint16_t transport = k == 1 || k == 2 || k == 5 ?
 		    CIXVPU_COMMAND_INPUT_PARAM : CIXVPU_COMMAND_SET_OPTION;
 
 		CHECK(setup_write(k, payload, sizeof(payload), &length) == 0);
@@ -153,7 +156,7 @@ setup_ring_tests(void)
 		    transport, payload, length, &sum, &next, &next_sum) == 0);
 		CHECK(memcmp(ring + 4072, setup[k].wire, 8) == 0);
 		CHECK(memcmp(ring, setup[k].wire + 8, length) == 0);
-		CHECK(next == (k == 2 ? 4 : 2));
+		CHECK(next == length / sizeof(uint32_t));
 		memcpy(saved, ring, sizeof(ring)); next = 99; next_sum.sum = 99;
 		CHECK(cixvpu_ring_write_sum(ring, sizeof(ring), 1, 0,
 		    transport, payload, length, &sum, &next, &next_sum) == EAGAIN);

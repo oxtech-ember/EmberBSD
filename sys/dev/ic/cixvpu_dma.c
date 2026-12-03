@@ -812,10 +812,15 @@ cixvpu_dma_boot_rpc_step(struct cixvpu_dma *dma,
 			result = CIXVPU_DMA_RPC_SECOND_ALLOC_REPLIED;
 		} else if (frame_queue && plan->outbuf_pages != 0 &&
 		    observed[20] == CIXVPU_FW_PLAN_OUTBUF_REGION &&
-		    observed[21] == CIXVPU_FW_PLAN_BOOT_RPC_SECOND_LOG2_ALIGNMENT &&
+		    observed[21] >= CIXVPU_FW_PLAN_BOOT_RPC_SECOND_LOG2_ALIGNMENT &&
 		    le32dec(observed + 12) != 0 &&
 		    le32dec(observed + 12) == le32dec(observed + 16)) {
 			/* Every committed fixed-size ALLOC owns a distinct full span. */
+			const struct cixvpu_rpc_reservation region = {
+				CIXVPU_FW_PLAN_OUTBUF_ADDRESS,
+				plan->outbuf_pages * CIXVPU_FW_PAGE_SIZE };
+			struct cixvpu_rpc_request request;
+			struct cixvpu_rpc_extent extent;
 			unsigned int required = 0, i;
 
 			for (i = 0; i < CIXVPU_FW_FRAME_RPC_COUNT; i++)
@@ -824,14 +829,21 @@ cixvpu_dma_boot_rpc_step(struct cixvpu_dma *dma,
 				error = ENOTSUP;
 				goto rearm;
 			}
-			if (dma->outbuf_pages_used > plan->outbuf_pages ||
-			    pages > plan->outbuf_pages - dma->outbuf_pages_used) {
+			if (dma->outbuf_pages_used > plan->outbuf_pages) {
 				error = ENOSPC;
 				goto rearm;
 			}
-			address = CIXVPU_FW_PLAN_OUTBUF_ADDRESS +
-			    dma->outbuf_pages_used * CIXVPU_FW_PAGE_SIZE;
-			dma->outbuf_pages_used += (uint32_t)pages;
+			error = cixvpu_rpc_decode_memory(call, observed + 12,
+			    size, &request);
+			if (error != 0)
+				goto rearm;
+			error = cixvpu_rpc_fit(&region, &request, region.base +
+			    dma->outbuf_pages_used * CIXVPU_FW_PAGE_SIZE, &extent);
+			if (error != 0)
+				goto rearm;
+			address = extent.address;
+			dma->outbuf_pages_used = (address - region.base +
+			    extent.reserved) / CIXVPU_FW_PAGE_SIZE;
 			result = CIXVPU_DMA_RPC_FRAME_ALLOC_REPLIED;
 		} else if (frame_queue && plan->slots_enabled == 1 &&
 		    dma->rpc_second_alloc_used &&
@@ -876,6 +888,11 @@ cixvpu_dma_boot_rpc_step(struct cixvpu_dma *dma,
 		    BUS_DMASYNC_PREWRITE | BUS_DMASYNC_PREREAD);
 	} else if (call == 3) {
 		uint32_t *words;
+		struct cixvpu_rpc_request request;
+		const struct cixvpu_rpc_extent boot = {
+			.address = CIXVPU_FW_PLAN_BOOT_RPC_ADDRESS,
+			.reserved = CIXVPU_FW_PLAN_BOOT_RPC_CAPACITY };
+		uint32_t committed;
 
 		if (!snapshot->rpc_resize_valid) {
 			error = EPROTO;
@@ -885,6 +902,17 @@ cixvpu_dma_boot_rpc_step(struct cixvpu_dma *dma,
 		    le32dec(observed + 12) != CIXVPU_FW_PLAN_BOOT_RPC_ADDRESS ||
 		    le32dec(observed + 16) != CIXVPU_FW_PLAN_BOOT_RPC_RESIZE_SIZE) {
 			error = ENOTSUP;
+			goto rearm;
+		}
+		error = cixvpu_rpc_decode_memory(call, observed + 12, size,
+		    &request);
+		if (error == 0)
+			error = cixvpu_rpc_resize_extent(&boot, &request, &committed);
+		if (error != 0)
+			goto rearm;
+		if (committed / CIXVPU_FW_PAGE_SIZE >
+		    CIXVPU_FW_PLAN_BOOT_RPC_BACKING_PAGES) {
+			error = ENOSPC;
 			goto rearm;
 		}
 		if (dma->rpc_resize_used) {
@@ -1284,6 +1312,44 @@ cixvpu_dma_queue_ack(struct cixvpu_dma *dma,
 	if (error != 0)
 		return error;
 	cixvpu_dma_queue_store(dma, host, 0, cursor);
+	return 0;
+}
+
+int
+cixvpu_dma_queue_fill_nv12(struct cixvpu_dma *dma,
+    const struct cixvpu_prepared *owner, const struct cixvpu_fw_plan *plan,
+    const uint8_t *pixels, size_t bytes)
+{
+	struct cixvpu_dma_owner *host, *mve, *rpc;
+	struct cixvpu_fw_slot_span plane[2];
+	int error = cixvpu_dma_queue_pages(dma, owner, plan, CIXVPU_DMA_INPUT,
+	    &host, &mve, &rpc);
+	if (error == 0)
+		error = cixvpu_fw_plan_slot(plan, CIXVPU_FW_SLOT_Y, &plane[0]);
+	if (error == 0)
+		error = cixvpu_fw_plan_slot(plan, CIXVPU_FW_SLOT_UV, &plane[1]);
+	if (error)
+		return error;
+	if ((uint64_t)plane[0].bytes + plane[1].bytes != bytes)
+		return EINVAL;
+	bool fault;
+	error = cixvpu_dma_boot_output(dma, owner, pixels, bytes, &fault);
+	if (error)
+		return error;
+	for (unsigned int n = 0; n < 2; n++) {
+		size_t remaining = plane[n].bytes;
+		for (unsigned int i = 0; i < plane[n].pages; i++) {
+			struct cixvpu_dma_owner *page =
+			    &dma->owners[plane[n].first_backing + i];
+			size_t written = remaining < CIXVPU_FW_PAGE_SIZE ?
+			    remaining : CIXVPU_FW_PAGE_SIZE;
+			memcpy(page->kva, pixels, written);
+			bus_dmamap_sync(dma->tag, page->map, 0,
+			    CIXVPU_FW_PAGE_SIZE, BUS_DMASYNC_PREWRITE);
+			pixels += written;
+			remaining -= written;
+		}
+	}
 	return 0;
 }
 
