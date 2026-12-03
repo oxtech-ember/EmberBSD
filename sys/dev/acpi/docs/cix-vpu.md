@@ -1052,6 +1052,34 @@ pins the old RAM, translations, interrupt and power resources until cold
 boot on every path. The hardware scheduler slot and DMA pages have
 different lifetimes.
 
+## Run two retained synthetic owners
+
+VPU flags `0x10` with SCMI flags `0x80` prepare two independent 128×128
+NV12 images and firmware/MMU owners before the first DMA sync. A uses
+handles 1 and 2 and tag 3. Its complete `0xf` shutdown, empty command
+cursor, deallocated scheduler slot and masked interrupt are prerequisites
+for B. B uses handles 4 and 5 and tag 6. It checks for a different root
+before allocating the hardware slot. It confirms the new allocation,
+self-clearing startup termination and programmed MMU identity before
+submitting its one-core job. The original handler stays masked and B
+polls its own raw IRQ and command rings within the same finite budgets.
+The first host copy and its status remain immutable, and both DMA owners
+are retained until cold boot after exposure. Any mismatch ends the trial.
+
+On unit zero, read A at `hw.cixvpu0.frame_status` and
+`hw.cixvpu0.hevc_frame`. Read B at `hw.cixvpu0_b.frame_status` and
+`hw.cixvpu0_b.hevc_frame`. Both exports use the existing 96-byte status.
+B's luma is 240 minus A's luma. Its NV12 U/V values are 166/96 rather
+than A's 90/160. Decode both copies independently to compare the images.
+
+The [CIX BSP LSID implementation](https://github.com/minisforum-cix-p1-repo/cix_opensource__vpu_driver/blob/66180b68ba259c230613bb7dd1634ce4b5ad3716/driver/dev/mvx_lsid.c#L206)
+saves the disabled slot and then writes ALLOC_FREE. The BSP's normal
+session teardown and the Arm RFC also destroy firmware buffers. The exact
+CIX interconnect completion semantics of outstanding writes and page walks
+remain unresolved. bus_dma(9) POSTREAD/POSTWRITE synchronize memory after
+a DMA access. The two-owner trial keeps both address spaces valid across
+slot reassignment.
+
 ## Physical acceptance and recovery
 
 Record board revision, firmware, source, selected kernel/modules and all hashes.

@@ -114,7 +114,11 @@ void boot_fixture_drop(struct cixvpu_prepared *p) { boot_drop(p); }
 unsigned int boot_fixture_live(void) { return depth + live_kmem; }
 void boot_fixture_map_valid(struct cixvpu_prepared *p, bool valid) { p->dma->owners[p->dma->count-1].map->dm_nsegs=valid ? 1 : 0; }
 static unsigned int frame_wire_step, frame_wire_rpc, frame_wire_scenario;
-static bool frame_wire_service;
+static bool frame_wire_service, frame_wire_secondary, frame_wire_old_tag;
+void boot_fixture_frame_pair(bool secondary, bool old_tag) {
+    frame_wire_secondary = secondary;
+    frame_wire_old_tag = old_tag;
+}
 static unsigned int frame_wire_debug,frame_wire_idle,frame_wire_ticks;
 static bool frame_wire_waiting;
 static uint8_t frame_wire_delayed[40],frame_wire_input[72];
@@ -279,7 +283,9 @@ void boot_fixture_frame_notify(void) {
     CHECK(code==expected[literal].code && n==expected[literal].n);
     uint8_t payload[72]={0};
     for(unsigned int i=0;i<n && i<72;i++)payload[i]=host[16+(4*(read+2)+i)%4080];
-    if(n)CHECK(word(payload,0)==expected[literal].a && word(payload,1)==expected[literal].b);
+    unsigned int first_word = expected[literal].a;
+    if(frame_wire_secondary && step>=10)first_word += 3;
+    if(n)CHECK(word(payload,0)==first_word && word(payload,1)==expected[literal].b);
     CHECK(write==(read+2+(n+3)/4)%1020);
     mve[2]=(uint8_t)write;mve[3]=(uint8_t)(write>>8);
     if(step==0 && frame_wire_scenario==31) {
@@ -314,7 +320,8 @@ void boot_fixture_frame_notify(void) {
         if(frame_wire_limit())frame_wire_message(2013,NULL,0);
     }
     else if(step==10) {
-        CHECK(word(payload,2)==3 && word(payload,3)==0 && word(payload,4)==0x10404);
+        CHECK(word(payload,2)==(frame_wire_secondary ? 6U : 3U) && word(payload,3)==0 && word(payload,4)==0x10404);
+        if(frame_wire_secondary) {CHECK(word(payload,0)==4); if(frame_wire_old_tag)put32(payload+8,3);}
         CHECK(word(payload,5)==0x00800080 && word(payload,6)==0x201);
         if(frame_wire_scenario==7)put32(payload+8,4);
         if(frame_wire_scenario==8)put32(payload+16,word(payload,4)|0x1000);
@@ -323,7 +330,8 @@ void boot_fixture_frame_notify(void) {
         else {frame_wire_buffer(1,3001,payload,72);frame_wire_message(2005,NULL,0);}
 
     } else if(step>=11) {
-        CHECK(word(payload,2)==3 && word(payload,5)==65536 && word(payload,8)==0x24400000);
+        CHECK(word(payload,2)==(frame_wire_secondary ? 6U : 3U) && word(payload,5)==65536 && word(payload,8)==0x24400000);
+        if(frame_wire_secondary)CHECK(word(payload,0)==5);
         put32(payload+16,step==11?0x80:0x10);put32(payload+24,step==11?3:4095);put32(payload+28,step==11?3:5);
         if(step==11) {device_memory[391][3]=0;device_memory[391][4]=0;device_memory[391][5]=1;}
         else {device_memory[391][4095]=0x26;for(unsigned int i=0;i<4;i++)device_memory[392][i]=(uint8_t)(i+1);}

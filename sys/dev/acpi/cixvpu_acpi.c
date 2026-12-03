@@ -28,9 +28,9 @@ struct cixvpu_acpi_softc {
 	struct cixvpu_resources sc_resources;
 	struct cixvpu_acpi_control sc_control;
 	/* Retain CPU owners on failed cleanup or after a boot attempt. */
-	struct cixvpu_dma *sc_dma;
-	struct cixvpu_prepared *sc_prepared;
-	struct cixvpu_acpi_boot *sc_boot;
+	struct cixvpu_dma *sc_dma, *sc_next_dma;
+	struct cixvpu_prepared *sc_prepared, *sc_next_prepared;
+	struct cixvpu_acpi_boot *sc_boot, *sc_next_boot;
 	struct cixvpu_boot_report sc_boot_report;
 	bool sc_boot_once_invoked;
 	unsigned int sc_mode;
@@ -354,6 +354,18 @@ cixvpu_acpi_allocation(device_t self)
 			    image, size, digest_expected, &sc->sc_prepared);
 		error = prepare_error;
 	}
+	if (sc->sc_mode == CIXVPU_BOOT_FRAME_PAIR_FLAGS && error == 0) {
+		/* A's pixels are already sealed. B copies a distinct NV12 image. */
+		for (i = 0; i < y_bytes; i++)
+			pixel_data[i] = (uint8_t)(240 - pixel_data[i]);
+		for (i = 0; i < uv_bytes; i++)
+			pixel_data[y_bytes + i] = i % 2 ? 96 : 166;
+		error = cixvpu_dma_alloc(sc->sc_aa.aa_dmat, sc->sc_aa.aa_dmat64,
+		    &plan, &sc->sc_next_dma);
+		if (error == 0)
+			error = cixvpu_prepare_frame_slots_cpu(&sc->sc_next_dma, &plan,
+			    image, size, digest_expected, &pixels, &sc->sc_next_prepared);
+	}
 	if ((sc->sc_mode == 7 || sc->sc_mode == 8 || frame) && error == 0) {
 		firmware_free(image, size);
 		image = NULL;
@@ -379,6 +391,26 @@ cixvpu_acpi_allocation(device_t self)
 		boot_report_error = cixvpu_acpi_boot_report(sc->sc_boot,
 		    &sc->sc_boot_report);
 		boot_report_valid = boot_report_error == 0;
+		if (sc->sc_mode == CIXVPU_BOOT_FRAME_PAIR_FLAGS && error == 0)
+			error = boot_report_error;
+		if (sc->sc_mode == CIXVPU_BOOT_FRAME_PAIR_FLAGS && error == 0) {
+			struct cixvpu_boot_report next;
+
+			error = cixvpu_acpi_boot_next(sc->sc_boot, &sc->sc_next_prepared,
+			    &sc->sc_next_boot);
+			if (sc->sc_next_boot != NULL &&
+			    cixvpu_acpi_boot_report(sc->sc_next_boot, &next) == 0)
+				aprint_normal_dev(self, "second polled owner: distinct MMU root %u, "
+				    "stage %u error %d complete %u HEVC bytes %u "
+				    "STOPPED %u flush %u/%u TERMINATE %u LSID free %u "
+				    "raw IRQ %#x; prior address space retained\n",
+				    (unsigned int)next.distinct_root, (unsigned int)next.last_stage,
+				    next.error, (unsigned int)next.frame_complete, next.frame_output_bytes,
+				    (unsigned int)next.stopped_observed, (unsigned int)next.input_flushed,
+				    (unsigned int)next.output_flushed, (unsigned int)next.term_cleared,
+				    (unsigned int)(next.last_stage == CIXVPU_BOOT_FRAME_LSID_FREE),
+				    next.final_irq);
+		}
 	}
 out:
 	if (image != NULL) {
@@ -388,6 +420,17 @@ out:
 	if (pixel_data != NULL) {
 		kmem_free(pixel_data, pixel_bytes);
 		pixel_data = NULL;
+	}
+	/* An attempted B keeps every owner it moved. Only unexposed handles remain here. */
+	if (sc->sc_next_prepared != NULL) {
+		int cleanup = cixvpu_prepared_free(&sc->sc_next_prepared);
+		if (cleanup != 0)
+			aprint_error_dev(self, "second sealed owner cleanup %d\n", cleanup);
+	}
+	if (sc->sc_next_dma != NULL) {
+		int cleanup = cixvpu_dma_free(&sc->sc_next_dma);
+		if (cleanup != 0)
+			aprint_error_dev(self, "second CPU DMA cleanup %d\n", cleanup);
 	}
 	/* Cache/bounce maintenance only; no address is given to the device. */
 	if (sc->sc_mode == 9 && error == 0 && close_error == 0) {
@@ -567,9 +610,9 @@ cixvpu_acpi_attach(device_t parent, device_t self, void *aux)
 	aprint_normal(": CIX P1 video codec (diagnostic attachment)\n");
 	sc->sc_dev = self;
 	sc->sc_mode = device_cfdata(self)->cf_flags;
-	if (sc->sc_mode > CIXVPU_BOOT_FRAME_UNMAP_FLAGS) {
+	if (sc->sc_mode > CIXVPU_BOOT_FRAME_PAIR_FLAGS) {
 		aprint_error_dev(self, "unsupported flags %#x; use 0 through %u\n",
-		    sc->sc_mode, CIXVPU_BOOT_FRAME_UNMAP_FLAGS);
+		    sc->sc_mode, CIXVPU_BOOT_FRAME_PAIR_FLAGS);
 		return;
 	}
 
