@@ -24,6 +24,7 @@ file	dev/nullcons_subr.c		nullcons		needs-flag
 file	dev/radio.c			radio			needs-flag
 file	dev/random.c			rnd			needs-flag
 file	dev/video.c			video			needs-flag
+file	dev/video_m2m.c			video
 file	dev/vnd.c			vnd
 file	dev/ipmi.c			ipmi			needs-flag
 file	dev/smbios.c			smbios
