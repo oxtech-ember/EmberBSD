@@ -2142,7 +2142,7 @@ static void rpc_frame_request(unsigned int alloc)
 
 static void boot_rpc_frame_tests(void)
 {
-    enum fault { NONE, BOOT_ONLY, NO_QUEUE, BEFORE_SECOND_BOOT, OLD_SLOTS, MIN, MAX, REGION, UNKNOWN_REGION, ALIGN, ZERO, OVERSIZE, OVERFLOW };
+    enum fault { NONE, BOOT_ONLY, NO_QUEUE, BEFORE_SECOND_BOOT, OLD_SLOTS, MIN, MAX, REGION, UNKNOWN_REGION, ALIGN, ZERO, OVERSIZE, OVERFLOW, PADDED_ALIGNMENT };
     static const struct {
         unsigned int accepted, requested;
         enum fault fault;
@@ -2156,6 +2156,7 @@ static void boot_rpc_frame_tests(void)
         {4,4,ZERO,false,ENOTSUP}, {7,7,OVERSIZE,false,ENOSPC},
         {4,4,OVERFLOW,false,ENOSPC}, {4,4,OLD_SLOTS,false,ENOTSUP},
         {8,6,NONE,true,ENOSPC},
+        {5,5,PADDED_ALIGNMENT,true,ENOSPC},
         {0,4,BOOT_ONLY,false,ENOTSUP}, {0,4,NO_QUEUE,false,ENOTSUP},
         {0,0,BOOT_ONLY,false,ENOTSUP}, {0,0,NO_QUEUE,false,ENOTSUP},
         {0,0,BEFORE_SECOND_BOOT,false,ENOTSUP},
@@ -2280,7 +2281,20 @@ static void boot_rpc_frame_tests(void)
                 memcmp(original,rpc,sizeof(original))==0);
         }
 
+        if (fault == PADDED_ALIGNMENT) {
+            /* The next 186048-byte request starts at the next 64 KiB boundary. */
+            rpc_frame_request(5);
+            rpc[21] = 16;
+            rpc_outbuf_address = 0x70830000U;
+            CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 &&
+                word(rpc,3)==rpc_outbuf_address);
+            rpc_frame_request(6);
+            rpc_outbuf_address = 0x7085e000U;
+            CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 &&
+                word(rpc,3)==rpc_outbuf_address);
+        }
         rpc_frame_request(cases[test].requested);
+        if (fault == PADDED_ALIGNMENT) rpc[21] = 22;
         if (fault==MIN) put32(rpc+12,word(rpc,3)+1);
         if (fault==MAX) put32(rpc+16,word(rpc,4)+1);
         if (fault==REGION) rpc[20]^=1;
