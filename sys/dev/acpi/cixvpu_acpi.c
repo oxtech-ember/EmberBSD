@@ -179,8 +179,8 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 	}
 	if (r->last_stage == CIXVPU_BOOT_FRAME_UNMAP_LSID ||
 	    r->last_stage == CIXVPU_BOOT_FRAME_LSID_FREE) {
-		aprint_normal_dev(self, "LSID0 deallocation written %s; DMA retained\n",
-		    r->lsid_free_written ? "yes" : "no");
+		aprint_normal_dev(self, "LSID0 deallocation written %s; DMA %s\n",
+		    r->lsid_free_written ? "yes" : "no", r->released_owner_pages ? "released" : "retained");
 		if (r->lsid_free_written)
 			aprint_normal_dev(self, "after LSID0 deallocation: ALLOC %#x "
 			    "SCHED %#x TERMINATE %#x CORELSID %#x JOBQUEUE %#x IRQ %#x\n",
@@ -354,7 +354,7 @@ cixvpu_acpi_allocation(device_t self)
 			    image, size, digest_expected, &sc->sc_prepared);
 		error = prepare_error;
 	}
-	if (sc->sc_mode == CIXVPU_BOOT_FRAME_PAIR_FLAGS && error == 0) {
+	if (sc->sc_mode >= CIXVPU_BOOT_FRAME_PAIR_FLAGS && error == 0) {
 		/* A's pixels are already sealed. B copies a distinct NV12 image. */
 		for (i = 0; i < y_bytes; i++)
 			pixel_data[i] = (uint8_t)(240 - pixel_data[i]);
@@ -391,19 +391,23 @@ cixvpu_acpi_allocation(device_t self)
 		boot_report_error = cixvpu_acpi_boot_report(sc->sc_boot,
 		    &sc->sc_boot_report);
 		boot_report_valid = boot_report_error == 0;
-		if (sc->sc_mode == CIXVPU_BOOT_FRAME_PAIR_FLAGS && error == 0)
+		if (sc->sc_mode >= CIXVPU_BOOT_FRAME_PAIR_FLAGS && error == 0)
 			error = boot_report_error;
-		if (sc->sc_mode == CIXVPU_BOOT_FRAME_PAIR_FLAGS && error == 0) {
-			struct cixvpu_boot_report next;
+		if (sc->sc_mode >= CIXVPU_BOOT_FRAME_PAIR_FLAGS && error == 0) {
+			struct cixvpu_boot_report next = { 0 };
+			int next_error;
 
 			error = cixvpu_acpi_boot_next(sc->sc_boot, &sc->sc_next_prepared,
 			    &sc->sc_next_boot);
-			if (sc->sc_next_boot != NULL &&
-			    cixvpu_acpi_boot_report(sc->sc_next_boot, &next) == 0) {
+			next_error = sc->sc_next_boot == NULL ? ENOENT :
+			    cixvpu_acpi_boot_report(sc->sc_next_boot, &next);
+			if (error == 0)
+				error = next_error;
+			if (next_error == 0) {
 				aprint_normal_dev(self, "second polled owner: distinct MMU root %u, "
 				    "stage %u error %d complete %u HEVC bytes %u "
 				    "STOPPED %u flush %u/%u TERMINATE %u LSID free %u; "
-				    "prior address space retained\n",
+				    "prior address space retained during encode\n",
 				    (unsigned int)next.distinct_root, (unsigned int)next.last_stage,
 				    next.error, (unsigned int)next.frame_complete, next.frame_output_bytes,
 				    (unsigned int)next.stopped_observed, (unsigned int)next.input_flushed,
@@ -422,6 +426,20 @@ cixvpu_acpi_allocation(device_t self)
 				}
 				if (next.exposed)
 					aprint_normal_dev(self, "second final raw IRQ %#x\n", next.final_irq);
+			}
+			if (sc->sc_mode == CIXVPU_BOOT_FRAME_RECLAIM_FLAGS) {
+				struct cixvpu_boot_report prior;
+				boot_report_error = cixvpu_acpi_boot_report(sc->sc_boot, &prior);
+				if (error == 0)
+					error = boot_report_error;
+				if (boot_report_error == 0) {
+					sc->sc_boot_report = prior;
+					aprint_normal_dev(self, "normal teardown error %d canary armed %u "
+					    "verified %u controls released %u DMA pages A %u B %u\n",
+					    error, (unsigned int)prior.canary_armed,
+					    (unsigned int)prior.canary_verified, (unsigned int)prior.resources_released,
+					    prior.released_owner_pages, next.released_owner_pages);
+				}
 			}
 		}
 	}
@@ -623,9 +641,9 @@ cixvpu_acpi_attach(device_t parent, device_t self, void *aux)
 	aprint_normal(": CIX P1 video codec (diagnostic attachment)\n");
 	sc->sc_dev = self;
 	sc->sc_mode = device_cfdata(self)->cf_flags;
-	if (sc->sc_mode > CIXVPU_BOOT_FRAME_PAIR_FLAGS) {
+	if (sc->sc_mode > CIXVPU_BOOT_FRAME_RECLAIM_FLAGS) {
 		aprint_error_dev(self, "unsupported flags %#x; use 0 through %u\n",
-		    sc->sc_mode, CIXVPU_BOOT_FRAME_PAIR_FLAGS);
+		    sc->sc_mode, CIXVPU_BOOT_FRAME_RECLAIM_FLAGS);
 		return;
 	}
 

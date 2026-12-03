@@ -97,4 +97,13 @@ int cixvpu_dma_queue_return(struct cixvpu_dma *,
     const struct cixvpu_prepared *, const struct cixvpu_fw_plan *,
     enum cixvpu_dma_queue, uint16_t, uint32_t, uint32_t, void *, size_t);
 
+/* Private normal-stream teardown after the backend has proved LSID shutdown. */
+int cixvpu_dma_stopped_check(struct cixvpu_dma *, const struct cixvpu_prepared *,
+    const struct cixvpu_fw_plan *);
+int cixvpu_dma_stopped_canary(struct cixvpu_dma *, const struct cixvpu_prepared *,
+    const struct cixvpu_fw_plan *, bool);
+int cixvpu_dma_stopped_release_pair(struct cixvpu_dma **, const struct cixvpu_prepared *,
+    const struct cixvpu_fw_plan *, struct cixvpu_dma **, const struct cixvpu_prepared *,
+    const struct cixvpu_fw_plan *);
+
 #endif

@@ -62,8 +62,31 @@ if [ -f "$src/sys/dev/acpi/cixvpu_acpi_boot.c" ]; then
 static void (*bridge_ack_hook)(void);
 static void (*bridge_rpc_commit_hook)(void);
 static unsigned int bridge_acks;
+/* During a two-owner run the firmware model uses the low bank for B.
+ * Native maps keep distinct addresses; A's former bank moves to the high half. */
+static unsigned int first_bank_pages, pair_fault, pair_unloaded;
+static void pair_dma_sync(unsigned int i, bus_addr_t off, bus_size_t len, int ops)
+{
+    unsigned int bank = i < first_bank_pages ? i + first_bank_pages : i - first_bank_pages;
+    CHECK(i < 2 * first_bank_pages && off <= 4096 && len <= 4096 - off);
+    if (pair_fault == 5 && i == 391 && ops == (BUS_DMASYNC_POSTREAD | BUS_DMASYNC_POSTWRITE))
+        resources[2*first_bank_pages-1].map->dm_nsegs = 0;
+    if (ops & BUS_DMASYNC_POSTREAD)
+        memcpy((uint8_t *)resources[i].kva + off, device_memory[bank] + off, (size_t)len);
+    if (ops & BUS_DMASYNC_PREWRITE)
+        memcpy(device_memory[bank] + off, (uint8_t *)resources[i].kva + off, (size_t)len);
+}
+static void pair_unload(unsigned int i) {
+    CHECK(i == 2 * first_bank_pages - 1 - pair_unloaded);
+    pair_unloaded++;
+}
 static void bridge_observe(unsigned int i, bus_addr_t off, bus_size_t len, int ops) {
-    boot_nevents=0; boot_observe(i,off,len,ops);
+    boot_nevents=0;
+    if (first_bank_pages != 0) {
+        pair_dma_sync(i, off, len, ops);
+        if (i < first_bank_pages) return;
+        i -= first_bank_pages;
+    } else boot_observe(i,off,len,ops);
     if(i==boot_rpc && off==0 && len==4 && ops==5 &&
         word(device_memory[i],0)==2 && bridge_rpc_commit_hook!=NULL)
         bridge_rpc_commit_hook();
@@ -129,6 +152,7 @@ static uint32_t frame_wire_sum;
 static uint8_t frame_wire_pixels[24576];
 
 struct cixvpu_prepared *boot_fixture_prepare_frame(void) {
+    first_bank_pages=0; pair_fault=0; pair_unloaded=0;
     struct cixvpu_fw_plan plan;struct cixvpu_frame_source old;
     struct cixvpu_dma *raw=frame_slots_begin(&plan,&old);
     CHECK(cixvpu_dma_free(&raw)==0);reset();seal_observer=NULL;
@@ -147,6 +171,38 @@ struct cixvpu_prepared *boot_fixture_prepare_frame(void) {
     frame_wire_service=false;
     frame_wire_step=frame_wire_rpc=frame_wire_debug=frame_wire_idle=frame_wire_ticks=0;frame_wire_waiting=frame_wire_confirm_pending=false;frame_wire_buffers[0]=frame_wire_buffers[1]=0;
     return p;
+}
+struct cixvpu_prepared *boot_fixture_prepare_peer(struct cixvpu_prepared *first, unsigned int fault)
+{
+    struct cixvpu_frame_source source = {frame_wire_pixels, frame_wire_pixels + 16384, 16384, 8192};
+    struct cixvpu_prepared *p = NULL;
+    struct cixvpu_dma *raw = NULL;
+    const unsigned int n = first->plan.backing_pages;
+    CHECK(n == 679 && next_owner == n && 2*n <= __arraycount(device_memory));
+    first_bank_pages=n; pair_fault=fault; pair_unloaded=0;
+    memcpy(device_memory + n, device_memory, n * sizeof(device_memory[0]));
+    memset(device_memory, 0xb7, n * sizeof(device_memory[0]));
+    for (unsigned int i=0;i<16384;i++) frame_wire_pixels[i]=(uint8_t)(240-frame_wire_pixels[i]);
+    for (unsigned int i=16384;i<24576;i+=2) {frame_wire_pixels[i]=166;frame_wire_pixels[i+1]=96;}
+    CHECK(cixvpu_dma_alloc(&tag32,&tag64,&first->plan,&raw)==0);
+    CHECK(cixvpu_prepare_frame_slots_cpu(&raw,&first->plan,rpc_image,sizeof(rpc_image),
+        fixture_pin,&source,&p)==0);
+    CHECK(p->root_entry != first->root_entry && next_owner == 2*n);
+    sync_observer=bridge_observe;unload_observer=pair_unload;
+    bridge_acks=0;bridge_ack_hook=bridge_rpc_commit_hook=NULL;
+    frame_wire_service=frame_wire_waiting=frame_wire_confirm_pending=false;
+    frame_wire_step=frame_wire_rpc=frame_wire_debug=frame_wire_idle=frame_wire_ticks=0;
+    frame_wire_buffers[0]=frame_wire_buffers[1]=0;
+    boot_fixture_frame_pair(true,false);
+    return p;
+}
+unsigned int boot_fixture_pair_unloaded(void) { return pair_unloaded; }
+void boot_fixture_pair_drop(struct cixvpu_prepared *a, struct cixvpu_prepared *b) {
+    /* End of the modeled machine after all retention assertions. */
+    sync_observer=NULL;unload_observer=NULL;
+    if (b!=NULL) {cixvpu_dma_release(b->dma);kmem_free(b,b->bytes);}
+    if (a!=NULL) {cixvpu_dma_release(a->dma);kmem_free(a,a->bytes);}
+    CHECK(depth==0 && live_kmem==0);first_bank_pages=0;
 }
 /* Scenarios with debug requests, one IDLE burst and a delayed output return. */
 static bool frame_wire_limit(void) {
@@ -175,12 +231,15 @@ static void frame_wire_buffer(unsigned int q,uint16_t code,const uint8_t *data,s
     pos=(uint16_t)((pos+1+(n+3)/4)%1020);m[0]=(uint8_t)pos;m[1]=(uint8_t)(pos>>8);
     frame_wire_buffers[q-1]=pos;
 }
+void boot_fixture_change_returned_output(void) { device_memory[391][17] ^= 1; }
 void boot_fixture_frame_resumed(void) {
     uint8_t word0[4] = { 0 };
     frame_wire_message(2001, word0, 4);
     frame_wire_message(2011, word0, 4);
 }
 void boot_fixture_frame_notify(void) {
+    if (first_bank_pages != 0 && pair_fault == 1 && frame_wire_rpc == 1)
+        device_memory[first_bank_pages + 391][17] ^= 1;
     if(frame_wire_rpc<3) {
         CHECK(boot_fixture_rpc_word(0)==2);frame_wire_rpc++;
         if(frame_wire_rpc==1)boot_fixture_rpc_resize(0x20000000,524288);

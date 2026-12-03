@@ -1096,6 +1096,36 @@ remain unresolved. bus_dma(9) POSTREAD/POSTWRITE synchronize memory after
 a DMA access. The two-owner trial keeps both address spaces valid across
 slot reassignment.
 
+## Exercise normal DMA reclamation with a returned output buffer
+
+VPU flags `0x11` and SCMI flags `0x80` run the same two synthetic owners.
+After A has returned its input and final output, acknowledged STOP and both
+port flushes, terminated its slot and read back ALLOC_FREE, the driver fills
+A's returned 64 KiB CAPTURE payload with a deterministic pattern. Its remaining
+DMA allocations, firmware/MMU data and frozen host bitstream stay intact.
+B encodes its separate input with its own storage, root, handles and tag.
+
+Reclamation requires the same confirmed shutdown from B, the original
+masked and drained CPU interrupt, an empty scheduler and command ring,
+zero raw IRQ and a byte-for-byte reread of A's output canary. Both complete
+DMA maps must validate. The diagnostic backend then asserts the block reset,
+disestablishes the IRQ, stops the functional clock, releases its four core
+power leases and checks the top-level power/control teardown. It completes
+role-specific bus_dma POST operations and unloads, unmaps and frees the two
+sets of backing pages. Final UART reports canary status, control release and
+the actual counts. The expected successful result is 679 pages per owner.
+Each frozen bitstream remains in separate CPU-owned memory for export.
+Any failed check retains the DMA allocations for diagnosis until cold boot.
+
+The vendor V4L2 stop callback specifies when returned buffers cease to be
+device-accessible. Its session teardown drops the firmware and scheduler
+ownership and returns page tables to the allocator. The diagnostic additionally
+observes both port replies and slot readbacks, performs the controlled payload
+reuse under B and stops the powered block. Its canary covers A's returned
+payload over this interval. No independent AXI transaction counter is sampled.
+[Vendor V4L2 stop](https://github.com/minisforum-cix-p1-repo/cix_opensource__vpu_driver/blob/66180b68ba259c230613bb7dd1634ce4b5ad3716/driver/if/v4l2/mvx_v4l2_vidioc.c#L481)
+and [session destructor](https://github.com/minisforum-cix-p1-repo/cix_opensource__vpu_driver/blob/66180b68ba259c230613bb7dd1634ce4b5ad3716/driver/if/mvx_session.c#L3481).
+
 ## Physical acceptance and recovery
 
 Record board revision, firmware, source, selected kernel/modules and all hashes.

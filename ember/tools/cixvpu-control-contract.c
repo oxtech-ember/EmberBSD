@@ -556,7 +556,7 @@ static int acpi_resource_parse_ops_quiet;
 static struct test_cfdata attach_cf;
 static bool frame_mode(void)
 {
-    return attach_cf.cf_flags >= 10 && attach_cf.cf_flags <= 16;
+    return attach_cf.cf_flags >= 10 && attach_cf.cf_flags <= 17;
 }
 static void *attach_private;
 static void (*deferred_callback)(device_t);
@@ -686,7 +686,7 @@ int cixvpu_dma_alloc(bus_dma_tag_t dmat, bus_dma_tag_t dmat64,
         CHECK(slot_live == 1 && slot_allocs == 1 && slot_frees == 0);
     }
     dma_allocs++; fw_event('a');
-    if (attach_cf.cf_flags == 16 && dma_allocs == 2) {
+    if (attach_cf.cf_flags >= 16 && dma_allocs == 2) {
         if (fw_fault == 29) return ENOMEM;
         second_dma.count = plan->backing_pages; second_dma.plan = *plan;
         second_dma_live = true; *out = &second_dma; return 0;
@@ -769,7 +769,7 @@ int cixvpu_prepare_frame_slots_cpu(struct cixvpu_dma **owner,
 {
     CHECK((attach_cf.cf_flags == 9 || frame_mode()) && slot_live == 1 && slot_frees == 0);
     if (*owner == &second_dma) {
-        CHECK(attach_cf.cf_flags == 16 && second_dma_live && prepared_live && dma_live);
+        CHECK(attach_cf.cf_flags >= 16 && second_dma_live && prepared_live && dma_live);
         CHECK(*out == NULL && plan->backing_pages == 679 && bytes != NULL && size == sizeof(fw_image));
         CHECK(source->y_bytes == 16384 && source->uv_bytes == 8192);
         for (unsigned int y = 0; y < 128; y++)
@@ -1182,12 +1182,12 @@ static void boot_attach_drop(void)
     prepared_live=dma_live=false;
     attachment_boot.prepared=NULL;
 }
-static void pair_attach_tests(void)
+static void pair_attach_tests(unsigned int flags)
 {
     const unsigned int faults[] = {0, 20, 21, 22, 23, 29, 30, 31};
     for (unsigned int i = 0; i < __arraycount(faults); i++) {
         unsigned int fault = faults[i];
-        boot_attach_fixture(fault); slot_probe_fixture(fault); attach_cf.cf_flags = 16;
+        boot_attach_fixture(fault); slot_probe_fixture(fault); attach_cf.cf_flags = flags;
         boot_attach_run();
         CHECK(dma_allocs == 2);
         CHECK(second_next_calls == (fault == 0 || fault == 31 ? 1U : 0U));
@@ -1378,7 +1378,7 @@ static void attach_tests(void)
     CHECK(defer_calls == 0 && deferred_callback != NULL && nevents == 0 && maps == 0);
     attach_fixture(11); cixvpu_acpi_attach(NULL, VPU, &fixture_aa);
     CHECK(parser_calls == 1 && mountroot_calls == 1 && defer_calls == 0);
-    const unsigned int invalid_flags[] = {17, 0xffff, UINT32_MAX};
+    const unsigned int invalid_flags[] = {18, 0xffff, UINT32_MAX};
     for (unsigned int i = 0; i < sizeof(invalid_flags)/sizeof(invalid_flags[0]); i++) {
         attach_fixture(invalid_flags[i]); cixvpu_acpi_attach(NULL, VPU, &fixture_aa);
         CHECK(parser_calls == 0 && defer_calls == 0 && nevents == 0);
@@ -1696,7 +1696,7 @@ int main(void)
     (void)cixclk_acpi_get_native;
     metadata_tests(); query_tests(); active_tests(); failures_tests(); rate_separation_tests(); retention_tests();
 #ifdef CIXVPU_ATTACH_API
-    attach_tests(); native_tests(); allocation_tests(); prepare_tests(); slot_probe_tests(); profile_tests(); boot_attach_tests(); frame_attach_tests(10); frame_attach_tests(11); frame_attach_tests(12); frame_attach_tests(13); frame_attach_tests(14); frame_attach_tests(15); pair_attach_tests();
+    attach_tests(); native_tests(); allocation_tests(); prepare_tests(); slot_probe_tests(); profile_tests(); boot_attach_tests(); frame_attach_tests(10); frame_attach_tests(11); frame_attach_tests(12); frame_attach_tests(13); frame_attach_tests(14); frame_attach_tests(15); pair_attach_tests(16); pair_attach_tests(17);
 #endif
     CHECK(live == 0 && allocations != 0);
 #else

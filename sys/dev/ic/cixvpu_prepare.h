@@ -274,4 +274,16 @@ int cixvpu_prepared_queue_output_copy(struct cixvpu_prepared *, void *, size_t,
     struct cixvpu_buffer_bitstream_result *);
 int cixvpu_prepared_queue_hold(struct cixvpu_prepared *, int);
 
+/* The exclusive hardware backend must validate the exact normal completion
+ * of each specific owner under its slot lock. RAW/timeout paths retain RAM.
+ * Arm the first returned CAPTURE payload before a disjoint hardware session. */
+int cixvpu_prepared_stopped_canary(struct cixvpu_prepared *, bool);
+struct cixvpu_stopped_pair {
+	int error;
+	uint32_t pages[2];
+};
+struct cixvpu_stopped_pair cixvpu_prepared_stopped_pair_check(
+    struct cixvpu_prepared *, struct cixvpu_prepared *);
+int cixvpu_prepared_stopped_release_pair(struct cixvpu_prepared **, struct cixvpu_prepared **);
+
 #endif

@@ -20,7 +20,8 @@ enum cixvpu_boot_stage {
 	CIXVPU_BOOT_FRAME_TERMINATE, CIXVPU_BOOT_FRAME_LSID_IDLE,
 	CIXVPU_BOOT_FRAME_GATE, CIXVPU_BOOT_FRAME_GATED,
 	CIXVPU_BOOT_FRAME_FLUSH_INPUT, CIXVPU_BOOT_FRAME_FLUSH_OUTPUT,
-	CIXVPU_BOOT_FRAME_UNMAP_LSID, CIXVPU_BOOT_FRAME_LSID_FREE
+	CIXVPU_BOOT_FRAME_UNMAP_LSID, CIXVPU_BOOT_FRAME_LSID_FREE,
+	CIXVPU_BOOT_FRAME_RELEASED
 };
 struct cixvpu_start_sample {
 	uint32_t enable, alloc, nprot, sched, term, cores, jobs, irq;
@@ -72,6 +73,8 @@ struct cixvpu_boot_report {
 	bool stop_published, stopped_observed;
 	bool term_requested, term_cleared, gate_requested, gate_root_matches;
 	bool lsid_free_written, distinct_root;
+	bool canary_armed, canary_verified, resources_released;
+	uint32_t released_owner_pages;
 };
 /*
  * Process context, external serialization, one manual boot-long object.
@@ -119,6 +122,7 @@ int cixvpu_acpi_boot_create_rpc(device_t, const struct acpi_attach_args *,
 #define CIXVPU_BOOT_FRAME_FLUSH_FLAGS 14U
 #define CIXVPU_BOOT_FRAME_UNMAP_FLAGS 15U
 #define CIXVPU_BOOT_FRAME_PAIR_FLAGS 16U
+#define CIXVPU_BOOT_FRAME_RECLAIM_FLAGS 17U
 
 #define CIXVPU_BOOT_FRAME_EXPORT_API 1
 #define CIXVPU_BOOT_FRAME_BYTES 262144U

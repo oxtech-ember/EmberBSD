@@ -1354,3 +1354,110 @@ cixvpu_dma_queue_return(struct cixvpu_dma *dma,
 	cixvpu_dma_queue_store(dma, host, 0, cursor);
 	return 0;
 }
+
+/* Exclusive ownership and the verified normal-stop hardware contract are
+ * required by the caller. Complete all fallible validation before POST/free. */
+int
+cixvpu_dma_stopped_check(struct cixvpu_dma *dma, const struct cixvpu_prepared *owner,
+    const struct cixvpu_fw_plan *plan)
+{
+	int error = cixvpu_dma_context();
+
+	if (error != 0)
+		return error;
+	if (dma == NULL || owner == NULL || plan == NULL)
+		return EINVAL;
+	if (dma->prepared_owner != owner || !dma->ever_visible ||
+	    dma->phase != CIXVPU_DMA_EXPOSED)
+		return EBUSY;
+	return cixvpu_dma_sync_check(dma, plan, true);
+}
+
+/* Only returned output payload is reused for the finite overlap observation.
+ * The old translation tables and all command/RPC memory stay intact. */
+int
+cixvpu_dma_stopped_canary(struct cixvpu_dma *dma, const struct cixvpu_prepared *owner,
+    const struct cixvpu_fw_plan *plan, bool verify)
+{
+	struct cixvpu_fw_slot_span output;
+	bool mismatch = false;
+	int error = cixvpu_dma_stopped_check(dma, owner, plan);
+
+	if (error != 0)
+		return error;
+	error = cixvpu_fw_plan_slot(plan, CIXVPU_FW_SLOT_BITSTREAM, &output);
+	if (error != 0)
+		return error;
+	if (output.pages == 0 || output.first_backing > dma->count ||
+	    output.pages > dma->count - output.first_backing)
+		return EINVAL;
+	for (uint32_t i = 0; i < output.pages; i++)
+		if (dma->owners[output.first_backing + i].page.role != CIXVPU_FW_PLAN_BITSTREAM)
+			return EINVAL;
+	for (uint32_t i = 0; i < output.pages; i++) {
+		struct cixvpu_dma_owner *p = &dma->owners[output.first_backing + i];
+		uint8_t *data = p->kva;
+
+		/* The normal output return already issued POSTREAD on every page. */
+		bus_dmamap_sync(dma->tag, p->map, 0, CIXVPU_FW_PAGE_SIZE,
+		    verify ? BUS_DMASYNC_POSTREAD | BUS_DMASYNC_POSTWRITE : BUS_DMASYNC_POSTWRITE);
+		for (uint32_t j = 0; j < CIXVPU_FW_PAGE_SIZE; j++) {
+			uint8_t expected = (uint8_t)(0xa5U ^ (i * 37U + j * 13U));
+			if (!verify)
+				data[j] = expected;
+			else if (data[j] != expected)
+				mismatch = true;
+		}
+		if (!verify)
+			bus_dmamap_sync(dma->tag, p->map, 0, CIXVPU_FW_PAGE_SIZE,
+			    BUS_DMASYNC_PREWRITE | BUS_DMASYNC_PREREAD);
+	}
+	return mismatch ? EIO : 0;
+}
+
+static void
+cixvpu_dma_stopped_release(struct cixvpu_dma **owned, bool output_canary_verified)
+{
+	struct cixvpu_dma *dma = *owned;
+
+	for (uint32_t i = dma->count; i != 0; i--) {
+		struct cixvpu_dma_owner *p = &dma->owners[i - 1];
+		int ops = BUS_DMASYNC_POSTWRITE;
+
+		switch (p->page.role) {
+		case CIXVPU_FW_PLAN_FRAME_Y:
+		case CIXVPU_FW_PLAN_FRAME_UV:
+			/* The final input return closed PREWRITE. */
+			continue;
+		case CIXVPU_FW_PLAN_BITSTREAM:
+			/* Ordinary output closed PREREAD. A checked canary closed both. */
+			if (output_canary_verified)
+				continue;
+			break;
+		default:
+			if (p->pre_ops & BUS_DMASYNC_PREREAD)
+				ops |= BUS_DMASYNC_POSTREAD;
+			break;
+		}
+		bus_dmamap_sync(dma->tag, p->map, 0, CIXVPU_FW_PAGE_SIZE, ops);
+	}
+	cixvpu_dma_release(dma);
+	*owned = NULL;
+}
+
+int
+cixvpu_dma_stopped_release_pair(struct cixvpu_dma **a, const struct cixvpu_prepared *owner_a,
+    const struct cixvpu_fw_plan *plan_a, struct cixvpu_dma **b,
+    const struct cixvpu_prepared *owner_b, const struct cixvpu_fw_plan *plan_b)
+{
+	int error;
+
+	if (a == NULL || b == NULL || a == b || *a == *b || owner_a == owner_b)
+		return EINVAL;
+	if ((error = cixvpu_dma_stopped_check(*a, owner_a, plan_a)) != 0 ||
+	    (error = cixvpu_dma_stopped_check(*b, owner_b, plan_b)) != 0)
+		return error;
+	cixvpu_dma_stopped_release(b, false);
+	cixvpu_dma_stopped_release(a, true);
+	return 0;
+}
