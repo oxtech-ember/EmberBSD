@@ -377,6 +377,21 @@ file_ioctl(struct cixvpu_m2m_file *f, u_long cmd, void *data, int flags)
 
 	if (f->dead)
 		return ENXIO;
+	switch (cmd) {
+	case VIDIOC_S_FMT:
+	case VIDIOC_S_PARM:
+	case VIDIOC_S_CTRL:
+	case VIDIOC_S_EXT_CTRLS:
+	case VIDIOC_REQBUFS:
+	case VIDIOC_QBUF:
+	case VIDIOC_DQBUF:
+	case VIDIOC_STREAMON:
+	case VIDIOC_STREAMOFF:
+	case VIDIOC_ENCODER_CMD:
+		if ((flags & FWRITE) == 0)
+			return EPERM;
+		break;
+	}
 	if (cmd == VIDIOC_QUERYCAP) {
 		const struct cixvpu_m2m_backend *ops = f->node->ops;
 		struct v4l2_capability *c = data;
