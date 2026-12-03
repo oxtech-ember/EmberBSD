@@ -13,6 +13,49 @@
 #define STREAM_BSEOF       UINT32_C(0x100000)
 
 int
+cixvpu_frame_prepare_first(bus_dma_tag_t tag32, bus_dma_tag_t tag64,
+    const struct cixvpu_fw_plan *plan, const void *image, size_t image_bytes,
+    const uint8_t pin[32], const void *nv12, size_t bytes, struct cixvpu_dma **raw,
+    struct cixvpu_prepared **prepared)
+{
+	struct cixvpu_fw_slot_span y, uv;
+	int error, cleanup;
+
+	if (raw == NULL || prepared == NULL || image == NULL || pin == NULL ||
+	    nv12 == NULL || plan == NULL || image_bytes == 0)
+		return EINVAL;
+	if (*raw != NULL || *prepared != NULL)
+		return EBUSY;
+	error = cixvpu_fw_plan_slot(plan, CIXVPU_FW_SLOT_Y, &y);
+	if (error == 0)
+		error = cixvpu_fw_plan_slot(plan, CIXVPU_FW_SLOT_UV, &uv);
+	if (error != 0)
+		return error;
+	if (y.bytes == 0 || uv.bytes == 0 || (uint64_t)y.bytes + uv.bytes != bytes)
+		return EINVAL;
+
+	const struct cixvpu_frame_source source = {
+		.y = nv12, .uv = (const uint8_t *)nv12 + y.bytes,
+		.y_bytes = y.bytes, .uv_bytes = uv.bytes
+	};
+	error = cixvpu_dma_alloc(tag32, tag64, plan, raw);
+	if (error != 0)
+		return error;
+	error = cixvpu_prepare_frame_slots_cpu(raw, plan, image, image_bytes,
+	    pin, &source, prepared);
+	if (error != 0) {
+		cleanup = cixvpu_dma_free(raw);
+		return cleanup != 0 ? cleanup : error;
+	}
+	error = cixvpu_prepared_sync_initial(*prepared);
+	if (error != 0) {
+		cleanup = cixvpu_prepared_free(prepared);
+		return cleanup != 0 ? cleanup : error;
+	}
+	return 0;
+}
+
+int
 cixvpu_frame_identity(uint64_t *sequence, struct cixvpu_queue_identity *id)
 {
 	if (sequence == NULL || id == NULL)

@@ -2918,6 +2918,7 @@ int main(void)
     boot_rpc_frame_tests();
     queue_transfer_tests(); queue_next_frame_tests(false); queue_next_frame_tests(true);
 #ifdef CIXVPU_TEST_FRAME_PUMP
+    frame_first_prepare_test();
     frame_pump_test(false); frame_pump_test(true);
     frame_pump_fault_test(0x10000, 4, ENOTSUP); /* statistics are not video */
     frame_pump_fault_test(0x90, 4, EPROTO); /* configuration only */

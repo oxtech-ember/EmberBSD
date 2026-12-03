@@ -146,3 +146,36 @@ frame_pump_fault_test(uint32_t flags, uint32_t bytes, int expected)
     CHECK(cixvpu_prepared_free(&p) == EBUSY);
     boot_drop(p);
 }
+
+static void
+frame_first_prepare_test(void)
+{
+    struct cixvpu_fw_plan plan;
+    struct cixvpu_frame_source split;
+    struct cixvpu_dma *raw = frame_slots_begin(&plan, &split);
+    struct cixvpu_prepared *prepared = NULL;
+    static uint8_t nv12[sizeof(slot_y) + sizeof(slot_uv)];
+    uint8_t bad_pin[32] = {0};
+
+    CHECK(cixvpu_dma_free(&raw) == 0);
+    reset();
+    memcpy(nv12, split.y, split.y_bytes);
+    memcpy(nv12 + split.y_bytes, split.uv, split.uv_bytes);
+    unsigned before = native_calls;
+    CHECK(cixvpu_frame_prepare_first(&tag32, &tag64, &plan, rpc_image,
+        sizeof(rpc_image), fixture_pin, nv12, sizeof(nv12) - 1, &raw, &prepared)
+        == EINVAL && raw == NULL && prepared == NULL && native_calls == before);
+    CHECK(cixvpu_frame_prepare_first(&tag32, &tag64, &plan, rpc_image,
+        sizeof(rpc_image), bad_pin, nv12, sizeof(nv12), &raw, &prepared) != 0
+        && raw == NULL && prepared == NULL);
+    reset();
+    sync_fixture(&plan, true);
+    CHECK(cixvpu_frame_prepare_first(&tag32, &tag64, &plan, rpc_image,
+        sizeof(rpc_image), fixture_pin, nv12, sizeof(nv12), &raw, &prepared)
+        == 0 && raw == NULL && prepared != NULL);
+    frame_slot_bytes(true);
+    CHECK(cixvpu_frame_prepare_first(&tag32, &tag64, &plan, rpc_image,
+        sizeof(rpc_image), fixture_pin, nv12, sizeof(nv12), &raw, &prepared)
+        == EBUSY);
+    CHECK(cixvpu_prepared_free(&prepared) == 0 && prepared == NULL);
+}
