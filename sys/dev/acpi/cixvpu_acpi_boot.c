@@ -2338,6 +2338,7 @@ cixvpu_engine_stop(struct cixvpu_lease **owned)
 		struct cixvpu_stopped_owner done;
 		done = cixvpu_prepared_stopped_release_one(&b->prepared, &b->retire_key);
 		error = done.error;
+		r->released_owner_pages = done.pages;
 	}
 	if (error != 0) {
 		r->error = error;
@@ -2349,6 +2350,12 @@ cixvpu_engine_stop(struct cixvpu_lease **owned)
 		    (unsigned int)r->resources_released);
 		return error;
 	}
+	aprint_normal_dev(b->dev, "encoder generation %llu normal close: STOPPED %u "
+	    "flush %u/%u IRQ joined %u LSID free %u controls released %u DMA pages %u error %d\n",
+	    (unsigned long long)lease->generation, (unsigned int)r->stopped_observed,
+	    (unsigned int)r->input_flushed, (unsigned int)r->output_flushed,
+	    (unsigned int)lease->joined, (unsigned int)r->lsid_free_written,
+	    (unsigned int)r->resources_released, r->released_owner_pages, error);
 	cixvpu_engine_drop(owned);
 	return 0;
 }
