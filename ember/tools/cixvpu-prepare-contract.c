@@ -2811,6 +2811,8 @@ static void queue_command_tests(void)
         {CIXVPU_Q_NALU_START_CODES,0,1010,8,1,1},
         {CIXVPU_Q_BFRAMES_ZERO,0,1010,8,17,0},
         {CIXVPU_Q_PFRAMES_ZERO,0,1010,8,16,0},
+        {CIXVPU_Q_PFRAMES,8,1010,8,16,8},
+        {CIXVPU_Q_HEVC_MAIN,15,1010,8,3,0x000f0001},
         {CIXVPU_Q_HEVC_MAIN,13,1010,8,3,0x000d0001},
         {CIXVPU_Q_FIXED_QP,26,1010,8,56,26},
         {CIXVPU_Q_GO,0,1001,0,0,0}, {CIXVPU_Q_STOP,0,1002,0,0,0},
@@ -2830,7 +2832,21 @@ static void queue_command_tests(void)
         }
     }
     struct cixvpu_queue_command command={CIXVPU_Q_HEVC_MAIN,0};
+    struct cixvpu_queue_input_param rate={CIXVPU_Q_RC_CBR,4000000};
+    unsigned int pos=p->queue.tx[1].write;
+    CHECK(cixvpu_prepared_queue_input_param(p,&rate)==0);
+    CHECK(word(device_memory[120],4+pos)==(3003 | (16U<<16)));
+    CHECK(word(device_memory[120],6+pos)==10 && word(device_memory[120],7+pos)==3);
+    CHECK(word(device_memory[120],8+pos)==4000000 && word(device_memory[120],9+pos)==0);
     unsigned int calls=native_calls;
+    CHECK(cixvpu_prepared_queue_command(p,&command)==EINVAL && native_calls==calls);
+    rate.value=0;
+    CHECK(cixvpu_prepared_queue_input_param(p,&rate)==EINVAL && native_calls==calls);
+    rate.value=480000001;
+    CHECK(cixvpu_prepared_queue_input_param(p,&rate)==EINVAL && native_calls==calls);
+    command=(struct cixvpu_queue_command){CIXVPU_Q_PFRAMES,INT32_MAX};
+    CHECK(cixvpu_prepared_queue_command(p,&command)==EINVAL && native_calls==calls);
+    command=(struct cixvpu_queue_command){CIXVPU_Q_PFRAMES_ZERO,8};
     CHECK(cixvpu_prepared_queue_command(p,&command)==EINVAL && native_calls==calls);
     command=(struct cixvpu_queue_command){CIXVPU_Q_FIXED_QP,52};
     CHECK(cixvpu_prepared_queue_command(p,&command)==EINVAL && native_calls==calls);

@@ -176,16 +176,17 @@ enum cixvpu_queue_command_kind {
 	CIXVPU_Q_JOB_ONE, CIXVPU_Q_NALU_START_CODES, CIXVPU_Q_BFRAMES_ZERO,
 	CIXVPU_Q_PFRAMES_ZERO, CIXVPU_Q_HEVC_MAIN, CIXVPU_Q_FIXED_QP,
 	CIXVPU_Q_GO, CIXVPU_Q_STOP, CIXVPU_Q_INPUT_FLUSH,
-	CIXVPU_Q_OUTPUT_FLUSH, CIXVPU_Q_PING, CIXVPU_Q_IDLE_ACK
+	CIXVPU_Q_OUTPUT_FLUSH, CIXVPU_Q_PING, CIXVPU_Q_IDLE_ACK,
+	CIXVPU_Q_PFRAMES
 };
 struct cixvpu_queue_command {
 	enum cixvpu_queue_command_kind kind;
-	uint32_t value; /* Only HEVC_MAIN and FIXED_QP use this field. */
+	uint32_t value; /* P frame count, HEVC Main-tier firmware level, or fixed QP. */
 };
-enum cixvpu_queue_param_kind { CIXVPU_Q_FRAME_RATE, CIXVPU_Q_RC_OFF };
+enum cixvpu_queue_param_kind { CIXVPU_Q_FRAME_RATE, CIXVPU_Q_RC_OFF, CIXVPU_Q_RC_CBR };
 struct cixvpu_queue_input_param {
 	enum cixvpu_queue_param_kind kind;
-	uint32_t value; /* Nonzero raw Q16 for FRAME_RATE; zero for RC_OFF. */
+	uint32_t value; /* Q16 fps, zero for RC_OFF, or target bits/s for RC_CBR. */
 };
 enum cixvpu_queue_slot { CIXVPU_Q_INPUT_ONCE, CIXVPU_Q_OUTPUT_EMPTY };
 enum cixvpu_queue_event_kind {

@@ -45,6 +45,7 @@
 #define CIXVPU_Q_NALU_START_CODES MODEL_CIXVPU_Q_NALU_START_CODES
 #define CIXVPU_Q_BFRAMES_ZERO MODEL_CIXVPU_Q_BFRAMES_ZERO
 #define CIXVPU_Q_PFRAMES_ZERO MODEL_CIXVPU_Q_PFRAMES_ZERO
+#define CIXVPU_Q_PFRAMES MODEL_CIXVPU_Q_PFRAMES
 #define CIXVPU_Q_HEVC_MAIN MODEL_CIXVPU_Q_HEVC_MAIN
 #define CIXVPU_Q_FIXED_QP MODEL_CIXVPU_Q_FIXED_QP
 #define CIXVPU_Q_GO MODEL_CIXVPU_Q_GO
@@ -57,6 +58,7 @@
 #define cixvpu_queue_param_kind MODEL_cixvpu_queue_param_kind
 #define CIXVPU_Q_FRAME_RATE MODEL_CIXVPU_Q_FRAME_RATE
 #define CIXVPU_Q_RC_OFF MODEL_CIXVPU_Q_RC_OFF
+#define CIXVPU_Q_RC_CBR MODEL_CIXVPU_Q_RC_CBR
 #define cixvpu_queue_input_param MODEL_cixvpu_queue_input_param
 #define cixvpu_queue_slot MODEL_cixvpu_queue_slot
 #define CIXVPU_Q_INPUT_ONCE MODEL_CIXVPU_Q_INPUT_ONCE
@@ -141,6 +143,7 @@
 #undef CIXVPU_Q_NALU_START_CODES
 #undef CIXVPU_Q_BFRAMES_ZERO
 #undef CIXVPU_Q_PFRAMES_ZERO
+#undef CIXVPU_Q_PFRAMES
 #undef CIXVPU_Q_HEVC_MAIN
 #undef CIXVPU_Q_FIXED_QP
 #undef CIXVPU_Q_GO
@@ -153,6 +156,7 @@
 #undef cixvpu_queue_param_kind
 #undef CIXVPU_Q_FRAME_RATE
 #undef CIXVPU_Q_RC_OFF
+#undef CIXVPU_Q_RC_CBR
 #undef cixvpu_queue_input_param
 #undef cixvpu_queue_slot
 #undef CIXVPU_Q_INPUT_ONCE

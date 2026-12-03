@@ -1149,7 +1149,8 @@ cixvpu_prepared_queue_command(struct cixvpu_prepared *p,
 		return error;
 	command = *input;
 	if (command.kind != CIXVPU_Q_HEVC_MAIN &&
-	    command.kind != CIXVPU_Q_FIXED_QP && command.value != 0)
+	    command.kind != CIXVPU_Q_FIXED_QP && command.kind != CIXVPU_Q_PFRAMES &&
+	    command.value != 0)
 		return EINVAL;
 	code = CIXVPU_COMMAND_SET_OPTION;
 	switch (command.kind) {
@@ -1165,8 +1166,11 @@ cixvpu_prepared_queue_command(struct cixvpu_prepared *p,
 		error = cixvpu_command_option(CIXVPU_COMMAND_B_FRAMES, 0,
 		    payload, sizeof(payload), &length);
 		break;
+	case CIXVPU_Q_PFRAMES:
 	case CIXVPU_Q_PFRAMES_ZERO:
-		error = cixvpu_command_option(CIXVPU_COMMAND_P_FRAMES, 0,
+		if (command.value >= INT32_MAX) /* GOP = P + 1 with B frames disabled. */
+			return EINVAL;
+		error = cixvpu_command_option(CIXVPU_COMMAND_P_FRAMES, command.value,
 		    payload, sizeof(payload), &length);
 		break;
 	case CIXVPU_Q_HEVC_MAIN:
@@ -1213,6 +1217,10 @@ cixvpu_prepared_queue_input_param(struct cixvpu_prepared *p,
 	switch (input->kind) {
 	case CIXVPU_Q_FRAME_RATE:
 		error = cixvpu_command_input_frame_rate(input->value, payload,
+		    sizeof(payload), &length);
+		break;
+	case CIXVPU_Q_RC_CBR:
+		error = cixvpu_command_input_rate_control_cbr(input->value, payload,
 		    sizeof(payload), &length);
 		break;
 	case CIXVPU_Q_RC_OFF:
