@@ -104,7 +104,8 @@ for contract in bcm2712-display bcm2712-display-irq bcm2712-display-hsm bcm2712-
     bcm2712-v3d-uapi bcm2712-v3d-bo bcm2712-v3d-sg bcm2712-v3d-job bcm2712-v3d-csd \
     bcm2712-v3d-cl bcm2712-v3d-wait bcm2712-v3d-sync drm-sync-file drm-syncobj-wait \
     drm-syncobj-dispatch drm-syncobj-find drm-syncobj-flatten dma-fence-chain drm-jiffies \
-    linux-idr ww-mutex i915-elsq-desc i915-rps-lifetime drm-pci-identity linux-rcu-replace \
+    linux-idr ww-mutex i915-elsq-desc i915-rps-lifetime drm-pci-identity \
+    drm-native-identity drm618-native-identity linux-rcu-replace \
     pvr-render pvr-heap pvr-bo pvr-vm pvr-file pvr-stream pvr-context pvr-hwrt drm-scheduler pvr-submit pvr-render-attach; do
     cat > "$work/src/ember/tools/$contract-contract.sh" <<'SH'
 #!/bin/sh
@@ -596,7 +597,7 @@ count_contracts() {
     grep -q '^contract .*/ember/tests/usb-xhci-port-change-contract.py$' "$TEST_LOG"
     test "$(grep -c '^a733-contract ' "$TEST_LOG")" -eq 27
     grep -q '^a733-contract a133-gpu-preflight-contract.sh ' "$TEST_LOG"
-    test "$(grep -c '^gpu-contract ' "$TEST_LOG")" -eq 42
+    test "$(grep -c '^gpu-contract ' "$TEST_LOG")" -eq 44
     test "$(grep -c '^ruby-contract ' "$TEST_LOG")" -eq 15
     test "$(grep -c '^network-contract ' "$TEST_LOG")" -eq 11
     test "$(grep -c '^device-contract ' "$TEST_LOG")" -eq 13
@@ -807,7 +808,8 @@ test ! -e "$TEST_OUT/.build-lock"
 grep -q 'sun50i-a133-ys-m33.dtb' "$TEST_LOG"
 export TEST_OUT="$work/cross"
 root_argument_failures='linux-idr-contract.sh i915-elsq-desc-contract.sh
-i915-rps-lifetime-contract.sh drm-pci-identity-contract.sh linux-rcu-replace-contract.sh
+i915-rps-lifetime-contract.sh drm-pci-identity-contract.sh drm-native-identity-contract.sh
+drm618-native-identity-contract.sh linux-rcu-replace-contract.sh
 drm-gem-fb-contract.rb bcmv3d-resv-contract.rb bcmv3d-read-contract.rb
 bcmv3d-vblank-contract.rb bcmv3d-vblank-native-contract.rb bcmv3d-flip-contract.rb
 bcmv3d-scanout-contract.rb bcmv3d-job-resv-contract.rb serial-console-ready-contract.rb
@@ -908,7 +910,7 @@ for failure in $root_argument_failures contract a733-contract a133-gpu-preflight
         root_argument_failures_checked=$((root_argument_failures_checked + 1))
     done
 done
-test "$root_argument_failures_checked" -eq 16
+test "$root_argument_failures_checked" -eq 18
 echo "PASS: $root_argument_failures_checked explicit-root contract failures stop dispatch"
 : > "$TEST_LOG"
 TEST_HOST=NetBSD EMBER_COMPILER_FAMILY=gcc EMBER_EXTERNAL_TOOLCHAIN=/cross/gcc16 \

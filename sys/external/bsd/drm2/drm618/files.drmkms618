@@ -11,6 +11,10 @@
 
 define	drmkms618: drmkms_linux, drmkms_i2c, linux, sysmon_power, drm_nostub
 
+# Shared identity publication for either DRM core.
+file	external/bsd/drm2/drm/drm_native_sysctl.c	drmkms | drmkms618
+makeoptions	drmkms618	"CPPFLAGS.drm_native_sysctl.c"+="-DDRM618_NATIVE_IDENTITY"
+
 # Same as drmkms: Linux code assumes signed overflow is fine.
 makeoptions	drmkms618	"COPTS.drmkms618"+="-fwrapv"
 

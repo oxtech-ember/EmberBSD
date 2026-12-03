@@ -8,7 +8,7 @@
  
  #include <nvif/driver.h>
  #include <nvif/fifo.h>
-@@ -66,13 +67,18 @@
+@@ -66,13 +67,19 @@
  #include "nouveau_abi16.h"
  #include "nouveau_fence.h"
  #include "nouveau_debugfs.h"
@@ -21,6 +21,7 @@
  #include "nouveau_uvmm.h"
  #include "nouveau_sched.h"
 +#if defined(__NetBSD__)
++#include <drm/drm_native_pci.h>
 +#include <drm618_dma.h>
 +#include <drm618_file.h>
 +#include <drm618_pci.h>
@@ -28,7 +29,7 @@
  
  DECLARE_DYNDBG_CLASSMAP(drm_debug_classes, DD_CLASS_TYPE_DISJOINT_BITS, 0,
  			"DRM_UT_CORE",
-@@ -113,7 +119,9 @@
+@@ -113,7 +120,9 @@
  
  static struct drm_driver driver_stub;
  static struct drm_driver driver_pci;
@@ -38,7 +39,7 @@
  
  #ifdef CONFIG_DEBUG_FS
  struct dentry *nouveau_debugfs_root;
-@@ -129,6 +137,7 @@
+@@ -129,6 +138,7 @@
  NVIF_LOGS_DECLARE(gsp_logs);
  #endif
  
@@ -46,16 +47,16 @@
  static u64
  nouveau_pci_name(struct pci_dev *pdev)
  {
-@@ -152,6 +161,8 @@
- 	else
+@@ -153,6 +163,8 @@
  		return nouveau_platform_name(to_platform_device(dev->dev));
  }
-+
-+#endif
  
++#endif
++
  static inline bool
  nouveau_cli_work_ready(struct dma_fence *fence)
-@@ -593,15 +604,22 @@
+ {
+@@ -593,15 +605,22 @@
  	nouveau_hwmon_fini(dev);
  	nouveau_debugfs_fini(drm);
  
@@ -79,7 +80,7 @@
  
  	/*
  	 * There may be existing clients from as-yet unclosed files. For now,
-@@ -632,8 +650,11 @@
+@@ -632,8 +651,11 @@
  	struct drm_device *dev = drm->dev;
  	int ret;
  
@@ -93,7 +94,7 @@
  	if (!drm->sched_wq)
  		return -ENOMEM;
  
-@@ -652,18 +673,29 @@
+@@ -652,18 +674,29 @@
  	if (drm->client.device.info.chipset == 0xc1)
  		nvif_mask(&drm->client.device.object, 0x00088080, 0x00000800, 0x00000000);
  
@@ -124,7 +125,7 @@
  	ret = nouveau_display_create(dev);
  	if (ret)
  		goto fail_dispctor;
-@@ -673,6 +705,7 @@
+@@ -673,6 +706,7 @@
  		if (ret)
  			goto fail_dispinit;
  	}
@@ -132,7 +133,7 @@
  
  	nouveau_debugfs_init(drm);
  	nouveau_hwmon_init(dev);
-@@ -696,15 +729,20 @@
+@@ -696,15 +730,20 @@
  	}
  
  	return 0;
@@ -154,7 +155,7 @@
  	nouveau_cli_fini(&drm->client);
  fail_wq:
  	destroy_workqueue(drm->sched_wq);
-@@ -749,18 +787,25 @@
+@@ -749,18 +788,25 @@
  	drm->dev = drm_dev_alloc(drm_driver, parent);
  	if (IS_ERR(drm->dev)) {
  		ret = PTR_ERR(drm->dev);
@@ -181,7 +182,7 @@
  	if (ret)
  		goto done;
  
-@@ -797,6 +842,7 @@
+@@ -797,6 +843,7 @@
  	return ret ? ERR_PTR(ret) : drm;
  }
  
@@ -189,7 +190,7 @@
  /*
   * On some Intel PCIe bridge controllers doing a
   * D0 -> D3hot -> D3cold -> D0 sequence causes Nvidia GPUs to not reappear.
-@@ -915,6 +961,8 @@
+@@ -915,6 +962,8 @@
  	return ret;
  }
  
@@ -198,7 +199,7 @@
  void
  nouveau_drm_device_remove(struct nouveau_drm *drm)
  {
-@@ -927,6 +975,92 @@
+@@ -927,6 +976,93 @@
  	nvkm_device_del(&device);
  }
  
@@ -242,6 +243,7 @@
 +		ret = PTR_ERR(drm);
 +		goto fail_device;
 +	}
++	drm_pci_native_identity(&drm->dev->native_pci, pdev);
 +	ret = nouveau_drm_device_init(drm);
 +	if (ret)
 +		goto fail_drm;
@@ -291,7 +293,7 @@
  static void
  nouveau_drm_remove(struct pci_dev *pdev)
  {
-@@ -939,6 +1073,8 @@
+@@ -939,6 +1075,8 @@
  	pci_disable_device(pdev);
  }
  
@@ -300,7 +302,7 @@
  static int
  nouveau_do_suspend(struct nouveau_drm *drm, bool runtime)
  {
-@@ -950,12 +1086,16 @@
+@@ -950,12 +1088,16 @@
  	nouveau_dmem_suspend(drm);
  	nouveau_led_suspend(dev);
  
@@ -317,7 +319,7 @@
  
  	NV_DEBUG(drm, "evicting buffers...\n");
  
-@@ -995,10 +1135,12 @@
+@@ -995,10 +1137,12 @@
  		nouveau_fence(drm)->resume(drm);
  
  fail_display:
@@ -330,7 +332,7 @@
  	return ret;
  }
  
-@@ -1019,12 +1161,14 @@
+@@ -1019,12 +1163,14 @@
  	if (drm->fence && nouveau_fence(drm)->resume)
  		nouveau_fence(drm)->resume(drm);
  
@@ -345,7 +347,7 @@
  
  	nouveau_led_resume(dev);
  	nouveau_dmem_resume(drm);
-@@ -1032,6 +1176,25 @@
+@@ -1032,6 +1178,25 @@
  	return 0;
  }
  
@@ -371,16 +373,16 @@
  int
  nouveau_pmops_suspend(struct device *dev)
  {
-@@ -1183,6 +1346,8 @@
- 	/* we don't want the main rpm_idle to call suspend - we want to autosuspend */
+@@ -1184,6 +1349,8 @@
  	return 1;
  }
-+
-+#endif
  
++#endif
++
  static int
  nouveau_drm_open(struct drm_device *dev, struct drm_file *fpriv)
-@@ -1331,7 +1496,9 @@
+ {
+@@ -1331,7 +1498,9 @@
  	.driver_features = DRIVER_GEM |
  			   DRIVER_SYNCOBJ | DRIVER_SYNCOBJ_TIMELINE |
  			   DRIVER_GEM_GPUVA |
@@ -390,7 +392,7 @@
  			   DRIVER_RENDER,
  	.open = nouveau_drm_open,
  	.postclose = nouveau_drm_postclose,
-@@ -1346,10 +1513,12 @@
+@@ -1346,10 +1515,12 @@
  
  	.gem_prime_import_sg_table = nouveau_gem_prime_import_sg_table,
  
@@ -403,7 +405,7 @@
  
  	.name = DRIVER_NAME,
  	.desc = DRIVER_DESC,
-@@ -1358,6 +1527,21 @@
+@@ -1358,6 +1529,21 @@
  	.patchlevel = DRIVER_PATCHLEVEL,
  };
  
@@ -425,7 +427,7 @@
  static struct pci_device_id
  nouveau_drm_pci_table[] = {
  	{
-@@ -1509,6 +1693,7 @@
+@@ -1509,6 +1695,7 @@
  module_exit(nouveau_drm_exit);
  
  MODULE_DEVICE_TABLE(pci, nouveau_drm_pci_table);

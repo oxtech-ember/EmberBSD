@@ -22,11 +22,13 @@ KMOD=	drmkms618
 .PATH:	${S}/external/bsd/drm2/dist618/drm/display
 .PATH:	${S}/external/bsd/drm2/dist618/drm/clients
 .PATH:	${S}/external/bsd/drm2/dist618/gpu
+.PATH:	${S}/external/bsd/drm2/drm
 
 .include "../drmkms618/Makefile.inc"
 
 # The one source that sees both NetBSD's struct file and the Linux one.
 CPPFLAGS.drm618_file.c+=	-DDRM618_NBSD_FILE
+CPPFLAGS.drm_native_sysctl.c+=	-DDRM618_NATIVE_IDENTITY
 
 # Own code of the 6.18 core, and the module glue.
 SRCS+=	drm618_cache.c
@@ -64,6 +66,7 @@ SRCS+=	drm618_sysfs.c
 SRCS+=	drm618_unsupported.c
 SRCS+=	drm618_unavailable.c
 SRCS+=	drm618_vma.c
+SRCS+=	drm_native_sysctl.c
 
 # drm_print.c formats %pV and %ps through drm618_printf.c.
 CPPFLAGS.drm_print.c+=	-include ${S}/external/bsd/drm2/drm618/include/drm618_print_prefix.h

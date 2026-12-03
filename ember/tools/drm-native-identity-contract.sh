@@ -2,7 +2,7 @@
 # Origin: EmberBSD; AI-assisted production DRM identity and sync-fd contracts.
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
-src=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+src=${1:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)}
 work=$(mktemp -d "${TMPDIR:-/tmp}/drm-identity.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 extract() {
@@ -15,7 +15,7 @@ extract() {
     ' "$2"
 }
 cp "$src/ember/tools/drm-native-identity-fixture.c" "$work/test.c"
-sysctl="$src/sys/external/bsd/drm2/drm/drm_sysctl.c"
+sysctl="$src/sys/external/bsd/drm2/drm/drm_native_sysctl.c"
 # Include the real owned storage declaration and production functions verbatim.
 sed -n '/^struct drm_native_identity {/,/^};/p' "$sysctl" >> "$work/test.c"
 extract drm_sysctl_identity_register "$sysctl" int >> "$work/test.c"

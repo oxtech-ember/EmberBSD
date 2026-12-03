@@ -75,6 +75,7 @@
 #include "nouveau_uvmm.h"
 #include "nouveau_sched.h"
 #if defined(__NetBSD__)
+#include <drm/drm_native_pci.h>
 #include <drm618_dma.h>
 #include <drm618_file.h>
 #include <drm618_pci.h>
@@ -1015,6 +1016,7 @@ nouveau_drm_pci_attach(struct pci_dev *pdev)
 		ret = PTR_ERR(drm);
 		goto fail_device;
 	}
+	drm_pci_native_identity(&drm->dev->native_pci, pdev);
 	ret = nouveau_drm_device_init(drm);
 	if (ret)
 		goto fail_drm;

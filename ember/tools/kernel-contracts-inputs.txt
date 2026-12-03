@@ -462,6 +462,16 @@ ember/tools/drm-jiffies-contract.sh sys/external/bsd/drm2/include/linux/
 ember/tools/drm-pci-identity-contract.sh ember/tools/drm-pci-identity-contract.c
 ember/tools/drm-pci-identity-contract.sh sys/external/bsd/drm2/include/drm/
 ember/tools/drm-pci-identity-contract.sh sys/external/bsd/drm2/pci/
+ember/tools/drm-native-identity-contract.sh ember/tools/drm-native-identity-fixture.c
+ember/tools/drm-native-identity-contract.sh sys/external/bsd/drm2/include/drm/drm_native_identity.h
+ember/tools/drm-native-identity-contract.sh sys/external/bsd/drm2/drm/drm_native_sysctl.c
+ember/tools/drm-native-identity-contract.sh sys/external/bsd/drm2/dist/drm/drm_drv.c
+ember/tools/drm-native-identity-contract.sh sys/external/bsd/drm2/linux/linux_sync_file.c
+ember/tools/drm-native-identity-contract.sh sys/external/bsd/drm2/virtio/virtgpu_autoconf.c
+ember/tools/drm618-native-identity-contract.sh ember/tools/drm618-native-identity-contract.c
+ember/tools/drm618-native-identity-contract.sh sys/external/bsd/drm2/include/drm/drm_native_identity.h
+ember/tools/drm618-native-identity-contract.sh sys/external/bsd/drm2/drm/drm_native_sysctl.c
+ember/tools/drm618-native-identity-contract.sh sys/external/bsd/drm2/dist618/drm/drm_drv.c
 ember/tools/drm-scheduler-contract.sh ember/tools/drm-scheduler-contract.c
 ember/tools/drm-scheduler-contract.sh ember/tools/drm-scheduler-model.h
 ember/tools/drm-scheduler-contract.sh sys/external/bsd/drm2/dist/drm/scheduler/

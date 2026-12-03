@@ -54,7 +54,7 @@ main(void)
 
 	/* Every byte is written, including fields for drm_dev_register(). */
 	memset(&dev, 0xa5, sizeof(dev));
-	drm_pci_native_identity(&dev, &pdev);
+	drm_pci_native_identity(&dev.native_pci, &pdev);
 	CHECK(sizeof(*r) == 68);
 	CHECK(r->version == DRM_NATIVE_PCI_VERSION && r->length == 68);
 	CHECK(r->flags == DRM_NATIVE_REVISION);
@@ -72,7 +72,7 @@ main(void)
 	pdev.pd_pa.pa_bus = 255;
 	pdev.pd_pa.pa_device = 31;
 	pdev.pd_pa.pa_function = 7;
-	drm_pci_native_identity(&dev, &pdev);
+	drm_pci_native_identity(&dev.native_pci, &pdev);
 	CHECK(r->flags == DRM_NATIVE_REVISION && r->revision == 0);
 	CHECK(r->bus == 255 && r->device == 31 && r->function == 7);
 

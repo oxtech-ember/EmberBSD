@@ -18,6 +18,7 @@ SRCS+=	drm_agp_hook.c
 SRCS+=	drm_cdevsw.c
 SRCS+=	drm_gem_vm.c
 SRCS+=	drm_module.c
+SRCS+=	drm_native_sysctl.c
 SRCS+=	drm_sysctl.c
 SRCS+=	ember_drm_flip.c
 

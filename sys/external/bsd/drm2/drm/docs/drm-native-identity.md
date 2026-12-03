@@ -12,10 +12,11 @@ path identifies the actual PCI parent, segment, bus and transport locators.
 It snapshots ID, class/revision and subsystem-ID registers once at attach.
 Non-PCI transport attachment does not fabricate PCI metadata.
 
-PCI DRM drivers with a Linux `pci_dev` attach through `drm_pci_attach()`.
+PCI DRM 5.6 drivers with a Linux `pci_dev` attach through `drm_pci_attach()`.
 These include i915, amdgpu, radeon, nouveau, vmwgfx and via.
 After its last failure return, `drm_pci_attach()` fills the record from the
-shim's attach arguments and cached IDs. The segment is the domain.
+shim's attach arguments and cached IDs using the shared PCI identity helper.
+The segment is the domain.
 The record always sets the revision flag; the shim reads the revision at attach.
 `drm_dev_init()` clears the record first, and `drm_dev_register()` copies it.
 Other drivers which do not fill the cache retain their established discovery
@@ -68,6 +69,15 @@ PCI-address folding and discovery for drivers without metadata. Only absent
 leaves use the legacy path. It never converts malformed metadata to a fake
 identity. A zero public flags argument still returns vendor/product/subsystem
 IDs; `DRM_DEVICE_GET_PCI_REVISION` controls only revision retrieval.
+
+The experimental DRM 6.18 core uses the same identity publication code.
+Its headless Nouveau PCI attachment snapshots the same PCI fields before
+DRM registration. It removes the record before it releases the minors,
+including when later modeset registration fails. The 5.6 and 6.18 cores
+cannot own the `drm` character-device switch at the same time.
+The current Ports libdrm accepts primary minors 0–63 and render minors
+128–191. It rejects extended minors allocated by 6.18 after those ranges fill.
+Hardware enumeration and execution on the target GPU remain unverified.
 
 ## Descriptor validation and checks
 

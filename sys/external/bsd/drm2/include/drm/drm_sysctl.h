@@ -27,11 +27,9 @@
  * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
  * POSSIBILITY OF SUCH DAMAGE.
  */
-struct sysctllog;
-struct drm_device;
+#include <drm/drm_native_sysctl.h>
 
-int drm_sysctl_identity_register(struct drm_device *);
-void drm_sysctl_identity_unregister(struct drm_device *);
+struct sysctllog;
 
 struct drm_sysctl_def {
 	struct sysctllog *log;

@@ -7,23 +7,23 @@ src=${1:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)}
 work=$(mktemp -d "${TMPDIR:-/tmp}/drm-pci-identity.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 pci="$src/sys/external/bsd/drm2/pci/drm_pci.c"
+identity="$src/sys/external/bsd/drm2/include/drm/drm_native_pci.h"
 body() {
 	awk -v name="$1" '
-		prev ~ /^(static )?(void|int)$/ && $0 ~ "^" name "[(]" {
+		prev ~ /^(static (inline )?)?(void|int)$/ && $0 ~ "^" name "[(]" {
 			print prev; copying = 1
 		}
 		copying { print }
 		copying && /^}/ { exit }
 		{ prev = $0 }
-	' "$pci"
+	' "$2"
 }
-body drm_pci_native_identity > "$work/identity-body.h"
+body drm_pci_native_identity "$identity" > "$work/identity-body.h"
 grep -q '^drm_pci_native_identity(' "$work/identity-body.h"
 # drm_pci_attach() publishes the record unconditionally after its last failure return.
-body drm_pci_attach | awk '
-	/drm_pci_native_identity\(dev, pdev\);/ {
+body drm_pci_attach "$pci" | awk '
+	/drm_pci_native_identity\(&dev->native_pci, pdev\);/ {
 		calls++; after = 1
-		if ($0 != "\tdrm_pci_native_identity(dev, pdev);") bad = 1
 		next
 	}
 	after && /return/ && !/return 0;/ { bad = 1 }

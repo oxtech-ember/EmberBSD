@@ -54,6 +54,10 @@
 #include <drm/drm_print.h>
 #include <drm/drm_privacy_screen_machine.h>
 
+#ifdef __NetBSD__
+#include <drm/drm_native_sysctl.h>
+#endif
+
 #include "drm_crtc_internal.h"
 #include "drm_internal.h"
 
@@ -1107,10 +1111,16 @@ int drm_dev_register(struct drm_device *dev, unsigned long flags)
 			goto err_minors;
 	}
 
+#ifdef __NetBSD__
+	ret = drm_sysctl_identity_register(dev);
+	if (ret)
+		goto err_unload;
+#endif
+
 	if (drm_core_check_feature(dev, DRIVER_MODESET)) {
 		ret = drm_modeset_register_all(dev);
 		if (ret)
-			goto err_unload;
+			goto err_identity;
 	}
 	drm_panic_register(dev);
 
@@ -1122,6 +1132,10 @@ int drm_dev_register(struct drm_device *dev, unsigned long flags)
 
 	goto out_unlock;
 
+err_identity:
+#ifdef __NetBSD__
+	drm_sysctl_identity_unregister(dev);
+#endif
 err_unload:
 	if (dev->driver->unload)
 		dev->driver->unload(dev);
@@ -1170,6 +1184,10 @@ void drm_dev_unregister(struct drm_device *dev)
 
 	if (drm_core_check_feature(dev, DRIVER_MODESET))
 		drm_modeset_unregister_all(dev);
+
+#ifdef __NetBSD__
+	drm_sysctl_identity_unregister(dev);
+#endif
 
 	if (dev->driver->unload)
 		dev->driver->unload(dev);
