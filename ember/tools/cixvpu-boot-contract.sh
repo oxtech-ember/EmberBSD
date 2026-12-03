@@ -183,6 +183,29 @@ void boot_fixture_frame_notify(void) {
         else boot_fixture_rpc(0,0,0);
         return;
     }
+    /* A stop observation comes after both buffer returns. */
+    if (frame_wire_scenario >= 34 && frame_wire_step == 13) {
+        uint8_t *host = device_memory[118], *mve = device_memory[119];
+        uint16_t read = (uint16_t)mve[2] | (uint16_t)mve[3] << 8;
+        uint16_t write = (uint16_t)host[2] | (uint16_t)host[3] << 8;
+        uint8_t state[4] = { 0 };
+
+        CHECK(word(host, 4 + read) == 1002 && write == (read + 2) % 1020);
+        mve[2] = host[2];
+        mve[3] = host[3];
+        frame_wire_step++;
+        if (frame_wire_scenario == 34)
+            frame_wire_message(2011, state, sizeof(state));
+        if (frame_wire_scenario == 36) {
+            put32(state, 2);
+            frame_wire_message(2011, state, sizeof(state));
+        }
+        if (frame_wire_scenario == 37) {
+            uint8_t fatal[132] = { 0 };
+            frame_wire_message(2010, fatal, sizeof(fatal));
+        }
+        return;
+    }
     /* Each received IDLE permits exactly one corresponding publication. */
     uint16_t early_read=(uint16_t)device_memory[119][2]|(uint16_t)device_memory[119][3]<<8;
     if((word(device_memory[118],4+early_read)&65535)==1012) {
@@ -245,6 +268,10 @@ void boot_fixture_frame_notify(void) {
     } else if(step==6) {
         if(frame_wire_scenario==6)boot_fixture_rpc_words(1,4,12,16384,16384,0,12);
         if(frame_wire_limit())boot_fixture_rpc_words(1,1,1012,0,0,0,0);
+        if(frame_wire_scenario==35) {
+            uint8_t stale[4]={0};
+            frame_wire_message(2011,stale,sizeof(stale));
+        }
         if(frame_wire_scenario==23)for(unsigned int j=0;j<130;j++)frame_wire_message(2009,NULL,0);
     } else if(step==7) {
         frame_wire_message(2009,NULL,0);
@@ -270,7 +297,7 @@ void boot_fixture_frame_notify(void) {
         if(frame_wire_scenario==11)put32(payload+16,0x200);
         if(frame_wire_scenario==29)put32(payload+28,65537);
         if(frame_wire_scenario==12) {put32(payload+16,0x10);put32(payload+28,0);}
-        if(frame_wire_scenario==24 || frame_wire_scenario==25 || frame_wire_scenario>=32) {
+        if(frame_wire_scenario==24 || frame_wire_scenario==25 || (frame_wire_scenario==32 || frame_wire_scenario==33)) {
             put32(payload+16,frame_wire_scenario!=25 && step==14?0x10:0x80);
             put32(payload+24,0);put32(payload+28,65536);
             for(unsigned int j=0;j<16;j++)memset(device_memory[391+j],0x31+step,4096);

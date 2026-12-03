@@ -534,6 +534,7 @@ static int frame_copy_actual(struct cixvpu_prepared *p,void *out,size_t n,struct
 static void boot_fixture(void)
 {
     profile_fixture(); cold = 0;
+    attach_cf.cf_flags = 10;
     boot_core_bad=0; boot_core_on_fail=boot_core_off_fail=boot_core_no_lease=-1; memset(boot_core_live,0,sizeof(boot_core_live));
     boot_masks = boot_unmasks = boot_intrs = boot_disestablish = 0;
     boot_term_reads = boot_writes = boot_delays = boot_barriers = 0; boot_now = 0; boot_fault = 0;
@@ -617,6 +618,39 @@ static void frame_trial_tests(void)
         AcpiOsFree(b->frame_result);AcpiOsFree(b);
     }
 }
+static void frame_stop_tests(void)
+{
+    const int expected[] = {0, ETIMEDOUT, ETIMEDOUT, EIO};
+
+    for (unsigned int i = 0; i < __arraycount(expected); i++) {
+        struct cixvpu_acpi_boot *b = NULL;
+        struct cixvpu_prepared *owner;
+
+        boot_fixture();
+        frame_trial = true;
+        frame_scenario = 34 + i;
+        attach_cf.cf_flags = 11;
+        CHECK(cixvpu_acpi_boot_create_frame(VPU, &fixture_aa, &attach_description, &b) == 0);
+        assert(b != NULL);
+        owner = boot_actual = boot_fixture_prepare_frame();
+        CHECK(cixvpu_acpi_boot_once(b, &owner) == expected[i] && owner == NULL);
+        CHECK(boot_fixture_frame_publications() == 14 && b->report.frame_complete);
+        CHECK(b->report.stop_published && b->report.stopped_observed == (i == 0));
+        if (i == 0) {
+            CHECK(b->report.stop_corelsid == boot_regs[1][0x10 / 4]);
+            CHECK(b->report.stop_jobqueue == boot_regs[1][0x14 / 4]);
+        }
+        CHECK(b->report.last_stage == (i == 0 ? CIXVPU_BOOT_FRAME_STOPPED : CIXVPU_BOOT_FRAME_STOP));
+        CHECK(b->report.exposed && b->report.held && boot_disestablish == 0 && boot_masks == 1);
+        CHECK(cixvpu_prepared_free(&boot_actual) == EBUSY);
+        boot_fixture_drop(boot_actual);
+        sysctl_teardown(&b->frame_log);
+        cixvpu_frame_claimed = 0;
+        AcpiOsFree(b->frame_result);
+        AcpiOsFree(b);
+    }
+}
+
 static void frame_advisory_tests(void)
 {
     struct cixvpu_acpi_boot b;memset(&b,0,sizeof(b));
@@ -1276,6 +1310,7 @@ int main(void)
 #ifdef CIXVPU_BOOT_ORCH_API
     frame_bootstrap_tests();
     frame_trial_tests();
+    frame_stop_tests();
     frame_export_tests();
     frame_advisory_tests();
     frame_fault_tests();

@@ -95,7 +95,7 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 	    r->rpc_resize_replied ? "yes" : "no");
 	aprint_normal_dev(self, "boot RPC second allocation replied %s\n",
 	    r->rpc_second_alloc_replied ? "yes" : "no");
-	if (sc->sc_mode == 10) {
+	if (sc->sc_mode == 10 || sc->sc_mode == CIXVPU_BOOT_FRAME_STOP_FLAGS) {
 		aprint_normal_dev(self,
 		    "frame action %u option %u complete %s, messages %u bytes %u visits %u\n",
 		    r->frame_action, r->frame_option, r->frame_complete ? "yes" : "no",
@@ -109,6 +109,13 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 		    "immutable host export hw.%s.frame_status and hw.%s.hevc_frame\n",
 		    device_xname(self), device_xname(self));
 	}
+	if (sc->sc_mode == CIXVPU_BOOT_FRAME_STOP_FLAGS)
+		aprint_normal_dev(self,
+		    "firmware STOP published %s, STOPPED observed %s\n",
+		    r->stop_published ? "yes" : "no", r->stopped_observed ? "yes" : "no");
+	if (r->stopped_observed)
+		aprint_normal_dev(self, "after STOPPED: CORELSID %#x JOBQUEUE %#x\n",
+		    r->stop_corelsid, r->stop_jobqueue);
 	for (i = 0; i < __arraycount(r->core_status); i++) {
 		aprint_normal_dev(self,
 		    "boot core %u attempted %s released %s status %s cleanup %s\n",
@@ -144,7 +151,8 @@ cixvpu_acpi_allocation(device_t self)
 		.width = 128, .height = 128, .stride_y = 128, .stride_uv = 128,
 		.bitstream_bytes = 65536
 	};
-	const bool frame = sc->sc_mode == 10;
+	const bool frame = sc->sc_mode == 10 ||
+	    sc->sc_mode == CIXVPU_BOOT_FRAME_STOP_FLAGS;
 	const size_t y_bytes = frame ? 16384 : Y_BYTES;
 	const size_t uv_bytes = frame ? 8192 : UV_BYTES;
 	const size_t pixel_bytes = y_bytes + uv_bytes;
@@ -489,8 +497,8 @@ cixvpu_acpi_attach(device_t parent, device_t self, void *aux)
 	aprint_normal(": CIX P1 video codec (diagnostic attachment)\n");
 	sc->sc_dev = self;
 	sc->sc_mode = device_cfdata(self)->cf_flags;
-	if (sc->sc_mode > 10) {
-		aprint_error_dev(self, "unsupported flags %#x; use 0 through 10\n",
+	if (sc->sc_mode > CIXVPU_BOOT_FRAME_STOP_FLAGS) {
+		aprint_error_dev(self, "unsupported flags %#x; use 0 through 11\n",
 		    sc->sc_mode);
 		return;
 	}
@@ -560,7 +568,8 @@ done:
 	if (defer_probe) {
 		if (sc->sc_mode == 4 || sc->sc_mode == 5 ||
 		    sc->sc_mode == 7 || sc->sc_mode == 8 ||
-		    sc->sc_mode == 9 || sc->sc_mode == 10) {
+		    sc->sc_mode == 9 || sc->sc_mode == 10 ||
+		    sc->sc_mode == CIXVPU_BOOT_FRAME_STOP_FLAGS) {
 			config_mountroot(self, cixvpu_acpi_allocation);
 			return;
 		}

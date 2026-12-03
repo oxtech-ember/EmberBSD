@@ -914,6 +914,25 @@ The accepted closed bootstrap performs no GO or codec frame. Exposed prepared ow
 A full power cycle is required before another epoch. Warm retry, DMA drain and post-exposure reclamation remain unqualified.
 The closed allocation/resize policy above is not a general allocator, FREE service or video queue.
 
+## Observe firmware stop after one frame
+
+A local trial can select the existing one-frame profile with VPU flags
+`0xb` and SCMI flags `0x80`. After both input and output have returned,
+the output ends a frame and the message queue was read empty, this mode
+publishes one STOP. It records a subsequent STATE/STOPPED (state zero).
+A STOPPED message read before the command cannot satisfy the observation.
+The original message, publication and time limits still apply. A timeout,
+unexpected buffer return or firmware error ends the trial with its error.
+
+Read the UART lines `firmware STOP published` and `STOPPED observed`.
+After STOPPED the driver samples CORELSID and JOBQUEUE. These are two
+successive scheduler register reads. No read proves that outstanding DMA
+has drained. The terminal path retains all exposed resources and masks the
+IRQ on success and failure. Use the same full power-cycle recovery as the
+one-frame trial. The 96-byte frame status keeps its layout. Its last stage
+is 16 while sending or waiting for STOP, and 17 after observing STOPPED.
+Flags `0xa` still finish at the completed frame.
+
 ## Physical acceptance and recovery
 
 Record board revision, firmware, source, selected kernel/modules and all hashes.

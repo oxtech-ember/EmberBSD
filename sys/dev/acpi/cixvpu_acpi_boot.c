@@ -721,6 +721,8 @@ cixvpu_frame_publish(struct cixvpu_acpi_boot *b, unsigned int action,
 		command.value = action == 2 ? 13 : action == 5 ? 26 : 0;
 	} else if (action == 6 || action == 7) {
 		command.kind = action == 6 ? CIXVPU_Q_GO : CIXVPU_Q_PING;
+	} else if (action == 12) {
+		command.kind = CIXVPU_Q_STOP;
 	} else if (action != 0) {
 		return EINVAL;
 	}
@@ -781,6 +783,8 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 	static const uint32_t indices[] = { 1, 3, 16, 17, 56 };
 	uint64_t start = cixvpu_boot_now();
 	unsigned int action = 0, pending = 0, visit;
+	const bool observe_stop = device_cfdata(b->dev)->cf_flags ==
+	    CIXVPU_BOOT_FRAME_STOP_FLAGS;
 	bool waiting = false, idle_ack = false, ack_spent = false;
 	bool refill = false;
 	int error;
@@ -873,7 +877,8 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 						return error;
 					b->report.frame_complete = true;
 					b->report.stage = CIXVPU_BOOT_FRAME_COMPLETE;
-					return 0;
+					if (!observe_stop)
+						return 0;
 				}
 				continue;
 			}
@@ -896,6 +901,22 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 					cixvpu_frame_charge(b, &bytes, size);
 					if (error != 0)
 						return error;
+					if (b->report.frame_complete && pending != 0)
+						return EPROTO;
+					/* A firmware state report does not drain device DMA. */
+					if (b->report.stop_published &&
+					    event.kind == CIXVPU_Q_RESPONSE &&
+					    event.response.kind == CIXVPU_COMMAND_STATE &&
+					    event.response.state == 0) {
+						error = cixvpu_frame_guard(b, start);
+						if (error != 0)
+							return error;
+						b->report.stopped_observed = true;
+						b->report.stop_corelsid = cixvpu_boot_read(b, false, 0x10);
+						b->report.stop_jobqueue = cixvpu_boot_read(b, false, 0x14);
+						b->report.stage = CIXVPU_BOOT_FRAME_STOPPED;
+						return 0;
+					}
 					/* No answer to an IDLE_ACK reply. */
 					if (ack_spent)
 						idle_ack = false;
@@ -912,7 +933,8 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 			 * acknowledgement. Each command permits one
 			 * acknowledgement at most.
 			 */
-			command = !waiting && (refill || action < 12);
+			command = !waiting && (refill || action < 12 ||
+			    (action == 12 && b->report.frame_complete && observe_stop));
 			ack = idle_ack && !command;
 			if (calls == 16 || (!command && !ack))
 				break;
@@ -922,9 +944,12 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 			if (error != 0)
 				return error;
 			calls++;
+			if (b->report.frame_complete)
+				b->report.stage = CIXVPU_BOOT_FRAME_STOP;
+			else
+				b->report.stage = action <= 5 ? CIXVPU_BOOT_FRAME_SETUP :
+				    CIXVPU_BOOT_FRAME_RUN;
 			b->report.frame_action = action;
-			b->report.stage = action <= 5 ? CIXVPU_BOOT_FRAME_SETUP :
-			    CIXVPU_BOOT_FRAME_RUN;
 			error = cixvpu_frame_publish(b, action, ack, refill);
 			if (error == EAGAIN)
 				break;
@@ -939,6 +964,8 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 				refill = false;
 			} else {
 				ack_spent = false;
+				if (action == 12)
+					b->report.stop_published = true;
 				if (action >= 1 && action <= 5) {
 					b->report.frame_option = indices[action - 1];
 					waiting = true;
