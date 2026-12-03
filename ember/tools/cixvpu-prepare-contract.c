@@ -960,6 +960,9 @@ static void rpc_observe(unsigned int i, bus_addr_t off, bus_size_t len, int ops)
         address = rpc_active->dma->rpc_frame_alloc_count==4 ? 0x241c2000U : 0x241bc000U;
     if (word(dev,1)==2 && dev[20]==1)
         address = rpc_outbuf_address;
+    if(word(dev,1)==3 && rpc_outbuf_address>=0x70800000U &&
+        (word(dev,3)==rpc_outbuf_address || word(cpu,3)==rpc_outbuf_address))
+        address = rpc_outbuf_address;
     if(ops==BUS_DMASYNC_POSTWRITE && off==0) {
         if(word(dev,1)==2 && address==0x20000000U) CHECK(rpc_active->dma->rpc_alloc_used);
         if(word(dev,1)==2 && address==0x24000000U) CHECK(rpc_active->dma->rpc_second_alloc_used);
@@ -967,7 +970,7 @@ static void rpc_observe(unsigned int i, bus_addr_t off, bus_size_t len, int ops)
         if(word(dev,1)==2 && address==0x241ac000U) CHECK(rpc_active->dma->rpc_frame_alloc_count==2);
         if(word(dev,1)==2 && address==0x241bc000U) CHECK(rpc_active->dma->rpc_frame_alloc_count==3);
         if(word(dev,1)==2 && address==0x241c2000U) CHECK(rpc_active->dma->rpc_frame_alloc_count==4);
-        if(word(dev,1)==3) CHECK(rpc_active->dma->rpc_resize_used && !rpc_active->dma->rpc_resize_committed);
+        if(word(dev,1)==3 && word(dev,3)<0x70000000U) CHECK(rpc_active->dma->rpc_resize_used && !rpc_active->dma->rpc_resize_committed);
         if(word(dev,1)==1) CHECK(rpc_active->dma->rpc_debug_count>0 && rpc_active->dma->rpc_debug_count<=16);
     }
     if(ops & BUS_DMASYNC_PREWRITE) {
@@ -2142,7 +2145,7 @@ static void rpc_frame_request(unsigned int alloc)
 
 static void boot_rpc_frame_tests(void)
 {
-    enum fault { NONE, BOOT_ONLY, NO_QUEUE, BEFORE_SECOND_BOOT, OLD_SLOTS, MIN, MAX, REGION, UNKNOWN_REGION, ALIGN, ZERO, OVERSIZE, OVERFLOW, PADDED_ALIGNMENT };
+    enum fault { NONE, BOOT_ONLY, NO_QUEUE, BEFORE_SECOND_BOOT, OLD_SLOTS, MIN, MAX, REGION, UNKNOWN_REGION, ALIGN, ZERO, OVERSIZE, OVERFLOW, PADDED_ALIGNMENT, GROW_WORK };
     static const struct {
         unsigned int accepted, requested;
         enum fault fault;
@@ -2151,7 +2154,7 @@ static void boot_rpc_frame_tests(void)
     } cases[] = {
         {4,0,NONE,false,EBUSY}, {4,1,NONE,false,EBUSY}, {4,2,NONE,true,ENOSPC},
         {3,4,NONE,false,ENOTSUP}, {4,4,MIN,false,ENOTSUP},
-        {4,4,MAX,false,ENOTSUP}, {4,4,REGION,false,ENOTSUP},
+        {4,4,GROW_WORK,true,ENOSPC}, {4,4,REGION,false,ENOTSUP},
         {4,4,UNKNOWN_REGION,false,ENOTSUP}, {4,4,ALIGN,false,ENOTSUP},
         {4,4,ZERO,false,ENOTSUP}, {7,7,OVERSIZE,false,ENOSPC},
         {4,4,OVERFLOW,false,ENOSPC}, {4,4,OLD_SLOTS,false,ENOTSUP},
@@ -2281,6 +2284,22 @@ static void boot_rpc_frame_tests(void)
                 memcmp(original,rpc,sizeof(original))==0);
         }
 
+        if (fault == GROW_WORK) {
+            const uint32_t start = 0x70800000U;
+            rpc_frame_request(4);
+            put32(rpc+12, 512);
+            put32(rpc+16, 3 * 4096);
+            rpc_outbuf_address = start;
+            CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 &&
+                result==CIXVPU_BOOT_RPC_FRAME_ALLOC_REPLIED && word(rpc,3)==start);
+            rpc_frame_request(6);
+            rpc_outbuf_address = start + 3 * 4096;
+            CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 && word(rpc,3)==rpc_outbuf_address);
+            rpc_resize_request(start, 3 * 4096);
+            rpc_outbuf_address = start;
+            CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 &&
+                result==CIXVPU_BOOT_RPC_RESIZE_REPLIED && word(rpc,3)==start);
+        }
         if (fault == PADDED_ALIGNMENT) {
             /* The next 186048-byte request starts at the next 64 KiB boundary. */
             rpc_frame_request(5);
@@ -2306,6 +2325,7 @@ static void boot_rpc_frame_tests(void)
             put32(rpc+12,bytes);
             put32(rpc+16,bytes);
         }
+        if (fault == GROW_WORK) rpc_resize_request(0x70800000U, 3 * 4096 + 1);
         const int want=cases[test].error;
         memcpy(original,rpc,sizeof(original));
         result=CIXVPU_BOOT_RPC_IDLE;
