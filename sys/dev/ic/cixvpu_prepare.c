@@ -11,8 +11,9 @@
 #include <dev/ic/cixvpu_ring.h>
 #include <dev/ic/cixvpu_dma_private.h>
 
-/* Probe maximum: ROOT + core/common/RPC2/FRAME2/BITSTREAM/OUTBUF leaves. */
-#define PREPARE_TABLES (CIXVPU_FW_PLAN_MAX_CORES + 5U)
+/* Two unaligned final work areas can each require one partial leaf. */
+#define PREPARE_TABLES (CIXVPU_FW_PLAN_MAX_CORES + 7U + \
+    CIXVPU_FW_SESSION_MAX_PAGES / CIXVPU_MMU_ENTRIES)
 
 struct cixvpu_prepare_entry {
 	uint32_t table, backing, address, word;
@@ -62,7 +63,7 @@ struct cixvpu_prepared {
 struct cixvpu_prepare_work {
 	unsigned int count, root;
 	uint32_t owners[PREPARE_TABLES];
-	uint32_t expected[PREPARE_TABLES][CIXVPU_MMU_ENTRIES];
+	uint32_t (*expected)[CIXVPU_MMU_ENTRIES];
 	struct cixvpu_dma_page pages[];
 };
 
@@ -128,7 +129,6 @@ cixvpu_prepare_gather(struct cixvpu_dma *dma,
     size_t nspans, struct cixvpu_prepare_work *work)
 {
 	struct cixvpu_fw_plan_page expected;
-	struct cixvpu_fw_slot_span y, uv;
 	struct cixvpu_dma_page extra;
 	struct cixvpu_prepare_span page, other;
 	uint32_t entry;
@@ -136,18 +136,7 @@ cixvpu_prepare_gather(struct cixvpu_dma *dma,
 	size_t s;
 	int error;
 
-	tables = plan->cores + 2 + 2 * plan->boot_rpc;
-	if (plan->slots_enabled != 0) {
-		error = cixvpu_fw_plan_slot(plan, CIXVPU_FW_SLOT_Y, &y);
-		if (error == 0)
-			error = cixvpu_fw_plan_slot(plan, CIXVPU_FW_SLOT_UV, &uv);
-		if (error != 0)
-			return error;
-		/* Validated spans contain at most two leaves plus BITSTREAM. */
-		tables += 1 + (y.pages + uv.pages + CIXVPU_MMU_ENTRIES - 1) /
-		    CIXVPU_MMU_ENTRIES;
-	}
-	tables += plan->outbuf_pages != 0;
+	tables = plan->tables;
 	if (tables > PREPARE_TABLES)
 		return E2BIG;
 
@@ -345,7 +334,7 @@ cixvpu_prepare_common(struct cixvpu_dma **owned,
 	snapshot = *expected_plan;
 	/* Ordinary entry points never silently downgrade a slot request. */
 	if (source == NULL && (snapshot.slots_enabled != 0 ||
-	    snapshot.outbuf_pages != 0 ||
+	    snapshot.outbuf_pages != 0 || snapshot.protected_pages != 0 ||
 	    snapshot.slots.width != 0 ||
 	    snapshot.slots.height != 0 || snapshot.slots.stride_y != 0 ||
 	    snapshot.slots.stride_uv != 0 || snapshot.slots.bitstream_bytes != 0))
@@ -358,7 +347,11 @@ cixvpu_prepare_common(struct cixvpu_dma **owned,
 	(void)SHA256_Final(digest, &hash);
 	if (memcmp(digest, pin, sizeof(pin)) != 0)
 		return EINVAL;
-	if (source != NULL && snapshot.outbuf_pages != 0)
+	if (source != NULL && snapshot.protected_pages != 0)
+		error = cixvpu_fw_plan_build_frame_session(image, image_size,
+		    snapshot.cores, &snapshot.slots, snapshot.protected_pages,
+		    snapshot.outbuf_pages, &checked);
+	else if (source != NULL && snapshot.outbuf_pages != 0)
 		error = cixvpu_fw_plan_build_frame_probe(image, image_size,
 		    snapshot.cores, &snapshot.slots, &checked);
 	else if (source != NULL)
@@ -378,6 +371,8 @@ cixvpu_prepare_common(struct cixvpu_dma **owned,
 	    snapshot.mappings != checked.mappings ||
 	    snapshot.slots_enabled != checked.slots_enabled ||
 	    snapshot.outbuf_pages != checked.outbuf_pages ||
+	    snapshot.protected_pages != checked.protected_pages ||
+	    snapshot.tables != checked.tables ||
 	    snapshot.slots.width != checked.slots.width ||
 	    snapshot.slots.height != checked.slots.height ||
 	    snapshot.slots.stride_y != checked.slots.stride_y ||
@@ -398,19 +393,22 @@ cixvpu_prepare_common(struct cixvpu_dma **owned,
 				return EINVAL;
 		}
 	}
-	capacity = (size_t)checked.mappings + CIXVPU_FW_PLAN_MAX_CORES + 1 +
-	    2 * checked.boot_rpc + (checked.outbuf_pages != 0);
+	capacity = (size_t)checked.mappings + checked.tables - 1;
 	pages = checked.backing_pages;
-
-	if (checked.backing_pages > CIXVPU_FW_PLAN_MAX_PAGES ||
+	if (checked.tables == 0 || checked.tables > PREPARE_TABLES ||
+	    checked.backing_pages > CIXVPU_FW_SESSION_MAX_PAGES ||
 	    pages > (SIZE_MAX - sizeof(*work)) / sizeof(work->pages[0]) ||
 	    capacity > (SIZE_MAX - sizeof(*prepared)) / sizeof(prepared->entries[0]))
 		return E2BIG;
 	work_bytes = sizeof(*work) + pages * sizeof(work->pages[0]);
+	if (checked.tables > (SIZE_MAX - work_bytes) / sizeof(*work->expected))
+		return E2BIG;
+	work_bytes += checked.tables * sizeof(*work->expected);
 	prepared_bytes = sizeof(*prepared) + capacity * sizeof(prepared->entries[0]);
 	work = kmem_zalloc(work_bytes, KM_SLEEP);
 	if (work == NULL)
 		return ENOMEM;
+	work->expected = (void *)(work->pages + pages);
 	prepared = kmem_zalloc(prepared_bytes, KM_SLEEP);
 	if (prepared == NULL) {
 		error = ENOMEM;
@@ -600,8 +598,11 @@ cixvpu_prepare_boot_output(struct cixvpu_prepared *p, const void *out,
 		*fault = true;
 		return error;
 	}
-	capacity = (size_t)p->plan.mappings + CIXVPU_FW_PLAN_MAX_CORES + 1 +
-	    2 * p->plan.boot_rpc + (p->plan.outbuf_pages != 0);
+	if (p->plan.tables == 0 || p->plan.tables > PREPARE_TABLES) {
+		*fault = true;
+		return EINVAL;
+	}
+	capacity = (size_t)p->plan.mappings + p->plan.tables - 1;
 	if (capacity > (SIZE_MAX - sizeof(*p)) / sizeof(p->entries[0]) ||
 	    p->bytes != sizeof(*p) + capacity * sizeof(p->entries[0])) {
 		*fault = true;

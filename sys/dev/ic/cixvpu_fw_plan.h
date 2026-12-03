@@ -9,6 +9,9 @@
 
 #define CIXVPU_FW_PLAN_MAX_CORES 4U
 #define CIXVPU_FW_PLAN_MAX_PAGES 2048U
+/* Bound total wired memory for a session with caller-sized work areas. */
+#define CIXVPU_FW_SESSION_MAX_PAGES 16384U
+#define CIXVPU_FW_PROTECTED_WORK_BASE UINT32_C(0x24800000)
 #define CIXVPU_FW_PLAN_NO_CORE UINT32_MAX
 
 /* Closed arena: RESIZE_SIZE is mapped before exposure; CAPACITY reserves VA. */
@@ -97,9 +100,9 @@ int cixvpu_rpc_resize_extent(const struct cixvpu_rpc_extent *,
 /* Optional stopped-only local slot layout, not an encoder geometry default. */
 #define CIXVPU_FW_PLAN_FRAME_ADDRESS UINT32_C(0x70000000)
 #define CIXVPU_FW_PLAN_BITSTREAM_ADDRESS UINT32_C(0x24400000)
-/* Private to the one-frame probe. Region 1 shares its VA aperture with Y/UV. */
+/* Region 1 work starts after both leaves reserved for Y/UV. */
 #define CIXVPU_FW_PLAN_OUTBUF_ADDRESS UINT32_C(0x70800000)
-#define CIXVPU_FW_PLAN_OUTBUF_PAGES 256U
+#define CIXVPU_FW_PLAN_OUTBUF_PAGES 256U /* Fixed one-frame probe. */
 #define CIXVPU_FW_PLAN_OUTBUF_REGION 1U
 struct cixvpu_fw_slot_request {
 	uint32_t width, height, stride_y, stride_uv, bitstream_bytes;
@@ -141,7 +144,9 @@ struct cixvpu_fw_plan {
 	uint32_t backing_pages;
 	uint32_t mappings;
 	uint32_t slots_enabled;        /* Exactly0/1; disabled request is all zero. */
-	uint32_t outbuf_pages;         /* Probe-only fixed-size RPC arena. */
+	uint32_t outbuf_pages;
+	uint32_t protected_pages;      /* Nonzero for a general frame session. */
+	uint32_t tables;               /* ROOT and all mapped leaf tables. */
 	struct cixvpu_fw_slot_request slots;
 };
 
@@ -223,9 +228,17 @@ int cixvpu_fw_plan_build_boot_rpc(const void *, size_t, unsigned int,
  */
 int cixvpu_fw_plan_build_frame_slots(const void *, size_t, unsigned int,
     const struct cixvpu_fw_slot_request *, struct cixvpu_fw_plan *);
-/* Adds a pre-mapped region-1 arena for fixed-capacity firmware work buffers. */
+/* Adds the fixed-size region 1 work area used by the diagnostic probe. */
 int cixvpu_fw_plan_build_frame_probe(const void *, size_t, unsigned int,
     const struct cixvpu_fw_slot_request *, struct cixvpu_fw_plan *);
+/*
+ * The session owns separate region 0 and 1 work areas for its lifetime.
+ * Both sizes are in 4 KiB pages. The total wired-page quota includes the
+ * firmware, image slots and MMU tables. E2BIG preserves the caller's plan.
+ */
+int cixvpu_fw_plan_build_frame_session(const void *, size_t, unsigned int,
+    const struct cixvpu_fw_slot_request *, uint32_t protected_pages,
+    uint32_t outbuf_pages, struct cixvpu_fw_plan *);
 int cixvpu_fw_plan_slot(const struct cixvpu_fw_plan *, unsigned int,
     struct cixvpu_fw_slot_span *);
 int cixvpu_fw_plan_page(const struct cixvpu_fw_plan *, unsigned int,

@@ -245,22 +245,40 @@ _Static_assert(CIXVPU_FW_PLAN_OUTBUF_ADDRESS ==
     CIXVPU_FW_PLAN_OUTBUF_ADDRESS + PLAN_LEAF_BYTES <= UINT32_C(0xf0000000),
     "OUTBUF work arena occupies its own leaf inside the frame aperture");
 
+_Static_assert(CIXVPU_FW_PROTECTED_WORK_BASE % PLAN_LEAF_BYTES == 0 &&
+    CIXVPU_FW_PROTECTED_WORK_BASE >=
+    CIXVPU_FW_PLAN_BITSTREAM_ADDRESS + PLAN_LEAF_BYTES &&
+    CIXVPU_FW_PROTECTED_WORK_BASE +
+    CIXVPU_FW_SESSION_MAX_PAGES * CIXVPU_FW_PAGE_SIZE <= UINT32_C(0x70000000) &&
+    CIXVPU_FW_PLAN_OUTBUF_ADDRESS +
+    CIXVPU_FW_SESSION_MAX_PAGES * CIXVPU_FW_PAGE_SIZE <= UINT32_C(0xf0000000),
+    "general scratch memory stays in its own firmware region");
+
+static uint32_t
+work_leaves(uint32_t pages)
+{
+	return pages != 0 ? 1 + (pages - 1) / CIXVPU_MMU_ENTRIES : 0;
+}
+
 /* Recheck metadata on every public call, before any bitmap or index use. */
 static int
 cixvpu_fw_plan_check(const struct cixvpu_fw_info *info, unsigned int cores,
-    uint32_t boot_rpc, uint32_t slots_enabled, uint32_t outbuf_pages,
-    const struct cixvpu_fw_slot_request *slots, struct cixvpu_fw_plan *checked)
+    uint32_t boot_rpc, uint32_t slots_enabled, uint32_t protected_pages,
+    uint32_t outbuf_pages, const struct cixvpu_fw_slot_request *slots,
+    struct cixvpu_fw_plan *checked)
 {
 	struct cixvpu_fw_slot_span spans[3];
 	uint32_t text_pages, shared_pages, bss_end, first, private_pages = 0;
-	uint32_t i;
+	uint32_t i, frame_rpc_pages, frame_tables, page_limit;
 	uint64_t backing, mappings;
 	int error;
 
 	error = cixvpu_fw_slots(slots, slots_enabled, spans);
 	if (error != 0)
 		return error;
-	if (outbuf_pages != 0 && (slots_enabled != 1 ||
+	if ((protected_pages != 0 && outbuf_pages == 0) ||
+	    (outbuf_pages != 0 && slots_enabled != 1) ||
+	    (protected_pages == 0 && outbuf_pages != 0 &&
 	    outbuf_pages != CIXVPU_FW_PLAN_OUTBUF_PAGES))
 		return EINVAL;
 	if (slots_enabled != 0 && boot_rpc != 1)
@@ -319,13 +337,18 @@ cixvpu_fw_plan_check(const struct cixvpu_fw_info *info, unsigned int cores,
 		backing += spans[i].pages;
 		mappings += spans[i].pages;
 	}
-	mappings += slots_enabled * CIXVPU_FW_PLAN_FRAME_RPC_PAGES;
-	backing += slots_enabled * CIXVPU_FW_PLAN_FRAME_RPC_PAGES;
-	backing += slots_enabled + cixvpu_fw_frame_leaves(spans);
-	mappings += outbuf_pages;
-	backing += outbuf_pages + (outbuf_pages != 0);
-	if (backing > CIXVPU_FW_PLAN_MAX_PAGES || mappings > UINT32_MAX)
+	frame_rpc_pages = protected_pages != 0 ? protected_pages :
+	    slots_enabled * CIXVPU_FW_PLAN_FRAME_RPC_PAGES;
+	frame_tables = slots_enabled + cixvpu_fw_frame_leaves(spans) +
+	    work_leaves(protected_pages) + work_leaves(outbuf_pages);
+	page_limit = protected_pages != 0 ? CIXVPU_FW_SESSION_MAX_PAGES :
+	    CIXVPU_FW_PLAN_MAX_PAGES;
+	mappings += (uint64_t)frame_rpc_pages + outbuf_pages;
+	backing += (uint64_t)frame_rpc_pages + outbuf_pages + frame_tables;
+	if (backing > page_limit || mappings > UINT32_MAX)
 		return E2BIG;
+	checked->protected_pages = protected_pages;
+	checked->tables = cores + 2 + 2 * boot_rpc + frame_tables;
 	checked->info = *info;
 	checked->cores = cores;
 	checked->boot_rpc = boot_rpc;
@@ -346,19 +369,21 @@ cixvpu_fw_plan_validate(const struct cixvpu_fw_plan *plan)
 	if (plan == NULL)
 		return EINVAL;
 	error = cixvpu_fw_plan_check(&plan->info, plan->cores, plan->boot_rpc,
-	    plan->slots_enabled, plan->outbuf_pages, &plan->slots, &checked);
+	    plan->slots_enabled, plan->protected_pages, plan->outbuf_pages,
+	    &plan->slots, &checked);
 	if (error != 0)
 		return error;
 	if (plan->backing_pages != checked.backing_pages ||
-	    plan->mappings != checked.mappings)
+	    plan->mappings != checked.mappings || plan->tables != checked.tables)
 		return EINVAL;
 	return 0;
 }
 
 static int
 cixvpu_fw_plan_build_profile(const void *image, size_t size,
-    unsigned int cores, uint32_t boot_rpc, uint32_t outbuf_pages,
-    const struct cixvpu_fw_slot_request *slots, struct cixvpu_fw_plan *out)
+    unsigned int cores, uint32_t boot_rpc, uint32_t protected_pages,
+    uint32_t outbuf_pages, const struct cixvpu_fw_slot_request *slots,
+    struct cixvpu_fw_plan *out)
 {
 	const struct cixvpu_fw_slot_request empty = { 0 };
 	struct cixvpu_fw_info info;
@@ -367,8 +392,8 @@ cixvpu_fw_plan_build_profile(const void *image, size_t size,
 
 	if (out == NULL || cixvpu_fw_parse(image, size, &info) != CIXVPU_FW_OK)
 		return EINVAL;
-	error = cixvpu_fw_plan_check(&info, cores, boot_rpc, slots != NULL, outbuf_pages,
-	    slots != NULL ? slots : &empty, &checked);
+	error = cixvpu_fw_plan_check(&info, cores, boot_rpc, slots != NULL,
+	    protected_pages, outbuf_pages, slots != NULL ? slots : &empty, &checked);
 	if (error != 0)
 		return error;
 	*out = checked;
@@ -380,7 +405,7 @@ cixvpu_fw_plan_build(const void *image, size_t size, unsigned int cores,
     struct cixvpu_fw_plan *out)
 {
 
-	return cixvpu_fw_plan_build_profile(image, size, cores, 0, 0, NULL, out);
+	return cixvpu_fw_plan_build_profile(image, size, cores, 0, 0, 0, NULL, out);
 }
 
 int
@@ -388,7 +413,7 @@ cixvpu_fw_plan_build_boot_rpc(const void *image, size_t size, unsigned int cores
     struct cixvpu_fw_plan *out)
 {
 
-	return cixvpu_fw_plan_build_profile(image, size, cores, 1, 0, NULL, out);
+	return cixvpu_fw_plan_build_profile(image, size, cores, 1, 0, 0, NULL, out);
 }
 
 static int
@@ -402,7 +427,7 @@ cixvpu_fw_plan_overlap(const void *a, size_t as, const void *b, size_t bs)
 static int
 cixvpu_fw_plan_build_slots(const void *image, size_t size,
     unsigned int cores, const struct cixvpu_fw_slot_request *request,
-    uint32_t outbuf_pages, struct cixvpu_fw_plan *out)
+    uint32_t protected_pages, uint32_t outbuf_pages, struct cixvpu_fw_plan *out)
 {
 
 	if (image == NULL || request == NULL || out == NULL ||
@@ -413,7 +438,7 @@ cixvpu_fw_plan_build_slots(const void *image, size_t size,
 	    CIXVPU_FW_HEADER_SIZE) ||
 	    cixvpu_fw_plan_overlap(out, sizeof(*out), request, sizeof(*request)))
 		return EINVAL;
-	return cixvpu_fw_plan_build_profile(image, size, cores, 1, outbuf_pages,
+	return cixvpu_fw_plan_build_profile(image, size, cores, 1, protected_pages, outbuf_pages,
 	    request, out);
 }
 
@@ -422,7 +447,7 @@ cixvpu_fw_plan_build_frame_slots(const void *image, size_t size,
     unsigned int cores, const struct cixvpu_fw_slot_request *request,
     struct cixvpu_fw_plan *out)
 {
-	return cixvpu_fw_plan_build_slots(image, size, cores, request, 0, out);
+	return cixvpu_fw_plan_build_slots(image, size, cores, request, 0, 0, out);
 }
 
 int
@@ -431,7 +456,18 @@ cixvpu_fw_plan_build_frame_probe(const void *image, size_t size,
     struct cixvpu_fw_plan *out)
 {
 	return cixvpu_fw_plan_build_slots(image, size, cores, request,
-	    CIXVPU_FW_PLAN_OUTBUF_PAGES, out);
+	    0, CIXVPU_FW_PLAN_OUTBUF_PAGES, out);
+}
+
+int
+cixvpu_fw_plan_build_frame_session(const void *image, size_t size,
+    unsigned int cores, const struct cixvpu_fw_slot_request *request,
+    uint32_t protected_pages, uint32_t outbuf_pages, struct cixvpu_fw_plan *out)
+{
+	if (protected_pages == 0 || outbuf_pages == 0)
+		return EINVAL;
+	return cixvpu_fw_plan_build_slots(image, size, cores, request,
+	    protected_pages, outbuf_pages, out);
 }
 
 int
@@ -485,8 +521,7 @@ cixvpu_fw_plan_page_get(const struct cixvpu_fw_plan *plan, uint32_t index,
 	slots = second + plan->boot_rpc * CIXVPU_FW_PLAN_BOOT_RPC_SECOND_PAGES;
 	(void)cixvpu_fw_slots(&plan->slots, plan->slots_enabled, spans);
 	frame_rpc = slots + spans[0].pages + spans[1].pages + spans[2].pages;
-	root = frame_rpc + plan->slots_enabled * CIXVPU_FW_PLAN_FRAME_RPC_PAGES +
-	    plan->outbuf_pages;
+	root = plan->backing_pages - plan->tables;
 	page.backing_index = index;
 	page.core = CIXVPU_FW_PLAN_NO_CORE;
 	page.attribute = CIXVPU_MMU_PRIVATE;
@@ -558,7 +593,15 @@ cixvpu_fw_plan_page_get(const struct cixvpu_fw_plan *plan, uint32_t index,
 		} else if (page.ordinal == plan->cores + 3 + cixvpu_fw_frame_leaves(spans)) {
 			page.leaf_address = CIXVPU_FW_PLAN_BITSTREAM_ADDRESS;
 		} else {
-			page.leaf_address = CIXVPU_FW_PLAN_OUTBUF_ADDRESS;
+			uint32_t work_leaf = page.ordinal - (plan->cores + 4 +
+			    cixvpu_fw_frame_leaves(spans));
+			uint32_t protected_leaves =
+			    work_leaves(plan->protected_pages);
+
+			page.leaf_address = work_leaf < protected_leaves ?
+			    CIXVPU_FW_PROTECTED_WORK_BASE + work_leaf * PLAN_LEAF_BYTES :
+			    CIXVPU_FW_PLAN_OUTBUF_ADDRESS +
+			    (work_leaf - protected_leaves) * PLAN_LEAF_BYTES;
 		}
 	}
 	*out = page;
@@ -590,7 +633,7 @@ cixvpu_fw_plan_mapping(const struct cixvpu_fw_plan *plan, unsigned int index,
 	struct cixvpu_fw_slot_span spans[3];
 	const struct cixvpu_fw_info *info;
 	uint32_t per_core, core_maps, first_leaf, shared, first, core, local;
-	uint32_t i, private_index = 0;
+	uint32_t i, protected_data, private_index = 0;
 	int error;
 
 	if (out == NULL)
@@ -604,9 +647,7 @@ cixvpu_fw_plan_mapping(const struct cixvpu_fw_plan *plan, unsigned int index,
 	per_core = info->text_pages + info->private_pages + info->shared_pages;
 	core_maps = per_core * plan->cores;
 	(void)cixvpu_fw_slots(&plan->slots, plan->slots_enabled, spans);
-	first_leaf = plan->backing_pages - plan->cores - 1 - 2 * plan->boot_rpc -
-	    plan->slots_enabled - cixvpu_fw_frame_leaves(spans) -
-	    (plan->outbuf_pages != 0);
+	first_leaf = plan->backing_pages - plan->tables + 1;
 	shared = info->text_pages + plan->cores * info->private_pages;
 	first = core_maps + PLAN_COMMON_PAGES + PLAN_PRINT_PAGES +
 	    plan->boot_rpc * (CIXVPU_FW_PLAN_BOOT_RPC_BACKING_PAGES +
@@ -619,10 +660,27 @@ cixvpu_fw_plan_mapping(const struct cixvpu_fw_plan *plan, unsigned int index,
 		    PLAN_COMMON_PAGES + PLAN_PRINT_PAGES +
 		    CIXVPU_FW_PLAN_BOOT_RPC_BACKING_PAGES +
 		    CIXVPU_FW_PLAN_BOOT_RPC_SECOND_PAGES + index - first;
-		if (i == 3 && local >= CIXVPU_FW_PLAN_FRAME_RPC_PAGES) {
-			map.address = CIXVPU_FW_PLAN_OUTBUF_ADDRESS +
-			    (local - CIXVPU_FW_PLAN_FRAME_RPC_PAGES) * CIXVPU_FW_PAGE_SIZE;
-			map.leaf_backing_index = plan->backing_pages - 1;
+		protected_data = plan->protected_pages != 0 ?
+		    plan->protected_pages : CIXVPU_FW_PLAN_FRAME_RPC_PAGES;
+		if (i == 3 && (plan->protected_pages != 0 ||
+		    local >= protected_data)) {
+			uint32_t first_output_leaf = plan->backing_pages -
+			    work_leaves(plan->outbuf_pages);
+			uint32_t index_in_region, first_work_leaf, base;
+
+			if (local < protected_data) {
+				index_in_region = local;
+				first_work_leaf = first_output_leaf -
+				    work_leaves(plan->protected_pages);
+				base = CIXVPU_FW_PROTECTED_WORK_BASE;
+			} else {
+				index_in_region = local - protected_data;
+				first_work_leaf = first_output_leaf;
+				base = CIXVPU_FW_PLAN_OUTBUF_ADDRESS;
+			}
+			map.address = base + index_in_region * CIXVPU_FW_PAGE_SIZE;
+			map.leaf_backing_index = first_work_leaf +
+			    index_in_region / CIXVPU_MMU_ENTRIES;
 			goto ready;
 		}
 		if (i == 3) {
