@@ -29,6 +29,10 @@ int cixvpu_runtime_irq_notify(struct cixvpu_acpi_runtime_irq *, unsigned int,
  * A successful return permits disposal of the wake cookie even after a fault. */
 int cixvpu_runtime_irq_quiet(struct cixvpu_acpi_runtime_irq *, unsigned int,
     uint64_t);
+/* A masked or already cleared raw interrupt cannot erase a latched fault.
+ * The owning generation remains inspectable after quiet and until unbind. */
+int cixvpu_runtime_irq_status(struct cixvpu_acpi_runtime_irq *, unsigned int,
+    uint64_t);
 int cixvpu_runtime_irq_unbind(struct cixvpu_acpi_runtime_irq *, unsigned int,
     uint64_t);
 int cixvpu_runtime_irq_destroy(struct cixvpu_acpi_runtime_irq **);
