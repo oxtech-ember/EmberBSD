@@ -34,6 +34,7 @@ struct cixvpu_prepare_tx {
 	struct cixvpu_ring_checksum checksum;
 };
 struct cixvpu_prepare_queue {
+	struct cixvpu_queue_rejection rejection;
 	bool enabled, held, output_eof;
 	struct cixvpu_queue_identity identity;
 	struct cixvpu_buffer_nv12 frame;
@@ -1251,6 +1252,15 @@ cixvpu_prepare_queue_read(struct cixvpu_prepared *p,
 	return cixvpu_prepare_queue_failure(p, error);
 }
 
+/* Read only the host-owned last rejection. No rights to advance the ring. */
+struct cixvpu_queue_rejection
+cixvpu_prepared_queue_rejection(const struct cixvpu_prepared *p)
+{
+	if (p == NULL)
+		return (struct cixvpu_queue_rejection){ 0 };
+	return p->queue.rejection;
+}
+
 int
 cixvpu_prepared_queue_receive(struct cixvpu_prepared *p,
     struct cixvpu_queue_event *out)
@@ -1291,8 +1301,13 @@ cixvpu_prepared_queue_receive(struct cixvpu_prepared *p,
 	} else {
 		event.kind = CIXVPU_Q_RESPONSE;
 		error = cixvpu_command_response(code, payload, length, &event.response);
-		if (error != 0)
+		if (error != 0) {
+			p->queue.rejection.code = code;
+			p->queue.rejection.length = (uint16_t)length;
+			if (code == 2016 && length >= 4)
+				p->queue.rejection.event_code = cixvpu_prepare_get32(payload);
 			return cixvpu_prepare_queue_failure(p, error);
+		}
 		fatal = event.response.kind == CIXVPU_COMMAND_FATAL ||
 		    event.response.kind == CIXVPU_COMMAND_OPTION_FAILED;
 	}

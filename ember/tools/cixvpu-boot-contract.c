@@ -69,6 +69,8 @@
 #define CIXVPU_Q_IDLE MODEL_CIXVPU_Q_IDLE
 #define CIXVPU_Q_INPUT_FLUSHED MODEL_CIXVPU_Q_INPUT_FLUSHED
 #define CIXVPU_Q_OUTPUT_FLUSHED MODEL_CIXVPU_Q_OUTPUT_FLUSHED
+#define cixvpu_queue_rejection MODEL_cixvpu_queue_rejection
+#define cixvpu_prepared_queue_rejection MODEL_cixvpu_prepared_queue_rejection
 #define cixvpu_queue_event MODEL_cixvpu_queue_event
 #define cixvpu_prepared_queue_open MODEL_cixvpu_prepared_queue_open
 #define cixvpu_prepared_queue_rpc_pending MODEL_cixvpu_prepared_queue_rpc_pending
@@ -159,6 +161,8 @@
 #undef CIXVPU_Q_IDLE
 #undef CIXVPU_Q_INPUT_FLUSHED
 #undef CIXVPU_Q_OUTPUT_FLUSHED
+#undef cixvpu_queue_rejection
+#undef cixvpu_prepared_queue_rejection
 #undef cixvpu_queue_event
 #undef cixvpu_prepared_queue_open
 #undef cixvpu_prepared_queue_rpc_pending
@@ -224,7 +228,13 @@ static const struct {
     {384,24576,0x241bc000U,0}, {384,24576,0x241c2000U,0},
     {186048,186048,0x70800000U,1}
 };
-static bool boot_term_issued;
+static bool boot_term_issued, boot_fw_running;
+static unsigned int frame_term_requests, frame_scheduler_pauses;
+enum frame_lsid_fault {
+    LSID_OK, LSID_FOREIGN, LSID_FOREIGN_GATED, LSID_QUEUE_STUCK,
+    LSID_TERM_TIMEOUT, LSID_CORE_BUSY, LSID_LATE_IRQ
+};
+static enum frame_lsid_fault frame_lsid_fault;
 static uint64_t boot_now;
 static uint32_t boot_regs[2][0x400 / 4];
 static struct { bus_space_handle_t h; bus_size_t offset; uint32_t value; } boot_trace[128];
@@ -272,6 +282,16 @@ static void intr_disestablish(void *cookie)
 static uint32_t bus_space_read_4(bus_space_tag_t t, bus_space_handle_t h, bus_size_t offset)
 {
     (void)t; CHECK((h == 1 || h == 2) && offset < 0x400 && offset % 4 == 0);
+    if (h == 1 && boot_fw_running && offset == 0x14) {
+        if (frame_lsid_fault == LSID_FOREIGN ||
+            (frame_lsid_fault == LSID_FOREIGN_GATED && frame_scheduler_pauses != 0))
+            return UINT32_C(0xffffff03);
+    }
+    if (h == 1 && frame_term_requests != 0) {
+        if (offset == 0x218 && frame_lsid_fault == LSID_TERM_TIMEOUT) return 1;
+        if (offset == 0x10 && frame_lsid_fault == LSID_CORE_BUSY) return 0xfff0;
+        if (offset == 0x18 && frame_lsid_fault == LSID_LATE_IRQ) return 2;
+    }
     if (h == 1 && offset == 0x218) {
         boot_term_reads++;
         if (!boot_term_issued || boot_fault==4 || boot_fault==11 || boot_fault==12)
@@ -295,9 +315,15 @@ static void bus_space_write_4(bus_space_tag_t t, bus_space_handle_t h,
     boot_trace[boot_writes++].value=value;
     if (h==1 && offset==0x204 && boot_fault==10) boot_regs[1][0x14/4]=0;
     if (h == 1 && offset == 0x204) CHECK(boot_fixture_exposed(boot_actual));
+    if (h == 1 && boot_fw_running) {
+        if (offset == 4 && value == 0) frame_scheduler_pauses++;
+        if (offset == 0x218 && value == 1) frame_term_requests++;
+        if (offset == 0x14 && frame_lsid_fault == LSID_QUEUE_STUCK) return;
+    }
     boot_regs[h == 1 ? 1 : 0][offset / 4] = value;
     if (h==1 && offset==0x218 && value==1) boot_term_issued=true;
-    if (h==1 && offset==4 && value==1) {
+    if (h==1 && offset==4 && value==1 && !boot_fw_running) {
+        boot_fw_running=true;
         boot_fixture_runtime(!boot_rpc_test && boot_fault != 7 && boot_fault != 5 && boot_fault != 21);
         if(frame_trial)boot_fixture_frame_start(frame_scenario);
         if (boot_rpc_test) {
@@ -539,7 +565,9 @@ static void boot_fixture(void)
     boot_masks = boot_unmasks = boot_intrs = boot_disestablish = 0;
     boot_term_reads = boot_writes = boot_delays = boot_barriers = 0; boot_now = 0; boot_fault = 0;
     boot_handler = NULL; boot_handler_arg = NULL; boot_pic_mask_count = 0;
-    boot_term_issued=false;
+    boot_term_issued = boot_fw_running = false;
+    frame_term_requests = frame_scheduler_pauses = 0;
+    frame_lsid_fault = LSID_OK;
     boot_rpc_test=false; boot_rpc_commit_events=boot_rpc_notify_events=0;
     boot_rpc_deferrals=0;
     frame_bootstrap_test=false;frame_bootstrap_notifies=0;
@@ -642,6 +670,72 @@ static void frame_stop_tests(void)
         }
         CHECK(b->report.last_stage == (i == 0 ? CIXVPU_BOOT_FRAME_STOPPED : CIXVPU_BOOT_FRAME_STOP));
         CHECK(b->report.exposed && b->report.held && boot_disestablish == 0 && boot_masks == 1);
+        CHECK(cixvpu_prepared_free(&boot_actual) == EBUSY);
+        boot_fixture_drop(boot_actual);
+        sysctl_teardown(&b->frame_log);
+        cixvpu_frame_claimed = 0;
+        AcpiOsFree(b->frame_result);
+        AcpiOsFree(b);
+    }
+}
+
+/* The full frame path must retain every exposed mapping after LSID termination. */
+static void frame_lsid_tests(void)
+{
+    static const struct {
+        unsigned int scenario;
+        enum frame_lsid_fault fault;
+        int error;
+        bool stopped, requested, cleared, idle;
+    } cases[] = {
+        {34, LSID_OK, 0, true, true, true, true},
+        {38, LSID_OK, 0, true, true, true, true},
+        {39, LSID_OK, ENOTSUP, false, false, false, false},
+        {40, LSID_OK, EPROTO, false, false, false, false},
+        {35, LSID_OK, ETIMEDOUT, false, false, false, false},
+        {36, LSID_OK, ETIMEDOUT, false, false, false, false},
+        {37, LSID_OK, EIO, false, false, false, false},
+        {34, LSID_FOREIGN, EBUSY, true, false, false, false},
+        {34, LSID_FOREIGN_GATED, EBUSY, true, false, false, false},
+        {34, LSID_QUEUE_STUCK, EBUSY, true, false, false, false},
+        {34, LSID_TERM_TIMEOUT, ETIMEDOUT, true, true, false, false},
+        {34, LSID_CORE_BUSY, EBUSY, true, true, true, false},
+        {34, LSID_LATE_IRQ, EBUSY, true, true, true, false}
+    };
+
+    for (unsigned int i = 0; i < __arraycount(cases); i++) {
+        struct cixvpu_acpi_boot *b = NULL;
+        struct cixvpu_prepared *owner;
+        unsigned int term_writes = 0;
+
+        boot_fixture();
+        frame_trial = true;
+        frame_scenario = cases[i].scenario;
+        frame_lsid_fault = cases[i].fault;
+        attach_cf.cf_flags = 12;
+        CHECK(cixvpu_acpi_boot_create_frame(VPU, &fixture_aa, &attach_description, &b) == 0);
+        assert(b != NULL);
+        owner = boot_actual = boot_fixture_prepare_frame();
+        CHECK(cixvpu_acpi_boot_once(b, &owner) == cases[i].error && owner == NULL);
+        for (unsigned int j = 0; j < boot_writes; j++)
+            if (boot_trace[j].h == 1 && boot_trace[j].offset == 0x218 && boot_trace[j].value == 1)
+                term_writes++;
+        CHECK(term_writes == (cases[i].requested ? 2U : 1U));
+        CHECK(b->report.stop_published == (cases[i].scenario != 39 && cases[i].scenario != 40));
+        CHECK(b->report.stopped_observed == cases[i].stopped);
+        if (cases[i].scenario == 39 || cases[i].scenario == 40) {
+            CHECK(b->report.frame_receive_error == cases[i].error && b->report.rejected_code == 2016);
+            CHECK(b->report.rejected_event == (cases[i].scenario == 39 ? 0x81U : 3U));
+            CHECK(b->report.rejected_length == (cases[i].scenario == 39 ? 76U : 4U));
+        }
+        CHECK(b->report.term_requested == cases[i].requested);
+        CHECK(b->report.term_cleared == cases[i].cleared);
+        CHECK((b->report.last_stage == CIXVPU_BOOT_FRAME_LSID_IDLE) == cases[i].idle);
+        CHECK(boot_regs[1][4 / 4] == 1);
+        if (cases[i].fault == LSID_FOREIGN) CHECK(frame_scheduler_pauses == 0);
+        if (cases[i].fault == LSID_FOREIGN_GATED) CHECK(frame_scheduler_pauses == 1);
+        CHECK(b->report.frame_complete && b->report.exposed && b->report.held);
+        CHECK(boot_disestablish == 0 && boot_masks == 1);
         CHECK(cixvpu_prepared_free(&boot_actual) == EBUSY);
         boot_fixture_drop(boot_actual);
         sysctl_teardown(&b->frame_log);
@@ -1311,6 +1405,7 @@ int main(void)
     frame_bootstrap_tests();
     frame_trial_tests();
     frame_stop_tests();
+    frame_lsid_tests();
     frame_export_tests();
     frame_advisory_tests();
     frame_fault_tests();

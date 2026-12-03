@@ -933,6 +933,37 @@ one-frame trial. The 96-byte frame status keeps its layout. Its last stage
 is 16 while sending or waiting for STOP, and 17 after observing STOPPED.
 Flags `0xa` still finish at the completed frame.
 
+## Observe LSID0 termination after firmware stop
+
+The local trial with VPU flags `0xc` and SCMI flags `0x80` continues after
+the stage 17 firmware reply. It accepts only the original one-core LSID0
+job and idle slots on this four-core board profile. It checks for foreign
+work again with scheduling paused, removes its own job, checks the queue
+readback and restores scheduling. It then writes LSID0 TERMINATE once
+and waits at most 100 ms and 10,001 reads for self-clear.
+
+Stage 18 covers scheduler removal, termination and status checks. Stage 19
+records four idle core slots, four invalid job slots and a zero raw IRQ
+sample after termination. UART reports whether termination was requested
+and cleared, followed by the sampled registers when available. An unexpected
+IRQ, occupied slot or timeout leaves the trial in quarantine. The pages,
+LSID allocation, interrupt handler, power and clocks remain owned after every
+post-exposure outcome. The board must cold-start before another trial.
+
+An RPC or message error records its operation on UART. A rejected decoded
+message records its numeric code and payload length. EVENT records its
+subtype without copying payload data to the log. The bounded frame loop
+accepts the fixed 76-byte PROCESSED performance event of protocol 3.5.
+It does not advance frame or stop completion.
+
+The [Sky1 driver](https://github.com/Sky1-Linux/linux-sky1/blob/57e018a398248d7e5e4d798610df79a557c0629f/patches/0010-media-cix-Add-Sky1-video-codec-VPU-driver.patch)
+groups product ID `0x5664` with the V52/V76 register family. The
+[Arm LSID RFC](https://lore.kernel.org/all/20261119153758.1426673-17-charvi.mehta@arm.com/)
+and [single-session scheduler RFC](https://lore.kernel.org/all/20261119153758.1426673-18-charvi.mehta@arm.com/)
+describe queue removal followed by termination and reset on timeout for
+the Mali-V76 decoder. Neither source establishes a CIX interconnect drain
+predicate. Keep IRQ synchronization and DMA reclamation open.
+
 ## Physical acceptance and recovery
 
 Record board revision, firmware, source, selected kernel/modules and all hashes.

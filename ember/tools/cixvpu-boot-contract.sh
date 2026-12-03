@@ -194,7 +194,7 @@ void boot_fixture_frame_notify(void) {
         mve[2] = host[2];
         mve[3] = host[3];
         frame_wire_step++;
-        if (frame_wire_scenario == 34)
+        if (frame_wire_scenario == 34 || frame_wire_scenario == 38)
             frame_wire_message(2011, state, sizeof(state));
         if (frame_wire_scenario == 36) {
             put32(state, 2);
@@ -307,6 +307,11 @@ void boot_fixture_frame_notify(void) {
             if(frame_wire_scenario==31)frame_wire_ticks=0;
             if(frame_wire_scenario==21)boot_fixture_rpc_words(1,1,1012,0,0,0,0);
         } else {frame_wire_buffer(2,3002,payload,40);frame_wire_message(2006,NULL,0);}
+        if (step == 12 && frame_wire_scenario >= 38 && frame_wire_scenario <= 40) {
+            uint8_t perf[76] = {0};
+            put32(perf, frame_wire_scenario == 39 ? 0x81U : 3U);
+            frame_wire_message(2016, perf, frame_wire_scenario == 40 ? 4 : sizeof(perf));
+        }
         /* Scenario 33: one more request waits when publication 32 is spent. */
         if(frame_wire_scenario==33 && step==14)boot_fixture_rpc_words(1,1,1012,0,0,0,0);
         if(frame_wire_scenario==27 && step==12) {frame_wire_buffer(1,3001,frame_wire_input,72);frame_wire_message(2005,NULL,0);}

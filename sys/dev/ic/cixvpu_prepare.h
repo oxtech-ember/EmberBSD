@@ -193,6 +193,11 @@ enum cixvpu_queue_event_kind {
 	CIXVPU_Q_PONG, CIXVPU_Q_IDLE, CIXVPU_Q_INPUT_FLUSHED,
 	CIXVPU_Q_OUTPUT_FLUSHED
 };
+struct cixvpu_queue_rejection {
+	uint16_t code, length;
+	uint32_t event_code; /* Numeric discriminator for EVENT only. */
+};
+struct cixvpu_queue_rejection cixvpu_prepared_queue_rejection(const struct cixvpu_prepared *);
 struct cixvpu_queue_event {
 	enum cixvpu_queue_event_kind kind;
 	struct cixvpu_command_response response;

@@ -223,6 +223,14 @@ cixvpu_command_response(uint16_t code, const void *payload, size_t length,
 			return EPROTO;
 		response.kind = CIXVPU_COMMAND_STATE;
 		break;
+	case 2016:
+		/* Only the v3.5 fixed-size per-frame performance event is advisory. */
+		if (length < 4 || cixvpu_command_le32(p) != 3)
+			return ENOTSUP;
+		if (length != CIXVPU_COMMAND_PROCESSED_BYTES)
+			return EPROTO;
+		response.kind = CIXVPU_COMMAND_FRAME_PROCESSED;
+		break;
 	default:
 		return ENOTSUP;
 	}

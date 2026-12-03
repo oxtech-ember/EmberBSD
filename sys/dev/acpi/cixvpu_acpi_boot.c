@@ -633,6 +633,69 @@ cixvpu_frame_guard(const struct cixvpu_acpi_boot *b, uint64_t start)
 	return now - start >= 5000000 ? ETIMEDOUT : 0;
 }
 
+/*
+ * The trial exclusively submitted a single one-core job to LSID0. Reject
+ * any foreign queue entry or core before touching the global scheduler.
+ * An idle scheduler does not establish whether system-bus writes drained.
+ */
+static bool
+cixvpu_frame_local_jobs(uint32_t queue, uint32_t cores)
+{
+	for (unsigned int i = 0; i < 4; i++) {
+		uint32_t job = (queue >> (8 * i)) & 0xff;
+		uint32_t core = (cores >> (4 * i)) & 0xf;
+
+		if ((job != 0 && (job & 0xf) != 0xf) || (core != 0 && core != 0xf))
+			return false;
+	}
+	return true;
+}
+
+static int
+cixvpu_frame_terminate(struct cixvpu_acpi_boot *b, uint64_t start)
+{
+	struct cixvpu_boot_report *r = &b->report;
+	uint32_t queue, cores;
+	int error;
+
+	r->stage = CIXVPU_BOOT_FRAME_TERMINATE;
+	if (!cixvpu_frame_local_jobs(r->stop_jobqueue, r->stop_corelsid) ||
+	    cixvpu_boot_read(b, false, 4) != 1)
+		return EBUSY;
+	if ((error = cixvpu_frame_guard(b, start)) != 0)
+		return error;
+	cixvpu_boot_write(b, false, 4, 0);
+	queue = cixvpu_boot_read(b, false, 0x14);
+	cores = cixvpu_boot_read(b, false, 0x10);
+	if (!cixvpu_frame_local_jobs(queue, cores))
+		error = EBUSY;
+	else if ((queue & 0x0f0f0f0f) != 0x0f0f0f0f) {
+		/* Four invalid job slots, with a zero core-count field. */
+		cixvpu_boot_write(b, false, 0x14, 0x0f0f0f0f);
+		queue = cixvpu_boot_read(b, false, 0x14);
+		if ((queue & 0x0f0f0f0f) != 0x0f0f0f0f)
+			error = EBUSY;
+	}
+	cixvpu_boot_write(b, false, 4, 1);
+	if (error != 0 || (error = cixvpu_frame_guard(b, start)) != 0)
+		return error;
+	r->term_requested = true;
+	cixvpu_boot_write(b, false, 0x218, 1);
+	if ((error = cixvpu_boot_terminate(b)) != 0)
+		return error;
+	r->term_cleared = true;
+	r->term_corelsid = cixvpu_boot_read(b, false, 0x10);
+	r->term_jobqueue = cixvpu_boot_read(b, false, 0x14);
+	r->term_irq = cixvpu_boot_read(b, false, 0x18);
+	if ((error = cixvpu_frame_guard(b, start)) != 0)
+		return error;
+	if ((r->term_corelsid & 0xffff) != 0xffff ||
+	    (r->term_jobqueue & 0x0f0f0f0f) != 0x0f0f0f0f || r->term_irq != 0)
+		return EBUSY;
+	r->stage = CIXVPU_BOOT_FRAME_LSID_IDLE;
+	return 0;
+}
+
 /* Called only after a successful commit. No retry of a partial notification. */
 static int
 cixvpu_frame_notify(struct cixvpu_acpi_boot *b, uint64_t start, bool rpc)
@@ -763,6 +826,9 @@ cixvpu_frame_event(struct cixvpu_acpi_boot *b,
 			return EPROTO;
 		*waiting = false;
 		return 0;
+	case CIXVPU_COMMAND_FRAME_PROCESSED:
+		*size += CIXVPU_COMMAND_PROCESSED_BYTES;
+		return 0;
 	case CIXVPU_COMMAND_JOB_DEQUEUED:
 	case CIXVPU_COMMAND_STATE:
 		*size += 4;
@@ -783,7 +849,7 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 	static const uint32_t indices[] = { 1, 3, 16, 17, 56 };
 	uint64_t start = cixvpu_boot_now();
 	unsigned int action = 0, pending = 0, visit;
-	const bool observe_stop = device_cfdata(b->dev)->cf_flags ==
+	const bool observe_stop = device_cfdata(b->dev)->cf_flags >=
 	    CIXVPU_BOOT_FRAME_STOP_FLAGS;
 	bool waiting = false, idle_ack = false, ack_spent = false;
 	bool refill = false;
@@ -810,8 +876,10 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 			error = cixvpu_frame_rpc(b, start, &bytes, &rpc_progress);
 			if (error == EAGAIN || error == EWOULDBLOCK)
 				break;
-			if (error != 0)
+			if (error != 0) {
+				b->report.frame_rpc_error = error;
 				return error;
+			}
 			if (rpc_progress) {
 				progress = true;
 				continue;
@@ -915,6 +983,8 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 						b->report.stop_corelsid = cixvpu_boot_read(b, false, 0x10);
 						b->report.stop_jobqueue = cixvpu_boot_read(b, false, 0x14);
 						b->report.stage = CIXVPU_BOOT_FRAME_STOPPED;
+						if (device_cfdata(b->dev)->cf_flags == CIXVPU_BOOT_FRAME_TERMINATE_FLAGS)
+							return cixvpu_frame_terminate(b, start);
 						return 0;
 					}
 					/* No answer to an IDLE_ACK reply. */
@@ -924,8 +994,16 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 					continue;
 				}
 			}
-			if (error != EAGAIN)
+			if (error != EAGAIN) {
+				struct cixvpu_queue_rejection rejection =
+				    cixvpu_prepared_queue_rejection(b->prepared);
+
+				b->report.frame_receive_error = error;
+				b->report.rejected_code = rejection.code;
+				b->report.rejected_length = rejection.length;
+				b->report.rejected_event = rejection.event_code;
 				return error;
+			}
 			/*
 			 * The firmware answers each IDLE_ACK with a new IDLE
 			 * while it has no work. Only one host message is in

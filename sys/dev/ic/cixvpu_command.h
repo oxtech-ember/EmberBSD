@@ -47,13 +47,15 @@ enum cixvpu_command_hevc_main_level {
 	CIXVPU_COMMAND_HEVC_LEVEL_62 = 25
 };
 #define CIXVPU_COMMAND_TEXT_BYTES 128U
+#define CIXVPU_COMMAND_PROCESSED_BYTES 76U
 
 enum cixvpu_command_response_kind {
 	CIXVPU_COMMAND_CONFIRMED,
 	CIXVPU_COMMAND_OPTION_FAILED,
 	CIXVPU_COMMAND_FATAL,
 	CIXVPU_COMMAND_STATE,
-	CIXVPU_COMMAND_JOB_DEQUEUED
+	CIXVPU_COMMAND_JOB_DEQUEUED,
+	CIXVPU_COMMAND_FRAME_PROCESSED
 };
 struct cixvpu_command_response {
 	enum cixvpu_command_response_kind kind;
