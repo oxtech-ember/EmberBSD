@@ -58,6 +58,7 @@
 #include <uvm/uvm_extern.h>
 #include <linux/sched.h>
 #include <linux/wait.h>
+#include <linux/workqueue.h>
 
 #include <i915drm618_compat.h>
 #include <i915drm618_dev.h>
@@ -1155,6 +1156,51 @@ t_resource_flags(void)
 	CHECK(pci_resource_flags(&d, PCI_NUM_RESOURCES) == 0);
 }
 
+/*
+ * A work that ran keeps a pointer to its queue (linux_work.c).  Linux lets a work that is idle be flushed or
+ * cancelled after its queue was destroyed: intel_dmc_fini flushes the work of the DMC after the display queues are
+ * gone, at the unload of the driver.  Nothing is waited for and the queue is not touched.
+ */
+static int t_wq_ran;
+
+static void
+t_wq_fn(struct work_struct *w __unused)
+{
+
+	t_wq_ran++;
+}
+
+static void
+t_work_after_destroy(void)
+{
+	struct workqueue_struct *wq;
+	struct work_struct w;
+	struct delayed_work dw;
+
+	wq = alloc_ordered_workqueue("t618wq", 0);
+	CHECK(wq != NULL);
+	if (wq == NULL)
+		return;
+	t_wq_ran = 0;
+	INIT_WORK(&w, t_wq_fn);
+	INIT_DELAYED_WORK(&dw, t_wq_fn);
+	CHECK(queue_work(wq, &w));
+	CHECK(flush_work(&w));
+	CHECK(t_wq_ran == 1);
+	CHECK(queue_delayed_work(wq, &dw, 0));
+	(void)flush_delayed_work(&dw);
+	CHECK(t_wq_ran == 2);
+	destroy_workqueue(wq);
+
+	CHECK(!flush_work(&w));
+	CHECK(!cancel_work(&w));
+	CHECK(!cancel_work_sync(&w));
+	CHECK(!flush_delayed_work(&dw));
+	CHECK(!cancel_delayed_work(&dw));
+	CHECK(!cancel_delayed_work_sync(&dw));
+	CHECK(t_wq_ran == 2);
+}
+
 static void
 t_irq(void)
 {
@@ -2206,6 +2252,7 @@ drm2_i915_layer_c_run(void)
 	t_pci();
 	t_resource_flags();
 	t_irq();
+	t_work_after_destroy();
 	t_dma();
 #ifdef T618_LEAVE_TASKLET
 	{

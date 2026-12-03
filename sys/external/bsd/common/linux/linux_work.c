@@ -66,7 +66,22 @@ struct workqueue_struct {
 	uint64_t		wq_gen;
 	struct lwp		*wq_lwp;
 	const char		*wq_name;
+	LIST_ENTRY(workqueue_struct) wq_live;	/* on linux_workqueues while it exists */
+	unsigned		wq_holds;	/* work_queue_hold of its works; linux_workqueues_lock */
 };
+
+/*
+ * The workqueues that exist.  A work keeps a pointer to the last queue it
+ * was put on after it ran (work_queue), and Linux lets a work that is idle
+ * be flushed or cancelled after its queue was destroyed: there is nothing
+ * to wait for.  The calls that reach the queue of a work look it up here
+ * first and hold it; destroy_workqueue takes it off the list and waits for
+ * the holds to go.
+ */
+static kmutex_t linux_workqueues_lock;
+static kcondvar_t linux_workqueues_cv;
+static LIST_HEAD(, workqueue_struct) linux_workqueues =
+    LIST_HEAD_INITIALIZER(linux_workqueues);
 
 static void __dead	linux_workqueue_thread(void *);
 static void		linux_workqueue_timeout(void *);
@@ -74,6 +89,9 @@ static bool		work_claimed(struct work_struct *,
 			    struct workqueue_struct *);
 static struct workqueue_struct *
 			work_queue(struct work_struct *);
+static struct workqueue_struct *
+			work_queue_hold(struct work_struct *);
+static void		work_queue_rele(struct workqueue_struct *);
 static bool		acquire_work(struct work_struct *,
 			    struct workqueue_struct *);
 static void		release_work(struct work_struct *,
@@ -147,6 +165,9 @@ linux_workqueue_init0(void)
 {
 	int error;
 
+	mutex_init(&linux_workqueues_lock, MUTEX_DEFAULT, IPL_VM);
+	cv_init(&linux_workqueues_cv, "lnxwqhld");
+
 	error = lwp_specific_key_create(&workqueue_key, NULL);
 	if (error)
 		goto out;
@@ -197,6 +218,8 @@ out:	if (error) {
 			destroy_workqueue(system_wq);
 		if (workqueue_key)
 			lwp_specific_key_delete(workqueue_key);
+		cv_destroy(&linux_workqueues_cv);
+		mutex_destroy(&linux_workqueues_lock);
 	}
 
 	return error;
@@ -215,6 +238,8 @@ linux_workqueue_fini0(void)
 	destroy_workqueue(system_long_wq);
 	destroy_workqueue(system_wq);
 	lwp_specific_key_delete(workqueue_key);
+	cv_destroy(&linux_workqueues_cv);
+	mutex_destroy(&linux_workqueues_lock);
 }
 
 #ifndef _MODULE
@@ -294,6 +319,9 @@ alloc_workqueue(const char *name, int flags, unsigned max_active)
 	if (error)
 		goto fail0;
 
+	mutex_enter(&linux_workqueues_lock);
+	LIST_INSERT_HEAD(&linux_workqueues, wq, wq_live);
+	mutex_exit(&linux_workqueues_lock);
 	return wq;
 
 fail0:	KASSERT(TAILQ_EMPTY(&wq->wq_dqueue));
@@ -371,6 +399,19 @@ destroy_workqueue(struct workqueue_struct *wq)
 	while (!TAILQ_EMPTY(&wq->wq_rcu))
 		cv_wait(&wq->wq_cv, &wq->wq_lock);
 	mutex_exit(&wq->wq_lock);
+
+	/*
+	 * Run what is queued, then take the queue off the list of those that
+	 * exist: from then on a flush or a cancel of one of its works, which
+	 * is idle, does not reach it.  Wait for the calls that hold it (a
+	 * flush or a cancel that runs now) while its thread still runs.
+	 */
+	drain_workqueue(wq);
+	mutex_enter(&linux_workqueues_lock);
+	LIST_REMOVE(wq, wq_live);
+	while (wq->wq_holds != 0)
+		cv_wait(&linux_workqueues_cv, &linux_workqueues_lock);
+	mutex_exit(&linux_workqueues_lock);
 
 	/*
 	 * At this point, no new work can be put on the queue.
@@ -623,6 +664,43 @@ work_queue(struct work_struct *work)
 }
 
 /*
+ * work_queue_hold(work)
+ *
+ *	The last queue that work was queued on, held so that it is not
+ *	destroyed meanwhile, if it still exists; NULL if work was never
+ *	queued or its queue was destroyed (then work is idle: a destroyed
+ *	queue ran all its work).  Release with work_queue_rele.
+ */
+static struct workqueue_struct *
+work_queue_hold(struct work_struct *work)
+{
+	struct workqueue_struct *wq, *live;
+
+	if ((wq = work_queue(work)) == NULL)
+		return NULL;
+	mutex_enter(&linux_workqueues_lock);
+	LIST_FOREACH(live, &linux_workqueues, wq_live) {
+		if (live == wq) {
+			live->wq_holds++;
+			break;
+		}
+	}
+	mutex_exit(&linux_workqueues_lock);
+	return live;
+}
+
+static void
+work_queue_rele(struct workqueue_struct *wq)
+{
+
+	mutex_enter(&linux_workqueues_lock);
+	KASSERT(wq->wq_holds > 0);
+	if (--wq->wq_holds == 0)
+		cv_broadcast(&linux_workqueues_cv);
+	mutex_exit(&linux_workqueues_lock);
+}
+
+/*
  * acquire_work(work, wq)
  *
  *	Try to claim work for wq.  If work is already claimed, it must
@@ -757,7 +835,7 @@ cancel_work(struct work_struct *work)
 	bool cancelled_p = false;
 
 	/* If there's no workqueue, nothing to cancel.   */
-	if ((wq = work_queue(work)) == NULL)
+	if ((wq = work_queue_hold(work)) == NULL)
 		goto out;
 
 	mutex_enter(&wq->wq_lock);
@@ -786,6 +864,7 @@ cancel_work(struct work_struct *work)
 		}
 	}
 	mutex_exit(&wq->wq_lock);
+	work_queue_rele(wq);
 
 out:	return cancelled_p;
 }
@@ -806,7 +885,7 @@ cancel_work_sync(struct work_struct *work)
 	bool cancelled_p = false;
 
 	/* If there's no workqueue, nothing to cancel.   */
-	if ((wq = work_queue(work)) == NULL)
+	if ((wq = work_queue_hold(work)) == NULL)
 		goto out;
 
 	mutex_enter(&wq->wq_lock);
@@ -838,6 +917,7 @@ cancel_work_sync(struct work_struct *work)
 			wait_for_current_work(work, wq);
 	}
 	mutex_exit(&wq->wq_lock);
+	work_queue_rele(wq);
 
 out:	return cancelled_p;
 }
@@ -1257,7 +1337,7 @@ cancel_delayed_work(struct delayed_work *dw)
 	bool cancelled_p;
 
 	/* If there's no workqueue, nothing to cancel.   */
-	if ((wq = work_queue(&dw->work)) == NULL)
+	if ((wq = work_queue_hold(&dw->work)) == NULL)
 		return false;
 
 	mutex_enter(&wq->wq_lock);
@@ -1327,6 +1407,7 @@ cancel_delayed_work(struct delayed_work *dw)
 		}
 	}
 	mutex_exit(&wq->wq_lock);
+	work_queue_rele(wq);
 
 	return cancelled_p;
 }
@@ -1347,7 +1428,7 @@ cancel_delayed_work_sync(struct delayed_work *dw)
 	bool cancelled_p;
 
 	/* If there's no workqueue, nothing to cancel.  */
-	if ((wq = work_queue(&dw->work)) == NULL)
+	if ((wq = work_queue_hold(&dw->work)) == NULL)
 		return false;
 
 	mutex_enter(&wq->wq_lock);
@@ -1426,6 +1507,7 @@ cancel_delayed_work_sync(struct delayed_work *dw)
 		}
 	}
 	mutex_exit(&wq->wq_lock);
+	work_queue_rele(wq);
 
 	return cancelled_p;
 }
@@ -1541,10 +1623,11 @@ flush_work(struct work_struct *work)
 	struct workqueue_struct *wq;
 
 	/* If there's no workqueue, nothing to flush.  */
-	if ((wq = work_queue(work)) == NULL)
+	if ((wq = work_queue_hold(work)) == NULL)
 		return false;
 
 	flush_workqueue(wq);
+	work_queue_rele(wq);
 	return true;
 }
 
@@ -1562,7 +1645,7 @@ flush_delayed_work(struct delayed_work *dw)
 	bool waited = false;
 
 	/* If there's no workqueue, nothing to flush.  */
-	if ((wq = work_queue(&dw->work)) == NULL)
+	if ((wq = work_queue_hold(&dw->work)) == NULL)
 		return false;
 
 	mutex_enter(&wq->wq_lock);
@@ -1626,6 +1709,7 @@ flush_delayed_work(struct delayed_work *dw)
 		waited = true;
 	}
 	mutex_exit(&wq->wq_lock);
+	work_queue_rele(wq);
 
 	return waited;
 }
