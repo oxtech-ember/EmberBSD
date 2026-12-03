@@ -16,7 +16,7 @@
 #define CIXVPU_MMAP_STRIDE (2U * CIXVPU_FW_SLOT_MAX_BYTES)
 #define CIXVPU_MMAP_CAPTURE (CIXVPU_QUEUE_MAX * CIXVPU_MMAP_STRIDE)
 
-static struct cixvpu_m2m_pool *
+struct cixvpu_m2m_pool *
 cixvpu_m2m_pool(struct cixvpu_m2m_mem *mem, uint32_t type)
 {
 	switch (type) {
@@ -51,6 +51,8 @@ cixvpu_m2m_reqbufs(struct cixvpu_m2m_mem *mem, struct v4l2_requestbuffers *req,
 	if (pool == NULL || req->memory != V4L2_MEMORY_MMAP || owner == 0 ||
 	    (count != 0 && (sizeimage == 0 || sizeimage > CIXVPU_MMAP_STRIDE)))
 		return EINVAL;
+	if (pool->streaming || pool->stopping)
+		return EBUSY;
 	for (unsigned int i = 0; i < pool->queue.count; i++) {
 		if (atomic_load_relaxed(&pool->objects[i]->uo_refs) != 1)
 			return EBUSY;
@@ -62,6 +64,7 @@ cixvpu_m2m_reqbufs(struct cixvpu_m2m_mem *mem, struct v4l2_requestbuffers *req,
 	/* uao_create allocates with KM_SLEEP. User mappings fault in zeroed pages. */
 	for (unsigned int i = 0; i < count; i++)
 		pool->objects[i] = uao_create(round_page(sizeimage), 0);
+	memset(pool->meta, 0, sizeof(pool->meta));
 	pool->sizeimage = count != 0 ? sizeimage : 0;
 	req->count = count;
 	memset(req->reserved, 0, sizeof(req->reserved));
@@ -83,6 +86,10 @@ cixvpu_m2m_querybuf(struct cixvpu_m2m_mem *mem, struct v4l2_buffer *b)
 	b->memory = V4L2_MEMORY_MMAP;
 	b->field = V4L2_FIELD_NONE;
 	b->length = pool->sizeimage;
+	b->timestamp = pool->meta[index].timestamp;
+	b->sequence = pool->meta[index].sequence;
+	b->bytesused = pool->meta[index].bytesused;
+	b->flags = pool->meta[index].flags;
 	b->m.offset = base + CIXVPU_MMAP_STRIDE * index;
 	switch (pool->queue.buffers[index].state) {
 	case CIX_BUFFER_QUEUED:
