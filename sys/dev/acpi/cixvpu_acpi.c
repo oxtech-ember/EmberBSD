@@ -409,6 +409,17 @@ cixvpu_acpi_allocation(device_t self)
 				    (unsigned int)next.stopped_observed, (unsigned int)next.input_flushed,
 				    (unsigned int)next.output_flushed, (unsigned int)next.term_cleared,
 				    (unsigned int)(next.last_stage == CIXVPU_BOOT_FRAME_LSID_FREE));
+				for (j = 0; j < 2; j++) {
+					const struct cixvpu_start_sample *v = &next.restart_samples[j];
+					if ((next.restart_samples_valid & (1U << j)) == 0)
+						continue;
+					aprint_normal_dev(self, "second startup %s TERMINATE: ENABLE %#x "
+					    "ALLOC %#x NPROT %#x SCHED %#x TERM %#x CORELSID %#x JOBQUEUE %#x IRQ %#x "
+					    "root zero %u prior %u cold %u\n", j == 0 ? "before" : "after",
+					    v->enable, v->alloc, v->nprot, v->sched, v->term, v->cores, v->jobs,
+					    v->irq, (unsigned int)v->root_zero, (unsigned int)v->root_prior,
+					    (unsigned int)v->root_initial);
+				}
 				if (next.exposed)
 					aprint_normal_dev(self, "second final raw IRQ %#x\n", next.final_irq);
 			}

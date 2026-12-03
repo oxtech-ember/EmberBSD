@@ -1061,9 +1061,19 @@ cursor, deallocated scheduler slot and masked interrupt are prerequisites
 for B. B uses handles 4 and 5 and tag 6. It checks for a different root
 before allocating the hardware slot. It confirms the new allocation,
 self-clearing startup termination and programmed MMU identity before
-submitting its one-core job. Before startup termination it accepts an empty
-MMU register or A's retained root and records which it saw. Before writing
-CTRL and again before changing the root, it requires that same value, an
+submitting its one-core job. The sixth board run completed A's stage 25 with both ports flushed and
+LSID0 freed. B reached setup and returned EBUSY. The old status export did
+not distinguish register conditions before and after startup TERMINATE.
+The driver now samples the first owner's cold allocation and reset on the
+same silicon. Before B's termination it admits zero, A's retained root or the
+same cold MMU value with no address or access permission. It admits an initial
+SCHED=1 only when the cold allocation had that value and all slots are idle.
+If termination is already pending it waits for self-clear without a second write.
+After self-clear the root may still match or have reset to the known empty
+value. Both phases require ALLOC=1, NPROT=1, idle jobs/cores and zero IRQ.
+UART records the actual two register snapshots and root equality without
+printing any DMA address. Before writing CTRL and again before changing the
+root, the driver requires the exact post-termination root, an
 allocated non-protected slot, disabled LSID scheduling, cleared termination,
 an enabled global scheduler, idle cores and queues, and zero raw IRQ. Before
 pausing the scheduler it checks the same idle state with B's root and enabled

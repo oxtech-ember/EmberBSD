@@ -31,7 +31,7 @@ struct cixvpu_acpi_boot {
 	struct cixvpu_prepared *prepared;
 	ACPI_HANDLE cores[4], powers[4];
 	void *irq_cookie;
-	uint32_t root_control, previous_root;
+	uint32_t root_control, previous_root, initial_root[2], initial_sched;
 	volatile unsigned int irq_ready, irq_masked, irq_seen, irq_unexpected;
 	bool rpc_enabled, frame_enabled;
 	uint8_t *frame_result;
@@ -311,6 +311,35 @@ cixvpu_boot_terminate(struct cixvpu_acpi_boot *b)
 	return ETIMEDOUT;
 }
 
+/* Observe this device's unprogrammed slot before and after the startup reset.
+ * Keep the MMU word private; UART exposes only equality results. */
+static uint32_t
+cixvpu_boot_record_start(struct cixvpu_acpi_boot *b, unsigned int index)
+{
+	struct cixvpu_start_sample *s = &b->report.restart_samples[index];
+	uint32_t root = cixvpu_boot_read(b, false, 0x204);
+
+	s->enable = cixvpu_boot_read(b, false, 4);
+	s->alloc = cixvpu_boot_read(b, false, 0x20c);
+	s->nprot = cixvpu_boot_read(b, false, 0x208);
+	s->sched = cixvpu_boot_read(b, false, 0x214);
+	s->term = cixvpu_boot_read(b, false, 0x218);
+	s->cores = cixvpu_boot_read(b, false, 0x10);
+	s->jobs = cixvpu_boot_read(b, false, 0x14);
+	s->irq = cixvpu_boot_read(b, false, 0x18);
+	s->root_zero = root == 0;
+	if (b->first != NULL) {
+		s->root_prior = root == b->first->root_control;
+		s->root_initial = root == b->first->initial_root[index];
+	} else {
+		b->initial_root[index] = root;
+		if (index == 0)
+			b->initial_sched = s->sched;
+	}
+	b->report.restart_samples_valid |= 1U << index;
+	return root;
+}
+
 static int
 cixvpu_boot_setup(struct cixvpu_acpi_boot *b)
 {
@@ -345,9 +374,13 @@ cixvpu_boot_setup(struct cixvpu_acpi_boot *b)
 	cixvpu_boot_write(b, false, 0x44, 2);
 	b->report.stage = CIXVPU_BOOT_SETUP;
 	cixvpu_boot_write(b, false, 0x20c, 1);
+	if (device_cfdata(b->dev)->cf_flags >= CIXVPU_BOOT_FRAME_PAIR_FLAGS)
+		(void)cixvpu_boot_record_start(b, 0);
 	cixvpu_boot_write(b, false, 0x218, 1);
 	if ((error = cixvpu_boot_terminate(b)) != 0)
 		return error;
+	if (device_cfdata(b->dev)->cf_flags >= CIXVPU_BOOT_FRAME_PAIR_FLAGS)
+		(void)cixvpu_boot_record_start(b, 1);
 	cixvpu_boot_write(b, false, 0x200, 0x1fe);
 	return 0;
 }
@@ -367,6 +400,33 @@ cixvpu_boot_next_slot(struct cixvpu_acpi_boot *b, uint32_t root,
 	    cixvpu_boot_read(b, false, 0x204) == root &&
 	    cixvpu_frame_slots_idle(cixvpu_boot_read(b, false, 0x10),
 	    cixvpu_boot_read(b, false, 0x14), cixvpu_boot_read(b, false, 0x18));
+}
+
+static bool
+cixvpu_boot_new_allocation(struct cixvpu_acpi_boot *b, unsigned int index)
+{
+	const struct cixvpu_start_sample *s = &b->report.restart_samples[index];
+	const struct cixvpu_acpi_boot *first = b->first;
+	uint32_t root = cixvpu_boot_record_start(b, index);
+	bool cold = (first->report.restart_samples_valid & (1U << index)) != 0;
+	/* An unprogrammed reset MMU word may contain attributes/permissions
+	 * without a physical address or access permission. */
+	bool empty = s->root_zero || (cold && s->root_initial && (root & 0x3fffffffU) == 0);
+
+	if (s->enable != 1 || s->alloc != 1 || s->nprot != 1 || s->term > 1 ||
+	    (index != 0 && s->term != 0) || !cixvpu_frame_slots_idle(s->cores, s->jobs, s->irq))
+		return false;
+	if (index == 0) {
+		/* A new slot may inherit the hardware's initial SCHED bit.
+		 * TERMINATE is safe here only with no queued or running work. */
+		if ((!empty && !s->root_prior) || (s->sched != 0 &&
+		    !(cold && first->initial_sched == 1 && s->sched == 1)))
+			return false;
+	} else if (s->sched != 0 || (root != b->previous_root && !empty)) {
+		return false;
+	}
+	b->previous_root = root;
+	return true;
 }
 
 static int
@@ -1586,16 +1646,15 @@ cixvpu_acpi_boot_next(struct cixvpu_acpi_boot *first, struct cixvpu_prepared **o
 		return cixvpu_boot_hold(b, EBUSY);
 	b->report.stage = CIXVPU_BOOT_SETUP;
 	cixvpu_boot_write(b, false, 0x20c, 1);
-	b->previous_root = cixvpu_boot_read(b, false, 0x204);
-	/* A retained root or an empty register is admissible. Preserve that
-	 * identity across termination until B installs its own root. */
-	if ((b->previous_root != 0 && b->previous_root != first->root_control) ||
-	    !cixvpu_boot_next_slot(b, b->previous_root, 0, 1))
+	if (!cixvpu_boot_new_allocation(b, 0))
 		return cixvpu_boot_hold(b, EBUSY);
-	cixvpu_boot_write(b, false, 0x218, 1);
+	/* Allocation can already have a termination in progress. Wait for
+	 * the same hardware acknowledgement before continuing. */
+	if (b->report.restart_samples[0].term == 0)
+		cixvpu_boot_write(b, false, 0x218, 1);
 	if ((error = cixvpu_boot_terminate(b)) != 0)
 		return cixvpu_boot_hold(b, error);
-	if (!cixvpu_boot_next_slot(b, b->previous_root, 0, 1))
+	if (!cixvpu_boot_new_allocation(b, 1))
 		return cixvpu_boot_hold(b, EBUSY);
 	cixvpu_boot_write(b, false, 0x200, 0x1fe);
 	b->report.stage = CIXVPU_BOOT_START;

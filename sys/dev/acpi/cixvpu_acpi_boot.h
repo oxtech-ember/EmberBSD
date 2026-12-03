@@ -22,7 +22,13 @@ enum cixvpu_boot_stage {
 	CIXVPU_BOOT_FRAME_FLUSH_INPUT, CIXVPU_BOOT_FRAME_FLUSH_OUTPUT,
 	CIXVPU_BOOT_FRAME_UNMAP_LSID, CIXVPU_BOOT_FRAME_LSID_FREE
 };
+struct cixvpu_start_sample {
+	uint32_t enable, alloc, nprot, sched, term, cores, jobs, irq;
+	bool root_zero, root_prior, root_initial;
+};
 struct cixvpu_boot_report {
+	struct cixvpu_start_sample restart_samples[2];
+	unsigned int restart_samples_valid;
 	struct cixvpu_acpi_report control;
 	struct cixvpu_hw_profile profile;
 	ACPI_STATUS core_status[4], core_cleanup[4];
