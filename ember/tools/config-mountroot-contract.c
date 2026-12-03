@@ -146,13 +146,16 @@ count_callback(device_t dev)
 static void
 pending_contract(void)
 {
-	struct test_device root_dev = { 0 }, ordinary = { .dv_pending = 1 };
+	struct test_device bus = { 0 }, other_bus = { 0 };
+	struct test_device root_dev = { .dv_parent = &bus };
+	struct test_device ordinary = { .dv_parent = &bus, .dv_pending = 1 };
 	struct deferred_config *dc;
 
 	root_is_mounted = false;
 	config_mountroot(&root_dev, count_callback);
+	config_process_deferred(&mountroot_config_queue, &bus);
 	config_process_deferred(&mountroot_config_queue, NULL);
-	assert(root_dev.calls == 1 && root_dev.dv_pending == 0);
+	assert(root_dev.calls == 0 && atomic_load(&allocations) == 1);
 	assert(pending_decrements == 0);
 	/* Other deferred queues still consume their owner's pending reference. */
 	dc = kmem_alloc(sizeof(*dc), KM_SLEEP);
@@ -161,8 +164,15 @@ pending_contract(void)
 	TAILQ_INSERT_TAIL(&deferred_config_queue, dc, dc_queue);
 	config_process_deferred(&deferred_config_queue, NULL);
 	assert(ordinary.calls == 1 && ordinary.dv_pending == 0);
+	assert(pending_decrements == 1 && atomic_load(&allocations) == 1);
+	root_is_mounted = true;
+	config_process_deferred(&mountroot_config_queue, &other_bus);
+	assert(root_dev.calls == 0);
+	config_process_deferred(&mountroot_config_queue, &bus);
+	config_process_deferred(&mountroot_config_queue, NULL);
+	assert(root_dev.calls == 1 && root_dev.dv_pending == 0);
 	assert(pending_decrements == 1 && atomic_load(&allocations) == 0);
-	puts("mountroot pending count and ordinary deferred references: PASS");
+	puts("pre-root rescans preserve mountroot callbacks and ordinary pending references: PASS");
 }
 
 #ifndef TEST_PENDING_ONLY

@@ -2663,6 +2663,11 @@ config_process_deferred(struct deferred_config_head *queue, device_t parent)
 	KASSERT(KERNEL_LOCKED_P());
 
 	mutex_enter(&config_misc_lock);
+	/* A bus rescan can run before the root filesystem is available. */
+	if (queue == &mountroot_config_queue && !root_is_mounted) {
+		mutex_exit(&config_misc_lock);
+		return;
+	}
 	dc = TAILQ_FIRST(queue);
 	while (dc) {
 		if (parent == NULL || dc->dc_dev->dv_parent == parent) {

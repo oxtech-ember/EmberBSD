@@ -45,6 +45,7 @@ static void kthread_exit(int n) { CHECK(n == 0); thread_exits++; }
 static void cv_broadcast(int *p) { CHECK(p == &config_misc_cv); wakeups++; }
 void config_pending_incr(device_t);
 void config_pending_decr(device_t);
+static bool root_is_mounted;
 #include "interrupt-functions.h"
 #include <arm/broadcom/bcm2712_v3d_render.h>
 #include "acpi-state.h"
