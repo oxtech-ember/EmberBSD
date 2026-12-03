@@ -232,7 +232,7 @@ static bool boot_term_issued, boot_fw_running;
 static unsigned int frame_term_requests, frame_scheduler_pauses;
 enum frame_lsid_fault {
     LSID_OK, LSID_FOREIGN, LSID_FOREIGN_GATED, LSID_QUEUE_STUCK,
-    LSID_TERM_TIMEOUT, LSID_CORE_BUSY, LSID_LATE_IRQ
+    LSID_TERM_TIMEOUT, LSID_CORE_BUSY, LSID_LATE_IRQ, LSID_DISPATCHING_IRQ
 };
 static enum frame_lsid_fault frame_lsid_fault;
 static uint64_t boot_now;
@@ -549,6 +549,7 @@ static int frame_copy_actual(struct cixvpu_prepared *p,void *out,size_t n,struct
 #define cixvpu_prepared_boot_rpc_header boot_rpc_header_actual
 #define cixvpu_prepared_publish_root boot_publish_actual
 #define cixvpu_prepared_boot_rpc_step boot_rpc_step_actual
+void xc_barrier(unsigned int);
 #include "boot-source.inc"
 #undef cixvpu_prepared_queue_output_copy
 #undef cixvpu_prepared_queue_command
@@ -556,6 +557,19 @@ static int frame_copy_actual(struct cixvpu_prepared *p,void *out,size_t n,struct
 #undef cixvpu_prepared_boot_rpc_step
 #undef cixvpu_prepared_publish_root
 #undef cixvpu_prepared_boot_rpc_header
+
+static unsigned int dispatch_barriers;
+void xc_barrier(unsigned int flags)
+{
+    struct cixvpu_acpi_boot *b = boot_handler_arg;
+
+    CHECK(flags == 0 && b != NULL && boot_pic_mask_count == 1);
+    assert(b != NULL);
+    CHECK(atomic_load_acquire(&b->irq_ready) == 0 && !b->report.held);
+    if (frame_lsid_fault == LSID_DISPATCHING_IRQ)
+        atomic_or_uint(&b->irq_unexpected, 2);
+    dispatch_barriers++;
+}
 
 static void boot_fixture(void)
 {
@@ -566,7 +580,7 @@ static void boot_fixture(void)
     boot_term_reads = boot_writes = boot_delays = boot_barriers = 0; boot_now = 0; boot_fault = 0;
     boot_handler = NULL; boot_handler_arg = NULL; boot_pic_mask_count = 0;
     boot_term_issued = boot_fw_running = false;
-    frame_term_requests = frame_scheduler_pauses = 0;
+    frame_term_requests = frame_scheduler_pauses = dispatch_barriers = 0;
     frame_lsid_fault = LSID_OK;
     boot_rpc_test=false; boot_rpc_commit_events=boot_rpc_notify_events=0;
     boot_rpc_deferrals=0;
@@ -702,7 +716,8 @@ static void frame_lsid_tests(void)
         {34, LSID_QUEUE_STUCK, EBUSY, true, false, false, false},
         {34, LSID_TERM_TIMEOUT, ETIMEDOUT, true, true, false, false},
         {34, LSID_CORE_BUSY, EBUSY, true, true, true, false},
-        {34, LSID_LATE_IRQ, EBUSY, true, true, true, false}
+        {34, LSID_LATE_IRQ, EBUSY, true, true, true, false},
+        {34, LSID_DISPATCHING_IRQ, EIO, true, true, true, true}
     };
 
     for (unsigned int i = 0; i < __arraycount(cases); i++) {
@@ -737,6 +752,7 @@ static void frame_lsid_tests(void)
         CHECK(b->report.term_cleared == cases[i].cleared);
         CHECK((b->report.last_stage == CIXVPU_BOOT_FRAME_LSID_IDLE) == cases[i].idle);
         CHECK(boot_regs[1][4 / 4] == 1);
+        CHECK(dispatch_barriers == 1);
         if (cases[i].fault == LSID_FOREIGN) CHECK(frame_scheduler_pauses == 0);
         if (cases[i].fault == LSID_FOREIGN_GATED) CHECK(frame_scheduler_pauses == 1);
         CHECK(b->report.frame_complete && b->report.exposed && b->report.held);

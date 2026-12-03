@@ -12,6 +12,7 @@
 #include <sys/systm.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
+#include <sys/xcall.h>
 #include <arm/pic/picvar.h>
 #include <dev/acpi/acpivar.h>
 #include <dev/acpi/acpi_power.h>
@@ -1139,13 +1140,14 @@ cixvpu_acpi_boot_once(struct cixvpu_acpi_boot *b,
 	if (error == 0 && b->frame_enabled)
 		error = cixvpu_frame_run(b);
 held:
-	if (b->frame_enabled)
-		(void)cixvpu_prepared_queue_hold(b->prepared, error);
+	atomic_store_release(&b->irq_ready, 0);
 	cixvpu_boot_mask(b);
-	/* A final receive/ACK can observe a fault after the visit check. */
+	/* A handler that passed irq_ready may still be updating the report. */
+	xc_barrier(0);
 	if (error == 0 && atomic_load_acquire(&b->irq_unexpected) != 0)
 		error = EIO;
-	atomic_store_release(&b->irq_ready, 0);
+	if (b->frame_enabled)
+		(void)cixvpu_prepared_queue_hold(b->prepared, error);
 	b->report.held = true;
 	b->report.last_stage = b->report.stage;
 	b->report.stage = CIXVPU_BOOT_HELD;

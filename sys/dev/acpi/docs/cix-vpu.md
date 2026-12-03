@@ -948,7 +948,10 @@ sample after termination. UART reports whether termination was requested
 and cleared, followed by the sampled registers when available. An unexpected
 IRQ, occupied slot or timeout leaves the trial in quarantine. The pages,
 LSID allocation, interrupt handler, power and clocks remain owned after every
-post-exposure outcome. The board must cold-start before another trial.
+post-exposure outcome. Before freezing the report, the driver closes interrupt
+admission, masks its interrupt and waits for all CPUs to pass the native PIC
+dispatch barrier. A handler already in flight can still contribute the final
+error. The board must cold-start before another trial.
 
 An RPC or message error records its operation on UART. A rejected decoded
 message records its numeric code and payload length. EVENT records its
