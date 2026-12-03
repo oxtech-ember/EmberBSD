@@ -77,6 +77,8 @@ extern const struct cixvpu_fw_rpc_object
 #define CIXVPU_FW_PLAN_OUTBUF_ADDRESS UINT32_C(0x70800000)
 #define CIXVPU_FW_PLAN_OUTBUF_PAGES 256U
 #define CIXVPU_FW_PLAN_OUTBUF_REGION 1U
+/* Maximum mapped bytes of a single Y, UV or bitstream firmware slot. */
+#define CIXVPU_FW_SLOT_MAX_BYTES UINT32_C(0x00400000)
 struct cixvpu_fw_slot_request {
 	uint32_t width, height, stride_y, stride_uv, bitstream_bytes;
 };
