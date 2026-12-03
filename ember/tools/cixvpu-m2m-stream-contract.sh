@@ -9,10 +9,12 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/sys" "$work/uvm" "$work/dev"
 ln -s "$src/sys/dev/ic" "$work/dev/ic"
 ln -s "$src/sys/sys/videoio.h" "$work/sys/videoio.h"
+ln -s "$src/sys/sys/ioccom.h" "$work/sys/ioccom.h"
 for h in sys/atomic.h sys/systm.h uvm/uvm_extern.h uvm/uvm_aobj.h uvm/uvm_object.h; do
     cp "$src/ember/tools/cixvpu-m2m-stream-uvm.h" "$work/$h"
 done
-"${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror ${CFLAGS:-} \
+"${CC:-cc}" -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra -Werror ${CFLAGS:-} \
+    -include "$src/ember/tools/cixvpu-m2m-test-abi.h" \
     -I"$work" "$src/ember/tools/cixvpu-m2m-stream-contract.c" \
     "$src/sys/dev/ic/cixvpu_m2m_mem.c" "$src/sys/dev/ic/cixvpu_m2m_stream.c" \
     "$src/sys/dev/ic/cixvpu_queue.c" -o "$work/contract"

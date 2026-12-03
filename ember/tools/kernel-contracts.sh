@@ -226,6 +226,8 @@ run sh "$src/ember/tests/genfb-pci-pwm.sh"
 run sh "$src/ember/tests/x86-fb-owner.sh"
 run sh "$src/ember/tests/amd64-intr-stack.sh"
 if [ "$mode" = all ]; then
+    run sh "$src/ember/tools/cixvpu-queue-contract.sh" "$src"
+    run sh "$src/ember/tools/cixvpu-m2m-format-contract.sh" "$src"
     run sh "$src/ember/tools/cixvpu-m2m-stream-contract.sh" "$src"
     run "$python" "$src/ember/tools/btuart-contract.py" "$src/sys/dev/bluetooth/btuart.c"
     run "$python" "$src/ember/tools/bluetooth-control-contract.py" "$src/ember/tools/bluetooth-control.c"

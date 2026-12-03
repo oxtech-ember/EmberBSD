@@ -5,6 +5,9 @@
 
 #include <sys/types.h>
 #include <sys/videoio.h>
+#ifndef _KERNEL
+#include <stdint.h>
+#endif
 
 /* Backend supplies complete layouts it can allocate and submit together. */
 struct cixvpu_m2m_format {
