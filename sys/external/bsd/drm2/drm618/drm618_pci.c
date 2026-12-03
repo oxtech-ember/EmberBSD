@@ -28,6 +28,7 @@
 #include <sys/cdefs.h>
 #include <sys/param.h>
 #include <sys/bus.h>
+#include <sys/device.h>
 #include <sys/kmem.h>
 #include <sys/mutex.h>
 #include <sys/queue.h>
@@ -49,6 +50,7 @@
 #include <i915drm618_dev.h>
 
 #if defined(__x86_64__) || defined(__i386__)
+#include <dev/pci/genfb_pcivar.h>
 #include <x86/bootinfo.h>
 #include <x86/bus_defs.h>
 #endif
@@ -179,6 +181,64 @@ drm618_pci_is_boot_display(struct pci_dev *pdev)
 	(void)pdev;
 #endif
 	return false;
+}
+
+bool
+drm618_pci_boot_display_is_other(const struct pci_attach_args *pa)
+{
+#if defined(__x86_64__) || defined(__i386__)
+	const struct btinfo_framebuffer *fb;
+	uint64_t length;
+	deviter_t di;
+	device_t d;
+	bool match = false;
+
+	if (pa == NULL || PCI_CLASS(pa->pa_class) != PCI_CLASS_DISPLAY)
+		return false;
+	fb = lookup_bootinfo(BTINFO_FRAMEBUFFER);
+	if (fb == NULL || fb->physaddr == 0)
+		return false;
+	length = (uint64_t)fb->height * fb->stride;
+	if (length == 0)
+		return false;
+
+	/* Verify a PCI genfb already attached to a different BAR aperture. */
+	for (d = deviter_first(&di, 0); d != NULL; d = deviter_next(&di)) {
+		const struct pci_genfb_softc *sc;
+		device_t parent = device_parent(d);
+		int bus, slot, function, i;
+
+		if (parent == NULL || !device_is_a(d, "genfb") ||
+		    !device_is_a(parent, "pci"))
+			continue;
+		sc = device_private(d);
+		if (sc->sc_gen.sc_fbaddr == NULL ||
+		    sc->sc_gen.sc_fboffset != fb->physaddr ||
+		    sc->sc_gen.sc_fbsize < length)
+			continue;
+		pci_decompose_tag(sc->sc_pc, sc->sc_pcitag, &bus, &slot, &function);
+		if (pci_get_segment(sc->sc_pc) == pci_get_segment(pa->pa_pc) &&
+		    bus == pa->pa_bus && slot == pa->pa_device &&
+		    function == pa->pa_function)
+			continue;
+		for (i = 0; i < sc->sc_ranges_used; i++) {
+			const struct range *r = &sc->sc_ranges[i];
+
+			if (fb->physaddr >= r->offset && length <= r->size &&
+			    fb->physaddr - r->offset <= r->size - length) {
+				match = true;
+				break;
+			}
+		}
+		if (match)
+			break;
+	}
+	deviter_release(&di);
+	return match;
+#else
+	(void)pa;
+	return false;
+#endif
 }
 
 void __iomem *

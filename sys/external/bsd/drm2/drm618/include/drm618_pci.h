@@ -14,6 +14,7 @@
 #include <sys/stdbool.h>
 
 struct device;
+struct pci_attach_args;
 struct pci_dev;
 struct pci_driver;
 struct pci_device_id;
@@ -37,6 +38,9 @@ int	drm618_pci_resource_flags(struct pci_dev *, unsigned);
 /* Does a saved memory BAR contain the x86 boot framebuffer? */
 bool	drm618_pci_is_boot_display(struct pci_dev *);
 
+/* Is the x86 boot framebuffer within the saved aperture of another PCI genfb? */
+bool	drm618_pci_boot_display_is_other(const struct pci_attach_args *);
+
 /* pci_iounmap for a mapping made by pci_iomap_range: the mapping is the layer's ioremap. */
 void	drm618_pci_iounmap(struct pci_dev *, void *);
 
@@ -51,6 +55,8 @@ struct drm618_irq_ops {
 	void	(*disestablish)(struct pci_dev *, void *);
 };
 const struct drm618_irq_ops *drm618_irq_set_ops(const struct drm618_irq_ops *);
+
+int	drm618_pci_irq(struct pci_dev *);
 
 /* Forget the number of a device (at its detach); the interrupts must be freed first. */
 void	drm618_pci_irq_release(struct pci_dev *);

@@ -58,6 +58,7 @@ file	external/bsd/drm2/drm618/drm618_dma_buf.c	drmkms618
 # The one source that sees both NetBSD's struct file and the Linux one.
 makeoptions	drmkms618	"CPPFLAGS.drm618_file.c"+="-DDRM618_NBSD_FILE"
 file	external/bsd/drm2/drm618/drm618_file.c		drmkms618
+file	external/bsd/drm2/drm618/drm618_fence.c		drmkms618
 file	external/bsd/drm2/drm618/drm618_gem_atomic_helper.c	drmkms618
 file	external/bsd/drm2/drm618/drm618_gem_framebuffer_helper.c	drmkms618
 file	external/bsd/drm2/drm618/drm618_gem_shmem_helper.c	drmkms618

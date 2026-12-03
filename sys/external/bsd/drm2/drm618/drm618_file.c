@@ -28,6 +28,7 @@
 #include <sys/poll.h>
 #include <sys/proc.h>
 #include <sys/queue.h>
+#include <sys/rwlock.h>
 #include <sys/select.h>
 #include <sys/specificdata.h>
 #include <sys/systm.h>
@@ -36,6 +37,33 @@
 #include <drm618_open_watch.h>
 
 /* ---- Linux files ------------------------------------------------------ */
+
+static krwlock_t file_dispatch_lock;
+static ONCE_DECL(file_dispatch_once);
+
+static int
+file_dispatch_init(void)
+{
+
+	rw_init(&file_dispatch_lock);
+	return 0;
+}
+
+bool
+drm618_file_try_exclude_dispatch(void)
+{
+
+	(void)RUN_ONCE(&file_dispatch_once, file_dispatch_init);
+	/* Do not queue a writer: the driver callbacks can nest file operations. */
+	return rw_tryenter(&file_dispatch_lock, RW_WRITER);
+}
+
+void
+drm618_file_allow_dispatch(void)
+{
+
+	rw_exit(&file_dispatch_lock);
+}
 
 static struct linux_file *
 file_alloc(const struct file_operations *fops, unsigned int flags,
@@ -100,13 +128,20 @@ get_file(struct linux_file *lf)
 void
 fput(struct linux_file *lf)
 {
+	bool device_file;
 
 	membar_release();
 	if (atomic_dec_uint_nv(&lf->f_refcnt) != 0)
 		return;
 	membar_acquire();
-	if (lf->f_op != NULL && lf->f_op->release != NULL)
+	if (lf->f_op != NULL && lf->f_op->release != NULL) {
+		device_file = lf->f_inode != NULL && S_ISCHR(lf->f_inode->i_mode);
+		if (device_file)
+			rw_enter(&file_dispatch_lock, RW_READER);
 		(void)(*lf->f_op->release)(lf->f_inode, lf);
+		if (device_file)
+			rw_exit(&file_dispatch_lock);
+	}
 	if (lf->f_inode_owned)
 		kmem_free(lf->f_inode, sizeof(*lf->f_inode));
 	kmem_free(lf, sizeof(*lf));
@@ -132,9 +167,12 @@ drm618_file_open(const struct file_operations *fops, dev_t dev,
 	struct linux_file *lf;
 	int error = 0;
 
+	(void)RUN_ONCE(&file_dispatch_once, file_dispatch_init);
 	lf = file_alloc(fops, flags, NULL, inode_alloc(dev, S_IFCHR));
+	rw_enter(&file_dispatch_lock, RW_READER);
 	if (lf->f_op->open != NULL)
 		error = (*lf->f_op->open)(lf->f_inode, lf);
+	rw_exit(&file_dispatch_lock);
 	if (error) {
 		kmem_free(lf->f_inode, sizeof(*lf->f_inode));
 		kmem_free(lf, sizeof(*lf));
@@ -760,6 +798,8 @@ drm618_file_fini(void)
 		mutex_destroy(&stub_lock);
 	if (pending_once.o_status)
 		mutex_destroy(&pending_lock);
+	if (file_dispatch_once.o_status)
+		rw_destroy(&file_dispatch_lock);
 	if (pseudofs_once.o_status)
 		mutex_destroy(&pseudofs_lock);
 	if (open_watch_once.o_status)

@@ -134,6 +134,27 @@ framebuffer, the module of the 5.6 core brought to this one); client
 ember/tests/drm2-kms-client.c on raw ioctls, ember/tests/kms-shot-compare.py
 for the comparison of a QEMU screendump with the pattern the client draws.
 
+The Nouveau driver (sys/modules/nouveau618)
+-------------------------------------------
+
+nouveau618 is an experimental amd64 module for the NVIDIA PCI function
+10de:2c18.  It uses the selected Linux 6.18.63 Nouveau sources, the 6.18
+DRM core and the BSD replacements under drm618/nouveau.  Build it for
+the same kernel as drmkms618, drmkms618_sched and drmkms618_ttm:
+
+	nbmake-amd64 -C sys/modules/nouveau618 \
+	    EMBER_KERNEL_CONFIG=GENERIC_ARL_DRM618 \
+	    EMBER_KERNEL_OBJDIR=/path/to/GENERIC_ARL_DRM618 dependall
+
+Load the three core modules before nouveau618 after the root file system
+is mounted.  The probe requires the NVIDIA function in PCI state D0 and
+the boot framebuffer on a different PCI genfb device.  The firmware path
+uses the nouveaukms cfdriver and the requested nvidia/<chip>/gsp names.
+Mesa NVK supplies the Vulkan userspace driver separately.
+
+The module has loaded and unloaded in QEMU without an NVIDIA device.
+GSP initialization and compute on the target hardware remain unverified.
+
 The virtio-gpu driver (sys/modules/virtiogpu618)
 ------------------------------------------------
 The virtio-gpu driver of Linux 6.18 (dist618/drm/virtio, thirteen MIT files,

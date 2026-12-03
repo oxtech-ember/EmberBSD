@@ -33,6 +33,7 @@ SRCS+=	drm618_cache.c
 SRCS+=	drm618_deferred.c
 SRCS+=	drm618_dma.c
 SRCS+=	drm618_dma_buf.c
+SRCS+=	drm618_fence.c
 SRCS+=	drm618_file.c
 SRCS+=	drm618_firmware.c
 SRCS+=	drm618_fpu.c

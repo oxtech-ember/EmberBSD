@@ -194,6 +194,14 @@ int	drm618_file_open(const struct file_operations *, dev_t, unsigned int,
 int	drm618_file_ioctl(struct DRM618_FILE_TAG *, unsigned long, void *);
 
 /*
+ * The removal path can try to exclude device-node open and release callbacks.
+ * With dispatch excluded, check whether the device is busy and stop new opens
+ * before allowing dispatch again. Run the rest of the teardown after that.
+ */
+bool	drm618_file_try_exclude_dispatch(void);
+void	drm618_file_allow_dispatch(void);
+
+/*
  * The user mapping of a Linux file by mmap(2), the fo_mmap of the NetBSD file
  * (drm618_vma.c): the arguments of fo_mmap; 0 or a NetBSD errno.
  */
