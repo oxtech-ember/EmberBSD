@@ -11,13 +11,6 @@
 
 #include "cixvpu_queue.h"
 
-enum buffer_state {
-	CIX_BUFFER_USER,
-	CIX_BUFFER_QUEUED,
-	CIX_BUFFER_ACTIVE,
-	CIX_BUFFER_DONE
-};
-
 static void
 fifo_push(struct cixvpu_queue_fifo *fifo, unsigned int index)
 {
