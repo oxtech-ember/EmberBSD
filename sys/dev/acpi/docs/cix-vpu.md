@@ -1039,6 +1039,19 @@ reference. The top-level MMU is destroyed afterwards. The scheduler timeout
 path logs the timeout and can continue. These separate resource lifetimes do
 not provide a common bus-completion acknowledgement.
 
+## Return the scheduler slot while retaining its address space
+
+VPU flags `0xf` perform the complete `0xe` probe, mask the interrupt and
+wait for dispatched CPU handlers. Stage 24 checks an empty firmware
+command ring, zero raw IRQ, the original allocated non-protected MMU
+root, SCHED=0, TERMINATE=0 and empty scheduler slots. It writes ALLOC=0
+once to LSID0, as in the Sky1 driver and the Arm scheduler RFC. Stage 25
+requires ALLOC=0, SCHED=0, TERMINATE=0, idle cores and jobs and zero raw
+IRQ. An inconclusive readback ends the trial without retry. The experiment
+pins the old RAM, translations, interrupt and power resources until cold
+boot on every path. The hardware scheduler slot and DMA pages have
+different lifetimes.
+
 ## Physical acceptance and recovery
 
 Record board revision, firmware, source, selected kernel/modules and all hashes.

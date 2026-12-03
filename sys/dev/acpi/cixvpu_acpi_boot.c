@@ -770,6 +770,37 @@ cixvpu_frame_gate(struct cixvpu_acpi_boot *b, uint64_t start)
 	return 0;
 }
 
+/* Return only the scheduler slot. The old address space stays pinned. */
+static int
+cixvpu_frame_unmap_lsid(struct cixvpu_acpi_boot *b)
+{
+	struct cixvpu_boot_report *r = &b->report;
+
+	if (r->stage != CIXVPU_BOOT_FRAME_GATED || !r->term_cleared ||
+	    !r->stopped_observed || !r->input_flushed || !r->output_flushed)
+		return EPROTO;
+	r->stage = CIXVPU_BOOT_FRAME_UNMAP_LSID;
+	if (r->final_cursor_error != 0)
+		return r->final_cursor_error;
+	if (r->final_cursor_read != r->final_cursor_write || r->final_irq != 0 ||
+	    !cixvpu_frame_sample_gate(b) || r->gate_sched != 0 ||
+	    cixvpu_boot_read(b, false, 0x218) != 0)
+		return EBUSY;
+	r->lsid_free_written = true;
+	cixvpu_boot_write(b, false, 0x20c, 0);
+	r->free_alloc = cixvpu_boot_read(b, false, 0x20c);
+	r->free_sched = cixvpu_boot_read(b, false, 0x214);
+	r->free_term = cixvpu_boot_read(b, false, 0x218);
+	r->free_cores = cixvpu_boot_read(b, false, 0x10);
+	r->free_jobs = cixvpu_boot_read(b, false, 0x14);
+	r->free_irq = cixvpu_boot_read(b, false, 0x18);
+	if (r->free_alloc != 0 || r->free_sched != 0 || r->free_term != 0 ||
+	    !cixvpu_frame_slots_idle(r->free_cores, r->free_jobs, r->free_irq))
+		return EBUSY;
+	r->stage = CIXVPU_BOOT_FRAME_LSID_FREE;
+	return 0;
+}
+
 static int
 cixvpu_frame_terminate(struct cixvpu_acpi_boot *b, uint64_t start)
 {
@@ -982,7 +1013,7 @@ cixvpu_frame_event(struct cixvpu_acpi_boot *b,
 	case CIXVPU_COMMAND_SWITCH_OUT:
 		*size += 12;
 		if (!b->report.frame_complete || r->switch_core != 0 || b->report.switched_away ||
-		    b->report.switchouts >= (device_cfdata(b->dev)->cf_flags ==
+		    b->report.switchouts >= (device_cfdata(b->dev)->cf_flags >=
 		    CIXVPU_BOOT_FRAME_FLUSH_FLAGS ? 3U : 1U))
 			return EPROTO;
 		b->report.switch_core = r->switch_core;
@@ -1030,7 +1061,7 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 	static const uint32_t indices[] = { 1, 3, 16, 17, 56 };
 	uint64_t start = cixvpu_boot_now();
 	unsigned int action = 0, pending = 0, visit;
-	const bool flush_ports = device_cfdata(b->dev)->cf_flags == CIXVPU_BOOT_FRAME_FLUSH_FLAGS;
+	const bool flush_ports = device_cfdata(b->dev)->cf_flags >= CIXVPU_BOOT_FRAME_FLUSH_FLAGS;
 	const bool observe_stop = device_cfdata(b->dev)->cf_flags >=
 	    CIXVPU_BOOT_FRAME_STOP_FLAGS;
 	bool waiting = false, idle_ack = false, ack_spent = false;
@@ -1375,7 +1406,7 @@ held:
 		atomic_or_uint(&b->irq_unexpected, b->report.final_irq & ~1U);
 	}
 	if (b->frame_enabled && b->report.stop_published &&
-	    device_cfdata(b->dev)->cf_flags == CIXVPU_BOOT_FRAME_FLUSH_FLAGS) {
+	    device_cfdata(b->dev)->cf_flags >= CIXVPU_BOOT_FRAME_FLUSH_FLAGS) {
 		struct cixvpu_queue_positions pos;
 		b->report.final_cursor_error = cixvpu_prepared_message_positions(b->prepared, &pos);
 		if (b->report.final_cursor_error == 0) {
@@ -1385,6 +1416,9 @@ held:
 	}
 	if (error == 0 && atomic_load_acquire(&b->irq_unexpected) != 0)
 		error = EIO;
+	if (error == 0 && b->frame_enabled &&
+	    device_cfdata(b->dev)->cf_flags == CIXVPU_BOOT_FRAME_UNMAP_FLAGS)
+		error = cixvpu_frame_unmap_lsid(b);
 	if (b->frame_enabled)
 		(void)cixvpu_prepared_queue_hold(b->prepared, error);
 	b->report.held = true;

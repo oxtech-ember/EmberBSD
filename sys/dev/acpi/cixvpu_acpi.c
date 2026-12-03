@@ -145,13 +145,13 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 		aprint_normal_dev(self, "pending STOP wake: ALLOC %#x NPROT %#x SCHED %#x root matches %u "
 		    "CORELSID %#x JOBQUEUE %#x\n", r->gate_alloc, r->gate_nprot,
 		    r->gate_sched, (unsigned int)r->gate_root_matches, r->wake_corelsid, r->wake_jobqueue);
-	if (sc->sc_mode == CIXVPU_BOOT_FRAME_FLUSH_FLAGS)
+	if (sc->sc_mode >= CIXVPU_BOOT_FRAME_FLUSH_FLAGS)
 		aprint_normal_dev(self, "firmware jobs dequeued %u last valid %u service job %u, "
 		    "idle seen %u ack %u, flush input sent %u seen %u output sent %u seen %u\n", r->dequeued,
 		    r->last_valid_job, (unsigned int)r->service_job, r->idle_seen, r->idle_replied,
 		    (unsigned int)r->input_flush_sent, (unsigned int)r->input_flushed,
 		    (unsigned int)r->output_flush_sent, (unsigned int)r->output_flushed);
-	if (sc->sc_mode == CIXVPU_BOOT_FRAME_FLUSH_FLAGS && r->stop_published)
+	if (sc->sc_mode >= CIXVPU_BOOT_FRAME_FLUSH_FLAGS && r->stop_published)
 		aprint_normal_dev(self, "message cursor STOP write %u error %d, "
 		    "final read %u write %u error %d\n", r->stop_cursor_write,
 		    r->stop_cursor_error, r->final_cursor_read, r->final_cursor_write,
@@ -167,7 +167,8 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 			    r->term_corelsid, r->term_jobqueue, r->term_irq);
 	}
 	if (sc->sc_mode >= CIXVPU_BOOT_FRAME_GATE_FLAGS &&
-	    (r->last_stage == CIXVPU_BOOT_FRAME_GATE || r->last_stage == CIXVPU_BOOT_FRAME_GATED)) {
+	    (r->last_stage == CIXVPU_BOOT_FRAME_GATE || r->last_stage == CIXVPU_BOOT_FRAME_GATED ||
+	    r->last_stage == CIXVPU_BOOT_FRAME_UNMAP_LSID || r->last_stage == CIXVPU_BOOT_FRAME_LSID_FREE)) {
 		aprint_normal_dev(self, "LSID0 scheduling gate requested %s, "
 		    "ALLOC %#x NPROT %#x SCHED %#x root matches %u\n",
 		    r->gate_requested ? "yes" : "no", r->gate_alloc,
@@ -175,6 +176,16 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 		aprint_normal_dev(self, "LSID0 gate sample: CORELSID %#x "
 		    "JOBQUEUE %#x IRQ %#x\n", r->gate_corelsid,
 		    r->gate_jobqueue, r->gate_irq);
+	}
+	if (r->last_stage == CIXVPU_BOOT_FRAME_UNMAP_LSID ||
+	    r->last_stage == CIXVPU_BOOT_FRAME_LSID_FREE) {
+		aprint_normal_dev(self, "LSID0 deallocation written %s; DMA retained\n",
+		    r->lsid_free_written ? "yes" : "no");
+		if (r->lsid_free_written)
+			aprint_normal_dev(self, "after LSID0 deallocation: ALLOC %#x "
+			    "SCHED %#x TERMINATE %#x CORELSID %#x JOBQUEUE %#x IRQ %#x\n",
+			    r->free_alloc, r->free_sched, r->free_term, r->free_cores,
+			    r->free_jobs, r->free_irq);
 	}
 	for (i = 0; i < __arraycount(r->core_status); i++) {
 		aprint_normal_dev(self,
@@ -556,9 +567,9 @@ cixvpu_acpi_attach(device_t parent, device_t self, void *aux)
 	aprint_normal(": CIX P1 video codec (diagnostic attachment)\n");
 	sc->sc_dev = self;
 	sc->sc_mode = device_cfdata(self)->cf_flags;
-	if (sc->sc_mode > CIXVPU_BOOT_FRAME_FLUSH_FLAGS) {
+	if (sc->sc_mode > CIXVPU_BOOT_FRAME_UNMAP_FLAGS) {
 		aprint_error_dev(self, "unsupported flags %#x; use 0 through %u\n",
-		    sc->sc_mode, CIXVPU_BOOT_FRAME_FLUSH_FLAGS);
+		    sc->sc_mode, CIXVPU_BOOT_FRAME_UNMAP_FLAGS);
 		return;
 	}
 
