@@ -19,17 +19,29 @@
 #include <dev/acpi/cixvpu_acpi_boot.h>
 #include <dev/acpi/cixvpu_acpi_control_private.h>
 #include <dev/ic/cixvpu_prepare.h>
+#include <dev/ic/cixvpu_retire_private.h>
 #include <dev/ic/cixvpu_resources.h>
 
+struct cixvpu_retire_key {
+	struct cixvpu_acpi_boot *first, *second;
+	bool consumed;
+};
+static bool cixvpu_boot_authorize_retirement(struct cixvpu_retire_key *,
+    const struct cixvpu_prepared *, const struct cixvpu_prepared *, bool);
+
 struct cixvpu_acpi_boot {
+	struct cixvpu_retire_key retire_key;
 	device_t dev;
 	struct acpi_attach_args aa;
 	struct cixvpu_resources resources;
 	struct cixvpu_acpi_control control;
+	const struct cixvpu_acpi_boot *first;
+	bool next_attempted, reopen_attempted, reopened;
+	const struct cixvpu_acpi_boot *previous_generation;
 	struct cixvpu_prepared *prepared;
 	ACPI_HANDLE cores[4], powers[4];
 	void *irq_cookie;
-	uint32_t root_control;
+	uint32_t root_control, previous_root, initial_root[2], initial_sched, start_enable;
 	volatile unsigned int irq_ready, irq_masked, irq_seen, irq_unexpected;
 	bool rpc_enabled, frame_enabled;
 	uint8_t *frame_result;
@@ -140,13 +152,13 @@ cixvpu_frame_status(SYSCTLFN_ARGS)
 }
 
 static int
-cixvpu_frame_register(struct cixvpu_acpi_boot *b)
+cixvpu_frame_register(struct cixvpu_acpi_boot *b, const char *name)
 {
 	const struct sysctlnode *parent = NULL;
 	int error;
 
 	error = sysctl_createv(&b->frame_log, 0, NULL, &parent,
-	    CTLFLAG_READONLY | CTLFLAG_PRIVATE, CTLTYPE_NODE, device_xname(b->dev),
+	    CTLFLAG_READONLY | CTLFLAG_PRIVATE, CTLTYPE_NODE, name,
 	    SYSCTL_DESCR("Closed CIX VPU frame trial"), cixvpu_frame_parent,
 	    0, NULL, 0, CTL_HW, CTL_CREATE, CTL_EOL);
 	if (error == 0)
@@ -209,11 +221,17 @@ cixvpu_boot_mask(struct cixvpu_acpi_boot *b)
 		intr_mask(b->irq_cookie);
 }
 
+static const struct cixvpu_acpi_control *
+cixvpu_boot_hardware(const struct cixvpu_acpi_boot *b)
+{
+	return b->first != NULL ? &b->first->control : &b->control;
+}
+
 static int
 cixvpu_boot_interrupt(void *arg)
 {
 	struct cixvpu_acpi_boot *b = arg;
-	const struct cixvpu_acpi_control *c = &b->control;
+	const struct cixvpu_acpi_control *c = cixvpu_boot_hardware(b);
 	uint32_t pending;
 
 	if (atomic_load_acquire(&b->irq_ready) == 0)
@@ -237,7 +255,7 @@ cixvpu_boot_interrupt(void *arg)
 static uint32_t
 cixvpu_boot_read(struct cixvpu_acpi_boot *b, bool rcsu, bus_size_t offset)
 {
-	const struct cixvpu_acpi_control *c = &b->control;
+	const struct cixvpu_acpi_control *c = cixvpu_boot_hardware(b);
 
 	return bus_space_read_4(c->bst, rcsu ? c->profile_bsh : c->bsh, offset);
 }
@@ -246,7 +264,7 @@ static void
 cixvpu_boot_write(struct cixvpu_acpi_boot *b, bool rcsu, bus_size_t offset,
     uint32_t value)
 {
-	const struct cixvpu_acpi_control *c = &b->control;
+	const struct cixvpu_acpi_control *c = cixvpu_boot_hardware(b);
 
 	b->report.last_offset = offset;
 	b->report.last_value = value;
@@ -259,7 +277,7 @@ cixvpu_boot_write(struct cixvpu_acpi_boot *b, bool rcsu, bus_size_t offset,
 static int
 cixvpu_boot_idle(struct cixvpu_acpi_boot *b)
 {
-	const struct cixvpu_acpi_control *c = &b->control;
+	const struct cixvpu_acpi_control *c = cixvpu_boot_hardware(b);
 	uint32_t queue;
 	unsigned int i;
 
@@ -303,6 +321,55 @@ cixvpu_boot_terminate(struct cixvpu_acpi_boot *b)
 	return ETIMEDOUT;
 }
 
+/* Observe this device's unprogrammed slot before and after the startup reset.
+ * Keep the MMU word private; UART exposes only equality results. */
+static uint32_t
+cixvpu_boot_record_start(struct cixvpu_acpi_boot *b, unsigned int index)
+{
+	struct cixvpu_start_sample *s = &b->report.restart_samples[index];
+	uint32_t root = cixvpu_boot_read(b, false, 0x204);
+	const struct cixvpu_acpi_boot *reference = b->reopened ? b->previous_generation : b->first;
+
+	s->enable = cixvpu_boot_read(b, false, 4);
+	s->alloc = cixvpu_boot_read(b, false, 0x20c);
+	s->nprot = cixvpu_boot_read(b, false, 0x208);
+	s->sched = cixvpu_boot_read(b, false, 0x214);
+	s->term = cixvpu_boot_read(b, false, 0x218);
+	s->cores = cixvpu_boot_read(b, false, 0x10);
+	s->jobs = cixvpu_boot_read(b, false, 0x14);
+	s->irq = cixvpu_boot_read(b, false, 0x18);
+	s->root_zero = root == 0;
+	if (reference != NULL) {
+		s->root_prior = b->first != NULL && root == reference->root_control;
+		s->root_initial = root == reference->initial_root[index];
+	} else {
+		b->initial_root[index] = root;
+		if (index == 0)
+			b->initial_sched = s->sched;
+	}
+	b->report.restart_samples_valid |= 1U << index;
+	return root;
+}
+
+static int
+cixvpu_boot_other_slots_free(struct cixvpu_acpi_boot *b)
+{
+	const struct cixvpu_acpi_control *c = cixvpu_boot_hardware(b);
+
+	if (c->report.nlsid != 4 || c->span < 0x2dc)
+		return ENOTSUP;
+	for (unsigned int slot = 1; slot < 4; slot++) {
+		bus_size_t offset = 0x200 + 0x40 * slot;
+		if (cixvpu_boot_read(b, false, offset + 0xc) != 0 ||
+		    cixvpu_boot_read(b, false, offset + 0x14) != 0 ||
+		    cixvpu_boot_read(b, false, offset + 0x18) != 0)
+			return EBUSY;
+	}
+	return 0;
+}
+
+static int cixvpu_boot_all_slots_free(struct cixvpu_acpi_boot *);
+static bool cixvpu_boot_new_allocation(struct cixvpu_acpi_boot *, unsigned int);
 static int
 cixvpu_boot_setup(struct cixvpu_acpi_boot *b)
 {
@@ -310,7 +377,8 @@ cixvpu_boot_setup(struct cixvpu_acpi_boot *b)
 	uint32_t value;
 	int error;
 
-	if ((error = cixvpu_boot_idle(b)) != 0)
+	error = b->reopened ? cixvpu_boot_all_slots_free(b) : cixvpu_boot_idle(b);
+	if (error != 0)
 		return error;
 	value = cixvpu_boot_read(b, true, 0x21c);
 	cixvpu_boot_write(b, true, 0x21c, value | 1);
@@ -336,22 +404,119 @@ cixvpu_boot_setup(struct cixvpu_acpi_boot *b)
 	cixvpu_boot_write(b, false, 0x24, 0);
 	cixvpu_boot_write(b, false, 0x44, 2);
 	b->report.stage = CIXVPU_BOOT_SETUP;
+	if (b->reopened) {
+		if ((error = cixvpu_boot_all_slots_free(b)) != 0)
+			return error;
+		b->start_enable = cixvpu_boot_read(b, false, 4);
+		if (b->start_enable > 1)
+			return EBUSY;
+	}
 	cixvpu_boot_write(b, false, 0x20c, 1);
-	cixvpu_boot_write(b, false, 0x218, 1);
+	if (b->reopened) {
+		if (!cixvpu_boot_new_allocation(b, 0))
+			return EBUSY;
+	} else if (device_cfdata(b->dev)->cf_flags >= CIXVPU_BOOT_FRAME_PAIR_FLAGS)
+		(void)cixvpu_boot_record_start(b, 0);
+	if (!b->reopened || b->report.restart_samples[0].term == 0)
+		cixvpu_boot_write(b, false, 0x218, 1);
 	if ((error = cixvpu_boot_terminate(b)) != 0)
 		return error;
+	if (b->reopened) {
+		if (!cixvpu_boot_new_allocation(b, 1))
+			return EBUSY;
+	} else if (device_cfdata(b->dev)->cf_flags >= CIXVPU_BOOT_FRAME_PAIR_FLAGS)
+		(void)cixvpu_boot_record_start(b, 1);
 	cixvpu_boot_write(b, false, 0x200, 0x1fe);
 	return 0;
+}
+
+static bool cixvpu_frame_slots_idle(uint32_t, uint32_t, uint32_t);
+
+/* Inspect the entire slot without changing global scheduling or its root. */
+static bool
+cixvpu_boot_next_slot(struct cixvpu_acpi_boot *b, uint32_t root,
+    uint32_t sched, uint32_t enable)
+{
+	return (!b->reopened || cixvpu_boot_other_slots_free(b) == 0) &&
+	    cixvpu_boot_read(b, false, 4) == enable &&
+	    cixvpu_boot_read(b, false, 0x20c) == 1 &&
+	    cixvpu_boot_read(b, false, 0x208) == 1 &&
+	    cixvpu_boot_read(b, false, 0x214) == sched &&
+	    cixvpu_boot_read(b, false, 0x218) == 0 &&
+	    cixvpu_boot_read(b, false, 0x204) == root &&
+	    cixvpu_frame_slots_idle(cixvpu_boot_read(b, false, 0x10),
+	    cixvpu_boot_read(b, false, 0x14), cixvpu_boot_read(b, false, 0x18));
+}
+
+static bool
+cixvpu_boot_new_allocation(struct cixvpu_acpi_boot *b, unsigned int index)
+{
+	const struct cixvpu_start_sample *s = &b->report.restart_samples[index];
+	const struct cixvpu_acpi_boot *first = b->reopened ? b->previous_generation : b->first;
+	uint32_t root = cixvpu_boot_record_start(b, index);
+	bool cold = (first->report.restart_samples_valid & (1U << index)) != 0;
+	/* An unprogrammed reset MMU word may contain attributes/permissions
+	 * without a physical address or access permission. */
+	bool empty = s->root_zero || (cold && s->root_initial && (root & 0x3fffffffU) == 0);
+
+	if ((b->reopened && cixvpu_boot_other_slots_free(b) != 0) ||
+	    s->enable != (b->reopened ? b->start_enable : 1) || s->alloc != 1 || s->nprot != 1 || s->term > 1 ||
+	    (index != 0 && s->term != 0) || !cixvpu_frame_slots_idle(s->cores, s->jobs, s->irq))
+		return false;
+	if (index == 0) {
+		/* A new slot may inherit the hardware's initial SCHED bit.
+		 * TERMINATE is safe here only with no queued or running work. */
+		if ((!empty && !s->root_prior) || (s->sched != 0 &&
+		    !(cold && first->initial_sched == 1 && s->sched == 1)))
+			return false;
+	} else if (s->sched != 0 || (!empty && (b->reopened || root != b->previous_root))) {
+		return false;
+	}
+	b->previous_root = root;
+	return true;
+}
+
+static int
+cixvpu_boot_queue_next(struct cixvpu_acpi_boot *b)
+{
+	uint32_t queue, enable = b->reopened ? b->start_enable : 1;
+	int error = EBUSY;
+
+	if (!cixvpu_boot_next_slot(b, b->root_control, 1, enable))
+		return EBUSY;
+	if (enable != 0)
+		cixvpu_boot_write(b, false, 4, 0);
+	if (cixvpu_boot_next_slot(b, b->root_control, 1, 0)) {
+		queue = cixvpu_boot_read(b, false, 0x14);
+		if ((queue & 0x0f0f0f0f) == 0x0f0f0f0f) {
+			queue &= ~0xffU;
+			cixvpu_boot_write(b, false, 0x14, queue);
+			if (cixvpu_boot_read(b, false, 0x14) == queue)
+				error = 0;
+		}
+	}
+	/* A stopped scheduler stays stopped if C could not admit its own job. */
+	if (error != 0 && enable == 0)
+		return error;
+	cixvpu_boot_write(b, false, 4, 1);
+	if (cixvpu_boot_read(b, false, 4) != 1)
+		return EBUSY;
+	return error;
 }
 
 static int
 cixvpu_boot_start(struct cixvpu_acpi_boot *b, uint32_t root)
 {
-	uint32_t queue;
+	uint32_t queue, enable = b->reopened ? b->start_enable : 1;
+	bool checked = b->first != NULL || b->reopened;
 	unsigned int i;
 
+	if (checked && !cixvpu_boot_next_slot(b, b->previous_root, 0, enable))
+		return EBUSY;
 	b->root_control = root;
 	cixvpu_boot_write(b, false, 0x204, root);
+	if (checked && !cixvpu_boot_next_slot(b, root, 0, enable))
+		return EBUSY;
 	cixvpu_boot_write(b, false, 0x210, 0);
 	cixvpu_boot_write(b, false, 0x230, 0x33);
 	cixvpu_boot_write(b, false, 0x234, 0x22);
@@ -360,6 +525,8 @@ cixvpu_boot_start(struct cixvpu_acpi_boot *b, uint32_t root)
 	cixvpu_boot_write(b, false, 0x21c, 0);
 	cixvpu_boot_write(b, false, 0x220, 1);
 	cixvpu_boot_write(b, false, 0x214, 1);
+	if (checked)
+		return cixvpu_boot_queue_next(b);
 	cixvpu_boot_write(b, false, 4, 0);
 	queue = cixvpu_boot_read(b, false, 0x14);
 	for (i = 0; i < 4; i++) {
@@ -417,6 +584,8 @@ cixvpu_boot_receive(struct cixvpu_acpi_boot *b)
 		uint64_t now;
 
 		b->report.visits++;
+		if (b->first != NULL)
+			(void)cixvpu_boot_interrupt(b);
 		if (atomic_load_acquire(&b->irq_unexpected) != 0)
 			return EIO;
 		for (i = 0; i < 16 && bytes < 4096; i++) {
@@ -494,15 +663,13 @@ cixvpu_boot_receive(struct cixvpu_acpi_boot *b)
 	return ETIMEDOUT;
 }
 
-/* Never call this after even an unused root capability was returned. */
+/* Call only before exposure, or after verified normal shutdown of both owners. */
 static int
-cixvpu_boot_unwind(struct cixvpu_acpi_boot *b)
+cixvpu_boot_release_controls(struct cixvpu_acpi_boot *b)
 {
 	ACPI_STATUS rv;
 	int error, i;
 
-	if (b->report.exposed)
-		return EBUSY;
 	/* A failed reset must still leave our terminal IRQ disabled. */
 	cixvpu_boot_mask(b);
 	atomic_store_release(&b->irq_ready, 0);
@@ -533,9 +700,20 @@ cixvpu_boot_unwind(struct cixvpu_acpi_boot *b)
 		if (error != 0)
 			return error;
 	}
-	if (b->prepared != NULL)
-		return cixvpu_prepared_free(&b->prepared);
 	return 0;
+}
+
+static int
+cixvpu_boot_unwind(struct cixvpu_acpi_boot *b)
+{
+	int error;
+
+	if (b->report.exposed)
+		return EBUSY;
+	error = cixvpu_boot_release_controls(b);
+	if (error == 0 && b->prepared != NULL)
+		error = cixvpu_prepared_free(&b->prepared);
+	return error;
 }
 
 static bool
@@ -611,7 +789,7 @@ cixvpu_acpi_boot_create_frame(device_t dev, const struct acpi_attach_args *aa,
 		return ENOMEM;
 	}
 	(*out)->frame_enabled = true;
-	error = cixvpu_frame_register(*out);
+	error = cixvpu_frame_register(*out, device_xname(dev));
 	if (error != 0) {
 		sysctl_teardown(&(*out)->frame_log);
 		kmem_free((*out)->frame_result, CIXVPU_BOOT_FRAME_BYTES);
@@ -624,10 +802,12 @@ cixvpu_acpi_boot_create_frame(device_t dev, const struct acpi_attach_args *aa,
 
 /* Separate fixed one-frame policy. No caller can restart a held attempt. */
 static int
-cixvpu_frame_guard(const struct cixvpu_acpi_boot *b, uint64_t start)
+cixvpu_frame_guard(struct cixvpu_acpi_boot *b, uint64_t start)
 {
 	uint64_t now;
 
+	if (b->first != NULL)
+		(void)cixvpu_boot_interrupt(b);
 	if (atomic_load_acquire(&b->irq_unexpected) != 0)
 		return EIO;
 	now = cixvpu_boot_now();
@@ -1057,7 +1237,10 @@ cixvpu_frame_event(struct cixvpu_acpi_boot *b,
 static int
 cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 {
-	const struct cixvpu_queue_identity identity = { 1, 2, 3 };
+	const struct cixvpu_queue_identity primary = { 1, 2, 3 };
+	const struct cixvpu_queue_identity secondary = { 4, 5, 6 };
+	const struct cixvpu_queue_identity third = { 7, 8, 9 };
+	const struct cixvpu_queue_identity *identity = b->reopened ? &third : b->first == NULL ? &primary : &secondary;
 	static const uint32_t indices[] = { 1, 3, 16, 17, 56 };
 	uint64_t start = cixvpu_boot_now();
 	unsigned int action = 0, pending = 0, visit;
@@ -1071,7 +1254,7 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 	b->report.stage = CIXVPU_BOOT_FRAME_OPEN;
 	error = cixvpu_frame_guard(b, start);
 	if (error == 0)
-		error = cixvpu_prepared_queue_open(b->prepared, &identity);
+		error = cixvpu_prepared_queue_open(b->prepared, identity);
 	if (error != 0)
 		return error;
 	for (visit = 0; visit < 5001; visit++) {
@@ -1319,6 +1502,45 @@ cixvpu_frame_run(struct cixvpu_acpi_boot *b)
 	return ETIMEDOUT;
 }
 
+static int
+cixvpu_boot_hold(struct cixvpu_acpi_boot *b, int error)
+{
+	atomic_store_release(&b->irq_ready, 0);
+	cixvpu_boot_mask(b);
+	/* A handler that passed irq_ready may still be updating the report. */
+	xc_barrier(0);
+	if (b->frame_enabled && device_cfdata(b->dev)->cf_flags >= CIXVPU_BOOT_FRAME_STOP_FLAGS) {
+		b->report.final_irq = cixvpu_boot_read(b, false, 0x18);
+		atomic_or_uint(&b->irq_unexpected, b->report.final_irq & ~1U);
+	}
+	if (b->frame_enabled && b->report.stop_published &&
+	    device_cfdata(b->dev)->cf_flags >= CIXVPU_BOOT_FRAME_FLUSH_FLAGS) {
+		struct cixvpu_queue_positions pos;
+		b->report.final_cursor_error = cixvpu_prepared_message_positions(b->prepared, &pos);
+		if (b->report.final_cursor_error == 0) {
+			b->report.final_cursor_read = pos.read;
+			b->report.final_cursor_write = pos.write;
+		}
+	}
+	if (error == 0 && atomic_load_acquire(&b->irq_unexpected) != 0)
+		error = EIO;
+	if (error == 0 && b->frame_enabled &&
+	    device_cfdata(b->dev)->cf_flags >= CIXVPU_BOOT_FRAME_UNMAP_FLAGS)
+		error = cixvpu_frame_unmap_lsid(b);
+	if (b->frame_enabled) {
+		int held = cixvpu_prepared_queue_hold(b->prepared, error);
+
+		if (error == 0 && held != 0)
+			error = held;
+	}
+	b->report.held = true;
+	b->report.last_stage = b->report.stage;
+	b->report.stage = CIXVPU_BOOT_HELD;
+	b->report.error = error;
+	cixvpu_frame_freeze(b);
+	return error;
+}
+
 int
 cixvpu_acpi_boot_once(struct cixvpu_acpi_boot *b,
     struct cixvpu_prepared **owned)
@@ -1338,6 +1560,10 @@ cixvpu_acpi_boot_once(struct cixvpu_acpi_boot *b,
 	b->report.started = true;
 	b->report.stage = CIXVPU_BOOT_SYNC;
 	error = cixvpu_prepared_sync_initial(*owned);
+	if (error == 0 && device_cfdata(b->dev)->cf_flags >= CIXVPU_BOOT_FRAME_RECLAIM_FLAGS) {
+		b->retire_key.first = b;
+		error = cixvpu_prepared_bind_retirement(*owned, &b->retire_key, cixvpu_boot_authorize_retirement);
+	}
 	if (error != 0) {
 		b->report.error = error;
 		b->report.last_stage = b->report.stage;
@@ -1397,43 +1623,326 @@ cixvpu_acpi_boot_once(struct cixvpu_acpi_boot *b,
 	if (error == 0 && b->frame_enabled)
 		error = cixvpu_frame_run(b);
 held:
-	atomic_store_release(&b->irq_ready, 0);
-	cixvpu_boot_mask(b);
-	/* A handler that passed irq_ready may still be updating the report. */
-	xc_barrier(0);
-	if (b->frame_enabled && device_cfdata(b->dev)->cf_flags >= CIXVPU_BOOT_FRAME_STOP_FLAGS) {
-		b->report.final_irq = cixvpu_boot_read(b, false, 0x18);
-		atomic_or_uint(&b->irq_unexpected, b->report.final_irq & ~1U);
-	}
-	if (b->frame_enabled && b->report.stop_published &&
-	    device_cfdata(b->dev)->cf_flags >= CIXVPU_BOOT_FRAME_FLUSH_FLAGS) {
-		struct cixvpu_queue_positions pos;
-		b->report.final_cursor_error = cixvpu_prepared_message_positions(b->prepared, &pos);
-		if (b->report.final_cursor_error == 0) {
-			b->report.final_cursor_read = pos.read;
-			b->report.final_cursor_write = pos.write;
-		}
-	}
-	if (error == 0 && atomic_load_acquire(&b->irq_unexpected) != 0)
-		error = EIO;
-	if (error == 0 && b->frame_enabled &&
-	    device_cfdata(b->dev)->cf_flags == CIXVPU_BOOT_FRAME_UNMAP_FLAGS)
-		error = cixvpu_frame_unmap_lsid(b);
-	if (b->frame_enabled)
-		(void)cixvpu_prepared_queue_hold(b->prepared, error);
-	b->report.held = true;
-	b->report.last_stage = b->report.stage;
-	b->report.stage = CIXVPU_BOOT_HELD;
-	b->report.error = error;
-	cixvpu_frame_freeze(b);
-	return error;
+	return cixvpu_boot_hold(b, error);
 failed:
 	b->report.error = error;
 	b->report.last_stage = b->report.stage;
-	b->report.cleanup_error = cixvpu_boot_unwind(b);
-	b->report.held = b->report.cleanup_error != 0;
+	if (b->reopened && b->control.profile_mapped) {
+		/* Unknown slot ownership at a live block precludes a global reset,
+		 * even if our new root has never been published. */
+		atomic_store_release(&b->irq_ready, 0);
+		cixvpu_boot_mask(b);
+		xc_barrier(0);
+		b->report.held = true;
+	} else {
+		b->report.cleanup_error = cixvpu_boot_unwind(b);
+		b->report.held = b->report.cleanup_error != 0;
+	}
 	cixvpu_frame_freeze(b);
 	return error;
+}
+
+/* Keep the firmware replies, scheduler slot and CPU interrupt lifetime
+ * bound to the boot object that actually observed the normal completion. */
+static bool
+cixvpu_boot_normal_stop(const struct cixvpu_acpi_boot *b)
+{
+	const struct cixvpu_boot_report *r = &b->report;
+
+	return b->prepared != NULL && atomic_load_acquire(&b->frame_frozen) != 0 &&
+	    r->exposed && r->held && r->error == 0 && r->cleanup_error == 0 &&
+	    r->last_stage == CIXVPU_BOOT_FRAME_LSID_FREE && r->frame_complete &&
+	    r->frame_input_accepted && r->frame_output_eof && r->frame_output_returns != 0 &&
+	    r->stop_published && r->stopped_observed && r->input_flush_sent && r->input_flushed &&
+	    r->output_flush_sent && r->output_flushed && r->term_requested && r->term_cleared &&
+	    r->lsid_free_written && r->free_alloc == 0 && r->free_sched == 0 && r->free_term == 0 &&
+	    cixvpu_frame_slots_idle(r->free_cores, r->free_jobs, r->free_irq) &&
+	    r->stop_cursor_error == 0 && r->final_cursor_error == 0 &&
+	    r->final_cursor_read == r->final_cursor_write && r->final_irq == 0 &&
+	    atomic_load_acquire(&b->irq_ready) == 0 && atomic_load_acquire(&b->irq_unexpected) == 0;
+}
+
+static bool
+cixvpu_boot_pair_released(const struct cixvpu_acpi_boot *a)
+{
+	const struct cixvpu_acpi_boot *b = a->retire_key.second;
+	return a->retire_key.first == a && a->retire_key.consumed && b != NULL &&
+	    b->first == a && a->prepared == NULL && b->prepared == NULL &&
+	    a->report.resources_released && a->report.stage == CIXVPU_BOOT_FRAME_RELEASED &&
+	    b->report.stage == CIXVPU_BOOT_FRAME_RELEASED &&
+	    a->report.released_owner_pages != 0 && b->report.released_owner_pages != 0;
+}
+
+/* Both boot objects persist across sysctl reads. Their one-shot generation
+ * is fixed before publishing either root; no later caller can rebind it. */
+static bool
+cixvpu_boot_authorize_retirement(struct cixvpu_retire_key *key,
+    const struct cixvpu_prepared *a, const struct cixvpu_prepared *b, bool consume)
+{
+	struct cixvpu_acpi_boot *first = key->first, *next = key->second;
+	if (first == NULL || first->prepared != a || key != &first->retire_key || key->consumed ||
+	    !cixvpu_boot_normal_stop(first) ||
+	    !first->report.canary_verified || !first->report.resources_released ||
+	    first->irq_cookie != NULL || first->report.core_released != 0xf ||
+	    first->control.power_attempted || first->control.clock_attempted ||
+	    !first->control.report.released || first->control.power_released_fault)
+		return false;
+	if (next != NULL) {
+		if (b == NULL || next->first != first || next->prepared != b || !cixvpu_boot_normal_stop(next))
+			return false;
+	} else if (b != NULL || !first->reopened || first->previous_generation == NULL ||
+	    !cixvpu_boot_pair_released(first->previous_generation)) {
+		return false;
+	}
+	if (consume)
+		key->consumed = true;
+	return true;
+}
+
+/* A global block reset also affects dormant slots absent from the job queue. */
+static int
+cixvpu_boot_all_slots_free(struct cixvpu_acpi_boot *b)
+{
+	int error = cixvpu_boot_idle(b);
+	return error != 0 ? error : cixvpu_boot_other_slots_free(b);
+}
+
+static bool
+cixvpu_boot_owns_device(const struct cixvpu_acpi_boot *first)
+{
+	return first->control.started && first->control.power_attempted &&
+	    first->control.clock_attempted && first->control.clock != NULL &&
+	    first->control.reset != NULL && first->control.rcsu != NULL &&
+	    !first->control.power_released_fault && first->report.core_attempted == 0xf &&
+	    first->report.core_released == 0 && first->irq_cookie != NULL &&
+	    atomic_load_acquire(&first->irq_masked) != 0;
+}
+
+static int
+cixvpu_boot_power_off(struct cixvpu_acpi_boot *b)
+{
+	int error = cixvpu_boot_all_slots_free(b);
+	if (error == 0)
+		error = cixvpu_boot_release_controls(b);
+	if (error == 0)
+		b->report.resources_released = true;
+	return error;
+}
+
+static int
+cixvpu_boot_retire_pair(struct cixvpu_acpi_boot *first, struct cixvpu_acpi_boot *next)
+{
+	struct cixvpu_stopped_pair pair;
+	int error;
+
+	if (!cixvpu_boot_owns_device(first) || next->first != first || !next->report.distinct_root ||
+	    first->root_control == next->root_control || !first->report.canary_armed ||
+	    !cixvpu_boot_normal_stop(first) || !cixvpu_boot_normal_stop(next))
+		return EBUSY;
+	if ((error = cixvpu_boot_idle(first)) != 0)
+		return error;
+	error = cixvpu_prepared_stopped_canary(first->prepared, true);
+	if (error != 0)
+		return error;
+	first->report.canary_verified = true;
+	pair = cixvpu_prepared_stopped_pair_check(first->prepared, next->prepared);
+	if (pair.error != 0)
+		return pair.error;
+	/* A successful hardware session is a prerequisite for the orderly
+	 * reset and release. Never use a failed reset as a completion proof. */
+	error = cixvpu_boot_power_off(first);
+	if (error != 0)
+		return error;
+	error = cixvpu_prepared_stopped_release_pair(&first->prepared, &next->prepared, &first->retire_key);
+	if (error != 0)
+		return error;
+	first->report.released_owner_pages = pair.pages[0];
+	next->report.released_owner_pages = pair.pages[1];
+	first->report.held = next->report.held = false;
+	first->report.stage = next->report.stage = CIXVPU_BOOT_FRAME_RELEASED;
+	return 0;
+}
+
+/*
+ * A remains frozen, including its masked PIC handler and device-visible
+ * pages. B uses separate queue storage, handles, MMU root and host export.
+ * Poll LSID0 with the original masks and clock/power ownership unchanged.
+ */
+int
+cixvpu_acpi_boot_next(struct cixvpu_acpi_boot *first, struct cixvpu_prepared **owned,
+    struct cixvpu_acpi_boot **out)
+{
+	struct cixvpu_acpi_boot *b = NULL;
+	char name[SYSCTL_NAMELEN];
+	uint32_t root;
+	int error, length;
+
+	if (first == NULL || owned == NULL || out == NULL || *owned == NULL ||
+	    *out != NULL || first->first != NULL || first->prepared == *owned ||
+	    (void *)owned == (void *)out || cixvpu_boot_overlap(first, owned, sizeof(*owned)) ||
+	    cixvpu_boot_overlap(first, out, sizeof(*out)))
+		return EINVAL;
+	if (cpu_intr_p() || cpu_softintr_p())
+		return EWOULDBLOCK;
+	if (first->next_attempted ||
+	    (device_cfdata(first->dev)->cf_flags != CIXVPU_BOOT_FRAME_PAIR_FLAGS &&
+	    device_cfdata(first->dev)->cf_flags != CIXVPU_BOOT_FRAME_RECLAIM_FLAGS &&
+	    device_cfdata(first->dev)->cf_flags != CIXVPU_BOOT_FRAME_REOPEN_FLAGS) ||
+	    first->prepared == NULL || !first->report.held || !first->report.exposed || first->report.error != 0 ||
+	    first->report.last_stage != CIXVPU_BOOT_FRAME_LSID_FREE || first->irq_cookie == NULL ||
+	    atomic_load_acquire(&first->irq_masked) == 0 || atomic_load_acquire(&first->irq_ready) != 0 ||
+	    atomic_load_acquire(&first->irq_unexpected) != 0 || atomic_load_acquire(&first->frame_frozen) == 0)
+		return EBUSY;
+	first->next_attempted = true;
+	if (device_cfdata(first->dev)->cf_flags >= CIXVPU_BOOT_FRAME_RECLAIM_FLAGS) {
+		if (!cixvpu_boot_normal_stop(first) || cixvpu_boot_idle(first) != 0)
+			return EBUSY;
+		error = cixvpu_prepared_stopped_canary(first->prepared, false);
+		if (error != 0)
+			return error;
+		first->report.canary_armed = true;
+	}
+	length = snprintf(name, sizeof(name), "%s_b", device_xname(first->dev));
+	if (length < 0 || (size_t)length >= sizeof(name))
+		return EINVAL;
+	error = cixvpu_boot_create(first->dev, &first->aa, &first->resources, &b, true);
+	if (error != 0)
+		return error;
+	b->first = first;
+	b->frame_enabled = true;
+	b->frame_result = kmem_zalloc(CIXVPU_BOOT_FRAME_BYTES, KM_NOSLEEP);
+	if (b->frame_result == NULL) {
+		kmem_free(b, sizeof(*b));
+		return ENOMEM;
+	}
+	error = cixvpu_frame_register(b, name);
+	if (error != 0) {
+		sysctl_teardown(&b->frame_log);
+		kmem_free(b->frame_result, CIXVPU_BOOT_FRAME_BYTES);
+		kmem_free(b, sizeof(*b));
+		return error;
+	}
+	*out = b;
+	b->report.started = true;
+	b->report.stage = CIXVPU_BOOT_SYNC;
+	error = cixvpu_prepared_sync_initial(*owned);
+	if (error == 0 && device_cfdata(first->dev)->cf_flags >= CIXVPU_BOOT_FRAME_RECLAIM_FLAGS) {
+		first->retire_key.second = b;
+		error = cixvpu_prepared_bind_retirement(*owned, &first->retire_key, cixvpu_boot_authorize_retirement);
+	}
+	if (error == 0)
+		error = cixvpu_boot_idle(b);
+	if (error != 0) {
+		b->report.error = error;
+		b->report.last_stage = b->report.stage;
+		cixvpu_frame_freeze(b);
+		return error;
+	}
+	b->prepared = *owned;
+	*owned = NULL;
+	b->report.moved = true;
+	b->report.stage = CIXVPU_BOOT_EXPOSE;
+	error = cixvpu_prepared_publish_root(b->prepared, &root);
+	if (error != 0) {
+		b->report.last_stage = b->report.stage;
+		b->report.error = error;
+		b->report.held = true;
+		cixvpu_frame_freeze(b);
+		return error;
+	}
+	b->report.exposed = true;
+	b->report.distinct_root = root != first->root_control;
+	if (!b->report.distinct_root || cixvpu_boot_idle(b) != 0 ||
+	    cixvpu_boot_read(b, false, 4) != 1)
+		return cixvpu_boot_hold(b, EBUSY);
+	b->report.stage = CIXVPU_BOOT_SETUP;
+	cixvpu_boot_write(b, false, 0x20c, 1);
+	if (!cixvpu_boot_new_allocation(b, 0))
+		return cixvpu_boot_hold(b, EBUSY);
+	/* Allocation can already have a termination in progress. Wait for
+	 * the same hardware acknowledgement before continuing. */
+	if (b->report.restart_samples[0].term == 0)
+		cixvpu_boot_write(b, false, 0x218, 1);
+	if ((error = cixvpu_boot_terminate(b)) != 0)
+		return cixvpu_boot_hold(b, error);
+	if (!cixvpu_boot_new_allocation(b, 1))
+		return cixvpu_boot_hold(b, EBUSY);
+	cixvpu_boot_write(b, false, 0x200, 0x1fe);
+	b->report.stage = CIXVPU_BOOT_START;
+	atomic_store_release(&b->irq_ready, 1);
+	if ((error = cixvpu_boot_start(b, root)) == 0 &&
+	    (error = cixvpu_boot_receive(b)) == 0)
+		error = cixvpu_frame_run(b);
+	error = cixvpu_boot_hold(b, error);
+	if (error == 0 && device_cfdata(first->dev)->cf_flags >= CIXVPU_BOOT_FRAME_RECLAIM_FLAGS)
+		error = cixvpu_boot_retire_pair(first, b);
+	return error;
+}
+
+/* Acquire fresh device controls only after both earlier owners really returned. */
+int
+cixvpu_acpi_boot_reopen(struct cixvpu_acpi_boot *first, struct cixvpu_prepared **owner,
+    struct cixvpu_acpi_boot **out)
+{
+	struct cixvpu_stopped_owner retired;
+	struct cixvpu_acpi_boot *b;
+	char name[SYSCTL_NAMELEN];
+	int error, length;
+
+	if (first == NULL || owner == NULL || *owner == NULL || out == NULL || *out != NULL ||
+	    (void *)owner == (void *)out || cixvpu_boot_overlap(first, owner, sizeof(*owner)) ||
+	    cixvpu_boot_overlap(first, out, sizeof(*out)))
+		return EINVAL;
+	if (cpu_intr_p() || cpu_softintr_p())
+		return EWOULDBLOCK;
+	if (device_cfdata(first->dev)->cf_flags != CIXVPU_BOOT_FRAME_REOPEN_FLAGS ||
+	    first->reopen_attempted || !cixvpu_boot_pair_released(first))
+		return EBUSY;
+	if (cixvpu_boot_overlap(first->retire_key.second, owner, sizeof(*owner)) ||
+	    cixvpu_boot_overlap(first->retire_key.second, out, sizeof(*out)))
+		return EINVAL;
+	first->reopen_attempted = true;
+	length = snprintf(name, sizeof(name), "%s_c", device_xname(first->dev));
+	if (length < 0 || (size_t)length >= sizeof(name))
+		return EINVAL;
+	error = cixvpu_boot_create(first->dev, &first->aa, &first->resources, out, true);
+	if (error != 0)
+		return error;
+	b = *out;
+	b->frame_enabled = b->reopened = true;
+	b->previous_generation = first;
+	b->frame_result = kmem_zalloc(CIXVPU_BOOT_FRAME_BYTES, KM_NOSLEEP);
+	error = b->frame_result == NULL ? ENOMEM : cixvpu_frame_register(b, name);
+	if (error != 0) {
+		sysctl_teardown(&b->frame_log);
+		if (b->frame_result != NULL)
+			kmem_free(b->frame_result, CIXVPU_BOOT_FRAME_BYTES);
+		kmem_free(b, sizeof(*b));
+		*out = NULL;
+		return error;
+	}
+	error = cixvpu_acpi_boot_once(b, owner);
+	if (error != 0)
+		return error;
+	if (!cixvpu_boot_normal_stop(b) || !cixvpu_boot_owns_device(b))
+		return EBUSY;
+	if ((error = cixvpu_boot_all_slots_free(b)) != 0)
+		return error;
+	if ((error = cixvpu_prepared_stopped_canary(b->prepared, false)) != 0)
+		return error;
+	b->report.canary_armed = true;
+	if ((error = cixvpu_prepared_stopped_canary(b->prepared, true)) != 0)
+		return error;
+	b->report.canary_verified = true;
+	if ((error = cixvpu_boot_power_off(b)) != 0)
+		return error;
+	retired = cixvpu_prepared_stopped_release_one(&b->prepared, &b->retire_key);
+	if (retired.error == 0) {
+		b->report.released_owner_pages = retired.pages;
+		b->report.held = false;
+		b->report.stage = CIXVPU_BOOT_FRAME_RELEASED;
+	}
+	return retired.error;
 }
 
 int
@@ -1447,8 +1956,8 @@ cixvpu_acpi_boot_report(const struct cixvpu_acpi_boot *b,
 	if (cpu_intr_p() || cpu_softintr_p())
 		return EWOULDBLOCK;
 	report = b->report;
-	report.control = b->control.report;
-	report.profile = b->control.profile;
+	report.control = cixvpu_boot_hardware(b)->report;
+	report.profile = cixvpu_boot_hardware(b)->profile;
 	report.prepared_retained = b->prepared != NULL;
 	report.irq_registered = b->irq_cookie != NULL;
 	report.irq_masked = atomic_load_acquire(&b->irq_masked) != 0;

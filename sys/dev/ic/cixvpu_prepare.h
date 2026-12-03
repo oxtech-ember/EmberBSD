@@ -285,4 +285,5 @@ int cixvpu_prepared_queue_output_copy(struct cixvpu_prepared *, void *, size_t,
     struct cixvpu_buffer_bitstream_result *);
 int cixvpu_prepared_queue_hold(struct cixvpu_prepared *, int);
 
+
 #endif

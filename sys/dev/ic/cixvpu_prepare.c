@@ -53,6 +53,7 @@ struct cixvpu_prepared {
 	struct cixvpu_fw_plan plan;
 	struct cixvpu_prepare_boot boot;
 	struct cixvpu_prepare_queue queue;
+	bool canary_armed, canary_verified, canary_failed;
 	size_t bytes;
 	uint32_t root_entry;
 	unsigned int count;
@@ -1537,5 +1538,132 @@ cixvpu_prepared_queue_hold(struct cixvpu_prepared *p, int reason)
 		return EBUSY;
 	p->queue.held = true;
 	p->boot.error = reason;
+	return 0;
+}
+
+int
+cixvpu_prepared_bind_retirement(struct cixvpu_prepared *p, struct cixvpu_retire_key *key,
+    cixvpu_retire_authority authority)
+{
+	if (p == NULL)
+		return EINVAL;
+	return cixvpu_dma_bind_retirement(p->dma, p, key, authority);
+}
+
+static int
+cixvpu_prepared_stopped_check(struct cixvpu_prepared *p)
+{
+	if (cpu_intr_p() || cpu_softintr_p())
+		return EWOULDBLOCK;
+	if (p == NULL)
+		return EINVAL;
+	if (!p->boot.published || p->boot.error != 0 || !p->queue.enabled ||
+	    !p->queue.held || p->queue.pending != 0 || p->queue.input_state != 2 ||
+	    p->queue.output_state != 2 || !p->queue.output_eof || p->canary_failed)
+		return EBUSY;
+	return cixvpu_dma_stopped_check(p->dma, p, &p->plan);
+}
+
+int
+cixvpu_prepared_stopped_canary(struct cixvpu_prepared *p, bool verify)
+{
+	int error = cixvpu_prepared_stopped_check(p);
+
+	if (error != 0)
+		return error;
+	if (p->canary_armed != verify || p->canary_verified)
+		return EBUSY;
+	error = cixvpu_dma_stopped_canary(p->dma, p, &p->plan,
+	    verify ? CIXVPU_CANARY_CHECK : CIXVPU_CANARY_ARM);
+	if (error != 0)
+		p->canary_failed = true;
+	else if (verify)
+		p->canary_verified = true;
+	else
+		p->canary_armed = true;
+	return error;
+}
+
+struct cixvpu_stopped_pair
+cixvpu_prepared_stopped_pair_check(struct cixvpu_prepared *a, struct cixvpu_prepared *b)
+{
+	struct cixvpu_stopped_pair result = { .error = EINVAL };
+
+	if (a == NULL || b == NULL || a == b)
+		return result;
+	result.error = cixvpu_prepared_stopped_check(a);
+	if (result.error == 0)
+		result.error = cixvpu_prepared_stopped_check(b);
+	if (result.error != 0)
+		return result;
+	if (!a->canary_verified || b->canary_armed || a->root_entry == b->root_entry ||
+	    a->queue.identity.input_tag == b->queue.identity.input_tag) {
+		result.error = EBUSY;
+		return result;
+	}
+	result.pages[0] = a->plan.backing_pages;
+	result.pages[1] = b->plan.backing_pages;
+	return result;
+}
+
+struct cixvpu_stopped_owner
+cixvpu_prepared_stopped_release_one(struct cixvpu_prepared **owned, struct cixvpu_retire_key *key)
+{
+	struct cixvpu_stopped_owner result = { .error = EINVAL };
+	struct cixvpu_prepared *p;
+
+	if (owned == NULL || (p = *owned) == NULL)
+		return result;
+	result.error = cixvpu_prepared_stopped_check(p);
+	if (result.error != 0)
+		return result;
+	if (!p->canary_verified || !cixvpu_dma_retirement_authorized(p->dma, NULL, key, false)) {
+		result.error = EBUSY;
+		return result;
+	}
+	result.error = cixvpu_dma_stopped_canary(p->dma, p, &p->plan, CIXVPU_CANARY_FINAL);
+	if (result.error != 0) {
+		p->canary_failed = true;
+		return result;
+	}
+	result.error = cixvpu_dma_stopped_release_one(&p->dma, p, &p->plan, key);
+	if (result.error != 0)
+		return result;
+	result.pages = p->plan.backing_pages;
+	kmem_free(p, p->bytes);
+	*owned = NULL;
+	return result;
+}
+
+int
+cixvpu_prepared_stopped_release_pair(struct cixvpu_prepared **a, struct cixvpu_prepared **b,
+    struct cixvpu_retire_key *key)
+{
+	struct cixvpu_stopped_pair pair;
+	int error;
+
+	if (a == NULL || b == NULL || a == b)
+		return EINVAL;
+	pair = cixvpu_prepared_stopped_pair_check(*a, *b);
+	if (pair.error != 0)
+		return pair.error;
+	if (!cixvpu_dma_retirement_authorized((*a)->dma, (*b)->dma, key, false))
+		return EBUSY;
+	/* After hardware power-off, finish the final PREREAD interval.
+	 * No PREWRITE has repopulated the witness since the initial fill. */
+	error = cixvpu_dma_stopped_canary((*a)->dma, *a, &(*a)->plan, CIXVPU_CANARY_FINAL);
+	if (error != 0) {
+		(*a)->canary_failed = true;
+		return error;
+	}
+	/* Both complete maps are validated before the first native unload. */
+	error = cixvpu_dma_stopped_release_pair(&(*a)->dma, *a, &(*a)->plan,
+	    &(*b)->dma, *b, &(*b)->plan, key);
+	if (error != 0)
+		return error;
+	kmem_free(*a, (*a)->bytes);
+	kmem_free(*b, (*b)->bytes);
+	*a = NULL;
+	*b = NULL;
 	return 0;
 }

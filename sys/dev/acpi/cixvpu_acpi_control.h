@@ -65,8 +65,8 @@ struct cixvpu_acpi_control {
  * retries pending controls; it never replays ON. An OFF readback
  * fault has no native power lease and requires diagnosis, not automatic retry.
  *
- * No DMA, interrupts, firmware loading or hot detach are supported. This
- * probe-only cleanup unmaps before reset. Do not reuse it for a DMA device.
+ * The control object handles no DMA or interrupts. An active device must
+ * finish its own stop, interrupt drain, reset and clock stop before cleanup.
  */
 int cixvpu_acpi_control_probe(struct cixvpu_acpi_control *, device_t,
     const struct acpi_attach_args *, const struct cixvpu_resources *, bool);

@@ -1052,6 +1052,124 @@ pins the old RAM, translations, interrupt and power resources until cold
 boot on every path. The hardware scheduler slot and DMA pages have
 different lifetimes.
 
+## Run two retained synthetic owners
+
+VPU flags `0x10` with SCMI flags `0x80` prepare two independent 128×128
+NV12 images and firmware/MMU owners before the first DMA sync. A uses
+handles 1 and 2 and tag 3. Its complete `0xf` shutdown, empty command
+cursor, deallocated scheduler slot and masked interrupt are prerequisites
+for B. B uses handles 4 and 5 and tag 6. It checks for a different root
+before allocating the hardware slot. It confirms the new allocation,
+self-clearing startup termination and programmed MMU identity before
+submitting its one-core job. The sixth board run completed A's stage 25 with both ports flushed and
+LSID0 freed. B reached setup and returned EBUSY. The old status export did
+not distinguish register conditions before and after startup TERMINATE.
+The driver now samples the first owner's cold allocation and reset on the
+same silicon. Before B's termination it admits zero, A's retained root or the
+same cold MMU value with no address or access permission. It admits an initial
+SCHED=1 only when the cold allocation had that value and all slots are idle.
+If termination is already pending it waits for self-clear without a second write.
+After self-clear the root may still match or have reset to the known empty
+value. Both phases require ALLOC=1, NPROT=1, idle jobs/cores and zero IRQ.
+UART records the actual two register snapshots and root equality without
+printing any DMA address. Before writing CTRL and again before changing the
+root, the driver requires the exact post-termination root, an
+allocated non-protected slot, disabled LSID scheduling, cleared termination,
+an enabled global scheduler, idle cores and queues, and zero raw IRQ. Before
+pausing the scheduler it checks the same idle state with B's root and enabled
+LSID scheduling. The original handler stays masked and B
+polls its own raw IRQ and command rings within the same finite budgets.
+The first host copy and its status remain immutable, and both DMA owners
+are retained until cold boot after exposure. Any mismatch ends the trial.
+
+On unit zero, read A at `hw.cixvpu0.frame_status` and
+`hw.cixvpu0.hevc_frame`. Read B at `hw.cixvpu0_b.frame_status` and
+`hw.cixvpu0_b.hevc_frame`. Both exports use the existing 96-byte status.
+B's luma is 240 minus A's luma. Its NV12 U/V values are 166/96 rather
+than A's 90/160. Decode both copies independently to compare the images.
+
+The [CIX BSP LSID implementation](https://github.com/minisforum-cix-p1-repo/cix_opensource__vpu_driver/blob/66180b68ba259c230613bb7dd1634ce4b5ad3716/driver/dev/mvx_lsid.c#L206)
+saves the disabled slot and then writes ALLOC_FREE. The BSP's normal
+session teardown and the Arm RFC also destroy firmware buffers. The exact
+CIX interconnect completion semantics of outstanding writes and page walks
+remain unresolved. bus_dma(9) POSTREAD/POSTWRITE synchronize memory after
+a DMA access. The two-owner trial keeps both address spaces valid across
+slot reassignment.
+
+On 2026-12-03 the next physical run encoded both synthetic inputs. After
+B's ALLOC the hardware already reported TERMINATE=1. Waiting for self-clear
+left A's retained root unchanged, with B's slot allocated and non-protected.
+Both owners reached stage 25 with a 389-byte HEVC frame and independent
+decoders produced their two expected, distinct images.
+
+## Exercise normal DMA reclamation with a returned output buffer
+
+VPU flags `0x11` and SCMI flags `0x80` run the same two synthetic owners.
+After A has returned its input and final output, acknowledged STOP and both
+port flushes, terminated its slot and read back ALLOC_FREE, the driver fills
+A's returned 64 KiB CAPTURE payload with a deterministic pattern. Its remaining
+DMA allocations, firmware/MMU data and frozen host bitstream stay intact.
+B encodes its separate input with its own storage, root, handles and tag.
+
+Reclamation requires the same confirmed shutdown from B, the original
+masked and drained CPU interrupt, an empty scheduler and command ring,
+zero raw IRQ and a byte-for-byte reread of A's output canary. Both complete
+DMA maps must validate. All four scheduler slots must read free, including
+dormant slots absent from CORELSID and JOBQUEUE. The two DMA owners bind
+one private backend authority before publishing either root. A consumed key,
+a key from another pair, an incomplete normal stop or partial controls teardown
+cannot authorize a native unload. The diagnostic backend then asserts the block reset,
+disestablishes the IRQ, stops the functional clock, releases its four core
+power leases and checks the top-level power/control teardown. A second
+POSTREAD then verifies all canary bytes again. The intervening PREREAD
+allows observation of late writes without rewriting the pattern. It completes
+role-specific bus_dma POST operations and unloads, unmaps and frees the two
+sets of backing pages. Final UART reports canary status, control release and
+the actual counts. The expected successful result is 679 pages per owner.
+Each frozen bitstream remains in separate CPU-owned memory for export.
+Any failed check retains the DMA allocations for diagnosis until cold boot.
+
+The vendor V4L2 stop callback specifies when returned buffers cease to be
+device-accessible. Its session teardown drops the firmware and scheduler
+ownership and returns page tables to the allocator. The diagnostic additionally
+observes both port replies and slot readbacks, performs the controlled payload
+reuse under B and stops the powered block. Its canary covers A's returned
+payload over this interval. No independent AXI transaction counter is sampled.
+[Vendor V4L2 stop](https://github.com/minisforum-cix-p1-repo/cix_opensource__vpu_driver/blob/66180b68ba259c230613bb7dd1634ce4b5ad3716/driver/if/v4l2/mvx_v4l2_vidioc.c#L481)
+and [session destructor](https://github.com/minisforum-cix-p1-repo/cix_opensource__vpu_driver/blob/66180b68ba259c230613bb7dd1634ce4b5ad3716/driver/if/mvx_session.c#L3481).
+
+On 2026-12-03 the physical P1 at source `7b55861f2b05` completed the
+two-owner profile. Both canary comparisons passed, the hardware controls
+were released, and both owners returned 679 DMA pages. The board also
+completed a normal reboot after the trial.
+
+## Reopen after returning all DMA and power resources
+
+VPU flags `0x12` and SCMI flags `0x80` start a third owner after the
+complete release above. C reopens and validates the firmware file, allocates
+its own CPU and DMA storage, and acquires a fresh masked interrupt, clock
+and power leases. It samples all four hardware slots after power-on, confirms
+the allocator, protection and scheduler states, and accepts only an empty
+or previously observed attribute-only reset MMU word. It waits for any
+already-pending startup termination and checks those states again before
+programming its root. The UART reports both startup samples. The firmware
+sees a new queue identity (input handle 7,
+output handle 8, input tag 9). The 128×128 NV12 input has luma
+`16 + 28 * ((x / 16 + y / 16) % 8)` using integer division; U and V are
+110 and 140. Unit zero exports its frozen stream at `hw.cixvpu0_c.hevc_frame`
+and its 96-byte status at `hw.cixvpu0_c.frame_status`. The original A and
+B exports remain readable throughout.
+
+C must return both buffers, complete the normal STOP and two flushes,
+terminate and free its slot, and drain the CPU interrupt. Releasing C's
+DMA also requires checking all four idle slots, verifying its own returned
+output canary, retiring the new interrupt and power leases, and repeating
+the complete canary comparison after power-off. The UART line beginning
+`new session after release` records C's last hardware stage, individual
+handshakes, output length, controls release, actual freed pages and final
+error. A successful run reports stage 25 and 679 pages for C. A failure
+after exposure retains that generation's mappings.
+
 ## Physical acceptance and recovery
 
 Record board revision, firmware, source, selected kernel/modules and all hashes.

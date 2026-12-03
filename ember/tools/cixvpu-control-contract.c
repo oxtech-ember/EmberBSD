@@ -556,7 +556,7 @@ static int acpi_resource_parse_ops_quiet;
 static struct test_cfdata attach_cf;
 static bool frame_mode(void)
 {
-    return attach_cf.cf_flags >= 10 && attach_cf.cf_flags <= 15;
+    return attach_cf.cf_flags >= 10 && attach_cf.cf_flags <= 18;
 }
 static void *attach_private;
 static void (*deferred_callback)(device_t);
@@ -659,7 +659,7 @@ static int firmware_close(firmware_handle_t handle)
 { CHECK(handle == fw_image); fw_closes++; fw_event('c'); return fw_fault == 4 || fw_fault == 13 ? EBADF : 0; }
 static int SHA256_Init(SHA256_CTX *ctx) { ctx->state = 1; return 1; }
 static int SHA256_Update(SHA256_CTX *ctx, const uint8_t *p, size_t n)
-{ CHECK(ctx->state == 1 && fw_live == 1 && fw_closes == 1 && n == (size_t)fw_size && memcmp(p, fw_image, n) == 0); ctx->state = 2; fw_hashes++; fw_event('h'); return 1; }
+{ CHECK(ctx->state == 1 && fw_live == 1 && (fw_closes == 1 || (attach_cf.cf_flags == 18 && fw_closes == 2)) && n == (size_t)fw_size && memcmp(p, fw_image, n) == 0); ctx->state = 2; fw_hashes++; fw_event('h'); return 1; }
 static int SHA256_Final(uint8_t out[32], SHA256_CTX *ctx)
 {
     CHECK(ctx->state == 2); ctx->state = 3;
@@ -672,7 +672,9 @@ static int SHA256_Final(uint8_t out[32], SHA256_CTX *ctx)
 }
 #include "dma-header.inc"
 struct cixvpu_dma { unsigned int count; struct cixvpu_fw_plan plan; };
-static struct cixvpu_dma dma_owner;
+static struct cixvpu_dma dma_owner, second_dma;
+static bool second_dma_live, second_prepared_live;
+static unsigned int second_next_calls;
 int cixvpu_dma_alloc(bus_dma_tag_t dmat, bus_dma_tag_t dmat64,
     const struct cixvpu_fw_plan *plan, struct cixvpu_dma **out)
 {
@@ -684,6 +686,11 @@ int cixvpu_dma_alloc(bus_dma_tag_t dmat, bus_dma_tag_t dmat64,
         CHECK(slot_live == 1 && slot_allocs == 1 && slot_frees == 0);
     }
     dma_allocs++; fw_event('a');
+    if (attach_cf.cf_flags >= 16 && dma_allocs == 2) {
+        if (fw_fault == 29) return ENOMEM;
+        second_dma.count = plan->backing_pages; second_dma.plan = *plan;
+        second_dma_live = true; *out = &second_dma; return 0;
+    }
     if (fw_fault == 8) return ENOMEM;
     dma_owner.count = plan->backing_pages; dma_owner.plan = *plan; dma_count = dma_owner.count;
     dma_live = true; *out = &dma_owner; return 0;
@@ -706,6 +713,10 @@ int cixvpu_dma_page(struct cixvpu_dma *owner, unsigned int index,
 }
 int cixvpu_dma_free(struct cixvpu_dma **owner)
 {
+    if (*owner == &second_dma) {
+        CHECK(second_dma_live && !second_prepared_live);
+        second_dma_live = false; *owner = NULL; return 0;
+    }
     CHECK(*owner == &dma_owner && dma_live); dma_frees++; fw_event('d');
     if (fw_fault == 11 || fw_fault == 19) return EIO;
     *owner = NULL; dma_live = false; return 0;
@@ -714,7 +725,7 @@ int cixvpu_dma_free(struct cixvpu_dma **owner)
 /* Preparation is a service boundary here. No firmware copy/PTE emulation.
  * Its real implementation, allocator and MMU run in the separate D1 contract. */
 struct cixvpu_prepared { struct cixvpu_dma *owner; };
-static struct cixvpu_prepared prepared_owner;
+static struct cixvpu_prepared prepared_owner, second_prepared;
 static int fixture_prepare(struct cixvpu_dma **owner, const struct cixvpu_fw_plan *plan,
     const void *bytes, size_t size, const uint8_t pin[32], struct cixvpu_prepared **out)
 {
@@ -740,7 +751,7 @@ struct cixvpu_acpi_boot {
     struct cixvpu_prepared *prepared;
     struct cixvpu_boot_report report;
 };
-static struct cixvpu_acpi_boot attachment_boot;
+static struct cixvpu_acpi_boot attachment_boot, second_boot;
 static unsigned int boot_create_calls, boot_once_calls, boot_report_calls, boot_rpc_create_calls, boot_frame_create_calls;
 static unsigned int boot_prepare_calls, ordinary_prepare_calls, initial_sync_calls;
 static int boot_create_result;
@@ -756,7 +767,30 @@ int cixvpu_prepare_frame_slots_cpu(struct cixvpu_dma **owner,
     const uint8_t pin[32], const struct cixvpu_frame_source *source,
     struct cixvpu_prepared **out)
 {
+    if (attach_cf.cf_flags == 18 && dma_allocs == 3) {
+        CHECK(fw_opens==2 && fw_closes==2 && fw_hashes==2 && fw_live==1);
+        CHECK(dma_live && !prepared_live && !second_dma_live && !second_prepared_live);
+        CHECK(*owner==&dma_owner && *out==NULL && source->y_bytes==16384 && source->uv_bytes==8192);
+        for(unsigned int y=0;y<128;y++)for(unsigned int x=0;x<128;x++)
+            CHECK(((const uint8_t *)source->y)[128*y+x]==(uint8_t)(16+28*((x/16+y/16)%8)));
+        for(unsigned int j=0;j<8192;j++)CHECK(((const uint8_t *)source->uv)[j]==(j%2?140:110));
+        prepared_owner.owner=*owner; *out=&prepared_owner; *owner=NULL; prepared_live=true;
+        return 0;
+    }
     CHECK((attach_cf.cf_flags == 9 || frame_mode()) && slot_live == 1 && slot_frees == 0);
+    if (*owner == &second_dma) {
+        CHECK(attach_cf.cf_flags >= 16 && second_dma_live && prepared_live && dma_live);
+        CHECK(*out == NULL && plan->backing_pages == 679 && bytes != NULL && size == sizeof(fw_image));
+        CHECK(source->y_bytes == 16384 && source->uv_bytes == 8192);
+        for (unsigned int y = 0; y < 128; y++)
+            for (unsigned int x = 0; x < 128; x++)
+                CHECK(((const uint8_t *)source->y)[128*y+x] == (uint8_t)(224-28*((x/16+2*(y/16))%8)));
+        for (unsigned int i = 0; i < 8192; i++)
+            CHECK(((const uint8_t *)source->uv)[i] == (i%2 ? 96 : 166));
+        if (fw_fault == 30) return EIO;
+        second_prepared.owner = *owner; *owner = NULL; *out = &second_prepared;
+        second_prepared_live = true; return 0;
+    }
     if (frame_mode()) {
         CHECK(source->y == slot_staging && source->uv == (uint8_t *)slot_staging + 16384);
         CHECK(source->y_bytes == 16384 && source->uv_bytes == 8192);
@@ -791,6 +825,10 @@ int cixvpu_prepare_cpu(struct cixvpu_dma **owner, const struct cixvpu_fw_plan *p
 { ordinary_prepare_calls++; return fixture_prepare(owner,plan,bytes,size,pin,out); }
 int cixvpu_prepared_free(struct cixvpu_prepared **owner)
 {
+    if (*owner == &second_prepared) {
+        CHECK(second_prepared_live && second_dma_live && fw_live == 0);
+        second_prepared_live = second_dma_live = false; *owner = NULL; return 0;
+    }
     CHECK(*owner == &prepared_owner && prepared_live && dma_live && fw_live == 0);
     prepared_frees++; fw_event('q');
     if (fw_fault == 17 || fw_fault == 26) return EBUSY;
@@ -833,6 +871,33 @@ int cixvpu_acpi_boot_create_frame(device_t dev, const struct acpi_attach_args *a
     boot_frame_create_calls++;
     return cixvpu_acpi_boot_create(dev,aux,resources,out);
 }
+int cixvpu_acpi_boot_next(struct cixvpu_acpi_boot *first, struct cixvpu_prepared **owner,
+    struct cixvpu_acpi_boot **out)
+{
+    CHECK(first == &attachment_boot && *owner == &second_prepared && *out == NULL);
+    CHECK(second_prepared_live && second_dma_live && prepared_live && dma_live);
+    CHECK(fw_live == 0 && slot_live == 0);
+    second_next_calls++;
+    if (fw_fault == 31) return EBUSY;
+    second_boot.prepared = *owner; *owner = NULL; *out = &second_boot;
+    second_boot.report.last_stage = CIXVPU_BOOT_FRAME_LSID_FREE;
+    if (attach_cf.cf_flags == 18) {
+        dma_live=prepared_live=second_dma_live=second_prepared_live=false;
+        first->report.resources_released=true;
+        first->report.released_owner_pages=second_boot.report.released_owner_pages=679;
+    }
+    return 0;
+}
+static struct cixvpu_acpi_boot third_boot;
+int cixvpu_acpi_boot_reopen(struct cixvpu_acpi_boot *first, struct cixvpu_prepared **owner,
+    struct cixvpu_acpi_boot **out)
+{
+    CHECK(first==&attachment_boot && first->report.released_owner_pages==679);
+    CHECK(*owner==&prepared_owner && *out==NULL && prepared_live && dma_live && !fw_live && !slot_live);
+    *out=&third_boot; *owner=NULL; prepared_live=dma_live=false;
+    third_boot.report.released_owner_pages=679;
+    return 0;
+}
 int cixvpu_acpi_boot_once(struct cixvpu_acpi_boot *ctx,
     struct cixvpu_prepared **owner)
 {
@@ -868,6 +933,7 @@ int cixvpu_acpi_boot_once(struct cixvpu_acpi_boot *ctx,
 int cixvpu_acpi_boot_report(const struct cixvpu_acpi_boot *ctx,
     struct cixvpu_boot_report *out)
 {
+    if (ctx == &second_boot || ctx == &third_boot) { *out = ctx->report; return 0; }
     CHECK(ctx==&attachment_boot && fw_live==0 && boot_once_calls==1);
     boot_report_calls++; fw_event('V');
     if(fw_fault==23) return EIO;
@@ -890,6 +956,7 @@ static void allocation_fixture(unsigned int fault)
     fw_opens = fw_closes = fw_reads = fw_hashes = fw_live = 0;
     dma_allocs = dma_views = dma_frees = dma_count = 0;
     prepare_calls = prepared_frees = 0; prepared_live = false;
+    second_dma_live = second_prepared_live = false; second_next_calls = 0;
     dma_live = false; fw_nevents = 0; fw_events[0] = 0;
     slot_prepare_calls = slot_allocs = slot_frees = slot_live = root_publish_calls = 0;
     slot_staging = NULL;
@@ -1140,6 +1207,20 @@ static void boot_attach_drop(void)
     prepared_live=dma_live=false;
     attachment_boot.prepared=NULL;
 }
+static void pair_attach_tests(unsigned int flags)
+{
+    const unsigned int faults[] = {0, 20, 21, 22, 23, 29, 30, 31};
+    for (unsigned int i = 0; i < __arraycount(faults); i++) {
+        unsigned int fault = faults[i];
+        boot_attach_fixture(fault); slot_probe_fixture(fault); attach_cf.cf_flags = flags;
+        boot_attach_run();
+        CHECK(dma_allocs == (flags == 18 && fault == 0 ? 3U : 2U));
+        CHECK(second_next_calls == (fault == 0 || fault == 31 ? 1U : 0U));
+        CHECK(second_prepared_live == (fault == 0 && flags != 18) && second_dma_live == (fault == 0 && flags != 18));
+        CHECK(fw_live == 0 && slot_live == 0);
+        boot_attach_drop();
+    }
+}
 static void frame_attach_tests(unsigned int flags)
 {
     const unsigned int cases[]={0,1,2,3,4,5,6,7,8,9,10,12,13,14,15,16,19,20,21,22,23,24,27};
@@ -1322,7 +1403,7 @@ static void attach_tests(void)
     CHECK(defer_calls == 0 && deferred_callback != NULL && nevents == 0 && maps == 0);
     attach_fixture(11); cixvpu_acpi_attach(NULL, VPU, &fixture_aa);
     CHECK(parser_calls == 1 && mountroot_calls == 1 && defer_calls == 0);
-    const unsigned int invalid_flags[] = {16, 0xffff, UINT32_MAX};
+    const unsigned int invalid_flags[] = {19, 0xffff, UINT32_MAX};
     for (unsigned int i = 0; i < sizeof(invalid_flags)/sizeof(invalid_flags[0]); i++) {
         attach_fixture(invalid_flags[i]); cixvpu_acpi_attach(NULL, VPU, &fixture_aa);
         CHECK(parser_calls == 0 && defer_calls == 0 && nevents == 0);
@@ -1640,7 +1721,7 @@ int main(void)
     (void)cixclk_acpi_get_native;
     metadata_tests(); query_tests(); active_tests(); failures_tests(); rate_separation_tests(); retention_tests();
 #ifdef CIXVPU_ATTACH_API
-    attach_tests(); native_tests(); allocation_tests(); prepare_tests(); slot_probe_tests(); profile_tests(); boot_attach_tests(); frame_attach_tests(10); frame_attach_tests(11); frame_attach_tests(12); frame_attach_tests(13); frame_attach_tests(14); frame_attach_tests(15);
+    attach_tests(); native_tests(); allocation_tests(); prepare_tests(); slot_probe_tests(); profile_tests(); boot_attach_tests(); frame_attach_tests(10); frame_attach_tests(11); frame_attach_tests(12); frame_attach_tests(13); frame_attach_tests(14); frame_attach_tests(15); pair_attach_tests(16); pair_attach_tests(17); pair_attach_tests(18);
 #endif
     CHECK(live == 0 && allocations != 0);
 #else

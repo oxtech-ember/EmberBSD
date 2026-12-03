@@ -448,7 +448,7 @@ cixvpu_acpi_control_cleanup(struct cixvpu_acpi_control *c)
 		return EINVAL;
 	if (cpu_intr_p() || cpu_softintr_p())
 		return EWOULDBLOCK;
-	/* No DMA has ever started. This order is not a DMA detach sequence. */
+	/* The caller has already excluded DMA before releasing these controls. */
 	if (c->profile_mapped) {
 		bus_space_unmap(c->bst, c->profile_bsh, c->profile_span);
 		c->profile_mapped = false;
