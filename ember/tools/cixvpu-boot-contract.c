@@ -251,7 +251,8 @@ static const struct {
     {186048,186048,0x70800000U,1}
 };
 static bool boot_term_issued, boot_fw_running, frame_pair_test, frame_next_term_seen;
-static unsigned int frame_pair_fault;
+static unsigned int frame_pair_fault, frame_reopen_fault;
+static bool frame_reopening, reopen_ctrl_written, reopen_root_written;
 void boot_fixture_frame_pair(bool, bool);
 static unsigned int frame_term_requests, frame_scheduler_pauses, frame_gate_samples;
 enum frame_lsid_fault {
@@ -313,6 +314,19 @@ static void intr_disestablish(void *cookie)
 static uint32_t bus_space_read_4(bus_space_tag_t t, bus_space_handle_t h, bus_size_t offset)
 {
     (void)t; CHECK((h == 1 || h == 2) && offset < 0x400 && offset % 4 == 0);
+    if (frame_reopening && h == 1 && !boot_fw_running && boot_regs[1][0x20c/4] == 1) {
+        if (offset == 0x208)
+            return frame_reopen_fault == 4 || (frame_reopen_fault == 8 && reopen_ctrl_written) ? 0 : 1;
+        if (offset == 0x218 && frame_reopen_fault == 11 && !frame_next_term_seen) {
+            frame_next_term_seen = true;
+            return 1;
+        }
+        if (offset == 0x10 && frame_reopen_fault == 6 && boot_term_issued) return 0xfff1;
+        if (offset == 0x204 && frame_reopen_fault == 7 && boot_term_issued) return 0x77770001;
+        if (offset == 0x204 && frame_reopen_fault == 9 && reopen_root_written) return 0x77770001;
+        if (offset == 0x18 && frame_reopen_fault == 10 && boot_regs[1][0x214/4] == 1) return 2;
+        if (offset == 0x24c && frame_reopen_fault == 13) return 1;
+    }
     if (frame_pair_test && h == 1 && !boot_fw_running) {
         if (offset == 0x218 && frame_pair_fault == 19 && boot_regs[1][0x20c/4] == 1 &&
             !frame_next_term_seen) {frame_next_term_seen=true;return 1;}
@@ -421,6 +435,8 @@ static void bus_space_write_4(bus_space_tag_t t, bus_space_handle_t h,
             if (frame_pair_fault == 12) boot_regs[1][0x214/4] = 0;
         }
     }
+    if (frame_reopening && h == 1 && offset == 0x200) reopen_ctrl_written = true;
+    if (frame_reopening && h == 1 && offset == 0x204) reopen_root_written = true;
     if (h==1 && offset==0x204 && boot_fault==10) boot_regs[1][0x14/4]=0;
     if (h == 1 && offset == 0x204) CHECK(boot_fixture_exposed(boot_actual));
     if (h == 1 && boot_fw_running) {
@@ -710,6 +726,7 @@ static void boot_fixture(void)
     boot_term_issued = boot_fw_running = frame_pair_test = false;
     boot_fixture_frame_pair(false, false);
     frame_next_term_seen = false; frame_pair_fault = 0;
+    frame_reopening = reopen_ctrl_written = reopen_root_written = false; frame_reopen_fault = 0;
     frame_term_requests = frame_scheduler_pauses = frame_gate_samples = dispatch_barriers = 0;
     frame_lsid_fault = LSID_OK;
     boot_rpc_test=false; boot_rpc_commit_events=boot_rpc_notify_events=0;
@@ -1106,7 +1123,8 @@ static void frame_reclaim_tests(void)
  * Only the modeled VPU's termination latch and power-on register defaults change. */
 static void frame_reopen_tests(void)
 {
-    for (unsigned int fault = 0; fault < 4; fault++) {
+    for (unsigned int fault = 0; fault <= 13; fault++) {
+        bool ok = fault == 0 || fault == 11 || fault == 12;
         struct cixvpu_acpi_boot *a = NULL, *b = NULL, *c = NULL;
         struct cixvpu_prepared *p;
         boot_fixture();
@@ -1127,36 +1145,65 @@ static void frame_reopen_tests(void)
         boot_fixture_frame_third(fault == 3);
         p = boot_actual = boot_fixture_prepare_frame();
         frame_pair_test=boot_term_issued=boot_fw_running=false;
-        boot_regs[1][0x218/4]=0;boot_regs[1][4/4]=0;
+        frame_reopening = true; frame_reopen_fault = fault; frame_next_term_seen = false;
+        boot_regs[1][0x218/4] = 0;
+        boot_regs[1][4/4] = fault == 12 ? 1 : 0;
+        boot_regs[1][0x204/4] = fault == 5 ? 0x77770001 : 0;
+        unsigned int start_writes = boot_writes;
         frame_term_requests=frame_scheduler_pauses=frame_gate_samples=0;
         if (fault == 1) boot_core_off_fail=3;
         if (fault == 2) frame_lsid_fault=LSID_TERM_TIMEOUT;
         int error = cixvpu_acpi_boot_reopen(a,&p,&c);
-        CHECK((error==0)==(fault==0) && p==NULL && c!=NULL);
+        CHECK((error == 0) == ok && p == NULL && c != NULL);
         assert(c != NULL);
         CHECK(a->reopen_attempted && c->reopened && c->previous_generation==a && c->first==NULL);
-        CHECK(c->root_control!=0 && c->frame_frozen && c->report.frame_complete);
-        CHECK(c->report.released_owner_pages==(fault==0 ? 679U:0U));
-        CHECK(c->report.resources_released==(fault==0 || fault==3));
-        CHECK(c->retire_key.consumed==(fault==0));
-        CHECK(boot_intrs==2 && boot_unmasks==2 && !a->prepared && !b->prepared);
+        CHECK(c->frame_frozen && c->report.frame_complete == (ok || fault <= 3));
+        CHECK(c->report.released_owner_pages == (ok ? 679U : 0U));
+        CHECK(c->report.resources_released == (ok || fault == 3));
+        CHECK(c->retire_key.consumed == ok);
+        CHECK(boot_intrs == 2 && !a->prepared && !b->prepared);
+        if (fault >= 4 && !ok) {
+            bool term = false, ctrl = false, root = false, queued = false;
+            for (unsigned int i = start_writes; i < boot_writes; i++) {
+                if (boot_trace[i].h != 1) continue;
+                term |= boot_trace[i].offset == 0x218;
+                ctrl |= boot_trace[i].offset == 0x200;
+                root |= boot_trace[i].offset == 0x204;
+                queued |= boot_trace[i].offset == 0x14;
+            }
+            CHECK(term == (fault >= 6 && fault <= 10));
+            CHECK(ctrl == (fault >= 8 && fault <= 10));
+            CHECK(root == (fault >= 9 && fault <= 10));
+            CHECK(!queued && boot_disestablish == 1);
+        }
+        if (fault == 11) {
+            unsigned int term = 0;
+            for (unsigned int i = start_writes; i < boot_writes; i++)
+                if (boot_trace[i].h == 1 && boot_trace[i].offset == 0x218) term++;
+            CHECK(term == 1); /* Shutdown only. Initial TERMINATE was already pending. */
+        }
         CHECK(strcmp(frame_nodes[0].sysctl_name,"cixvpu0")==0);
         CHECK(strcmp(frame_nodes[3].sysctl_name,"cixvpu0_b")==0);
         CHECK(strcmp(frame_nodes[6].sysctl_name,"cixvpu0_c")==0);
-        struct cixvpu_prepared *unused = boot_actual;
+        struct cixvpu_prepared *unused = (void *)&unused;
         struct cixvpu_acpi_boot *repeat = NULL;
         unsigned int prior_writes = boot_writes;
         CHECK(cixvpu_acpi_boot_reopen(a, &unused, &repeat) == EBUSY);
         CHECK(repeat == NULL && prior_writes == boot_writes);
-        if (fault==0) {
+        if (ok) {
             CHECK(boot_fixture_live()==0 && c->prepared==NULL && !power_live && !clock_live && !boot_handler);
             CHECK(c->report.stage==CIXVPU_BOOT_FRAME_RELEASED && c->report.last_stage==CIXVPU_BOOT_FRAME_LSID_FREE);
         } else {
             struct cixvpu_stopped_owner retired;
-            CHECK(cixvpu_prepared_free(&c->prepared)==EBUSY);
-            retired = cixvpu_prepared_stopped_release_one(&c->prepared, &a->retire_key);
-            CHECK(retired.error == EBUSY && retired.pages == 0 && boot_fixture_live() != 0);
-            boot_fixture_drop(c->prepared);
+            CHECK(c->report.held && boot_fixture_live() != 0);
+            if (c->report.exposed) {
+                CHECK(cixvpu_prepared_free(&c->prepared) == EBUSY);
+                retired = cixvpu_prepared_stopped_release_one(&c->prepared, &a->retire_key);
+                CHECK(retired.error == EBUSY && retired.pages == 0);
+                boot_fixture_drop(c->prepared);
+            } else {
+                CHECK(cixvpu_prepared_free(&c->prepared) == 0);
+            }
         }
         sysctl_teardown(&c->frame_log);sysctl_teardown(&b->frame_log);sysctl_teardown(&a->frame_log);
         AcpiOsFree(c->frame_result);AcpiOsFree(c);AcpiOsFree(b->frame_result);AcpiOsFree(b);

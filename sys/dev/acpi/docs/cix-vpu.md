@@ -1148,7 +1148,12 @@ completed a normal reboot after the trial.
 VPU flags `0x12` and SCMI flags `0x80` start a third owner after the
 complete release above. C reopens and validates the firmware file, allocates
 its own CPU and DMA storage, and acquires a fresh masked interrupt, clock
-and power leases. The firmware sees a new queue identity (input handle 7,
+and power leases. It samples all four hardware slots after power-on, confirms
+the allocator, protection and scheduler states, and accepts only an empty
+or previously observed attribute-only reset MMU word. It waits for any
+already-pending startup termination and checks those states again before
+programming its root. The UART reports both startup samples. The firmware
+sees a new queue identity (input handle 7,
 output handle 8, input tag 9). The 128×128 NV12 input has luma
 `16 + 28 * ((x / 16 + y / 16) % 8)` using integer division; U and V are
 110 and 140. Unit zero exports its frozen stream at `hw.cixvpu0_c.hevc_frame`

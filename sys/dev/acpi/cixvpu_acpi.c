@@ -197,6 +197,22 @@ cixvpu_acpi_boot_print(device_t self, const struct cixvpu_acpi_softc *sc,
 	}
 }
 
+static void
+cixvpu_acpi_print_start(device_t self, const char *name, const struct cixvpu_boot_report *report)
+{
+	for (unsigned int j = 0; j < 2; j++) {
+		const struct cixvpu_start_sample *v = &report->restart_samples[j];
+		if ((report->restart_samples_valid & (1U << j)) == 0)
+			continue;
+		aprint_normal_dev(self, "%s startup %s TERMINATE: ENABLE %#x "
+		    "ALLOC %#x NPROT %#x SCHED %#x TERM %#x CORELSID %#x JOBQUEUE %#x IRQ %#x "
+		    "root zero %u prior %u cold %u\n", name, j == 0 ? "before" : "after",
+		    v->enable, v->alloc, v->nprot, v->sched, v->term, v->cores, v->jobs,
+		    v->irq, (unsigned int)v->root_zero, (unsigned int)v->root_prior,
+		    (unsigned int)v->root_initial);
+	}
+}
+
 static const uint8_t cixvpu_hevc_digest[SHA256_DIGEST_LENGTH] = {
 	0x2f, 0x74, 0x53, 0x94, 0xcc, 0x87, 0x00, 0x23,
 	0x34, 0x48, 0xd7, 0x4c, 0xf4, 0xfb, 0x14, 0xd1,
@@ -294,6 +310,7 @@ out:
 			aprint_error_dev(sc->sc_dev, "new session report %d\n", report_error);
 			return error != 0 ? error : report_error;
 		}
+		cixvpu_acpi_print_start(sc->sc_dev, "third", &r);
 		aprint_normal_dev(sc->sc_dev, "new session after release: stage %u error %d "
 		    "complete %u HEVC bytes %u STOPPED %u flush %u/%u TERMINATE %u LSID free %u "
 		    "controls released %u DMA pages %u final errno %d\n",
@@ -490,17 +507,7 @@ cixvpu_acpi_allocation(device_t self)
 				    (unsigned int)next.stopped_observed, (unsigned int)next.input_flushed,
 				    (unsigned int)next.output_flushed, (unsigned int)next.term_cleared,
 				    (unsigned int)(next.last_stage == CIXVPU_BOOT_FRAME_LSID_FREE));
-				for (j = 0; j < 2; j++) {
-					const struct cixvpu_start_sample *v = &next.restart_samples[j];
-					if ((next.restart_samples_valid & (1U << j)) == 0)
-						continue;
-					aprint_normal_dev(self, "second startup %s TERMINATE: ENABLE %#x "
-					    "ALLOC %#x NPROT %#x SCHED %#x TERM %#x CORELSID %#x JOBQUEUE %#x IRQ %#x "
-					    "root zero %u prior %u cold %u\n", j == 0 ? "before" : "after",
-					    v->enable, v->alloc, v->nprot, v->sched, v->term, v->cores, v->jobs,
-					    v->irq, (unsigned int)v->root_zero, (unsigned int)v->root_prior,
-					    (unsigned int)v->root_initial);
-				}
+				cixvpu_acpi_print_start(self, "second", &next);
 				if (next.exposed)
 					aprint_normal_dev(self, "second final raw IRQ %#x\n", next.final_irq);
 			}
