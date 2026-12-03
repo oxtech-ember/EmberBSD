@@ -1316,8 +1316,10 @@ cixvpu_prepare_queue_read(struct cixvpu_prepared *p,
 	int error;
 
 	error = cixvpu_dma_queue_snapshot(p->dma, p, &p->plan, queue, &p->boot.snapshot);
-	if (error != 0)
-		return cixvpu_prepare_queue_failure(p, error);
+	if (error != 0) {
+		(void)cixvpu_prepare_queue_failure(p, error);
+		return error;
+	}
 	write = (uint16_t)page[0] | (uint16_t)page[1] << 8;
 	if (queue == CIXVPU_DMA_MESSAGE) {
 		unsigned int i;

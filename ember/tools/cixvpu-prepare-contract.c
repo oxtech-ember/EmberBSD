@@ -138,6 +138,10 @@ static int prepare_queue_cursor(struct cixvpu_dma *d,const struct cixvpu_prepare
 #define cixvpu_mmu_link prepare_link
 #define cixvpu_mmu_encode prepare_encode
 #include "prepare-source.inc"
+#ifdef CIXVPU_TEST_FRAME_PUMP
+#include "pump-h.inc"
+#include "pump-c.inc"
+#endif
 #undef kmem_zalloc
 #undef cixvpu_dma_page
 #undef cixvpu_dma_free
@@ -2495,6 +2499,9 @@ static void queue_transfer_tests(void)
     CHECK(cixvpu_prepared_boot_rpc_step(p,&rpc)==EBUSY && native_calls==calls);
     CHECK(cixvpu_prepared_free(&p)==EBUSY);boot_drop(p);
 }
+#ifdef CIXVPU_TEST_FRAME_PUMP
+#include "cixvpu-frame-pump-contract.inc"
+#endif
 static void queue_next_frame_tests(bool stale)
 {
     const struct cixvpu_queue_identity id = { 1, 2, 3 };
@@ -2910,6 +2917,13 @@ int main(void)
     team_frame_owner_tests(); team_frame_failure_tests();
     boot_rpc_frame_tests();
     queue_transfer_tests(); queue_next_frame_tests(false); queue_next_frame_tests(true);
+#ifdef CIXVPU_TEST_FRAME_PUMP
+    frame_pump_test(false); frame_pump_test(true);
+    frame_pump_fault_test(0x10000, 4, ENOTSUP); /* statistics are not video */
+    frame_pump_fault_test(0x90, 4, EPROTO); /* configuration only */
+    frame_pump_fault_test(0x10, 5, EMSGSIZE); /* destination too small */
+    frame_pump_fault_test(0x11, 1, EPROTO); /* unsolicited EOS */
+#endif
     queue_failure_tests(); queue_wrap_tests();
     queue_admission_tests(); queue_response_tests(); queue_atomic_tests();
     queue_capacity_tests();

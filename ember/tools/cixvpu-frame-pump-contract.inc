@@ -1,0 +1,148 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Runs with the real ring, RPC, DMA and prepared code in the CPU DMA fixture. */
+struct pump_notice_counter { unsigned int calls; int error; };
+static int
+pump_notice(void *cookie)
+{
+    struct pump_notice_counter *s = cookie;
+    s->calls++;
+    return s->error;
+}
+
+static void
+frame_pump_test(bool fail_doorbell)
+{
+    struct cixvpu_prepared *p = queue_owner();
+    struct cixvpu_frame_pump pump = {0};
+    struct cixvpu_pump_result r;
+    struct pump_notice_counter notice = {0};
+    struct cixvpu_queue_identity id;
+    struct cixvpu_fw_slot_span output;
+    CHECK(cixvpu_fw_plan_slot(&p->plan, CIXVPU_FW_SLOT_BITSTREAM, &output) == 0);
+    uint64_t serial = 0, tag = 0;
+    uint8_t wire[40], coded[16], raw[16388 + 4102];
+    CHECK(cixvpu_frame_identity(&serial, &id) == 0 && id.frame_handle == 1 &&
+        id.output_handle == 2 && id.input_tag == 3);
+    CHECK(cixvpu_frame_tag(&serial, &tag) == 0 && tag == 4);
+    serial = UINT64_MAX;
+    CHECK(cixvpu_frame_tag(&serial, &tag) == EOVERFLOW && tag == 4);
+    serial = UINT64_MAX - 2;
+    CHECK(cixvpu_frame_identity(&serial, &id) == EOVERFLOW &&
+        serial == UINT64_MAX - 2 && id.input_tag == 3);
+    queue_bootstrap(p);
+    CHECK(cixvpu_frame_pump_open(&pump, p, &id, pump_notice, &notice) == 0);
+    queue_check_copy = queue_refill = queue_churn = queue_consumer_churn = false;
+    queue_reads = queue_pre_reads = queue_acks = 0;
+    sync_observer = queue_observe;
+    device_memory[119][2] = 2;
+    memset(coded, 0xa5, sizeof(coded));
+    memset(raw, 0x52, sizeof(raw));
+    CHECK(cixvpu_frame_pump_first(&pump, coded, sizeof(coded)) == 0);
+    notice.error = fail_doorbell ? EAGAIN : 0;
+    int e = cixvpu_frame_pump_step(&pump, &r);
+    CHECK(notice.calls == 1);
+    if (fail_doorbell) {
+        CHECK(e == EIO);
+        CHECK(cixvpu_frame_pump_step(&pump, &r) == EIO && notice.calls == 1);
+        CHECK(cixvpu_prepared_free(&p) == EBUSY);
+        boot_drop(p);
+        return;
+    }
+    CHECK(e == 0 && r.kind == CIX_PUMP_PROGRESS);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS &&
+        notice.calls == 2);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_WAIT);
+    /* First coded fragment (configuration) arrives before INPUT. */
+    memcpy(wire, p->queue.output_wire, sizeof(wire));
+    put32(wire + 16, 0x80);
+    put32(wire + 28, 3);
+    memcpy(device_memory[output.first_backing], "hdr", 3);
+    queue_notify(p, 2006);
+    queue_return_wire(123, 0, 3002, wire, sizeof(wire));
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS &&
+        notice.calls == 3);
+    queue_notify(p, 2005);
+    queue_return_wire(121, 0, 3001, p->queue.frame_wire, 72);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_INPUT_RETURN);
+    CHECK(cixvpu_frame_pump_next(&pump, raw, sizeof(raw), tag, false,
+        coded, sizeof(coded)) == EBUSY);
+    memcpy(wire, p->queue.output_wire, sizeof(wire));
+    put32(wire + 16, 0x30);
+    put32(wire + 24, 11);
+    put32(wire + 28, 2);
+    memcpy(device_memory[output.first_backing] + 11, "au", 2);
+    queue_notify(p, 2006);
+    queue_return_wire(123, 11, 3002, wire, sizeof(wire));
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_COMPLETE &&
+        r.bytes == 5 && r.keyframe && memcmp(coded, "hdrau", 5) == 0 && coded[5] == 0xa5);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_WAIT);
+    CHECK(cixvpu_frame_pump_next(&pump, raw, sizeof(raw), tag, false,
+        coded, sizeof(coded)) == 0);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    /* Opposite ordering: a complete AU before the INPUT credit, with an
+     * unexpected extra call before its ring record is visible. */
+    memcpy(wire, p->queue.output_wire, sizeof(wire));
+    put32(wire + 16, 0x100000);
+    put32(wire + 28, 1);
+    queue_notify(p, 2006);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_WAIT);
+    queue_return_wire(123, 22, 3002, wire, sizeof(wire));
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    queue_notify(p, 2005);
+    queue_return_wire(121, 19, 3001, p->queue.frame_wire, 72);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_INPUT_RETURN);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_COMPLETE &&
+        r.bytes == 1 && !r.keyframe);
+    CHECK(cixvpu_frame_pump_next(&pump, raw, sizeof(raw), ++tag, true,
+        coded, sizeof(coded)) == 0 && p->queue.frame.force_idr);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    /* A late return with the first tag cannot complete the third frame. */
+    memcpy(wire, p->queue.output_wire, sizeof(wire));
+    put32(wire + 8, (uint32_t)id.input_tag);
+    put32(wire + 16, 0x10);
+    put32(wire + 28, 1);
+    queue_notify(p, 2006);
+    queue_return_wire(123, 33, 3002, wire, sizeof(wire));
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == EPROTO);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == EPROTO);
+    CHECK(cixvpu_prepared_free(&p) == EBUSY);
+    boot_drop(p);
+}
+
+static void
+frame_pump_fault_test(uint32_t flags, uint32_t bytes, int expected)
+{
+    struct cixvpu_prepared *p = queue_owner();
+    struct cixvpu_frame_pump s = {0};
+    struct cixvpu_pump_result r;
+    struct pump_notice_counter notice = {0};
+    const struct cixvpu_queue_identity id = {1, 2, 3};
+    uint8_t wire[40], out[4];
+
+    queue_bootstrap(p);
+    CHECK(cixvpu_frame_pump_open(&s, p, &id, pump_notice, &notice) == 0);
+    sync_observer = queue_observe;
+    device_memory[119][2] = 2;
+    CHECK(cixvpu_frame_pump_first(&s, out, sizeof(out)) == 0);
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0);
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0);
+    memcpy(wire, p->queue.output_wire, sizeof(wire));
+    put32(wire + 16, flags);
+    put32(wire + 28, bytes);
+    queue_return_wire(123, 0, 3002, wire, sizeof(wire));
+    queue_notify(p, 2006);
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_PROGRESS);
+    CHECK(cixvpu_frame_pump_step(&s, &r) == expected && notice.calls == 2);
+    CHECK(cixvpu_frame_pump_step(&s, &r) == expected && notice.calls == 2);
+    CHECK(cixvpu_prepared_free(&p) == EBUSY);
+    boot_drop(p);
+}

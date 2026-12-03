@@ -38,6 +38,11 @@ if [ -f "$source" ]; then
             "$input" "$work/prepare-$part.inc"
     done
 fi
+api="$api -DCIXVPU_TEST_FRAME_PUMP"
+for ext in h c; do
+    ruby -e 'File.write(ARGV[1],File.readlines(ARGV[0]).reject { |s| s.start_with?("#include ") }.join)' \
+        "$src/sys/dev/ic/cixvpu_frame_pump.$ext" "$work/pump-$ext.inc"
+done
 if [ -n "${CIXVPU_PREPARE_ARTIFACT_DIR:-}" ]; then
     mkdir -p "$CIXVPU_PREPARE_ARTIFACT_DIR"
     cp "$work/"*.inc "$CIXVPU_PREPARE_ARTIFACT_DIR/"
