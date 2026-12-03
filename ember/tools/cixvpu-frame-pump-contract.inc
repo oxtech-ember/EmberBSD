@@ -147,6 +147,47 @@ frame_pump_fault_test(uint32_t flags, uint32_t bytes, int expected)
     boot_drop(p);
 }
 
+/* One CIX return may contain both the headers and the encoded picture. */
+static void
+frame_combined_config_test(bool picture)
+{
+    struct cixvpu_prepared *p = queue_owner();
+    const struct cixvpu_queue_identity id = {1, 2, 3};
+    struct cixvpu_frame_pump s = {0};
+    struct cixvpu_pump_result r;
+    struct pump_notice_counter notice = {0};
+    struct cixvpu_fw_slot_span output;
+    uint8_t wire[40], out[16], annex[] = {
+        0, 0, 0, 1, 0x40, 1, 0x80, 0, 0, 1, 0x26, 1, 0x80
+    };
+    size_t n = picture ? sizeof(annex) : 7;
+    CHECK(cixvpu_fw_plan_slot(&p->plan, CIXVPU_FW_SLOT_BITSTREAM, &output) == 0);
+    queue_bootstrap(p);
+    CHECK(cixvpu_frame_pump_open(&s, p, &id, pump_notice, &notice) == 0);
+    sync_observer = queue_observe;
+    device_memory[119][2] = 2;
+    CHECK(cixvpu_frame_pump_first(&s, out, sizeof(out)) == 0);
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0);
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0);
+    queue_notify(p, 2005);
+    queue_return_wire(121, 0, 3001, p->queue.frame_wire, 72);
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0);
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_INPUT_RETURN);
+    memcpy(wire, p->queue.output_wire, sizeof(wire));
+    put32(wire + 16, 0x1004b0); /* Board flags minus its diagnostic input EOS. */
+    put32(wire + 28, (uint32_t)n);
+    memcpy(device_memory[output.first_backing], annex, n);
+    queue_return_wire(123, 0, 3002, wire, sizeof(wire));
+    queue_notify(p, 2006);
+    CHECK(cixvpu_frame_pump_step(&s, &r) == 0);
+    if (picture)
+        CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_COMPLETE &&
+            r.bytes == n && r.keyframe && memcmp(out, annex, n) == 0);
+    else
+        CHECK(cixvpu_frame_pump_step(&s, &r) == EPROTO);
+    boot_drop(p);
+}
+
 static void
 frame_first_prepare_test(void)
 {

@@ -155,6 +155,25 @@ pump_complete(struct cixvpu_frame_pump *s, struct cixvpu_pump_result *r)
 	s->coded = NULL;
 }
 
+/*
+ * CIX can mark a whole access unit CODECCONFIG when it prefixes the first
+ * picture with VPS/SPS/PPS. In Annex B a VCL NAL has type 0..31, a clear
+ * forbidden bit and nonzero temporal_id_plus1. Look in the assembled bytes
+ * so the start code, header or first payload byte may span two returns.
+ */
+static bool
+pump_has_picture(const uint8_t *data, size_t bytes)
+{
+	if (bytes < 6)
+		return false;
+	for (size_t i = 2; i < bytes - 3; i++) {
+		if (data[i] == 1 && data[i - 1] == 0 && data[i - 2] == 0 &&
+		    data[i + 1] < 0x40 && (data[i + 2] & 7) != 0)
+			return true;
+	}
+	return false;
+}
+
 static int
 pump_once(struct cixvpu_frame_pump *s, struct cixvpu_pump_result *r)
 {
@@ -200,12 +219,12 @@ pump_once(struct cixvpu_frame_pump *s, struct cixvpu_pump_result *r)
 			return ENOTSUP;
 		s->read_output = false;
 		s->filled += out.filled;
-		if (out.filled != 0 && (out.flags & STREAM_CONFIG) == 0) {
-			s->picture = true;
+		if (out.filled != 0) {
+			s->picture |= (out.flags & STREAM_CONFIG) == 0;
 			s->keyframe |= (out.flags & STREAM_SYNC) != 0;
 		}
 		s->output_end = (out.flags & (STREAM_FRAME_END | STREAM_BSEOF)) != 0;
-		if (s->output_end && !s->picture)
+		if (s->output_end && !s->picture && !pump_has_picture(s->coded, s->filled))
 			return EPROTO;
 		s->send_output = !s->output_end;
 		if (s->output_end && s->input_done)
