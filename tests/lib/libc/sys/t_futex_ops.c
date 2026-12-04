@@ -390,6 +390,13 @@ do_futex_wait_wake_test(volatile int *futex_ptr, volatile int *error_ptr,
 		-1, NULL, NULL, 0, 0) == -1);
 
 	DPRINTF(("futex_basic_wait_wake: waking 1 waiter\n"));
+	/* Force a write fault while the waiter holds the shared key. */
+	if (futex_ptr == bs_addr && (flags & FUTEX_PRIVATE_FLAG) == 0) {
+		RL(mprotect(bs_addr, bs_pagesize, PROT_READ));
+		RL(mprotect(bs_addr, bs_pagesize, PROT_READ | PROT_WRITE));
+		STORE(futex_ptr, 1);
+	}
+
 	RL(n = __futex(futex_ptr, FUTEX_WAKE | flags, 1, NULL, NULL, 0, 0));
 	ATF_REQUIRE_EQ_MSG(n, 1, "n=%d wakeups", n);
 
@@ -1610,6 +1617,20 @@ ATF_TC_CLEANUP(futex_wake_highest_pri, tc)
 
 /*****************************************************************************/
 
+ATF_TC_WITHOUT_HEAD(futex_shared_partial_unmap);
+ATF_TC_BODY(futex_shared_partial_unmap, tc)
+{
+	const size_t page = sysconf(_SC_PAGESIZE);
+	char *p;
+
+	REQUIRE_LIBC(p = mmap(NULL, 2 * page, PROT_READ | PROT_WRITE,
+	    MAP_SHARED | MAP_ANON, -1, 0), MAP_FAILED);
+	/* The first key is on page two. Page one still has a mapping. */
+	RL(__futex((int *)(p + page), FUTEX_WAKE, 1, NULL, NULL, 0, 0));
+	RL(munmap(p, page));
+	RL(munmap(p + page, page));
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 	ATF_TP_ADD_TC(tp, futex_basic_wait_wake_private);
@@ -1622,6 +1643,7 @@ ATF_TP_ADD_TCS(tp)
 	ATF_TP_ADD_TC(tp, futex_wait_wake_file_bs_cow_shared);
 
 	ATF_TP_ADD_TC(tp, futex_wait_wake_anon_bs_shared_proc);
+	ATF_TP_ADD_TC(tp, futex_shared_partial_unmap);
 	ATF_TP_ADD_TC(tp, futex_wait_wake_file_bs_shared_proc);
 
 	ATF_TP_ADD_TC(tp, futex_wait_pointless_bitset);

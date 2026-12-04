@@ -611,11 +611,11 @@ extern struct vm_map *phys_map;
  *	uvm_voaddr:
  *
  *	This structure encapsulates UVM's unique virtual object address
- *	for an individual byte inside a pageable page. Pageable pages can
- *	be owned by either a uvm_object or a vm_anon.
+ *	for an individual byte inside a pageable page. Pageable pages
+ *	are named by either a uvm_object or an amap and its slot.
  *
- *	In each case, the byte offset into the owning object
- *	(uvm_object or vm_anon) is included in the ID, so that
+ *	In each case, the byte offset into the owner (the uvm_object,
+ *	or the amap counted in slots) is included in the ID, so that
  *	two different offsets into the same page have distinct
  *	IDs.
  *
@@ -740,6 +740,7 @@ void			uvmspace_unshare(struct lwp *);
 bool			uvm_voaddr_acquire(struct vm_map *, vaddr_t,
 			    struct uvm_voaddr *);
 void			uvm_voaddr_release(struct uvm_voaddr *);
+bool			uvm_voaddr_shared_p(struct vm_map *, vaddr_t);
 int			uvm_voaddr_compare(const struct uvm_voaddr *,
 			    const struct uvm_voaddr *);
 

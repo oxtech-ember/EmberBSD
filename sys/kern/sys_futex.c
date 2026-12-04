@@ -409,16 +409,25 @@ futex_queue_fini(struct futex *f)
 }
 
 /*
- * futex_key_init(key, vm, va, shared)
+ * futex_key_init(key, vm, va, &shared)
  *
- *	Initialize a futex key for lookup, etc.
+ *	Initialize a futex key for lookup, etc.  A shared futex in
+ *	private memory gets a private key, as on Linux: no other address
+ *	space can reach that memory, and what names it in UVM changes
+ *	when a fork copies it.  *shared is cleared in that case, and the
+ *	caller must use it from then on.
  */
 static int
-futex_key_init(union futex_key *fk, struct vmspace *vm, vaddr_t va, bool shared)
+futex_key_init(union futex_key *fk, struct vmspace *vm, vaddr_t va,
+    bool *sharedp)
 {
 	int error = 0;
 
-	if (__predict_false(shared)) {
+	if (__predict_false(*sharedp) &&
+	    !uvm_voaddr_shared_p(&vm->vm_map, va))
+		*sharedp = false;
+
+	if (__predict_false(*sharedp)) {
 		if (!uvm_voaddr_acquire(&vm->vm_map, va, &fk->fk_shared))
 			error = EFAULT;
 	} else {
@@ -682,7 +691,7 @@ futex_lookup(int *uaddr, bool shared, struct futex **fp)
 		return EINVAL;
 
 	/* Look it up. */
-	error = futex_key_init(&fk, vm, va, shared);
+	error = futex_key_init(&fk, vm, va, &shared);
 	if (error)
 		return error;
 
@@ -729,7 +738,7 @@ futex_lookup_create(int *uaddr, bool shared, struct futex **fp)
 	if ((va & 3) != 0)
 		return EINVAL;
 
-	error = futex_key_init(&fk, vm, va, shared);
+	error = futex_key_init(&fk, vm, va, &shared);
 	if (error)
 		return error;
 

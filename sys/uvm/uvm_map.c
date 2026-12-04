@@ -4919,7 +4919,7 @@ uvm_map_unlock_entry(struct vm_map_entry *entry)
 
 #define	UVM_VOADDR_TYPE_MASK	0x3UL
 #define	UVM_VOADDR_TYPE_UOBJ	0x1UL
-#define	UVM_VOADDR_TYPE_ANON	0x2UL
+#define	UVM_VOADDR_TYPE_AMAP	0x2UL
 #define	UVM_VOADDR_OBJECT_MASK	~UVM_VOADDR_TYPE_MASK
 
 #define	UVM_VOADDR_GET_TYPE(voa)					\
@@ -4937,28 +4937,34 @@ do {									\
 #define	UVM_VOADDR_SET_UOBJ(voa, uobj)					\
 	UVM_VOADDR_SET_OBJECT(voa, uobj, UVM_VOADDR_TYPE_UOBJ)
 
-#define	UVM_VOADDR_GET_ANON(voa)					\
-	((struct vm_anon *)UVM_VOADDR_GET_OBJECT(voa))
-#define	UVM_VOADDR_SET_ANON(voa, anon)					\
-	UVM_VOADDR_SET_OBJECT(voa, anon, UVM_VOADDR_TYPE_ANON)
+#define	UVM_VOADDR_GET_AMAP(voa)					\
+	((struct vm_amap *)UVM_VOADDR_GET_OBJECT(voa))
+#define	UVM_VOADDR_SET_AMAP(voa, amap)					\
+	UVM_VOADDR_SET_OBJECT(voa, amap, UVM_VOADDR_TYPE_AMAP)
 
 /*
  * uvm_voaddr_acquire: returns the virtual object address corresponding
  * to the specified virtual address.
  *
- * => resolves COW so the true page identity is tracked.
- *
- * => acquires a reference on the page's owner (uvm_object or vm_anon)
+ * => memory in an amap is named by the amap and the slot, not by the
+ *    anon in the slot: the anon changes when a copy-on-write fault
+ *    replaces it, the slot does not.  A reference on the anon would
+ *    also make the fault code treat the page as shared with another
+ *    amap and copy it on the next write, losing the stores other
+ *    processes make to the old page meanwhile.
+ * => a copy-on-write entry is given its own amap first.  Its amap is
+ *    still replaced if a later fork copies the entry, so callers name
+ *    private memory by address instead (see uvm_voaddr_shared_p).
+ * => acquires a reference on the owner (uvm_object, or the amap slot)
  */
 bool
 uvm_voaddr_acquire(struct vm_map * const map, vaddr_t const va,
     struct uvm_voaddr * const voaddr)
 {
 	struct vm_map_entry *entry;
-	struct vm_anon *anon = NULL;
+	struct vm_amap *amap;
 	bool result = false;
 	bool exclusive = false;
-	void (*unlock_fn)(struct vm_map *);
 
 	UVMHIST_FUNC(__func__); UVMHIST_CALLED(maphist);
 	UVMHIST_LOG(maphist,"(map=%#jx,va=%#jx)", (uintptr_t)map, va, 0, 0);
@@ -4967,145 +4973,41 @@ uvm_voaddr_acquire(struct vm_map * const map, vaddr_t const va,
 	const vaddr_t end = round_page(va+1);
 
  lookup_again:
-	if (__predict_false(exclusive)) {
+	if (__predict_false(exclusive))
 		vm_map_lock(map);
-		unlock_fn = vm_map_unlock;
-	} else {
+	else
 		vm_map_lock_read(map);
-		unlock_fn = vm_map_unlock_read;
+
+	if (__predict_false(!uvm_map_lookup_entry(map, start, &entry) ||
+	    entry->protection == VM_PROT_NONE ||
+	    UVM_ET_ISSUBMAP(entry)))
+		goto out;
+
+	if (UVM_ET_ISNEEDSCOPY(entry) ||
+	    (UVM_ET_ISCOPYONWRITE(entry) && entry->aref.ar_amap == NULL)) {
+		if (!exclusive) {
+			vm_map_unlock_read(map);
+			exclusive = true;
+			goto lookup_again;
+		}
+		amap_copy(map, entry, 0, start, end);
+
+		/* The copy may have clipped or merged the entry. */
+		if (!uvm_map_lookup_entry(map, start, &entry) ||
+		    UVM_ET_ISNEEDSCOPY(entry) || entry->aref.ar_amap == NULL)
+			goto out;	/* out of memory */
 	}
 
-	if (__predict_false(!uvm_map_lookup_entry(map, start, &entry))) {
-		unlock_fn(map);
-		UVMHIST_LOG(maphist,"<- done (no entry)",0,0,0,0);
-		return false;
-	}
+	if ((amap = entry->aref.ar_amap) != NULL) {
+		const u_int slot = entry->aref.ar_pageoff +
+		    ((start - entry->start) >> PAGE_SHIFT);
 
-	if (__predict_false(entry->protection == VM_PROT_NONE)) {
-		unlock_fn(map);
-		UVMHIST_LOG(maphist,"<- done (PROT_NONE)",0,0,0,0);
-		return false;
-	}
-
-	/*
-	 * We have a fast path for the common case of "no COW resolution
-	 * needed" whereby we have taken a read lock on the map and if
-	 * we don't encounter any need to create a vm_anon then great!
-	 * But if we do, we loop around again, instead taking an exclusive
-	 * lock so that we can perform the fault.
-	 *
-	 * In the event that we have to resolve the fault, we do nearly the
-	 * same work as uvm_map_pageable() does:
-	 *
-	 * 1: holding the write lock, we create any anonymous maps that need
-	 *    to be created.  however, we do NOT need to clip the map entries
-	 *    in this case.
-	 *
-	 * 2: we downgrade to a read lock, and call uvm_fault_wire to fault
-	 *    in the page (assuming the entry is not already wired).  this
-	 *    is done because we need the vm_anon to be present.
-	 */
-	if (__predict_true(!VM_MAPENT_ISWIRED(entry))) {
-
-		bool need_fault = false;
-
-		/*
-		 * perform the action of vm_map_lookup that need the
-		 * write lock on the map: create an anonymous map for
-		 * a copy-on-write region, or an anonymous map for
-		 * a zero-fill region.
-		 */
-		if (__predict_false(UVM_ET_ISSUBMAP(entry))) {
-			unlock_fn(map);
-			UVMHIST_LOG(maphist,"<- done (submap)",0,0,0,0);
-			return false;
-		}
-		if (__predict_false(UVM_ET_ISNEEDSCOPY(entry) &&
-		    ((entry->max_protection & VM_PROT_WRITE) ||
-		     (entry->object.uvm_obj == NULL)))) {
-			if (!exclusive) {
-				/* need to take the slow path */
-				KASSERT(unlock_fn == vm_map_unlock_read);
-				vm_map_unlock_read(map);
-				exclusive = true;
-				goto lookup_again;
-			}
-			need_fault = true;
-			amap_copy(map, entry, 0, start, end);
-			/* XXXCDC: wait OK? */
-		}
-
-		/*
-		 * do a quick check to see if the fault has already
-		 * been resolved to the upper layer.
-		 */
-		if (__predict_true(entry->aref.ar_amap != NULL &&
-				   need_fault == false)) {
-			amap_lock(entry->aref.ar_amap, RW_WRITER);
-			anon = amap_lookup(&entry->aref, start - entry->start);
-			if (__predict_true(anon != NULL)) {
-				/* amap unlocked below */
-				goto found_anon;
-			}
-			amap_unlock(entry->aref.ar_amap);
-			need_fault = true;
-		}
-
-		/*
-		 * we predict this test as false because if we reach
-		 * this point, then we are likely dealing with a
-		 * shared memory region backed by a uvm_object, in
-		 * which case a fault to create the vm_anon is not
-		 * necessary.
-		 */
-		if (__predict_false(need_fault)) {
-			if (exclusive) {
-				vm_map_busy(map);
-				vm_map_unlock(map);
-				unlock_fn = vm_map_unbusy;
-			}
-
-			if (uvm_fault_wire(map, start, end,
-					   entry->max_protection, 1)) {
-				/* wiring failed */
-				unlock_fn(map);
-				UVMHIST_LOG(maphist,"<- done (wire failed)",
-					    0,0,0,0);
-				return false;
-			}
-
-			/*
-			 * now that we have resolved the fault, we can unwire
-			 * the page.
-			 */
-			if (exclusive) {
-				vm_map_lock(map);
-				vm_map_unbusy(map);
-				unlock_fn = vm_map_unlock;
-			}
-
-			uvm_fault_unwire_locked(map, start, end);
-		}
-	}
-
-	/* check the upper layer */
-	if (entry->aref.ar_amap) {
-		amap_lock(entry->aref.ar_amap, RW_WRITER);
-		anon = amap_lookup(&entry->aref, start - entry->start);
-		if (anon) {
- found_anon:		KASSERT(anon->an_lock == entry->aref.ar_amap->am_lock);
-			anon->an_ref++;
-			rw_obj_hold(anon->an_lock);
-			KASSERT(anon->an_ref != 0);
-			UVM_VOADDR_SET_ANON(voaddr, anon);
-			voaddr->offset = va & PAGE_MASK;
-			result = true;
-		}
-		amap_unlock(entry->aref.ar_amap);
-	}
-
-	/* check the lower layer */
-	if (!result && UVM_ET_ISOBJ(entry)) {
+		amap_ref_slot(&entry->aref, slot);
+		UVM_VOADDR_SET_AMAP(voaddr, amap);
+		voaddr->offset = ((voff_t)slot << PAGE_SHIFT) |
+		    (va & PAGE_MASK);
+		result = true;
+	} else if (UVM_ET_ISOBJ(entry)) {
 		struct uvm_object *uobj = entry->object.uvm_obj;
 
 		KASSERT(uobj != NULL);
@@ -5115,7 +5017,11 @@ uvm_voaddr_acquire(struct vm_map * const map, vaddr_t const va,
 		result = true;
 	}
 
-	unlock_fn(map);
+ out:
+	if (exclusive)
+		vm_map_unlock(map);
+	else
+		vm_map_unlock_read(map);
 
 	if (result) {
 		UVMHIST_LOG(maphist,
@@ -5128,6 +5034,34 @@ uvm_voaddr_acquire(struct vm_map * const map, vaddr_t const va,
 	}
 
 	return result;
+}
+
+/*
+ * uvm_voaddr_shared_p: can other address spaces see the memory at va?
+ *
+ * => minherit changes the next fork.  An amap already shared with
+ *    another process stays shared even if inheritance changes.
+ * => an invalid mapping answers true, so that uvm_voaddr_acquire()
+ *    reports the fault.
+ */
+bool
+uvm_voaddr_shared_p(struct vm_map * const map, vaddr_t const va)
+{
+	struct vm_map_entry *entry;
+	bool shared = true;
+
+	vm_map_lock_read(map);
+	if (uvm_map_lookup_entry(map, trunc_page(va), &entry) &&
+	    entry->protection != VM_PROT_NONE && !UVM_ET_ISSUBMAP(entry)) {
+		struct vm_amap * const amap = entry->aref.ar_amap;
+
+		shared = entry->inheritance == MAP_INHERIT_SHARE ||
+		    (amap != NULL && (amap_flags(amap) & AMAP_SHARED)) ||
+		    (UVM_ET_ISOBJ(entry) && !UVM_ET_ISCOPYONWRITE(entry));
+	}
+	vm_map_unlock_read(map);
+
+	return shared;
 }
 
 /*
@@ -5147,19 +5081,12 @@ uvm_voaddr_release(struct uvm_voaddr * const voaddr)
 		(*uobj->pgops->pgo_detach)(uobj);
 		break;
 	    }
-	case UVM_VOADDR_TYPE_ANON: {
-		struct vm_anon * const anon = UVM_VOADDR_GET_ANON(voaddr);
-		krwlock_t *lock;
+	case UVM_VOADDR_TYPE_AMAP: {
+		struct vm_amap * const amap = UVM_VOADDR_GET_AMAP(voaddr);
 
-		KASSERT(anon != NULL);
-		rw_enter((lock = anon->an_lock), RW_WRITER);
-	    	KASSERT(anon->an_ref > 0);
-		if (--anon->an_ref == 0) {
-			uvm_anfree(anon);
-		}
-		rw_exit(lock);
-		rw_obj_free(lock);
-	    	break;
+		KASSERT(amap != NULL);
+		amap_unref(amap, voaddr->offset >> PAGE_SHIFT, 1, false);
+		break;
 	    }
 	default:
 		panic("uvm_voaddr_release: bad type");
@@ -5180,10 +5107,10 @@ uvm_voaddr_compare(const struct uvm_voaddr * const voaddr1,
 	const uintptr_t type2 = UVM_VOADDR_GET_TYPE(voaddr2);
 
 	KASSERT(type1 == UVM_VOADDR_TYPE_UOBJ ||
-		type1 == UVM_VOADDR_TYPE_ANON);
+		type1 == UVM_VOADDR_TYPE_AMAP);
 
 	KASSERT(type2 == UVM_VOADDR_TYPE_UOBJ ||
-		type2 == UVM_VOADDR_TYPE_ANON);
+		type2 == UVM_VOADDR_TYPE_AMAP);
 
 	if (type1 < type2)
 		return -1;

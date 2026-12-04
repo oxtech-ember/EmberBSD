@@ -1587,7 +1587,7 @@ amap_unadd(struct vm_aref *aref, vaddr_t offset)
  */
 static void
 amap_adjref_anons(struct vm_amap *amap, vaddr_t offset, vsize_t len,
-    int refv, bool all)
+    int refv, vaddr_t firstslot)
 {
 
 #ifdef UVM_AMAP_PPREF
@@ -1599,7 +1599,7 @@ amap_adjref_anons(struct vm_amap *amap, vaddr_t offset, vsize_t len,
 	 */
 
 	if (amap->am_ppref == NULL) {
-		amap_pp_establish(amap, offset);
+		amap_pp_establish(amap, firstslot);
 	}
 #endif
 
@@ -1629,9 +1629,23 @@ amap_ref(struct vm_amap *amap, vaddr_t offset, vsize_t len, int flags)
 	if (flags & AMAP_SHARED) {
 		amap->am_flags |= AMAP_SHARED;
 	}
-	amap_adjref_anons(amap, offset, len, 1, (flags & AMAP_REFALL) != 0);
+	amap_adjref_anons(amap, offset, len, 1, offset);
 
 	UVMHIST_LOG(maphist,"<- done!  amap=%#jx", (uintptr_t)amap, 0, 0, 0);
+}
+
+/*
+ * Hold one slot.  Initial per-page counts must include the whole
+ * mapping, even when the first reference is to an interior slot.
+ */
+void
+amap_ref_slot(const struct vm_aref *aref, vaddr_t slot)
+{
+	struct vm_amap * const amap = aref->ar_amap;
+
+	amap_lock(amap, RW_WRITER);
+	KASSERT(slot >= aref->ar_pageoff && slot < amap->am_nslot);
+	amap_adjref_anons(amap, slot, 1, 1, aref->ar_pageoff);
 }
 
 /*
@@ -1670,7 +1684,7 @@ amap_unref(struct vm_amap *amap, vaddr_t offset, vsize_t len, bool all)
 	if (amap->am_ref == 2 && (amap->am_flags & AMAP_SHARED) != 0) {
 		amap->am_flags &= ~AMAP_SHARED;
 	}
-	amap_adjref_anons(amap, offset, len, -1, all);
+	amap_adjref_anons(amap, offset, len, -1, offset);
 
 	UVMHIST_LOG(maphist,"<- done!", 0, 0, 0, 0);
 }

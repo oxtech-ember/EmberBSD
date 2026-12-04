@@ -89,6 +89,7 @@ void		amap_lookups	/* lookup multiple anons */
 			 struct vm_anon **, int);
 void		amap_ref	/* add a reference to an amap */
 			(struct vm_amap *, vaddr_t, vsize_t, int);
+void		amap_ref_slot(const struct vm_aref *, vaddr_t);
 int		amap_refs	/* get number of references of amap */
 			(struct vm_amap *);
 void		amap_share_protect /* protect pages in a shared amap */
