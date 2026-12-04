@@ -41,6 +41,7 @@ struct cixvpu_dma {
 	bool ever_visible;
 	bool rpc_alloc_used, rpc_resize_used, rpc_resize_committed;
 	bool rpc_second_alloc_used;
+	struct cixvpu_dma_owner *boot_work;
 	unsigned int rpc_frame_alloc_count;
 	uint32_t work_cursor[2];
 	unsigned int rpc_debug_count;
@@ -229,6 +230,12 @@ cixvpu_dma_alloc(bus_dma_tag_t dmat, bus_dma_tag_t dmat64,
 		error = cixvpu_fw_plan_page(&snapshot, i, &dma->owners[i].page);
 		if (error != 0)
 			goto fail;
+		if (snapshot.protected_pages != 0 &&
+		    dma->owners[i].page.role == CIXVPU_FW_PLAN_RPC_DATA) {
+			if (dma->owners[i].page.ordinal == 0)
+				dma->boot_work = &dma->owners[i];
+			dma->boot_work->work_capacity_pages++;
+		}
 	}
 	error = bus_dmatag_subregion(parent, 0, CIXVPU_DMA_LIMIT,
 	    &dma->tag, BUS_DMA_WAITOK);
@@ -1007,7 +1014,12 @@ cixvpu_dma_boot_rpc_step(struct cixvpu_dma *dma,
 			error = EPROTO;
 			goto rearm;
 		}
-		head = frame_queue ? cixvpu_dma_work_head(dma, plan, le32dec(observed + 12)) : NULL;
+		if (frame_queue && dma->rpc_second_alloc_used &&
+		    le32dec(observed + 12) == CIXVPU_FW_PLAN_BOOT_RPC_ADDRESS)
+			head = dma->boot_work;
+		else
+			head = frame_queue ? cixvpu_dma_work_head(dma, plan,
+			    le32dec(observed + 12)) : NULL;
 		if ((head == NULL || head->work_capacity_pages == 0) &&
 		    (!dma->rpc_alloc_used || le32dec(observed + 12) != CIXVPU_FW_PLAN_BOOT_RPC_ADDRESS ||
 		    le32dec(observed + 16) != CIXVPU_FW_PLAN_BOOT_RPC_RESIZE_SIZE)) {
@@ -1034,6 +1046,9 @@ cixvpu_dma_boot_rpc_step(struct cixvpu_dma *dma,
 				goto rearm;
 			}
 			dma->rpc_resize_used = true;
+			if (dma->boot_work != NULL)
+				dma->boot_work->work_committed_pages =
+				    CIXVPU_FW_PLAN_BOOT_RPC_BACKING_PAGES;
 		}
 		/* The entire fixed backing was mapped and synced before exposure. */
 		bus_dmamap_sync(dma->tag, rpc->map, 0, 4, BUS_DMASYNC_POSTWRITE);

@@ -25,6 +25,8 @@
     (CIXVPU_FW_PLAN_BOOT_RPC_INITIAL_SIZE / CIXVPU_FW_PAGE_SIZE)
 #define CIXVPU_FW_PLAN_BOOT_RPC_BACKING_PAGES \
     (CIXVPU_FW_PLAN_BOOT_RPC_RESIZE_SIZE / CIXVPU_FW_PAGE_SIZE)
+/* Streaming firmware can grow its first object across two MMU leaves. */
+#define CIXVPU_FW_SESSION_BOOT_RPC_PAGES 2048U
 /* Compatibility name for the initial ALLOC request, not physical backing. */
 #define CIXVPU_FW_PLAN_BOOT_RPC_PAGES CIXVPU_FW_PLAN_BOOT_RPC_INITIAL_PAGES
 

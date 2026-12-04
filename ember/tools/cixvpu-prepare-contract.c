@@ -2087,10 +2087,11 @@ static void queue_return_wire(unsigned int page,uint16_t pos,uint16_t code,
  * missing data/leaf sync, truncated UV return and ACK before all input POSTs. */
 _Alignas(max_align_t) static uint8_t team_y[3072000], team_uv[1536000];
 static unsigned int team_sealed, team_returned, team_acked;
+static unsigned int team_y_start = 385;
 static void team_frame_bytes(bool device)
 {
     const uint8_t *sources[] = {team_y, team_uv};
-    const unsigned int starts[] = {385, 1135}, counts[] = {750, 375};
+    const unsigned int starts[] = {team_y_start, team_y_start + 750}, counts[] = {750, 375};
     for (unsigned int plane = 0; plane < 2; plane++)
         for (unsigned int j = 0; j < counts[plane]; j++)
             CHECK(memcmp(device ? device_bytes(starts[plane]+j) : resources[starts[plane]+j].kva,
@@ -2117,6 +2118,7 @@ static struct cixvpu_dma *team_frame_begin_with_profile(struct cixvpu_fw_plan *p
     *source = (struct cixvpu_frame_source){team_y, team_uv, sizeof(team_y), sizeof(team_uv)};
     hashes=page_calls=map_calls=link_calls=encode_calls=meta_calls=0;
     fail_meta=fail_page=fail_map=fail_link=fail_encode=view_fault=duplicate_map=rpc_table_fault=0;
+    team_y_start = 385;
     team_view_fault=team_sealed=team_returned=team_acked=0;
     fail_free=fail_seal=false; seal_observer=team_frame_seal;
     return owner;
@@ -2388,6 +2390,9 @@ static void runtime_work_arena_tests(void)
     CHECK(cixvpu_dma_free(&dma) == 0);
     CHECK(cixvpu_fw_plan_build_frame_session(
               rpc_image, sizeof(rpc_image), 1, &slots, 32, 48, &plan) == 0);
+    struct cixvpu_fw_slot_span y;
+    CHECK(cixvpu_fw_plan_slot(&plan, CIXVPU_FW_SLOT_Y, &y) == 0);
+    team_y_start = y.first_backing;
     reset();
     CHECK(cixvpu_dma_alloc(&tag32, &tag64, &plan, &dma) == 0);
     struct cixvpu_prepared *p = NULL;
@@ -2416,6 +2421,22 @@ static void runtime_work_arena_tests(void)
     CHECK(cixvpu_prepared_boot_rpc_step(p, &result) == 0 &&
           result == CIXVPU_BOOT_RPC_SECOND_ALLOC_REPLIED);
     uint8_t *rpc = device_memory[boot_rpc];
+    const uint32_t boot_sizes[] = {7143424, 7143424, 7143424 - 4096, 7143424};
+    const unsigned int last = p->dma->boot_work->page.backing_index + 7143424 / 4096 - 1;
+    for (unsigned int i = 0; i < 4; i++) {
+        if (i == 1) {
+            device_memory[last - 1][0] = 0x73;
+            device_memory[last][0] = 0xe6;
+        }
+        rpc_resize_request(0x20000000, boot_sizes[i]);
+        CHECK(cixvpu_prepared_boot_rpc_step(p, &result) == 0 &&
+              result == CIXVPU_BOOT_RPC_RESIZE_REPLIED);
+        CHECK(word(rpc, 3) == 0x20000000);
+        if (i != 0) {
+            CHECK(device_memory[last - 1][0] == 0x73);
+            CHECK(device_memory[last][0] == (i == 1 ? 0xe6 : 0));
+        }
+    }
     /* Alternate regions, including an empty reservation and a second
      * protected allocation with the same tuple as the bootstrap object. */
     static const struct {
@@ -2441,6 +2462,9 @@ static void runtime_work_arena_tests(void)
         CHECK(cixvpu_prepared_boot_rpc_step(p, &result) == 0);
         CHECK(result == CIXVPU_BOOT_RPC_FRAME_FREE_REPLIED);
     }
+    rpc_resize_request(0x20000000, 8U * 1024 * 1024 + 1);
+    CHECK(cixvpu_prepared_boot_rpc_step(p, &result) == ENOSPC);
+    CHECK(word(rpc, 0) == 1 && word(rpc, 2) == 8);
     boot_drop(p);
 }
 

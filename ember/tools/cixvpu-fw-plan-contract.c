@@ -621,6 +621,20 @@ static void session_work_layout_tests(void)
     CHECK(
         cixvpu_fw_plan_build_frame_session(image, 420736, 1, &slots, 1025, 2050, &plan) == 0);
     CHECK(plan.protected_pages == 1025 && plan.outbuf_pages == 2050);
+    unsigned int boot_pages = 0;
+    for (unsigned int i = 0; i < plan.mappings; i++) {
+        CHECK(cixvpu_fw_plan_mapping(&plan, i, &map) == 0);
+        CHECK(cixvpu_fw_plan_page(&plan, map.leaf_backing_index, &page) == 0);
+        CHECK(page.leaf_address == (map.address & ~0x3fffffU));
+        if (map.address < 0x20000000U || map.address >= 0x24000000U)
+            continue;
+        CHECK(map.address == 0x20000000U + boot_pages * 4096);
+        CHECK(map.role == CIXVPU_FW_PLAN_RPC_DATA);
+        CHECK(cixvpu_fw_plan_page(&plan, map.backing_index, &page) == 0);
+        CHECK(page.role == map.role && page.ordinal == boot_pages);
+        boot_pages++;
+    }
+    CHECK(boot_pages == 2048);
     const unsigned int start = plan.mappings - 3075;
     for (unsigned int i = 0; i < 3075; i++) {
         const unsigned int offset = i < 1025 ? i : i - 1025;
