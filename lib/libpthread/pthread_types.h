@@ -95,8 +95,14 @@ struct	__pthread_cond_st {
 	unsigned int	ptc_magic;
 
 	__pthread_spin_t ptc_lock;	/* unused */
-	void *__pthread_volatile ptc_waiters;
-	void *ptc_spare;		/* unused */
+	union {
+		void *__pthread_volatile ptc_waiters; /* must be first */
+		unsigned int ptc_nwaiters; /* process-shared */
+	};
+	union {
+		void	*ptc_spare;	/* backwards compat; must be first */
+		unsigned int ptc_seq;	/* process-shared */
+	};
 
 	pthread_mutex_t	*ptc_mutex;	/* Current mutex */
 	void	*ptc_private;
@@ -107,8 +113,8 @@ struct	__pthread_cond_st {
 
 #define _PTHREAD_COND_INITIALIZER { _PT_COND_MAGIC,			\
 				   __SIMPLELOCK_UNLOCKED,		\
-				   0,				\
-				   0,				\
+				   { 0 },				\
+				   { 0 },				\
 				   0,				\
 				   0				\
 				 }

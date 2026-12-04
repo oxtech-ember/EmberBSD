@@ -535,7 +535,6 @@ cancelpoint_pselect(void)
 static void
 cancelpoint_pthread_cond_clockwait(void)
 {
-#if 0
 	pthread_cond_t cond;
 	pthread_mutex_t mutex;
 	struct timespec t = {.tv_sec = 1, .tv_nsec = 0};
@@ -546,11 +545,6 @@ cancelpoint_pthread_cond_clockwait(void)
 	RZ(pthread_mutex_lock(&mutex));
 	RZ(pthread_cond_clockwait(&cond, &mutex, CLOCK_MONOTONIC, &t));
 	RZ(pthread_mutex_unlock(&mutex));
-#else
-	atf_tc_expect_fail("PR lib/59142: POSIX.1-2024:"
-	    " pthread_cond_clockwait and company");
-	atf_tc_fail("no posix_cond_clockwait");
-#endif
 }
 
 static void

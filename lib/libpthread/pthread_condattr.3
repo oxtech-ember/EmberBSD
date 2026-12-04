@@ -50,11 +50,12 @@
 .\" EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
 .\" $FreeBSD: src/lib/libpthread/man/pthread_condattr.3,v 1.10 2002/09/16 19:29:28 mini Exp $
-.Dd September 25, 2026
+.Dd December 19, 2026
 .Dt PTHREAD_CONDATTR 3
 .Os
 .Sh NAME
 .Nm pthread_condattr_init ,
+.Nm pthread_condattr_destroy ,
 .Nm pthread_condattr_getpshared ,
 .Nm pthread_condattr_setpshared ,
 .Nm pthread_condattr_getclock ,
@@ -76,7 +77,7 @@
 .Ft int
 .Fn pthread_condattr_getpshared "const pthread_condattr_t * restrict attr" "int * restrict pshared"
 .Ft int
-.Fn pshared_condattr_setpshared "pthread_condattr_t *attr" "int pshared"
+.Fn pthread_condattr_setpshared "pthread_condattr_t *attr" "int pshared"
 .Sh DESCRIPTION
 Condition attribute objects are used to specify parameters to the
 .Xr pthread_cond_init 3
@@ -87,33 +88,32 @@ function initializes a condition attribute object with the default attributes
 and the
 .Fn pthread_condattr_destroy
 function destroys a condition attribute object.
-The default value of the clock attribute shall refer to the system clock.
+.Pp
 The
 .Fn pthread_condattr_getclock
-function shall obtain the value of the
-.Fa clock
-attributes object referenced by
-.Fa attr .
-The
-.Fn pthread_condattr_setclock
-function sets the system clock to be used for time comparisons to
-the one specified in
-.Fa clock .
-Valid clock values are
-.Dv CLOCK_MONOTONIC
 and
+.Fn pthread_condattr_setclock
+functions read and set the clock for
+.Xr pthread_cond_timedwait 3 .
+The choices are
 .Dv CLOCK_REALTIME
-(the default).
+(the default) and
+.Dv CLOCK_MONOTONIC .
+.Xr pthread_cond_clockwait 3
+selects its own clock.
+.Pp
 The
 .Fn pthread_condattr_getpshared
-function shall obtain the value of the process-shared attribute from the
-attributes object referenced by
-.Fa attr .
-The
+and
 .Fn pthread_condattr_setpshared
-function shall set the process-shared attribute in an initialized attributes
-object referenced by
-.Fa attr .
+functions read and set the sharing mode.
+The default is
+.Dv PTHREAD_PROCESS_PRIVATE .
+For use across processes, place the condition variable and mutex in
+shared memory and set
+.Dv PTHREAD_PROCESS_SHARED
+on both attribute objects.
+The sharing mode and clock are independent.
 .Sh RETURN VALUES
 If successful, these functions return 0.
 Otherwise, an error number is returned to indicate the error.
@@ -150,19 +150,10 @@ and
 may fail if:
 .Bl -tag -width Er
 .It Bq Er EINVAL
-The value specified by
-.Fa attr
-is invalid.
+The attribute object or the sharing mode is invalid.
 .El
 .Sh SEE ALSO
 .Xr pthread_cond_init 3
 .Sh STANDARDS
-Both functions conform to
+These functions conform to
 .St -p1003.1-2001 .
-.Sh BUGS
-The
-.Fn pthread_condattr_getpshared
-and
-.Fn pthread_condattr_setpshared
-functions are hidden by default since only thread shared attributes
-are supported.

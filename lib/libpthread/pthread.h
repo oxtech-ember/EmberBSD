@@ -140,16 +140,19 @@ int	pthread_cond_timedwait(pthread_cond_t * __restrict,
 #endif
 int	pthread_cond_signal(pthread_cond_t *);
 int	pthread_cond_broadcast(pthread_cond_t *);
+#if (_POSIX_C_SOURCE - 0) >= 202405L || defined(_NETBSD_SOURCE)
+int	pthread_cond_clockwait(pthread_cond_t * __restrict,
+	    pthread_mutex_t * __restrict, clockid_t,
+	    const struct timespec * __restrict);
+#endif
 int	pthread_condattr_init(pthread_condattr_t *);
 int     pthread_condattr_setclock(pthread_condattr_t *, clockid_t);
 int	pthread_condattr_getclock(const pthread_condattr_t * __restrict,
 	    clockid_t * __restrict);
 int	pthread_condattr_destroy(pthread_condattr_t *);
-#ifdef _PTHREAD_PSHARED
 int	pthread_condattr_getpshared(const pthread_condattr_t * __restrict,
 	    int * __restrict);
 int	pthread_condattr_setpshared(pthread_condattr_t *, int);
-#endif
 int	pthread_once(pthread_once_t *, void (*)(void));
 
 int	pthread_key_create(pthread_key_t *, void (*)(void *));

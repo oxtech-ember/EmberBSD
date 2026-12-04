@@ -211,6 +211,7 @@ MLINKS+=	pthread_cond.3 pthread_cond_broadcast.3
 MLINKS+=	pthread_cond.3 pthread_cond_wait.3
 MLINKS+=	pthread_cond.3 pthread_cond_signal.3
 MLINKS+=	pthread_cond.3 pthread_cond_timedwait.3
+MLINKS+=	pthread_cond.3 pthread_cond_clockwait.3
 
 MLINKS+=	pthread_condattr.3 pthread_condattr_init.3
 MLINKS+=	pthread_condattr.3 pthread_condattr_destroy.3

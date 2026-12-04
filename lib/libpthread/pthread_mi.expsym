@@ -177,6 +177,7 @@ pthread_barrierattr_destroy
 pthread_barrierattr_init
 pthread_cancel
 pthread_cond_broadcast
+pthread_cond_clockwait
 pthread_cond_destroy
 pthread_cond_has_waiters_np
 pthread_cond_init
@@ -185,8 +186,10 @@ pthread_cond_timedwait
 pthread_cond_wait
 pthread_condattr_destroy
 pthread_condattr_getclock
+pthread_condattr_getpshared
 pthread_condattr_init
 pthread_condattr_setclock
+pthread_condattr_setpshared
 pthread_create
 pthread_curcpu_np
 pthread_detach

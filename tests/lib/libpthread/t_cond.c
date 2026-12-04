@@ -1,7 +1,7 @@
 /* $NetBSD: t_cond.c,v 1.9 2026/09/25 23:41:11 christos Exp $ */
 
 /*
- * Copyright (c) 2008 The NetBSD Foundation, Inc.
+ * Copyright (c) 2008, 2026 The NetBSD Foundation, Inc.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -31,7 +31,9 @@ __COPYRIGHT("@(#) Copyright (c) 2008\
  The NetBSD Foundation, inc. All rights reserved.");
 __RCSID("$NetBSD: t_cond.c,v 1.9 2026/09/25 23:41:11 christos Exp $");
 
+#include <sys/mman.h>
 #include <sys/time.h>
+#include <sys/wait.h>
 
 #include <errno.h>
 #include <pthread.h>
@@ -556,21 +558,84 @@ ATF_TC_BODY(condattr, tc)
 {
 	pthread_condattr_t condattr;
 	clockid_t clockid;
+	int shared;
 
 	PTHREAD_REQUIRE(pthread_condattr_init(&condattr));
 	PTHREAD_REQUIRE(pthread_condattr_getclock(&condattr, &clockid));
 	ATF_REQUIRE_EQ(clockid, CLOCK_REALTIME);
+	PTHREAD_REQUIRE(pthread_condattr_getpshared(&condattr, &shared));
+	ATF_REQUIRE_EQ(shared, PTHREAD_PROCESS_PRIVATE);
 
-	PTHREAD_REQUIRE(pthread_condattr_setclock(&condattr, CLOCK_REALTIME));
-	PTHREAD_REQUIRE(pthread_condattr_getclock(&condattr, &clockid));
-	ATF_REQUIRE_EQ(clockid, CLOCK_REALTIME);
-	
+	PTHREAD_REQUIRE(pthread_condattr_setpshared(&condattr,
+	    PTHREAD_PROCESS_SHARED));
 	PTHREAD_REQUIRE(pthread_condattr_setclock(&condattr, CLOCK_MONOTONIC));
-	PTHREAD_REQUIRE(pthread_condattr_getclock(&condattr, &clockid));	
- 	ATF_REQUIRE_EQ(clockid, CLOCK_MONOTONIC);
+	PTHREAD_REQUIRE(pthread_condattr_getpshared(&condattr, &shared));
+	ATF_REQUIRE_EQ(shared, PTHREAD_PROCESS_SHARED);
+	PTHREAD_REQUIRE(pthread_condattr_setpshared(&condattr,
+	    PTHREAD_PROCESS_PRIVATE));
+	PTHREAD_REQUIRE(pthread_condattr_getclock(&condattr, &clockid));
+	ATF_REQUIRE_EQ(clockid, CLOCK_MONOTONIC);
 
 	PTHREAD_REQUIRE_STATUS(
 	    pthread_condattr_setclock(&condattr, CLOCK_VIRTUAL), EINVAL);
+	PTHREAD_REQUIRE_STATUS(pthread_condattr_setpshared(&condattr, -1),
+	    EINVAL);
+	PTHREAD_REQUIRE(pthread_condattr_destroy(&condattr));
+}
+
+ATF_TC_WITHOUT_HEAD(shared_signal);
+ATF_TC_BODY(shared_signal, tc)
+{
+	struct {
+		pthread_mutex_t lock;
+		pthread_cond_t cv;
+		int ready;
+	} *sh;
+	pthread_mutexattr_t ma;
+	pthread_condattr_t ca;
+	struct timespec deadline;
+	pid_t pid;
+	int status;
+
+	sh = mmap(NULL, sizeof(*sh), PROT_READ | PROT_WRITE,
+	    MAP_SHARED | MAP_ANON, -1, 0);
+	ATF_REQUIRE(sh != MAP_FAILED);
+	PTHREAD_REQUIRE(pthread_mutexattr_init(&ma));
+	PTHREAD_REQUIRE(pthread_mutexattr_setpshared(&ma,
+	    PTHREAD_PROCESS_SHARED));
+	PTHREAD_REQUIRE(pthread_mutex_init(&sh->lock, &ma));
+	PTHREAD_REQUIRE(pthread_mutexattr_destroy(&ma));
+	PTHREAD_REQUIRE(pthread_condattr_init(&ca));
+	PTHREAD_REQUIRE(pthread_condattr_setpshared(&ca,
+	    PTHREAD_PROCESS_SHARED));
+	PTHREAD_REQUIRE(pthread_cond_init(&sh->cv, &ca));
+	PTHREAD_REQUIRE(pthread_condattr_destroy(&ca));
+
+	/* The child can signal only after the parent starts waiting. */
+	PTHREAD_REQUIRE(pthread_mutex_lock(&sh->lock));
+	pid = fork();
+	ATF_REQUIRE(pid != -1);
+	if (pid == 0) {
+		if (pthread_mutex_lock(&sh->lock) != 0)
+			_exit(1);
+		sh->ready = 1;
+		status = pthread_cond_signal(&sh->cv);
+		if (pthread_mutex_unlock(&sh->lock) != 0)
+			_exit(1);
+		_exit(status != 0);
+	}
+
+	ATF_REQUIRE_EQ(clock_gettime(CLOCK_MONOTONIC, &deadline), 0);
+	deadline.tv_sec += 10;
+	while (!sh->ready)
+		PTHREAD_REQUIRE(pthread_cond_clockwait(&sh->cv, &sh->lock,
+		    CLOCK_MONOTONIC, &deadline));
+	PTHREAD_REQUIRE(pthread_mutex_unlock(&sh->lock));
+	ATF_REQUIRE_EQ(waitpid(pid, &status, 0), pid);
+	ATF_REQUIRE(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	PTHREAD_REQUIRE(pthread_cond_destroy(&sh->cv));
+	PTHREAD_REQUIRE(pthread_mutex_destroy(&sh->lock));
+	ATF_REQUIRE_EQ(munmap(sh, sizeof(*sh)), 0);
 }
 
 ATF_TP_ADD_TCS(tp)
@@ -585,6 +650,7 @@ ATF_TP_ADD_TCS(tp)
 	ATF_TP_ADD_TC(tp, bogus_timedwaits);
 	ATF_TP_ADD_TC(tp, destroy_after_cancel);
 	ATF_TP_ADD_TC(tp, condattr);
+	ATF_TP_ADD_TC(tp, shared_signal);
 
 	return atf_no_error();
 }

@@ -10360,6 +10360,7 @@
 ./usr/share/man/cat3/pthread_cleanup_push.0	comp-c-catman		.cat
 ./usr/share/man/cat3/pthread_cond.0		comp-c-catman		.cat
 ./usr/share/man/cat3/pthread_cond_broadcast.0	comp-c-catman		.cat
+./usr/share/man/cat3/pthread_cond_clockwait.0	comp-c-catman		.cat
 ./usr/share/man/cat3/pthread_cond_destroy.0	comp-c-catman		.cat
 ./usr/share/man/cat3/pthread_cond_init.0	comp-c-catman		.cat
 ./usr/share/man/cat3/pthread_cond_signal.0	comp-c-catman		.cat
@@ -20813,6 +20814,7 @@
 ./usr/share/man/html3/pthread_cleanup_push.html comp-c-htmlman		html
 ./usr/share/man/html3/pthread_cond.html		comp-c-htmlman		html
 ./usr/share/man/html3/pthread_cond_broadcast.html	comp-c-htmlman		html
+./usr/share/man/html3/pthread_cond_clockwait.html	comp-c-htmlman		html
 ./usr/share/man/html3/pthread_cond_destroy.html comp-c-htmlman		html
 ./usr/share/man/html3/pthread_cond_init.html	comp-c-htmlman		html
 ./usr/share/man/html3/pthread_cond_signal.html	comp-c-htmlman		html
@@ -31308,6 +31310,7 @@
 ./usr/share/man/man3/pthread_cleanup_push.3	comp-c-man		.man
 ./usr/share/man/man3/pthread_cond.3		comp-c-man		.man
 ./usr/share/man/man3/pthread_cond_broadcast.3	comp-c-man		.man
+./usr/share/man/man3/pthread_cond_clockwait.3	comp-c-man		.man
 ./usr/share/man/man3/pthread_cond_destroy.3	comp-c-man		.man
 ./usr/share/man/man3/pthread_cond_init.3	comp-c-man		.man
 ./usr/share/man/man3/pthread_cond_signal.3	comp-c-man		.man

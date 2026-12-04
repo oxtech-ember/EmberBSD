@@ -62,7 +62,8 @@
 .Nm pthread_cond_broadcast ,
 .Nm pthread_cond_signal ,
 .Nm pthread_cond_wait ,
-.Nm pthread_cond_timedwait
+.Nm pthread_cond_timedwait ,
+.Nm pthread_cond_clockwait
 .Nd condition variable interface
 .Sh LIBRARY
 .Lb libpthread
@@ -85,6 +86,10 @@
 .Ft int
 .Fn pthread_cond_timedwait "pthread_cond_t * restrict cond" \
 "pthread_mutex_t * restrict mutex" "const struct timespec * restrict abstime"
+.Ft int
+.Fn pthread_cond_clockwait "pthread_cond_t * restrict cond" \
+"pthread_mutex_t * restrict mutex" "clockid_t clock" \
+"const struct timespec * restrict abstime"
 .\" ----------------------------------------------------------------------------
 .Sh DESCRIPTION
 Condition variables are intended to be used to communicate changes in
@@ -123,91 +128,62 @@ specified as
 except that no error checking is done.
 .Pp
 .\" -----
-The difference between
-.Fn pthread_cond_broadcast
-and
+The
 .Fn pthread_cond_signal
-is that the former unblocks all threads waiting for the condition variable,
-whereas the latter unblocks only one waiting thread.
-If no threads are waiting on
-.Fa cond ,
-neither function has any effect.
-If more than one thread is blocked on a condition variable,
-the used scheduling policy determines the order in which threads are unblocked.
-The same mutex used for waiting must be held while calling either function.
-Although neither function strictly enforces this requirement,
-undefined behavior may follow if the mutex is not held.
+function wakes at least one waiter if any are waiting.
+The
+.Fn pthread_cond_broadcast
+function wakes all waiters.
+Neither function stores a notification if there are no waiters.
+For predictable scheduling, hold the associated mutex when signaling.
 .Pp
-.\" -----
-The
-.Fn pthread_cond_wait
-function atomically blocks the current thread waiting on the condition
-variable specified by
-.Fa cond ,
-and unlocks the mutex specified by
-.Fa mutex .
-The
-.Fn pthread_cond_timedwait
-function behaves similarly, but unblocks also
-if the system time reaches the time specified in
-.Fa abstime ,
-represented as
-.Em struct timespec
-(see
-.Xr timespec 3 ) .
-With both functions the waiting thread unblocks after another thread calls
-.Fn pthread_cond_signal
+Call
+.Fn pthread_cond_wait ,
+.Fn pthread_cond_timedwait ,
 or
-.Fn pthread_cond_broadcast
-with the same condition variable and by holding the same
+.Fn pthread_cond_clockwait
+with
 .Fa mutex
-that was associated with
+locked.
+Each function releases the mutex and blocks atomically.
+All concurrent waiters on
 .Fa cond
-by either one of the blocking functions.
-Both functions reacquire
-.Fa mutex
-before they return.
+must use the same mutex.
+Check the predicate in a loop because a wakeup can be spurious.
+.Pp
+Both timed functions take an absolute deadline in
+.Fa abstime .
+.Fn pthread_cond_timedwait
+uses the clock selected by
+.Xr pthread_condattr_setclock 3 .
+.Fn pthread_cond_clockwait
+uses
+.Fa clock
+for this call only.
+It accepts
+.Dv CLOCK_REALTIME
+and
+.Dv CLOCK_MONOTONIC .
+.Pp
+The wait functions reacquire the mutex before they return, including
+on timeout, or before they run cancellation cleanup handlers.
 For a robust mutex,
 .Er EOWNERDEAD
 means that the caller holds the mutex and must recover the data.
 See
 .Xr pthread_mutex_consistent 3 .
-If either function returns
+If a wait returns
 .Er ENOTRECOVERABLE ,
 the caller does not hold the mutex.
-.\" -----
 .Pp
-Note that a call to
-.Fn pthread_cond_wait
-or
-.Fn pthread_cond_timedwait
-may wake up spontaneously, without a call to
-.Fn pthread_cond_signal
-or
-.Fn pthread_cond_broadcast .
-The caller should prepare for this by invoking either function
-within a predicate loop that tests whether the thread should proceed.
-.Pp
-.\" -----
-As noted, when calling either function that waits on a condition variable,
-a temporary binding is established between the condition variable
-.Fa cond
-and the mutex
-.Fa mutex .
-During this time, the effect of an attempt by any thread to wait on
-that condition variable using a different mutex is undefined.
-The same mutex must be held while broadcasting or signaling on
-.Fa cond .
-Additionally, the same mutex must be used for concurrent calls to
-.Fn pthread_cond_wait
+To wait across processes, put the condition variable and mutex in
+shared memory.
+Initialize both objects with
+.Dv PTHREAD_PROCESS_SHARED .
+See
+.Xr pthread_condattr_setpshared 3
 and
-.Fn pthread_cond_timedwait .
-Only when a condition variable is known to be quiescent may an application
-change the mutex associated with it.
-In this implementation, none of the functions enforce this requirement, but
-if the mutex is not held or independent mutexes are used the resulting
-behaviour is undefined.
-.\" ----------------------------------------------------------------------------
+.Xr pthread_mutexattr_setpshared 3 .
 .Sh RETURN VALUES
 If successful, all functions return zero.
 Otherwise, an error number will be returned to indicate the error.
@@ -251,10 +227,10 @@ is invalid.
 .El
 .Pp
 .\" -----
-Both
-.Fn pthread_cond_wait
-and
+.Fn pthread_cond_wait ,
 .Fn pthread_cond_timedwait
+and
+.Fn pthread_cond_clockwait
 may fail if:
 .Bl -tag -width Er
 .It Bq Er EINVAL
@@ -269,12 +245,19 @@ The value specified by
 was not locked in the condition wait.
 .El
 .Pp
-The
 .Fn pthread_cond_timedwait
-function may additionally fail if:
+and
+.Fn pthread_cond_clockwait
+can also return these errors.
 .Bl -tag -width Er
+.It Bq Er EINVAL
+The nanosecond field in
+.Fa abstime
+is outside the range 0 to 999999999, or
+.Fa clock
+is unsupported.
 .It Bq Er ETIMEDOUT
-The system time has reached or exceeded the time specified in
+The selected clock has reached the deadline in
 .Fa abstime .
 .El
 .Sh SEE ALSO
@@ -285,5 +268,7 @@ The system time has reached or exceeded the time specified in
 .Xr pthread_rwlock 3 ,
 .Xr pthread_spin 3
 .Sh STANDARDS
-These functions conform to
+IEEE Std 1003.1-2024 (POSIX.1) specifies
+.Fn pthread_cond_clockwait .
+The other functions conform to
 .St -p1003.1-2001 .
