@@ -2412,7 +2412,7 @@ static void runtime_work_arena_tests(void)
     CHECK(cixvpu_prepared_queue_open(p, &id) == 0);
     /* The packet path must not walk all RPC work pages to read two cursors. */
     uint64_t before = dma_page_lookups;
-    struct cixvpu_queue_positions position;
+    struct cixvpu_queue_positions position = {0};
     CHECK(cixvpu_prepared_message_positions(p, &position) == 0);
     uint64_t lookups = dma_page_lookups - before;
     printf("runtime queue: %llu page-plan lookups for %u backing pages\n",
