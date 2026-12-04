@@ -1,7 +1,7 @@
 /* $NetBSD: t_mutex.c,v 1.20 2022/05/07 05:13:17 rin Exp $ */
 
 /*
- * Copyright (c) 2008 The NetBSD Foundation, Inc.
+ * Copyright (c) 2008, 2026 The NetBSD Foundation, Inc.
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -31,6 +31,8 @@ __COPYRIGHT("@(#) Copyright (c) 2008\
  The NetBSD Foundation, inc. All rights reserved.");
 __RCSID("$NetBSD: t_mutex.c,v 1.20 2022/05/07 05:13:17 rin Exp $");
 
+#include <sys/mman.h>
+#include <sys/wait.h>
 #include <sys/time.h> /* For timespecadd */
 #include <inttypes.h> /* For UINT16_MAX */
 #include <pthread.h>
@@ -442,6 +444,7 @@ ATF_TC_HEAD(timedmutex1, tc)
 
 ATF_TC_BODY(timedmutex1, tc)
 {
+	struct timespec deadline;
 
 	printf("Timed mutex-test 1\n");
 
@@ -453,6 +456,9 @@ ATF_TC_BODY(timedmutex1, tc)
 	printf("Before endeavor to reacquire timed-mutex (timeout expected)\n");
 	PTHREAD_REQUIRE_STATUS(mutex_lock(&mutex, &ts_shortlived),
 	    ETIMEDOUT);
+	ATF_REQUIRE_EQ(clock_gettime(CLOCK_MONOTONIC, &deadline), 0);
+	PTHREAD_REQUIRE_STATUS(pthread_mutex_clocklock(&mutex,
+	    CLOCK_MONOTONIC, &deadline), ETIMEDOUT);
 
 	printf("Unlocking mutex\n");
 	PTHREAD_REQUIRE(pthread_mutex_unlock(&mutex));
@@ -548,6 +554,48 @@ ATF_TC_BODY(timedmutex4, tc)
 	printf("Unlocking mutex\n");
 	PTHREAD_REQUIRE(pthread_mutex_unlock(&mutex));
 }
+#else
+ATF_TC_WITHOUT_HEAD(robust_shared);
+ATF_TC_BODY(robust_shared, tc)
+{
+	pthread_mutexattr_t attr;
+	pthread_mutex_t *m;
+	pid_t pid;
+	int status;
+
+	m = mmap(NULL, 2 * sizeof(*m), PROT_READ | PROT_WRITE,
+	    MAP_SHARED | MAP_ANON, -1, 0);
+	ATF_REQUIRE(m != MAP_FAILED);
+	PTHREAD_REQUIRE(pthread_mutexattr_init(&attr));
+	PTHREAD_REQUIRE(pthread_mutexattr_setpshared(&attr,
+	    PTHREAD_PROCESS_SHARED));
+	PTHREAD_REQUIRE(pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST));
+	PTHREAD_REQUIRE(pthread_mutex_init(&m[0], &attr));
+	PTHREAD_REQUIRE(pthread_mutex_init(&m[1], &attr));
+	PTHREAD_REQUIRE(pthread_mutexattr_destroy(&attr));
+
+	/* The child must register its own list even if the parent has one. */
+	PTHREAD_REQUIRE(pthread_mutex_lock(&m[0]));
+	PTHREAD_REQUIRE(pthread_mutex_unlock(&m[0]));
+	pid = fork();
+	ATF_REQUIRE(pid != -1);
+	if (pid == 0)
+		_exit(pthread_mutex_lock(&m[0]) || pthread_mutex_lock(&m[1]));
+	ATF_REQUIRE_EQ(waitpid(pid, &status, 0), pid);
+	ATF_REQUIRE(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+
+	PTHREAD_REQUIRE_STATUS(pthread_mutex_trylock(&m[0]), EOWNERDEAD);
+	PTHREAD_REQUIRE_STATUS(pthread_mutex_trylock(&m[1]), EOWNERDEAD);
+	PTHREAD_REQUIRE(pthread_mutex_consistent(&m[0]));
+	PTHREAD_REQUIRE(pthread_mutex_unlock(&m[0]));
+	PTHREAD_REQUIRE(pthread_mutex_unlock(&m[1]));
+	PTHREAD_REQUIRE(pthread_mutex_trylock(&m[0]));
+	PTHREAD_REQUIRE(pthread_mutex_unlock(&m[0]));
+	PTHREAD_REQUIRE_STATUS(pthread_mutex_trylock(&m[1]), ENOTRECOVERABLE);
+	PTHREAD_REQUIRE(pthread_mutex_destroy(&m[0]));
+	PTHREAD_REQUIRE(pthread_mutex_destroy(&m[1]));
+	ATF_REQUIRE_EQ(munmap(m, 2 * sizeof(*m)), 0);
+}
 #endif
 
 ATF_TP_ADD_TCS(tp)
@@ -565,6 +613,8 @@ ATF_TP_ADD_TCS(tp)
 	ATF_TP_ADD_TC(tp, timedmutex2);
 	ATF_TP_ADD_TC(tp, timedmutex3);
 	ATF_TP_ADD_TC(tp, timedmutex4);
+#else
+	ATF_TP_ADD_TC(tp, robust_shared);
 #endif
 
 	return atf_no_error();

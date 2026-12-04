@@ -188,6 +188,8 @@ pthread__fork_child_reset(void)
 	if (_lwp_ctl(LWPCTL_FEATURE_CURCPU, &self->pt_lwpctl) != 0)
 		_exit(EXIT_FAILURE);
 	self->pt_lid = _lwp_self();
+	/* The parent retains its robust mutex list. */
+	self->pt_robust_registered = false;
 }
 
 static void
@@ -331,6 +333,7 @@ pthread__scrubthread(pthread_t t, char *name, int flags)
 	t->pt_errno = 0;
 	t->pt_name = name;
 	t->pt_lid = 0;
+	t->pt_robust_registered = false;
 }
 
 static int

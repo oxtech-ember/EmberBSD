@@ -101,17 +101,23 @@ int	pthread_mutex_unlock(pthread_mutex_t *);
 int	pthread_mutex_timedlock(pthread_mutex_t * __restrict,
 	    const struct timespec * __restrict);
 #endif
+#if (_POSIX_C_SOURCE - 0) >= 202405L || defined(_NETBSD_SOURCE)
+int	pthread_mutex_clocklock(pthread_mutex_t * __restrict, clockid_t,
+	    const struct timespec * __restrict);
+#endif
+int	pthread_mutex_consistent(pthread_mutex_t *);
 int	pthread_mutex_getprioceiling(const pthread_mutex_t * __restrict,
 	    int * __restrict);
 int	pthread_mutex_setprioceiling(pthread_mutex_t * __restrict, int,
 	    int * __restrict);
 int	pthread_mutexattr_init(pthread_mutexattr_t *);
 int	pthread_mutexattr_destroy(pthread_mutexattr_t *);
-#ifdef _PTHREAD_PSHARED
 int	pthread_mutexattr_getpshared(const pthread_mutexattr_t * __restrict,
 	    int * __restrict);
 int	pthread_mutexattr_setpshared(pthread_mutexattr_t *, int);
-#endif
+int	pthread_mutexattr_getrobust(const pthread_mutexattr_t * __restrict,
+	    int * __restrict);
+int	pthread_mutexattr_setrobust(pthread_mutexattr_t *, int);
 int	pthread_mutexattr_gettype(const pthread_mutexattr_t * __restrict,
 	    int * __restrict);
 int	pthread_mutexattr_settype(pthread_mutexattr_t *attr, int);
@@ -287,6 +293,9 @@ __END_DECLS
 #define	PTHREAD_MUTEX_ERRORCHECK	1
 #define	PTHREAD_MUTEX_RECURSIVE		2
 #define	PTHREAD_MUTEX_DEFAULT		PTHREAD_MUTEX_NORMAL
+
+#define	PTHREAD_MUTEX_STALLED		0
+#define	PTHREAD_MUTEX_ROBUST		1
 
 #define	PTHREAD_PRIO_NONE		0
 #define	PTHREAD_PRIO_INHERIT		1

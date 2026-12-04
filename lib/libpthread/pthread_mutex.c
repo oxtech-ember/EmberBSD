@@ -67,14 +67,36 @@ __RCSID("$NetBSD: pthread_mutex.c,v 1.84 2026/05/06 09:03:08 yamt Exp $");
 #include "pthread.h"
 #include "pthread_int.h"
 #include "reentrant.h"
+#include "futex_private.h"
 
+#define	MUTEX_ROBUST_BIT		((uintptr_t)0x01)
 #define	MUTEX_RECURSIVE_BIT		((uintptr_t)0x02)
+#define	MUTEX_FUTEX_BIT			((uintptr_t)0x04)
 #define	MUTEX_PROTECT_BIT		((uintptr_t)0x08)
 #define	MUTEX_THREAD			((uintptr_t)~0x0f)
 
+#define	MUTEX_ROBUST(x)			((uintptr_t)(x) & MUTEX_ROBUST_BIT)
 #define	MUTEX_RECURSIVE(x)		((uintptr_t)(x) & MUTEX_RECURSIVE_BIT)
+#define	MUTEX_FUTEX(x)			((uintptr_t)(x) & MUTEX_FUTEX_BIT)
 #define	MUTEX_PROTECT(x)		((uintptr_t)(x) & MUTEX_PROTECT_BIT)
 #define	MUTEX_OWNER(x)			((uintptr_t)(x) & MUTEX_THREAD)
+
+/*
+ * A robust or process-shared mutex keeps only flags in ptm_owner.
+ * Its futex word holds the LWP ID, FUTEX_WAITERS and FUTEX_OWNER_DIED.
+ * A robust mutex uses ptm_waiters for the list link and the high bit
+ * of ptm_recursed to record that the owner must repair the data.
+ */
+#define	MUTEX_WORD(ptm)			\
+    ((volatile unsigned int *)&(ptm)->ptm_futex)
+/* With no owner, FUTEX_WAITERS also requests a wake-all on exit. */
+#define	MUTEX_NOTRECOVERABLE		((unsigned int)FUTEX_WAITERS)
+#define	MUTEX_INCONSISTENT		0x80000000U
+#define	MUTEX_RECURSED(ptm)		((ptm)->ptm_recursed & ~MUTEX_INCONSISTENT)
+
+/* Attribute bits beyond type, protocol and ceiling. */
+#define	MUTEXATTR_ROBUST		((uintptr_t)0x01000000)
+#define	MUTEXATTR_PSHARED		((uintptr_t)0x02000000)
 
 #define	MUTEX_GET_TYPE(x)		\
     ((int)(((uintptr_t)(x) & 0x000000ff) >> 0))
@@ -96,8 +118,11 @@ __RCSID("$NetBSD: pthread_mutex.c,v 1.84 2026/05/06 09:03:08 yamt Exp $");
 #endif
 
 static void	pthread__mutex_wakeup(pthread_t, struct pthread__waiter *);
-static int	pthread__mutex_lock_slow(pthread_mutex_t *,
+static int	pthread__mutex_lock_slow(pthread_mutex_t *, clockid_t,
     const struct timespec *);
+static int	pthread__mutex_futex_lock(pthread_mutex_t *, uintptr_t,
+    clockid_t, const struct timespec *, bool);
+static int	pthread__mutex_futex_unlock(pthread_mutex_t *, uintptr_t);
 static void	pthread__mutex_pause(void);
 
 int		_pthread_mutex_held_np(pthread_mutex_t *);
@@ -119,57 +144,33 @@ __strong_alias(__libc_mutexattr_settype,pthread_mutexattr_settype)
 int
 pthread_mutex_init(pthread_mutex_t *ptm, const pthread_mutexattr_t *attr)
 {
-	uintptr_t type, proto, val, ceil;
+	uintptr_t attrval = 0, flags = 0;
 
-#if 0
-	/*
-	 * Always initialize the mutex structure, maybe be used later
-	 * and the cost should be minimal.
-	 */
-	if (__predict_false(__uselibcstub))
-		return __libc_mutex_init_stub(ptm, attr);
-#endif
-
-	pthread__error(EINVAL, "Invalid mutes attribute",
+	pthread__error(EINVAL, "Invalid mutex attribute",
 	    attr == NULL || attr->ptma_magic == _PT_MUTEXATTR_MAGIC);
+	if (attr != NULL)
+		attrval = (uintptr_t)attr->ptma_private;
 
-	if (attr == NULL) {
-		type = PTHREAD_MUTEX_NORMAL;
-		proto = PTHREAD_PRIO_NONE;
-		ceil = 0;
-	} else {
-		val = (uintptr_t)attr->ptma_private;
-
-		type = MUTEX_GET_TYPE(val);
-		proto = MUTEX_GET_PROTOCOL(val);
-		ceil = MUTEX_GET_CEILING(val);
-	}
-	switch (type) {
-	case PTHREAD_MUTEX_ERRORCHECK:
+	if (MUTEX_GET_TYPE(attrval) == PTHREAD_MUTEX_ERRORCHECK)
 		__cpu_simple_lock_set(&ptm->ptm_errorcheck);
-		ptm->ptm_owner = NULL;
-		break;
-	case PTHREAD_MUTEX_RECURSIVE:
+	else
 		__cpu_simple_lock_clear(&ptm->ptm_errorcheck);
-		ptm->ptm_owner = (void *)MUTEX_RECURSIVE_BIT;
-		break;
-	default:
-		__cpu_simple_lock_clear(&ptm->ptm_errorcheck);
-		ptm->ptm_owner = NULL;
-		break;
-	}
-	switch (proto) {
-	case PTHREAD_PRIO_PROTECT:
-		val = (uintptr_t)ptm->ptm_owner;
-		val |= MUTEX_PROTECT_BIT;
-		ptm->ptm_owner = (void *)val;
-		break;
+	if (MUTEX_GET_TYPE(attrval) == PTHREAD_MUTEX_RECURSIVE)
+		flags |= MUTEX_RECURSIVE_BIT;
+	if (MUTEX_GET_PROTOCOL(attrval) == PTHREAD_PRIO_PROTECT)
+		flags |= MUTEX_PROTECT_BIT;
+	if (attrval & MUTEXATTR_ROBUST)
+		flags |= MUTEX_ROBUST_BIT;
+	if (attrval & (MUTEXATTR_ROBUST | MUTEXATTR_PSHARED))
+		flags |= MUTEX_FUTEX_BIT;
 
-	}
-	ptm->ptm_magic = _PT_MUTEX_MAGIC;
+	ptm->ptm_owner = (void *)flags;
 	ptm->ptm_waiters = NULL;
 	ptm->ptm_recursed = 0;
-	ptm->ptm_ceiling = (unsigned char)ceil;
+	ptm->ptm_ceiling = MUTEX_GET_CEILING(attrval);
+	ptm->ptm_futex = 0;
+	membar_producer();
+	ptm->ptm_magic = _PT_MUTEX_MAGIC;
 
 	return 0;
 }
@@ -185,6 +186,12 @@ pthread_mutex_destroy(pthread_mutex_t *ptm)
 	    ptm->ptm_magic == _PT_MUTEX_MAGIC);
 	pthread__error(EBUSY, "Destroying locked mutex",
 	    MUTEX_OWNER(ptm->ptm_owner) == 0);
+	if (MUTEX_FUTEX(ptm->ptm_owner)) {
+		unsigned int v = *MUTEX_WORD(ptm);
+
+		pthread__error(EBUSY, "Destroying locked mutex",
+		    (v & FUTEX_TID_MASK) == 0);
+	}
 
 	ptm->ptm_magic = _PT_MUTEX_DEAD;
 	return 0;
@@ -210,17 +217,28 @@ pthread_mutex_lock(pthread_mutex_t *ptm)
 #endif
 		return 0;
 	}
-	return pthread__mutex_lock_slow(ptm, NULL);
+	return pthread__mutex_lock_slow(ptm, CLOCK_REALTIME, NULL);
 }
 
 int
-pthread_mutex_timedlock(pthread_mutex_t* ptm, const struct timespec *ts)
+pthread_mutex_timedlock(pthread_mutex_t *ptm, const struct timespec *ts)
+{
+
+	return pthread_mutex_clocklock(ptm, CLOCK_REALTIME, ts);
+}
+
+int
+pthread_mutex_clocklock(pthread_mutex_t *__restrict ptm, clockid_t clock,
+    const struct timespec *__restrict ts)
 {
 	pthread_t self;
 	void *val;
 
 	pthread__error(EINVAL, "Invalid mutex",
 	    ptm->ptm_magic == _PT_MUTEX_MAGIC);
+
+	if (clock != CLOCK_REALTIME && clock != CLOCK_MONOTONIC)
+		return EINVAL;
 
 	self = pthread__self();
 	val = atomic_cas_ptr(&ptm->ptm_owner, NULL, self);
@@ -230,7 +248,7 @@ pthread_mutex_timedlock(pthread_mutex_t* ptm, const struct timespec *ts)
 #endif
 		return 0;
 	}
-	return pthread__mutex_lock_slow(ptm, ts);
+	return pthread__mutex_lock_slow(ptm, clock, ts);
 }
 
 /* We want function call overhead. */
@@ -266,8 +284,17 @@ pthread__mutex_spin(pthread_mutex_t *ptm, pthread_t owner)
 	return owner;
 }
 
+/* Only validate the deadline when the call must wait. */
+static inline bool
+pthread__mutex_bad_timeout(const struct timespec *ts)
+{
+
+	return ts != NULL && (unsigned long)ts->tv_nsec >= 1000000000UL;
+}
+
 NOINLINE static int
-pthread__mutex_lock_slow(pthread_mutex_t *ptm, const struct timespec *ts)
+pthread__mutex_lock_slow(pthread_mutex_t *ptm, clockid_t clock,
+    const struct timespec *ts)
 {
 	void *newval, *owner, *next;
 	struct pthread__waiter waiter;
@@ -276,6 +303,9 @@ pthread__mutex_lock_slow(pthread_mutex_t *ptm, const struct timespec *ts)
 	int error;
 
 	owner = ptm->ptm_owner;
+	if (MUTEX_FUTEX(owner))
+		return pthread__mutex_futex_lock(ptm, (uintptr_t)owner, clock,
+		    ts, false);
 	self = pthread__self();
 	serrno = errno;
 
@@ -314,12 +344,19 @@ pthread__mutex_lock_slow(pthread_mutex_t *ptm, const struct timespec *ts)
 			membar_enter();
 #endif
 			return 0;
-		} else if (MUTEX_OWNER(owner) != (uintptr_t)self) {
-			/* Spin while the owner is running. */
+		} else if (ts == NULL && MUTEX_OWNER(owner) != (uintptr_t)self) {
+			/* Spinning does not check a deadline. */
 			owner = pthread__mutex_spin(ptm, owner);
 			if (MUTEX_OWNER(owner) == 0) {
 				continue;
 			}
+		}
+
+		if (pthread__mutex_bad_timeout(ts)) {
+			if (MUTEX_PROTECT(owner))
+				(void)_sched_protect(-1);
+			errno = serrno;
+			return EINVAL;
 		}
 
 		/*
@@ -358,7 +395,7 @@ pthread__mutex_lock_slow(pthread_mutex_t *ptm, const struct timespec *ts)
 		 * it's unsafe to re-enter "waiter" onto the waiters list.
 		 */
 		while (waiter.lid != 0) {
-			error = _lwp_park(CLOCK_REALTIME, TIMER_ABSTIME,
+			error = _lwp_park(clock, TIMER_ABSTIME,
 			    __UNCONST(ts), 0, NULL, NULL);
 			if (error < 0 && errno == ETIMEDOUT) {
 				/* Remove self from waiters list */
@@ -408,6 +445,10 @@ pthread_mutex_trylock(pthread_mutex_t *ptm)
 		return 0;
 	}
 
+	if (MUTEX_FUTEX(val))
+		return pthread__mutex_futex_lock(ptm, (uintptr_t)val,
+		    CLOCK_REALTIME, NULL, true);
+
 	if (MUTEX_RECURSIVE(val)) {
 		if (MUTEX_OWNER(val) == 0) {
 			new = (void *)((uintptr_t)self | (uintptr_t)val);
@@ -451,6 +492,8 @@ pthread_mutex_unlock(pthread_mutex_t *ptm)
 	newval = NULL;
 
 	val = atomic_cas_ptr(&ptm->ptm_owner, self, newval);
+	if (__predict_false(MUTEX_FUTEX(val)))
+		return pthread__mutex_futex_unlock(ptm, (uintptr_t)val);
 	if (__predict_false(val != self)) {
 		bool weown = (MUTEX_OWNER(val) == (uintptr_t)self);
 		if (__SIMPLELOCK_LOCKED_P(&ptm->ptm_errorcheck)) {
@@ -635,7 +678,7 @@ pthread_mutexattr_getprioceiling(const pthread_mutexattr_t *attr, int *ceil)
 {
 
 	pthread__error(EINVAL, "Invalid mutex attribute",
-		attr->ptma_magic == _PT_MUTEXATTR_MAGIC);
+	    attr->ptma_magic == _PT_MUTEXATTR_MAGIC);
 
 	*ceil = MUTEX_GET_CEILING(attr->ptma_private);
 	return 0;
@@ -646,7 +689,7 @@ pthread_mutexattr_setprioceiling(pthread_mutexattr_t *attr, int ceil)
 {
 
 	pthread__error(EINVAL, "Invalid mutex attribute",
-		attr->ptma_magic == _PT_MUTEXATTR_MAGIC);
+	    attr->ptma_magic == _PT_MUTEXATTR_MAGIC);
 
 	if (ceil & ~0xff)
 		return EINVAL;
@@ -655,35 +698,292 @@ pthread_mutexattr_setprioceiling(pthread_mutexattr_t *attr, int ceil)
 	return 0;
 }
 
-#ifdef _PTHREAD_PSHARED
 int
 pthread_mutexattr_getpshared(const pthread_mutexattr_t * __restrict attr,
     int * __restrict pshared)
 {
 
 	pthread__error(EINVAL, "Invalid mutex attribute",
-		attr->ptma_magic == _PT_MUTEXATTR_MAGIC);
+	    attr->ptma_magic == _PT_MUTEXATTR_MAGIC);
 
-	*pshared = PTHREAD_PROCESS_PRIVATE;
+	*pshared = ((uintptr_t)attr->ptma_private & MUTEXATTR_PSHARED) ?
+	    PTHREAD_PROCESS_SHARED : PTHREAD_PROCESS_PRIVATE;
 	return 0;
 }
 
 int
 pthread_mutexattr_setpshared(pthread_mutexattr_t *attr, int pshared)
 {
+	uintptr_t val;
 
 	pthread__error(EINVAL, "Invalid mutex attribute",
-		attr->ptma_magic == _PT_MUTEXATTR_MAGIC);
+	    attr->ptma_magic == _PT_MUTEXATTR_MAGIC);
 
-	switch(pshared) {
+	val = (uintptr_t)attr->ptma_private;
+	switch (pshared) {
 	case PTHREAD_PROCESS_PRIVATE:
+		attr->ptma_private = (void *)(val & ~MUTEXATTR_PSHARED);
 		return 0;
 	case PTHREAD_PROCESS_SHARED:
-		return ENOSYS;
+		attr->ptma_private = (void *)(val | MUTEXATTR_PSHARED);
+		return 0;
 	}
 	return EINVAL;
 }
-#endif
+
+int
+pthread_mutexattr_getrobust(const pthread_mutexattr_t * __restrict attr,
+    int * __restrict robust)
+{
+
+	pthread__error(EINVAL, "Invalid mutex attribute",
+	    attr->ptma_magic == _PT_MUTEXATTR_MAGIC);
+
+	*robust = ((uintptr_t)attr->ptma_private & MUTEXATTR_ROBUST) ?
+	    PTHREAD_MUTEX_ROBUST : PTHREAD_MUTEX_STALLED;
+	return 0;
+}
+
+int
+pthread_mutexattr_setrobust(pthread_mutexattr_t *attr, int robust)
+{
+	uintptr_t val;
+
+	pthread__error(EINVAL, "Invalid mutex attribute",
+	    attr->ptma_magic == _PT_MUTEXATTR_MAGIC);
+
+	val = (uintptr_t)attr->ptma_private;
+	switch (robust) {
+	case PTHREAD_MUTEX_STALLED:
+		attr->ptma_private = (void *)(val & ~MUTEXATTR_ROBUST);
+		return 0;
+	case PTHREAD_MUTEX_ROBUST:
+		attr->ptma_private = (void *)(val | MUTEXATTR_ROBUST);
+		return 0;
+	}
+	return EINVAL;
+}
+
+/*
+ * Futex-word mutexes: process-shared, robust, or both.
+ */
+
+__CTASSERT(sizeof(struct pthread__robust_head) == _FUTEX_ROBUST_HEAD_SIZE);
+__CTASSERT(offsetof(struct pthread__robust_head, prh_pending) ==
+    offsetof(struct futex_robust_list_head, pending_list));
+
+static int
+pthread__mutex_robust_register(pthread_t self)
+{
+	struct pthread__robust_head *h = &self->pt_robust;
+
+	h->prh_list = h;
+	h->prh_offset = (long)offsetof(pthread_mutex_t, ptm_futex) -
+	    (long)offsetof(pthread_mutex_t, ptm_waiters);
+	h->prh_pending = NULL;
+	if (__futex_set_robust_list(h, sizeof(*h)) == -1)
+		return errno;
+	self->pt_robust_registered = true;
+	return 0;
+}
+
+/*
+ * The robust list links the mutexes' ptm_waiters fields: each entry's
+ * address is that of its own next pointer, and the list ends at the
+ * head.  A thread holds few robust mutexes, so unlinking walks it.
+ */
+static void
+pthread__mutex_robust_link(pthread_t self, pthread_mutex_t *ptm)
+{
+	struct pthread__robust_head *h = &self->pt_robust;
+
+	ptm->ptm_waiters = h->prh_list;
+	__insn_barrier();
+	h->prh_list = __UNVOLATILE(&ptm->ptm_waiters);
+}
+
+static void
+pthread__mutex_robust_unlink(pthread_t self, pthread_mutex_t *ptm)
+{
+	struct pthread__robust_head *h = &self->pt_robust;
+	void * volatile *pp;
+
+	for (pp = &h->prh_list; *pp != (void *)h; pp = *pp) {
+		if (*pp == (void *)&ptm->ptm_waiters) {
+			*pp = ptm->ptm_waiters;
+			return;
+		}
+	}
+}
+
+static int
+pthread__mutex_futex_lock(pthread_mutex_t *ptm, uintptr_t flags,
+    clockid_t clock, const struct timespec *ts, bool trylock)
+{
+	volatile unsigned int *word = MUTEX_WORD(ptm);
+	pthread_t self = pthread__self();
+	const unsigned int tid = (unsigned int)self->pt_lid;
+	const bool robust = MUTEX_ROBUST(flags) != 0;
+	unsigned int v, waiters;
+	int error, serrno;
+
+	pthread__assert(tid != 0 && (tid & ~FUTEX_TID_MASK) == 0);
+
+	v = *word;
+	if (v == MUTEX_NOTRECOVERABLE)
+		return ENOTRECOVERABLE;
+	if ((v & FUTEX_TID_MASK) == tid && (v & FUTEX_OWNER_DIED) == 0) {
+		if (MUTEX_RECURSIVE(flags)) {
+			if (MUTEX_RECURSED(ptm) == INT_MAX)
+				return EAGAIN;
+			ptm->ptm_recursed++;
+			return 0;
+		}
+		if (trylock)
+			return EBUSY;
+		if (robust || __SIMPLELOCK_LOCKED_P(&ptm->ptm_errorcheck))
+			return EDEADLK;
+		/* A normal mutex locked twice deadlocks, as POSIX says. */
+	}
+
+	serrno = errno;
+	if (robust && !self->pt_robust_registered) {
+		error = pthread__mutex_robust_register(self);
+		if (error != 0) {
+			errno = serrno;
+			return error;
+		}
+	}
+	if (MUTEX_PROTECT(flags) && _sched_protect(ptm->ptm_ceiling) == -1) {
+		error = errno;
+		errno = serrno;
+		return error;
+	}
+
+	if (robust) {
+		self->pt_robust.prh_pending = __UNVOLATILE(&ptm->ptm_waiters);
+		__insn_barrier();
+	}
+
+	/*
+	 * Once this thread has slept, others may sleep too: keep
+	 * FUTEX_WAITERS set when taking the lock, so that unlocking
+	 * wakes them.
+	 */
+	waiters = 0;
+	for (;;) {
+		v = *word;
+		if (v == MUTEX_NOTRECOVERABLE) {
+			error = ENOTRECOVERABLE;
+			break;
+		}
+		if ((v & FUTEX_TID_MASK) == 0 || (v & FUTEX_OWNER_DIED)) {
+			if (atomic_cas_uint(word, v,
+			    tid | (v & FUTEX_WAITERS) | waiters) != v)
+				continue;
+			error = (v & FUTEX_OWNER_DIED) ? EOWNERDEAD : 0;
+			break;
+		}
+		if (trylock) {
+			error = EBUSY;
+			break;
+		}
+		if (pthread__mutex_bad_timeout(ts)) {
+			error = EINVAL;
+			break;
+		}
+		if ((v & FUTEX_WAITERS) == 0 &&
+		    atomic_cas_uint(word, v, v | FUTEX_WAITERS) != v)
+			continue;
+		waiters = FUTEX_WAITERS;
+		if (__futex((volatile int *)word, FUTEX_WAIT_BITSET |
+		    (clock == CLOCK_REALTIME ? FUTEX_CLOCK_REALTIME : 0),
+		    (int)(v | FUTEX_WAITERS), ts, NULL, 0,
+		    FUTEX_BITSET_MATCH_ANY) == -1 && errno != EAGAIN &&
+		    errno != EINTR) {
+			error = errno;
+			break;
+		}
+	}
+
+	if (error == 0 || error == EOWNERDEAD) {
+		membar_acquire();
+		if (robust) {
+			pthread__mutex_robust_link(self, ptm);
+			if (error == EOWNERDEAD)
+				ptm->ptm_recursed = MUTEX_INCONSISTENT;
+		}
+	} else if (MUTEX_PROTECT(flags)) {
+		(void)_sched_protect(-1);
+	}
+	if (robust) {
+		__insn_barrier();
+		self->pt_robust.prh_pending = NULL;
+	}
+	errno = serrno;
+	return error;
+}
+
+static int
+pthread__mutex_futex_unlock(pthread_mutex_t *ptm, uintptr_t flags)
+{
+	volatile unsigned int *word = MUTEX_WORD(ptm);
+	pthread_t self = pthread__self();
+	unsigned int v, nv;
+	int serrno;
+
+	v = *word;
+	if ((v & ~FUTEX_WAITERS) != (unsigned int)self->pt_lid)
+		return EPERM;
+	if (MUTEX_RECURSIVE(flags) && MUTEX_RECURSED(ptm) != 0) {
+		ptm->ptm_recursed--;
+		return 0;
+	}
+
+	serrno = errno;
+	nv = 0;
+	if (MUTEX_ROBUST(flags)) {
+		if (ptm->ptm_recursed & MUTEX_INCONSISTENT)
+			nv = MUTEX_NOTRECOVERABLE;
+		ptm->ptm_recursed = 0;
+		self->pt_robust.prh_pending = __UNVOLATILE(&ptm->ptm_waiters);
+		__insn_barrier();
+		pthread__mutex_robust_unlink(self, ptm);
+	}
+
+	membar_release();
+	v = atomic_swap_uint(word, nv);
+	if (nv == MUTEX_NOTRECOVERABLE)
+		(void)__futex((volatile int *)word, FUTEX_WAKE, INT_MAX,
+		    NULL, NULL, 0, 0);
+	else if (v & FUTEX_WAITERS)
+		(void)__futex((volatile int *)word, FUTEX_WAKE, 1,
+		    NULL, NULL, 0, 0);
+
+	if (MUTEX_ROBUST(flags)) {
+		__insn_barrier();
+		self->pt_robust.prh_pending = NULL;
+	}
+	if (MUTEX_PROTECT(flags))
+		(void)_sched_protect(-1);
+	errno = serrno;
+	return 0;
+}
+
+int
+pthread_mutex_consistent(pthread_mutex_t *ptm)
+{
+
+	pthread__error(EINVAL, "Invalid mutex",
+	    ptm->ptm_magic == _PT_MUTEX_MAGIC);
+
+	if (!MUTEX_ROBUST(ptm->ptm_owner) ||
+	    !_pthread_mutex_held_np(ptm) ||
+	    (ptm->ptm_recursed & MUTEX_INCONSISTENT) == 0)
+		return EINVAL;
+	ptm->ptm_recursed &= ~MUTEX_INCONSISTENT;
+	return 0;
+}
 
 /*
  * In order to avoid unnecessary contention on interlocking mutexes, we try
@@ -760,6 +1060,9 @@ int
 _pthread_mutex_held_np(pthread_mutex_t *ptm)
 {
 
+	if (MUTEX_FUTEX(ptm->ptm_owner))
+		return (*MUTEX_WORD(ptm) & ~FUTEX_WAITERS) ==
+		    (unsigned int)pthread__self()->pt_lid;
 	return MUTEX_OWNER(ptm->ptm_owner) == (uintptr_t)pthread__self();
 }
 
@@ -767,5 +1070,8 @@ pthread_t
 _pthread_mutex_owner_np(pthread_mutex_t *ptm)
 {
 
+	/* The owner of a shared mutex may be in another process. */
+	if (MUTEX_FUTEX(ptm->ptm_owner))
+		return _pthread_mutex_held_np(ptm) ? pthread__self() : NULL;
 	return (pthread_t)MUTEX_OWNER(ptm->ptm_owner);
 }

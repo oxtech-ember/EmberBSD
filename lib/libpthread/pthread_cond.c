@@ -125,7 +125,7 @@ pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex,
 {
 	struct pthread__waiter waiter, *next, *head;
 	pthread_t self;
-	int error, cancel;
+	int error, cancel, lerror;
 	clockid_t clkid = pthread_cond_getclock(cond);
 
 	if (__predict_false(__uselibcstub))
@@ -136,7 +136,7 @@ pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex,
 	pthread__error(EINVAL, "Invalid mutex",
 	    mutex->ptm_magic == _PT_MUTEX_MAGIC);
 	pthread__error(EPERM, "Mutex not locked in condition wait",
-	    mutex->ptm_owner != NULL);
+	    pthread_mutex_held_np(mutex));
 
 	self = pthread__self();
 	pthread__assert(self->pt_lid != 0);
@@ -168,6 +168,7 @@ pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex,
 	}
 
 	/* Drop the interlock and wait. */
+	cancel = 0;
 	error = 0;
 	pthread_mutex_unlock(mutex);
 	while (waiter.lid &&
@@ -183,7 +184,7 @@ pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex,
 			break;
 		}
 	}
-	pthread_mutex_lock(mutex);
+	lerror = pthread_mutex_lock(mutex);
 
 	/*
 	 * If this thread absorbed a wakeup from pthread_cond_signal() and
@@ -198,14 +199,16 @@ pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex,
 		/*
 		 * Might have raced with another thread to do the wakeup.
 		 * Wait until released, otherwise "waiter" is still globally
-		 * visible.
+		 * visible.  Keep an inconsistent mutex until recovery.
 		 */
-		pthread_mutex_unlock(mutex);
+		if (lerror == 0)
+			pthread_mutex_unlock(mutex);
 		while (__predict_false(waiter.lid)) {
 			(void)_lwp_park(CLOCK_MONOTONIC, 0, NULL, 0, NULL,
 			    NULL);
 		}
-		pthread_mutex_lock(mutex);
+		if (lerror == 0)
+			lerror = pthread_mutex_lock(mutex);
 	} else {
 		pthread__assert(!waiter.lid);
 	}
@@ -219,7 +222,7 @@ pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex,
 		pthread__cancelled();
 	}
 
-	return error;
+	return lerror != 0 ? lerror : error;
 }
 
 int

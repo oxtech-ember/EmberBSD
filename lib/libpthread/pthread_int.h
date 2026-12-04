@@ -116,6 +116,18 @@ struct	__pthread_st {
 	PTQ_ENTRY(__pthread_st)	pt_deadq;
 
 	/*
+	 * Robust mutexes this thread holds, in the layout of the kernel's
+	 * struct futex_robust_list_head: the kernel walks the list when
+	 * the thread exits or execs.  Registered on first use.
+	 */
+	struct pthread__robust_head {
+		void * volatile	prh_list;	/* circular, through &head */
+		long		prh_offset;	/* list entry to futex word */
+		void * volatile	prh_pending;	/* entry being locked/unlocked */
+	} pt_robust;
+	bool		pt_robust_registered;
+
+	/*
 	 * rbtree node and entry on the list of all threads.  pt_alltree in
 	 * its own cacheline, so pthread__find() is not needlessly impacted
 	 * by threads going about their normal business.  pt_allq is

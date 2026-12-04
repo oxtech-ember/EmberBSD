@@ -87,7 +87,10 @@ struct	__pthread_mutex_st {
 	struct __pthread_st * __pthread_volatile ptm_owner;
 	void * __pthread_volatile ptm_waiters;
 	unsigned int	ptm_recursed;
-	void		*ptm_spare2;	/* unused - backwards compat */
+	union {
+		void	*ptm_spare2;	/* Keep the original size and alignment. */
+		unsigned int ptm_futex;
+	};
 };
 
 #define	_PT_MUTEX_MAGIC	0x33330003
@@ -110,7 +113,7 @@ struct	__pthread_mutex_st {
 	_PTHREAD_MUTEX_INI(ptm_owner, 0),				\
 	_PTHREAD_MUTEX_INI(ptm_waiters, 0),				\
 	_PTHREAD_MUTEX_INI(ptm_recursed, 0),				\
-	_PTHREAD_MUTEX_INI(ptm_spare2, 0),				\
+	_PTHREAD_MUTEX_UNI(ptm_spare2),				\
 }
 
 struct	__pthread_once_st {

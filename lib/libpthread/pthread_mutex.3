@@ -52,7 +52,7 @@
 .\" SUCH DAMAGE.
 .\"
 .\" ----------------------------------------------------------------------------
-.Dd June 12, 2016
+.Dd December 19, 2026
 .Dt PTHREAD_MUTEX 3
 .Os
 .Sh NAME
@@ -63,6 +63,8 @@
 .Nm pthread_mutex_trylock ,
 .Nm pthread_mutex_unlock ,
 .Nm pthread_mutex_timedlock ,
+.Nm pthread_mutex_clocklock ,
+.Nm pthread_mutex_consistent ,
 .Nm pthread_mutex_getprioceiling ,
 .Nm pthread_mutex_setprioceiling
 .Nd mutual exclusion primitives
@@ -85,6 +87,11 @@
 .Fn pthread_mutex_unlock "pthread_mutex_t *mutex"
 .Ft int
 .Fn pthread_mutex_timedlock "pthread_mutex_t * restrict mutex" "const struct timespec * restrict timeout"
+.Ft int
+.Fn pthread_mutex_clocklock "pthread_mutex_t * restrict mutex" "clockid_t clock" \
+"const struct timespec * restrict timeout"
+.Ft int
+.Fn pthread_mutex_consistent "pthread_mutex_t *mutex"
 .Ft int
 .Fn pthread_mutex_getprioceiling "const pthread_mutex_t * restrict mutex" "int * restrict prioceiling"
 .Ft int
@@ -154,18 +161,31 @@ a mutex that is already unlocked.
 .\" -----
 The
 .Fn pthread_mutex_timedlock
-function shall lock the mutex object referenced by
-.Fa mutex .
-If the mutex is already locked, the calling thread shall block until
-the mutex becomes available in the
-.Fn pthread_mutex_lock
-function.
-If the mutex cannot be locked without waiting for another thread to
-unlock the mutex, this wait shall be terminated when the specified timeout
-expires.
-The timeout shall expire when the absolute time specified by
+and
+.Fn pthread_mutex_clocklock
+functions wait until the mutex is available or the absolute deadline
 .Fa timeout
-passes, as measured by the clock on which timeouts are based.
+expires.
+.Fn pthread_mutex_timedlock
+uses
+.Dv CLOCK_REALTIME .
+.Fn pthread_mutex_clocklock
+accepts
+.Dv CLOCK_REALTIME
+or
+.Dv CLOCK_MONOTONIC .
+.Pp
+If the owner of a robust mutex exits while holding it, the next thread
+to acquire it receives
+.Er EOWNERDEAD .
+That thread owns the mutex.
+It must repair the protected data and call
+.Fn pthread_mutex_consistent
+before it unlocks the mutex.
+If it unlocks the mutex without this call, subsequent lock attempts
+return
+.Er ENOTRECOVERABLE
+without acquiring the mutex.
 .Pp
 .\" -----
 The
@@ -257,18 +277,23 @@ The current thread does not hold a lock on
 .El
 .Pp
 .\" -----
+.Fn pthread_mutex_consistent
+returns
+.Er EINVAL
+unless the caller owns an inconsistent robust mutex.
+.Pp
 .Fn pthread_mutex_timedlock
+and
+.Fn pthread_mutex_clocklock
 may fail if:
 .Bl -tag -width Er
 .It Bq Er EINVAL
-The mutex was created with the protocol attribute having the value
+.Fa clock
+is invalid, the caller exceeds the priority ceiling of a
 .Dv PTHREAD_PRIO_PROTECT
-and the calling thread's priority is higher than
-the mutex current priority ceiling; or
-the process or thread would have blocked, and the
+mutex, or the call must wait and
 .Fa timeout
-parameter specified a nanoseconds field value less than zero or greater
-than or equal to 1000 million.
+has an invalid nanosecond field.
 .It Bq Er ETIMEDOUT
 The mutex could not be locked before the specified timeout expired.
 .El
@@ -300,5 +325,10 @@ The caller does not have the privilege to perform the operation.
 .Xr pthread_spin 3
 .\" ----------------------------------------------------------------------------
 .Sh STANDARDS
-These functions conform to
+.St -p1003.1-2008
+specifies
+.Fn pthread_mutex_consistent .
+IEEE Std 1003.1-2024 (POSIX.1) adds
+.Fn pthread_mutex_clocklock .
+The other functions conform to
 .St -p1003.1-2001 .

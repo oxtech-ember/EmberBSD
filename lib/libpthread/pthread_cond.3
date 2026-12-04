@@ -52,7 +52,7 @@
 .\" SUCH DAMAGE.
 .\"
 .\" ----------------------------------------------------------------------------
-.Dd July 8, 2010
+.Dd December 19, 2026
 .Dt PTHREAD_COND 3
 .Os
 .Sh NAME
@@ -164,9 +164,17 @@ with the same condition variable and by holding the same
 that was associated with
 .Fa cond
 by either one of the blocking functions.
-The current thread holds the lock on
+Both functions reacquire
 .Fa mutex
-upon return from either function.
+before they return.
+For a robust mutex,
+.Er EOWNERDEAD
+means that the caller holds the mutex and must recover the data.
+See
+.Xr pthread_mutex_consistent 3 .
+If either function returns
+.Er ENOTRECOVERABLE ,
+the caller does not hold the mutex.
 .\" -----
 .Pp
 Note that a call to

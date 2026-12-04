@@ -50,7 +50,7 @@
 .\" EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
 .\" $FreeBSD: src/lib/libpthread/man/pthread_mutexattr.3,v 1.8 2002/09/16 19:29:29 mini Exp $
-.Dd June 12, 2016
+.Dd December 19, 2026
 .Dt PTHREAD_MUTEXATTR 3
 .Os
 .Sh NAME
@@ -63,7 +63,9 @@
 .Nm pthread_mutexattr_settype ,
 .Nm pthread_mutexattr_gettype ,
 .Nm pthread_mutexattr_getpshared ,
-.Nm pthread_mutexattr_setpshared
+.Nm pthread_mutexattr_setpshared ,
+.Nm pthread_mutexattr_getrobust ,
+.Nm pthread_mutexattr_setrobust
 .Nd mutex attribute operations
 .Sh LIBRARY
 .Lb libpthread
@@ -96,6 +98,11 @@
 .Ft int
 .Fn pthread_mutexattr_setpshared \
 "pthread_mutexattr_t * attr" "int pshared"
+.Ft int
+.Fn pthread_mutexattr_getrobust \
+"const pthread_mutexattr_t * restrict attr" "int * restrict robust"
+.Ft int
+.Fn pthread_mutexattr_setrobust "pthread_mutexattr_t *attr" "int robust"
 .Sh DESCRIPTION
 Mutex attributes are used to specify parameters to
 .Fn pthread_mutex_init .
@@ -123,12 +130,18 @@ value of the attribute.
 Valid mutex types are:
 .Bl -tag -width "XXX" -offset 2n
 .It Dv PTHREAD_MUTEX_NORMAL
-This type of mutex does not check for usage errors.
-It will deadlock if reentered, and result in undefined behavior if a
-locked mutex is unlocked by another thread.
-Attempts to unlock an already unlocked
-.Dv PTHREAD_MUTEX_NORMAL
-mutex will result in undefined behavior.
+With the default robustness setting, a second lock by the owner
+deadlocks.
+Unlocking a mutex that the caller does not own has undefined behavior.
+For a robust mutex,
+.Fn pthread_mutex_lock
+returns
+.Er EDEADLK
+on a second lock by the owner.
+.Fn pthread_mutex_unlock
+returns
+.Er EPERM
+if the caller does not own the robust mutex.
 .It Dv PTHREAD_MUTEX_ERRORCHECK
 These mutexes do check for usage errors.
 If an attempt is made to relock a
@@ -183,15 +196,27 @@ pointed to by the second parameter.
 .Pp
 The
 .Fn pthread_mutexattr_getpshared
-function obtains the value of the process-shared attribute from
-the attributes object referenced by
-.Fa attr .
+and
+.Fn pthread_mutexattr_setpshared
+functions read and set the sharing mode.
+The default is
+.Dv PTHREAD_PROCESS_PRIVATE .
+To share a mutex between processes, place it in shared memory and use
+.Dv PTHREAD_PROCESS_SHARED .
 .Pp
 The
-.Fn pthread_mutexattr_setpshared
-function is used to set the process-shared attribute in an initialised
-attributes object referenced by
-.Fa attr .
+.Fn pthread_mutexattr_getrobust
+and
+.Fn pthread_mutexattr_setrobust
+functions read and set the behavior on owner death.
+With the default
+.Dv PTHREAD_MUTEX_STALLED ,
+the mutex stays locked.
+With
+.Dv PTHREAD_MUTEX_ROBUST ,
+the next owner can recover the protected data as described in
+.Xr pthread_mutex_consistent 3 .
+This choice applies to both sharing modes.
 .Pp
 The
 .Fn pthread_mutexattr_getprotocol
@@ -278,25 +303,22 @@ Invalid value for
 .Fa attr .
 .El
 .Pp
-.Fn pthread_mutexattr_getpshared
+.Fn pthread_mutexattr_getpshared ,
+.Fn pthread_mutexattr_setpshared ,
+.Fn pthread_mutexattr_getrobust
 and
-.Fn pthread_mutexattr_setpshared
-may fail if:
-.Bl -tag -width Er
-.It Bq Er EINVAL
-the value specified by
-.Fa attr
-is invalid.
-.El
+.Fn pthread_mutexattr_setrobust
+return
+.Er EINVAL
+for an invalid attribute object or an invalid mode.
 .Sh SEE ALSO
+.Xr pthread_mutex_consistent 3 ,
 .Xr pthread_mutex_init 3
 .Sh STANDARDS
-These functions conform to
-.St -p1003.1-2001 .
-.Sh BUGS
-The
-.Fn pthread_mutexattr_getpshared
+.St -p1003.1-2008
+specifies
+.Fn pthread_mutexattr_getrobust
 and
-.Fn pthread_mutexattr_setpshared
-functions are hidden by default since only thread shared attributes
-are supported.
+.Fn pthread_mutexattr_setrobust .
+The other functions conform to
+.St -p1003.1-2001 .

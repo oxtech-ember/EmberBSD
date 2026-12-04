@@ -229,13 +229,17 @@ MLINKS+=	pthread_mutex.3 pthread_mutex_lock.3
 MLINKS+=	pthread_mutex.3 pthread_mutex_trylock.3
 MLINKS+=	pthread_mutex.3 pthread_mutex_unlock.3
 MLINKS+=	pthread_mutex.3 pthread_mutex_timedlock.3
+MLINKS+=	pthread_mutex.3 pthread_mutex_consistent.3
+MLINKS+=	pthread_mutex.3 pthread_mutex_clocklock.3
 MLINKS+=	pthread_mutex.3	pthread_mutex_getprioceiling.3
 MLINKS+=	pthread_mutex.3	pthread_mutex_setprioceiling.3
 
 MLINKS+=	pthread_mutexattr.3 pthread_mutexattr_init.3
 MLINKS+=	pthread_mutexattr.3 pthread_mutexattr_destroy.3
 MLINKS+=	pthread_mutexattr.3 pthread_mutexattr_getpshared.3
+MLINKS+=	pthread_mutexattr.3 pthread_mutexattr_getrobust.3
 MLINKS+=	pthread_mutexattr.3 pthread_mutexattr_setpshared.3
+MLINKS+=	pthread_mutexattr.3 pthread_mutexattr_setrobust.3
 MLINKS+=	pthread_mutexattr.3 pthread_mutexattr_settype.3
 MLINKS+=	pthread_mutexattr.3 pthread_mutexattr_gettype.3
 MLINKS+=	pthread_mutexattr.3 pthread_mutexattr_getprotocol.3
