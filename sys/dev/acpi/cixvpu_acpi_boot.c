@@ -2349,6 +2349,19 @@ cixvpu_engine_stop(struct cixvpu_lease **owned)
 		    (unsigned int)r->input_flushed, (unsigned int)r->output_flushed,
 		    (unsigned int)lease->quiet, (unsigned int)r->lsid_free_written,
 		    (unsigned int)r->resources_released);
+		/* Both getters read host snapshots. Never touch a live ring here. */
+		if (b->prepared != NULL) {
+			const struct cixvpu_queue_rejection last =
+			    cixvpu_prepared_queue_rejection(b->prepared);
+			cixvpu_boot_observe_rpc(b);
+			aprint_error_dev(b->dev, "last message code %u length %u event %u; "
+			    "RPC valid %u state %u call %u size %u alloc valid %u "
+			    "bytes %u max %u region %u align %u\n",
+			    (unsigned)last.code, (unsigned)last.length, last.event_code,
+			    (unsigned)r->rpc_header_valid, r->rpc_state, r->rpc_callid,
+			    r->rpc_size, (unsigned)r->rpc_alloc_valid, r->rpc_alloc_size,
+			    r->rpc_alloc_max_size, r->rpc_alloc_region, r->rpc_alloc_log2_alignment);
+		}
 		return error;
 	}
 	aprint_normal_dev(b->dev, "encoder generation %llu normal close: STOPPED %u "

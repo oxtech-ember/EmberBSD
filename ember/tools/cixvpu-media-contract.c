@@ -539,7 +539,7 @@ int main(int argc, char **argv)
     run_once(&a->work);
     CHECK(fa.captures == 1 && !node->owner && !a->lease);
     CHECK(media_quiesce(a) == 0);
-    CHECK(selected_plan.protected_pages == 0 && selected_plan.outbuf_pages == 256);
+    CHECK(selected_plan.protected_pages == 2048 && selected_plan.outbuf_pages == 6144);
     struct cixvpu_m2m_submission large = first;
     large.layout = (struct cixvpu_m2m_format){2048, 1500, 2048, 3072000};
     large.input_size = 4608000;

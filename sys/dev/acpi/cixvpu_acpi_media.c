@@ -169,14 +169,13 @@ media_first(struct media_session *s)
 	int error = cixvpu_frame_identity(&n->serial, &id);
 	if (error != 0)
 		return error;
-	if (slots.width == media_layouts[0].width && slots.height == media_layouts[0].height)
-		error = cixvpu_fw_plan_build_frame_probe(n->firmware, n->firmware_bytes,
-		    1, &slots, &plan);
-	else if (slots.width == media_layouts[1].width && slots.height == media_layouts[1].height)
-		error = cixvpu_fw_plan_build_frame_session(n->firmware, n->firmware_bytes,
-		    1, &slots, MEDIA_PROTECTED_PAGES, MEDIA_OUTBUF_PAGES, &plan);
-	else
+	/* Both advertised formats use the streaming protocol, including its
+	 * dynamic work buffers. Reserve the fixed probe layout for boot tests. */
+	if (!((slots.width == media_layouts[0].width && slots.height == media_layouts[0].height) ||
+	    (slots.width == media_layouts[1].width && slots.height == media_layouts[1].height)))
 		return EINVAL;
+	error = cixvpu_fw_plan_build_frame_session(n->firmware, n->firmware_bytes,
+	    1, &slots, MEDIA_PROTECTED_PAGES, MEDIA_OUTBUF_PAGES, &plan);
 	if (error != 0)
 		return error;
 	s->pixel_bytes = r->input_size;
