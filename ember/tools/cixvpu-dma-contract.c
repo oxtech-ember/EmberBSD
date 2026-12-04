@@ -314,7 +314,17 @@ static int kheapsort(void *base, size_t count, size_t width,
     qsort(base, count, width, compare);
     return 0;
 }
+/* Count page-plan enumerations performed by the actual DMA implementation. */
+static uint64_t dma_page_lookups;
+static int dma_counted_plan_page(const struct cixvpu_fw_plan *plan,
+    unsigned int index, struct cixvpu_fw_plan_page *page)
+{
+    dma_page_lookups++;
+    return cixvpu_fw_plan_page(plan, index, page);
+}
+#define cixvpu_fw_plan_page(...) dma_counted_plan_page(__VA_ARGS__)
 #include "dma-source.inc"
+#undef cixvpu_fw_plan_page
 #else
 struct cixvpu_dma;
 struct cixvpu_dma_page {

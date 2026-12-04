@@ -2410,6 +2410,32 @@ static void runtime_work_arena_tests(void)
     queue_bootstrap(p);
     const struct cixvpu_queue_identity id = {10, 11, 12};
     CHECK(cixvpu_prepared_queue_open(p, &id) == 0);
+    /* The packet path must not walk all RPC work pages to read two cursors. */
+    uint64_t before = dma_page_lookups;
+    struct cixvpu_queue_positions position;
+    CHECK(cixvpu_prepared_message_positions(p, &position) == 0);
+    uint64_t lookups = dma_page_lookups - before;
+    printf("runtime queue: %llu page-plan lookups for %u backing pages\n",
+        (unsigned long long)lookups, p->dma->count);
+    CHECK(lookups <= 12);
+    /* Index both ends of the retained address set and the metadata itself.
+     * Rejected aliases leave ownership live. A corrupted selected map
+     * returns an error before a native access to that map. */
+    bool index_fault = false;
+    const uint32_t last_backing = p->dma->count - 1;
+    CHECK(cixvpu_dma_boot_output(p->dma, p, (uint8_t *)p->dma->owners[last_backing].kva + 4095,
+                                 2, &index_fault) == EINVAL && !index_fault);
+    CHECK(cixvpu_dma_boot_output(p->dma, p, p->dma->owners[0].map,
+                                 1, &index_fault) == EINVAL && !index_fault);
+    CHECK(cixvpu_dma_boot_output(p->dma, p, (uint8_t *)p->dma + p->dma->bytes - 1,
+                                 1, &index_fault) == EINVAL && !index_fault);
+    struct cixvpu_dma_owner *h, *v, *r;
+    unsigned int index_calls = native_calls;
+    p->dma->owners[boot_rpc].map->dm_nsegs = 2;
+    CHECK(cixvpu_dma_boot_pages(p->dma, p, &p->plan, &h, &v, &r) == EIO);
+    p->dma->owners[boot_rpc].map->dm_nsegs = 1;
+    CHECK(native_calls == index_calls);
+
     enum cixvpu_boot_rpc_result result;
     rpc_request(1, 2, 12);
     CHECK(cixvpu_prepared_boot_rpc_step(p, &result) == 0 &&

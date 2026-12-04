@@ -48,6 +48,11 @@ struct cixvpu_dma {
 	enum cixvpu_dma_phase phase;
 	const struct cixvpu_prepared *prepared_owner;
 	uint32_t count;
+	/* Only streaming plans own individually resizable RPC work areas. Their
+	 * page/map identities are immutable from initial PRE until retirement. */
+	bool indexed;
+	struct cixvpu_fw_plan indexed_plan;
+	uint32_t ring_page[CIXVPU_FW_PLAN_RPC - CIXVPU_FW_PLAN_MSG_HOST + 1];
 	size_t bytes;
 	struct cixvpu_dma_owner owners[];
 };
@@ -228,10 +233,12 @@ cixvpu_dma_alloc(bus_dma_tag_t dmat, bus_dma_tag_t dmat64,
 	if (error != 0)
 		return error;
 	count = snapshot.backing_pages;
+	const bool indexed = snapshot.protected_pages != 0;
+	const size_t entry_bytes = sizeof(dma->owners[0]) +
+	    (indexed ? 2 * sizeof(uint64_t) : 0);
 	if (count == 0 ||
 	    snapshot.backing_pages > CIXVPU_FW_SESSION_MAX_PAGES ||
-	    count >
-	    (SIZE_MAX - sizeof(*dma)) / sizeof(dma->owners[0]))
+	    count > (SIZE_MAX - sizeof(*dma)) / entry_bytes)
 		return E2BIG;
 	for (i = 0; i < snapshot.backing_pages; i++) {
 		error = cixvpu_fw_plan_page(&snapshot, i, &page);
@@ -240,10 +247,11 @@ cixvpu_dma_alloc(bus_dma_tag_t dmat, bus_dma_tag_t dmat64,
 		if (error != 0)
 			return error;
 	}
-	bytes = sizeof(*dma) + snapshot.backing_pages * sizeof(dma->owners[0]);
+	bytes = sizeof(*dma) + count * entry_bytes;
 	dma = kmem_zalloc(bytes, KM_SLEEP);
 	if (dma == NULL)
 		return ENOMEM;
+	dma->indexed = indexed;
 	dma->bytes = bytes;
 	dma->count = snapshot.backing_pages;
 	for (i = 0; i < dma->count; i++) {
@@ -404,23 +412,84 @@ cixvpu_dma_page_equal(const struct cixvpu_fw_plan_page *a,
 
 /* All recoverable checks precede the first native void sync or cleanup. */
 static int
+cixvpu_dma_owner_check(const struct cixvpu_dma *dma, uint32_t i,
+    const struct cixvpu_fw_plan *plan, bool synced)
+{
+	const struct cixvpu_dma_owner *p = &dma->owners[i];
+	struct cixvpu_fw_plan_page expected;
+	const bus_dma_segment_t *segment;
+	int error, ops;
+
+	error = cixvpu_dma_record(&p->page, i);
+	if (error != 0)
+		return error;
+	if (plan != NULL) {
+		error = cixvpu_fw_plan_page(plan, i, &expected);
+		if (error != 0)
+			return error;
+		if (!cixvpu_dma_page_equal(&p->page, &expected))
+			return EINVAL;
+	}
+	ops = cixvpu_dma_initial_ops(p->page.role);
+	if (ops == 0 || p->pre_ops != (synced ? ops : 0) ||
+	    !p->allocated || !p->mapped || !p->created || !p->loaded ||
+	    p->kva == NULL || p->map == NULL)
+		return EINVAL;
+	if (p->map->dm_nsegs != 1 ||
+	    p->map->dm_mapsize != CIXVPU_FW_PAGE_SIZE)
+		return EIO;
+	segment = &p->map->dm_segs[0];
+	if (segment->ds_len != CIXVPU_FW_PAGE_SIZE ||
+	    segment->ds_addr != p->bus_address ||
+	    segment->ds_addr % CIXVPU_FW_PAGE_SIZE != 0 ||
+	    segment->ds_addr > CIXVPU_DMA_LIMIT ||
+	    segment->ds_len - 1 > CIXVPU_DMA_LIMIT - segment->ds_addr)
+		return ERANGE;
+	return 0;
+}
+
+/* Recheck native maps for just the slots an indexed operation will touch.
+ * Diagnostics have already preflighted all pages through boot_pages. */
+static int
+cixvpu_dma_payload(struct cixvpu_dma *dma, uint32_t first, uint32_t count)
+{
+	if (first > dma->count || count > dma->count - first)
+		return EINVAL;
+	if (dma->indexed) {
+		for (uint32_t i = first; i < first + count; i++) {
+			int error = cixvpu_dma_owner_check(dma, i, &dma->indexed_plan, true);
+			if (error != 0)
+				return error;
+		}
+	}
+	return 0;
+}
+
+static int
+cixvpu_dma_header(const struct cixvpu_dma *dma)
+{
+	if (dma->tag == NULL || !dma->tag_acquired || dma->count == 0 ||
+	    dma->count > CIXVPU_FW_SESSION_MAX_PAGES)
+		return EINVAL;
+	size_t record = sizeof(dma->owners[0]) + (dma->indexed ? 2 * sizeof(uint64_t) : 0);
+	if (dma->count > (SIZE_MAX - sizeof(*dma)) / record ||
+	    dma->bytes != sizeof(*dma) + (size_t)dma->count * record)
+		return EINVAL;
+	return PAGE_SIZE == CIXVPU_FW_PAGE_SIZE ? 0 : EOPNOTSUPP;
+}
+
+static int
 cixvpu_dma_sync_check(struct cixvpu_dma *dma,
     const struct cixvpu_fw_plan *plan, bool synced)
 {
 	struct cixvpu_fw_plan snapshot;
 	struct cixvpu_fw_plan_page expected;
-	const struct cixvpu_dma_owner *p;
 	uint32_t i, roots = 0;
 	int error;
 
-	if (dma->tag == NULL || !dma->tag_acquired || dma->count == 0 ||
-	    dma->count > CIXVPU_FW_SESSION_MAX_PAGES)
-		return EINVAL;
-	if (dma->bytes != sizeof(*dma) +
-	    (size_t)dma->count * sizeof(dma->owners[0]))
-		return EINVAL;
-	if (PAGE_SIZE != CIXVPU_FW_PAGE_SIZE)
-		return EOPNOTSUPP;
+	error = cixvpu_dma_header(dma);
+	if (error != 0)
+		return error;
 	if (plan != NULL) {
 		snapshot = *plan;
 		error = cixvpu_fw_plan_page(&snapshot, 0, &expected);
@@ -430,39 +499,73 @@ cixvpu_dma_sync_check(struct cixvpu_dma *dma,
 			return EINVAL;
 	}
 	for (i = 0; i < dma->count; i++) {
-		const bus_dma_segment_t *segment;
-		int ops;
-
-		p = &dma->owners[i];
-		error = cixvpu_dma_record(&p->page, i);
+		error = cixvpu_dma_owner_check(dma, i, plan, synced);
 		if (error != 0)
 			return error;
-		if (plan != NULL) {
-			error = cixvpu_fw_plan_page(&snapshot, i, &expected);
-			if (error != 0)
-				return error;
-			if (!cixvpu_dma_page_equal(&p->page, &expected))
-				return EINVAL;
-		}
-		ops = cixvpu_dma_initial_ops(p->page.role);
-		if (ops == 0 || p->pre_ops != (synced ? ops : 0) ||
-		    !p->allocated || !p->mapped || !p->created || !p->loaded ||
-		    p->kva == NULL || p->map == NULL)
-			return EINVAL;
-		if (p->map->dm_nsegs != 1 ||
-		    p->map->dm_mapsize != CIXVPU_FW_PAGE_SIZE)
-			return EIO;
-		segment = &p->map->dm_segs[0];
-		if (segment->ds_len != CIXVPU_FW_PAGE_SIZE ||
-		    segment->ds_addr != p->bus_address ||
-		    segment->ds_addr % CIXVPU_FW_PAGE_SIZE != 0 ||
-		    segment->ds_addr > CIXVPU_DMA_LIMIT ||
-		    segment->ds_len - 1 > CIXVPU_DMA_LIMIT - segment->ds_addr)
-			return ERANGE;
-		if (p->page.role == CIXVPU_FW_PLAN_ROOT)
+		if (dma->owners[i].page.role == CIXVPU_FW_PLAN_ROOT)
 			roots++;
 	}
 	return roots == 1 ? 0 : EINVAL;
+}
+
+/* Index the immutable native mappings inside the private owner allocation.
+ * Separate sorted arrays allow exact range intersection with both fixed-size
+ * objects even when an arbitrary caller interval spans multiple pages. */
+static uint64_t *
+cixvpu_dma_starts(struct cixvpu_dma *dma)
+{
+	return (uint64_t *)(void *)(dma->owners + dma->count);
+}
+
+static int
+cixvpu_dma_index(struct cixvpu_dma *dma, const struct cixvpu_fw_plan *plan)
+{
+	uint64_t *pages = cixvpu_dma_starts(dma), *maps = pages + dma->count, tmp;
+	for (uint32_t i = 0; i < dma->count; i++) {
+		const struct cixvpu_dma_owner *p = &dma->owners[i];
+		pages[i] = (uintptr_t)p->kva;
+		maps[i] = (uintptr_t)p->map;
+		if (UINTPTR_MAX - pages[i] < CIXVPU_FW_PAGE_SIZE ||
+		    UINTPTR_MAX - maps[i] < sizeof(*p->map))
+			return EINVAL;
+		if (p->page.role >= CIXVPU_FW_PLAN_MSG_HOST && p->page.role <= CIXVPU_FW_PLAN_RPC)
+			dma->ring_page[p->page.role - CIXVPU_FW_PLAN_MSG_HOST] = i;
+	}
+	if (kheapsort(pages, dma->count, sizeof(tmp), cixvpu_dma_address_compare, &tmp) ||
+	    kheapsort(maps, dma->count, sizeof(tmp), cixvpu_dma_address_compare, &tmp))
+		return EINVAL;
+	memcpy(&dma->indexed_plan, plan, sizeof(*plan));
+	return 0;
+}
+
+/* The last start below the end of the caller interval is the only candidate
+ * needed for a set of equal-sized objects sorted by start address. */
+static bool
+cixvpu_dma_intersects(const uint64_t *starts, uint32_t count, size_t width,
+    uintptr_t first, uintptr_t end)
+{
+	uint32_t lo = 0, hi = count;
+	while (lo < hi) {
+		uint32_t mid = lo + (hi - lo) / 2;
+		if (starts[mid] < end)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo != 0 && starts[lo - 1] + width > first;
+}
+
+static int
+cixvpu_dma_ring_page(struct cixvpu_dma *dma, enum cixvpu_fw_plan_role role,
+    struct cixvpu_dma_owner **out)
+{
+	uint32_t i = dma->ring_page[role - CIXVPU_FW_PLAN_MSG_HOST];
+	if (i >= dma->count || dma->owners[i].page.role != role)
+		return EINVAL;
+	int error = cixvpu_dma_owner_check(dma, i, &dma->indexed_plan, true);
+	if (error == 0)
+		*out = &dma->owners[i];
+	return error;
 }
 
 int
@@ -484,6 +587,8 @@ cixvpu_dma_sync_initial(struct cixvpu_dma *dma,
 		return error;
 	error = cixvpu_dma_sync_check(dma, plan, false);
 	if (error != 0)
+		return error;
+	if (dma->indexed && (error = cixvpu_dma_index(dma, plan)) != 0)
 		return error;
 	/* No fallible work remains. Each unique map is synchronized once. */
 	for (pass = 0; pass < 3; pass++) {
@@ -593,6 +698,21 @@ cixvpu_dma_boot_output(struct cixvpu_dma *dma,
 	if (dma->prepared_owner != owner ||
 	    (dma->phase != CIXVPU_DMA_SYNCED && dma->phase != CIXVPU_DMA_EXPOSED))
 		return EBUSY;
+	if (dma->indexed && dma->phase == CIXVPU_DMA_EXPOSED) {
+		error = cixvpu_dma_header(dma);
+		if (error != 0 || dma->indexed_plan.backing_pages != dma->count) {
+			*fault = true;
+			return error != 0 ? error : EINVAL;
+		}
+		uintptr_t start = (uintptr_t)out, end = start + size;
+		const uint64_t *pages = cixvpu_dma_starts(dma);
+		if (cixvpu_dma_overlap(out, size, dma, dma->bytes) ||
+		    cixvpu_dma_intersects(pages, dma->count, CIXVPU_FW_PAGE_SIZE, start, end) ||
+		    cixvpu_dma_intersects(pages + dma->count, dma->count,
+		    sizeof(*dma->owners[0].map), start, end))
+			return EINVAL;
+		return 0;
+	}
 	error = cixvpu_dma_sync_check(dma, NULL, true);
 	if (error != 0) {
 		*fault = true;
@@ -631,6 +751,19 @@ cixvpu_dma_boot_pages(struct cixvpu_dma *dma,
 	if (!dma->ever_visible || dma->phase != CIXVPU_DMA_EXPOSED ||
 	    dma->prepared_owner != owner)
 		return EBUSY;
+	if (dma->indexed) {
+		error = cixvpu_dma_header(dma);
+		if (error != 0)
+			return error;
+		if (memcmp(plan, &dma->indexed_plan, sizeof(*plan)) != 0)
+			return EINVAL;
+		error = cixvpu_dma_ring_page(dma, CIXVPU_FW_PLAN_MSG_HOST, host);
+		if (error == 0)
+			error = cixvpu_dma_ring_page(dma, CIXVPU_FW_PLAN_MSG_MVE, mve);
+		if (error == 0)
+			error = cixvpu_dma_ring_page(dma, CIXVPU_FW_PLAN_RPC, rpc);
+		return error;
+	}
 	error = cixvpu_dma_sync_check(dma, plan, true);
 	if (error != 0)
 		return error;
@@ -834,10 +967,18 @@ cixvpu_dma_work_alloc(struct cixvpu_dma *dma, const struct cixvpu_fw_plan *plan,
 
 /* Firmware surrendered these complete pages in its serialized FREE or
  * shrinking RESIZE call. Retire the old device ownership before clearing. */
-static void
+static int
 cixvpu_dma_work_clear(struct cixvpu_dma *dma, struct cixvpu_dma_owner *head,
     unsigned int first, unsigned int end)
 {
+	if (first >= end)
+		return 0;
+	uint32_t base = (uint32_t)(head - dma->owners);
+	if (base > dma->count || end > dma->count - base)
+		return EINVAL;
+	int error = cixvpu_dma_payload(dma, base + first, end - first);
+	if (error != 0)
+		return error;
 	for (unsigned int i = first; i < end; i++) {
 		struct cixvpu_dma_owner *page = &head[i];
 		bus_dmamap_sync(dma->tag, page->map, 0, CIXVPU_FW_PAGE_SIZE,
@@ -846,6 +987,7 @@ cixvpu_dma_work_clear(struct cixvpu_dma *dma, struct cixvpu_dma_owner *head,
 		bus_dmamap_sync(dma->tag, page->map, 0, CIXVPU_FW_PAGE_SIZE,
 		    BUS_DMASYNC_PREWRITE | BUS_DMASYNC_PREREAD);
 	}
+	return 0;
 }
 
 int
@@ -1061,8 +1203,10 @@ cixvpu_dma_boot_rpc_step(struct cixvpu_dma *dma,
 			error = cixvpu_rpc_resize_extent(&extent, &request, &committed);
 			if (error != 0)
 				goto rearm;
-			cixvpu_dma_work_clear(dma, head, committed / CIXVPU_FW_PAGE_SIZE,
+			error = cixvpu_dma_work_clear(dma, head, committed / CIXVPU_FW_PAGE_SIZE,
 			    head->work_committed_pages);
+			if (error != 0)
+				goto rearm;
 			head->work_committed_pages = committed / CIXVPU_FW_PAGE_SIZE;
 		} else {
 			if (dma->rpc_resize_used) {
@@ -1099,7 +1243,9 @@ cixvpu_dma_boot_rpc_step(struct cixvpu_dma *dma,
 			error = ENOTSUP;
 			goto rearm;
 		}
-		cixvpu_dma_work_clear(dma, head, 0, head->work_capacity_pages);
+		error = cixvpu_dma_work_clear(dma, head, 0, head->work_capacity_pages);
+		if (error != 0)
+			goto rearm;
 		head->work_capacity_pages = head->work_committed_pages = 0;
 		region = request.address >= CIXVPU_FW_PLAN_OUTBUF_ADDRESS;
 		page = (request.address - cixvpu_dma_work_base(region)) /
@@ -1303,12 +1449,20 @@ cixvpu_dma_queue_pages(struct cixvpu_dma *dma,
 		return error;
 	if (plan->slots_enabled != 1 || plan->boot_rpc != 1)
 		return ENOTSUP;
-	*host = *mve = NULL;
-	for (i = 0; i < dma->count; i++) {
-		if (dma->owners[i].page.role == hrole)
-			*host = &dma->owners[i];
-		if (dma->owners[i].page.role == mrole)
-			*mve = &dma->owners[i];
+	if (dma->indexed) {
+		error = cixvpu_dma_ring_page(dma, hrole, host);
+		if (error == 0)
+			error = cixvpu_dma_ring_page(dma, mrole, mve);
+		if (error != 0)
+			return error;
+	} else {
+		*host = *mve = NULL;
+		for (i = 0; i < dma->count; i++) {
+			if (dma->owners[i].page.role == hrole)
+				*host = &dma->owners[i];
+			if (dma->owners[i].page.role == mrole)
+				*mve = &dma->owners[i];
+		}
 	}
 	if (*host == NULL || *mve == NULL ||
 	    (uintptr_t)(*host)->kva % _Alignof(uint16_t) != 0 ||
@@ -1452,6 +1606,8 @@ cixvpu_dma_queue_publish(struct cixvpu_dma *dma,
 		error = cixvpu_dma_boot_output(dma, owner, history, 12, &fault);
 	if (error == 0 && refill)
 		error = cixvpu_fw_plan_slot(plan, CIXVPU_FW_SLOT_BITSTREAM, &output);
+	if (error == 0 && refill)
+		error = cixvpu_dma_payload(dma, output.first_backing, output.pages);
 	if (error != 0)
 		return error;
 	/* No fallible work remains, including output refill and cursor publication. */
@@ -1516,6 +1672,11 @@ cixvpu_dma_queue_fill_nv12(struct cixvpu_dma *dma,
 		return error;
 	if ((uint64_t)plane[0].bytes + plane[1].bytes != bytes)
 		return EINVAL;
+	for (unsigned int i = 0; i < 2; i++) {
+		error = cixvpu_dma_payload(dma, plane[i].first_backing, plane[i].pages);
+		if (error != 0)
+			return error;
+	}
 	bool fault;
 	error = cixvpu_dma_boot_output(dma, owner, pixels, bytes, &fault);
 	if (error)
@@ -1557,6 +1718,10 @@ cixvpu_dma_queue_return(struct cixvpu_dma *dma,
 		    CIXVPU_FW_SLOT_Y : CIXVPU_FW_SLOT_BITSTREAM, &first);
 	if (error == 0 && queue == CIXVPU_DMA_INPUT)
 		error = cixvpu_fw_plan_slot(plan, CIXVPU_FW_SLOT_UV, &second);
+	if (error == 0)
+		error = cixvpu_dma_payload(dma, first.first_backing, first.pages);
+	if (error == 0 && queue == CIXVPU_DMA_INPUT)
+		error = cixvpu_dma_payload(dma, second.first_backing, second.pages);
 	if (error != 0)
 		return error;
 	if (queue == CIXVPU_DMA_OUTPUT) {

@@ -73,7 +73,10 @@ int cixvpu_dma_boot_ack(struct cixvpu_dma *,
 
 /*
  * Closed queue copies/publications for the serialized prepared owner only.
- * Revalidate every loaded map and known span before synchronization or stores.
+ * The stopped allocator validates all maps before handing pages to firmware.
+ * Runtime plans retain an index of immutable spans, preflight every control
+ * and payload map they touch, and recheck the entire owner before retirement.
+ * Diagnostic plans perform the full preflight per operation.
  * Snapshot copies into the preparer's retained scratch, never a page view.
  * Publish consumes a complete CPU ring image but writes only changed spans.
  * Refill rearms all output backing before the release cursor publication.
