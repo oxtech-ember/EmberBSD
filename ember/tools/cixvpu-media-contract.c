@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <errno.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
@@ -217,6 +218,16 @@ static const char *device_xname(device_t dev)
 {
     return dev;
 }
+static char fault_line[512];
+static void __attribute__((unused, format(printf, 2, 3)))
+aprint_error_dev(device_t dev, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(fault_line, sizeof(fault_line), fmt, ap);
+    va_end(ap);
+}
+
 static device_t video_m2m_attach_mi(const struct video_m2m_hw_if *hw, device_t dev, void *n)
 {
     CHECK(n == &test_frontend);
@@ -488,6 +499,8 @@ int main(int argc, char **argv)
     refuse_prepare = true;
     CHECK(media_submit(b, &first) == 0);
     run_once(&b->work);
+    CHECK(strstr(fault_line, "128x128") != NULL && strstr(fault_line, "generation 0") != NULL);
+    fault_line[0] = 0;
     CHECK(fb.errors == 1 && fb.last_error == EINVAL && !b->lease && begins == 1);
     CHECK(media_quiesce(b) == 0 && !b->pixels && !b->coded && !node->owner);
     refuse_prepare = false;
@@ -499,6 +512,7 @@ int main(int argc, char **argv)
     clock_us = b->deadline;
     media_timer(b);
     run_once(&b->work);
+    CHECK(strstr(fault_line, "128x128") != NULL && strstr(fault_line, "active 1") != NULL);
     CHECK(fb.last_error == ETIMEDOUT && b->lease && !credit && node->owner == b);
     CHECK(media_quiesce(b) == EBUSY && b->lease && b->coded && b->pixels);
     CHECK(media_submit(a, &first) == EAGAIN && !a->work.queued);

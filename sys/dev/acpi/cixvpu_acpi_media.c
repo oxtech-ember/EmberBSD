@@ -305,6 +305,19 @@ media_work(struct work *w, void *arg)
 			}
 		}
 	}
+	/* Preserve the first frame failure before STREAMOFF reports only
+	 * unreleased device credits. Snapshot the pump under hardware_lock. */
+	if (error != 0) {
+		const struct cixvpu_frame_pump *p = &s->frames.pump;
+		aprint_error_dev(n->child, "encoder frame %ux%u generation %llu "
+		    "error %d setup %u awaiting %u active %u send input/output %u/%u "
+		    "returned input/end %u/%u bytes %zu pump error %d\n",
+		    s->request.layout.width, s->request.layout.height,
+		    (unsigned long long)s->generation, error, (unsigned)p->setup,
+		    (unsigned)p->awaiting, (unsigned)s->frames.active,
+		    (unsigned)p->send_input, (unsigned)p->send_output,
+		    (unsigned)p->input_done, (unsigned)p->output_end, p->filled, p->error);
+	}
 	mutex_exit(&n->hardware_lock);
 	if (error != 0) {
 		mutex_enter(&n->lock);
