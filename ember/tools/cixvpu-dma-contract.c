@@ -306,6 +306,14 @@ bus_dmamap_sync(bus_dma_tag_t tag, bus_dmamap_t map,
 
 #ifdef CIXVPU_DMA_API
 #include "dma-header.inc"
+/* Host stand-in for the kernel's non-allocating sort with caller scratch. */
+static int kheapsort(void *base, size_t count, size_t width,
+    int (*compare)(const void *, const void *), void *scratch)
+{
+    CHECK(scratch != NULL);
+    qsort(base, count, width, compare);
+    return 0;
+}
 #include "dma-source.inc"
 #else
 struct cixvpu_dma;
@@ -420,6 +428,12 @@ main(void)
         printf("cixvpu-dma: %u checks, non-4KiB rejected\n", checks);
         return 0;
     }
+    uint64_t ordered[] = {UINT64_MAX - 4095, 8193, 4097};
+    uint64_t partial[] = {8192, 1, 4097};
+    uint64_t duplicate[] = {12288, 4096, 12288};
+    CHECK(cixvpu_dma_disjoint_pages(ordered, 3) == 0);
+    CHECK(cixvpu_dma_disjoint_pages(partial, 3) == EADDRINUSE);
+    CHECK(cixvpu_dma_disjoint_pages(duplicate, 3) == EADDRINUSE);
     /* Missing implementation, wrong tag preference or alias duplicate owners fails. */
     CHECK(cixvpu_dma_alloc(&tag32, &tag64, &plan, &pool) == 0);
     CHECK(selected == 64 && next_owner == 157 && pool != NULL);

@@ -8,6 +8,9 @@
 
 struct cixvpu_prepared;
 
+/* Sort a disposable list of equal-sized page starts and reject aliases. */
+int cixvpu_dma_disjoint_pages(uint64_t *, size_t);
+
 /*
  * Internal allocator/preparer interface. The owner is the actual live prepared
  * wrapper. Calls are externally serialized and require thread context.

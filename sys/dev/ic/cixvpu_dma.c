@@ -178,6 +178,26 @@ cixvpu_dma_load(struct cixvpu_dma *dma, struct cixvpu_dma_owner *owner)
 	return 0;
 }
 
+static int
+cixvpu_dma_address_compare(const void *a, const void *b)
+{
+	const uint64_t first = *(const uint64_t *)a, second = *(const uint64_t *)b;
+	return (first > second) - (first < second);
+}
+
+int
+cixvpu_dma_disjoint_pages(uint64_t *starts, size_t count)
+{
+	uint64_t tmp;
+	if (kheapsort(starts, count, sizeof(*starts), cixvpu_dma_address_compare,
+	    &tmp) != 0)
+		return EINVAL;
+	for (size_t i = 1; i < count; i++)
+		if (starts[i] - starts[i - 1] < CIXVPU_FW_PAGE_SIZE)
+			return EADDRINUSE;
+	return 0;
+}
+
 int
 cixvpu_dma_alloc(bus_dma_tag_t dmat, bus_dma_tag_t dmat64,
     const struct cixvpu_fw_plan *plan, struct cixvpu_dma **out)
@@ -187,7 +207,7 @@ cixvpu_dma_alloc(bus_dma_tag_t dmat, bus_dma_tag_t dmat64,
 	struct cixvpu_dma *dma;
 	bus_dma_tag_t parent;
 	size_t bytes, count;
-	uint32_t i, j;
+	uint32_t i;
 	int error;
 
 	error = cixvpu_dma_context();
@@ -246,15 +266,19 @@ cixvpu_dma_alloc(bus_dma_tag_t dmat, bus_dma_tag_t dmat64,
 		error = cixvpu_dma_load(dma, &dma->owners[i]);
 		if (error != 0)
 			goto fail;
-		/* Distinct owners must not alias through translated DMA ranges. */
-		for (j = 0; j < i; j++) {
-			if (dma->owners[j].bus_address ==
-			    dma->owners[i].bus_address) {
-				error = EADDRINUSE;
-				goto fail;
-			}
-		}
 	}
+	size_t starts_bytes = count * sizeof(uint64_t);
+	uint64_t *starts = kmem_zalloc(starts_bytes, KM_SLEEP);
+	if (starts == NULL) {
+		error = ENOMEM;
+		goto fail;
+	}
+	for (i = 0; i < dma->count; i++)
+		starts[i] = dma->owners[i].bus_address;
+	error = cixvpu_dma_disjoint_pages(starts, count);
+	kmem_free(starts, starts_bytes);
+	if (error != 0)
+		goto fail;
 	*out = dma;
 	return 0;
 fail:

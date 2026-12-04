@@ -65,6 +65,7 @@ struct cixvpu_prepare_work {
 	unsigned int count, root;
 	uint32_t owners[PREPARE_TABLES];
 	uint32_t (*expected)[CIXVPU_MMU_ENTRIES];
+	uint64_t *starts;
 	struct cixvpu_dma_page pages[];
 };
 
@@ -131,9 +132,9 @@ cixvpu_prepare_gather(struct cixvpu_dma *dma,
 {
 	struct cixvpu_fw_plan_page expected;
 	struct cixvpu_dma_page extra;
-	struct cixvpu_prepare_span page, other;
+	struct cixvpu_prepare_span page;
 	uint32_t entry;
-	unsigned int i, j, roots = 0, tables;
+	unsigned int i, roots = 0, tables;
 	size_t s;
 	int error;
 
@@ -161,13 +162,7 @@ cixvpu_prepare_gather(struct cixvpu_dma *dma,
 		for (s = 0; s < nspans; s++)
 			if (cixvpu_prepare_overlap(&page, &spans[s]))
 				return EINVAL;
-		for (j = 0; j < i; j++) {
-			other = (struct cixvpu_prepare_span){
-			    work->pages[j].kva, CIXVPU_FW_PAGE_SIZE };
-			if (p->bus_address == work->pages[j].bus_address ||
-			    cixvpu_prepare_overlap(&page, &other))
-				return EINVAL;
-		}
+		work->starts[i] = p->bus_address;
 		if (expected.role == CIXVPU_FW_PLAN_TEXT &&
 		    (expected.image_offset > spans[0].bytes ||
 		    expected.image_bytes > spans[0].bytes - expected.image_offset))
@@ -183,6 +178,14 @@ cixvpu_prepare_gather(struct cixvpu_dma *dma,
 		}
 		work->owners[work->count++] = i;
 	}
+	/* Check both address spaces before zeroing or copying any page. KVA
+	 * views need not be page-aligned, so equal-start checks cannot suffice. */
+	if (cixvpu_dma_disjoint_pages(work->starts, plan->backing_pages) != 0)
+		return EINVAL;
+	for (i = 0; i < plan->backing_pages; i++)
+		work->starts[i] = (uintptr_t)work->pages[i].kva;
+	if (cixvpu_dma_disjoint_pages(work->starts, plan->backing_pages) != 0)
+		return EINVAL;
 	if (roots != 1 || work->count != tables)
 		return EINVAL;
 	/* The caller's allocator snapshot must contain exactly these owners. */
@@ -398,10 +401,10 @@ cixvpu_prepare_common(struct cixvpu_dma **owned,
 	pages = checked.backing_pages;
 	if (checked.tables == 0 || checked.tables > PREPARE_TABLES ||
 	    checked.backing_pages > CIXVPU_FW_SESSION_MAX_PAGES ||
-	    pages > (SIZE_MAX - sizeof(*work)) / sizeof(work->pages[0]) ||
+	    pages > (SIZE_MAX - sizeof(*work)) / (sizeof(work->pages[0]) + sizeof(uint64_t)) ||
 	    capacity > (SIZE_MAX - sizeof(*prepared)) / sizeof(prepared->entries[0]))
 		return E2BIG;
-	work_bytes = sizeof(*work) + pages * sizeof(work->pages[0]);
+	work_bytes = sizeof(*work) + pages * (sizeof(work->pages[0]) + sizeof(uint64_t));
 	if (checked.tables > (SIZE_MAX - work_bytes) / sizeof(*work->expected))
 		return E2BIG;
 	work_bytes += checked.tables * sizeof(*work->expected);
@@ -409,7 +412,8 @@ cixvpu_prepare_common(struct cixvpu_dma **owned,
 	work = kmem_zalloc(work_bytes, KM_SLEEP);
 	if (work == NULL)
 		return ENOMEM;
-	work->expected = (void *)(work->pages + pages);
+	work->starts = (void *)(work->pages + pages);
+	work->expected = (void *)(work->starts + pages);
 	prepared = kmem_zalloc(prepared_bytes, KM_SLEEP);
 	if (prepared == NULL) {
 		error = ENOMEM;
