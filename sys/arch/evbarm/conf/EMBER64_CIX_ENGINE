@@ -1,0 +1,5 @@
+include "arch/evbarm/conf/EMBER64"
+cixscmi* at acpi? flags 0x80
+no cixvpu* at acpi?
+cixvpu* at acpi? flags 0x13
+video* at videobus?

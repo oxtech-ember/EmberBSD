@@ -1,8 +1,9 @@
 # CIX P1 H.265 codec foundations
 
 The stock `EMBER64` attachment (flags `0x0`) describes the ACPI resources.
-The opt-in engine profile (flags `0x13`) attaches a native M2M video device
-when configured with the video child. It accepts NV12 input and returns HEVC
+The opt-in [`EMBER64_CIX_ENGINE` configuration](../../../arch/evbarm/conf/EMBER64_CIX_ENGINE)
+selects the SCMI provider (flags `0x80`), the encoder (flags `0x13`) and its
+native M2M video child. It accepts NV12 input and returns HEVC
 access units. Each open has its own input and capture queues and DMA ownership.
 Two active sessions share the hardware using one-frame firmware jobs.
 The profile loads `cixvpu/hevcenc.fwb` through the kernel firmware interface.
