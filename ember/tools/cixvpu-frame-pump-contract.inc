@@ -52,6 +52,28 @@ frame_pump_test(bool fail_doorbell)
     CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_PROGRESS &&
         notice.calls == 2);
     CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_WAIT);
+    /* Both buffers are committed. A firmware response can arrive after the
+     * last notify. Deliver every scheduler message, including repeated IDLE,
+     * without inventing a buffer return or re-publishing either buffer. */
+    for (unsigned int i = 0; i < 2; i++) {
+        queue_notify(p, 2013);
+        CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_EVENT &&
+            r.event.kind == CIXVPU_Q_IDLE && r.event.wire.code == 2013);
+    }
+    uint32_t sum = p->boot.checksum.sum + 2004 + (4U << 16) + 1;
+    boot_message(p->boot.cursor, 2004, 4, 1, sum);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_EVENT &&
+        r.event.response.kind == CIXVPU_COMMAND_JOB_DEQUEUED && r.event.response.valid_job == 1);
+    sum = p->boot.checksum.sum + 2002 + (12U << 16) + 1;
+    put32(device_memory[boot_mve] + 16 + ((p->boot.cursor + 2) % 1020) * 4, 0);
+    put32(device_memory[boot_mve] + 16 + ((p->boot.cursor + 3) % 1020) * 4, 0);
+    boot_message(p->boot.cursor, 2002, 12, 1, sum);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_EVENT &&
+        r.event.response.kind == CIXVPU_COMMAND_SWITCH_OUT && r.event.response.switch_core == 1);
+    CHECK(cixvpu_frame_pump_step(&pump, &r) == 0 && r.kind == CIX_PUMP_WAIT &&
+        notice.calls == 2 && pump.active && !pump.send_input && !pump.send_output &&
+        !pump.read_input && !pump.read_output && !pump.input_done && !pump.output_end);
+
     /* First coded fragment (configuration) arrives before INPUT. */
     memcpy(wire, p->queue.output_wire, sizeof(wire));
     put32(wire + 16, 0x80);

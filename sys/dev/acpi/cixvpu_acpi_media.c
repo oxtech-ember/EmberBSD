@@ -281,10 +281,12 @@ media_pump(struct media_session *s, bool *wait)
 			return ETIMEDOUT;
 		struct cixvpu_pump_result ev;
 		error = cixvpu_m2m_frames_step(&s->frames, &ev);
-		if (error == 0 && ev.kind == CIX_PUMP_EVENT) {
+		/* INPUT/OUTPUT notifications are consumed inside the pump. Keep
+		 * their wire codes as well as events routed to the scheduler. */
+		if (error == 0 && ev.event.wire.code)
 			s->last_event = ev.event.wire.code;
+		if (error == 0 && ev.kind == CIX_PUMP_EVENT)
 			error = cixvpu_engine_event(s->lease, &ev.event);
-		}
 		if (error != 0)
 			return error;
 		if (ev.kind == CIX_PUMP_WAIT) {
@@ -351,15 +353,18 @@ media_work(struct work *w, void *arg)
 		const struct cixvpu_frame_pump *p = &s->frames.pump;
 		aprint_error_dev(n->child, "encoder frame %ux%u generation %llu "
 		    "error %d setup %u awaiting %u active %u send input/output %u/%u "
-		    "returned input/end %u/%u bytes %zu pump error %d completed %llu startup us %llu pump us %llu last event %u\n",
+		    "pending input/output %u/%u returned input/end %u/%u bytes %zu pump error %d completed %llu startup us %llu pump us %llu last event %u\n",
 		    s->request.layout.width, s->request.layout.height,
 		    (unsigned long long)s->generation, error, (unsigned)p->setup,
 		    (unsigned)p->awaiting, (unsigned)s->frames.active,
 		    (unsigned)p->send_input, (unsigned)p->send_output,
+		    (unsigned)p->read_input, (unsigned)p->read_output,
 		    (unsigned)p->input_done, (unsigned)p->output_end, p->filled, p->error,
 		    (unsigned long long)s->completed_frames,
 		    (unsigned long long)(s->prepared_at - s->started_at),
 		    (unsigned long long)(media_now() - s->prepared_at), s->last_event);
+		if (s->lease != NULL)
+			cixvpu_engine_report_stall(s->lease);
 	}
 	mutex_exit(&n->hardware_lock);
 	if (error != 0) {

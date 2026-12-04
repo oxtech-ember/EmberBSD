@@ -111,7 +111,7 @@ static struct cixvpu_engine test_engine;
 static struct cixvpu_lease test_slots[CIXVPU_ENGINE_SESSIONS];
 static struct cixvpu_m2m_frontend test_frontend;
 static uint64_t clock_us, prepare_us, stop_us;
-static unsigned allocations, begins, stops, pauses, events;
+static unsigned allocations, begins, stops, pauses, events, stall_reports;
 static bool refuse_stop, refuse_create, refuse_prepare;
 static void (*at_complete)(void);
 static enum cixvpu_pump_kind replies[16];
@@ -323,6 +323,11 @@ int cixvpu_engine_notify(void *cookie)
     CHECK(l && l->owner && !l->retained);
     return 0;
 }
+void cixvpu_engine_report_stall(struct cixvpu_lease *l)
+{
+    CHECK(l && l->owner);
+    stall_reports++;
+}
 int cixvpu_engine_event(struct cixvpu_lease *l, const struct cixvpu_queue_event *e)
 {
     CHECK(l && l->owner && !l->retained);
@@ -403,7 +408,10 @@ int cixvpu_m2m_frames_next(struct cixvpu_m2m_frames *s, const struct cixvpu_m2m_
 int cixvpu_m2m_frames_step(struct cixvpu_m2m_frames *s, struct cixvpu_pump_result *r)
 {
     CHECK(s->active);
+    *r = (struct cixvpu_pump_result){0};
     r->kind = reply_at < reply_count ? replies[reply_at++] : CIX_PUMP_WAIT;
+    if (r->kind == CIX_PUMP_PROGRESS)
+        r->event.wire.code = 2005; /* INPUT notification consumed by the real pump. */
     if (r->kind == CIX_PUMP_COMPLETE) {
         struct cixvpu_lease *l = s->pump.cookie;
         CHECK(l->owner && !l->retained && l->owner->marker == s->file->marker);
@@ -569,7 +577,7 @@ int main(int argc, char **argv)
     run_once(&b->work);
     CHECK(strstr(fault_line, "128x128") != NULL && strstr(fault_line, "generation 0") != NULL);
     fault_line[0] = 0;
-    CHECK(fb.errors == 1 && fb.last_error == EINVAL && !b->lease && begins == 2);
+    CHECK(fb.errors == 1 && fb.last_error == EINVAL && !b->lease && begins == 2 && !stall_reports);
     CHECK(media_quiesce(b) == 0 && !b->pixels && !b->coded && !node->admissions);
     refuse_prepare = false;
 
@@ -584,6 +592,7 @@ int main(int argc, char **argv)
     prepare_us = 0;
     CHECK(begins == 4 && fb.reads == 3 && !b->lease->credit);
     clock_us += 2799999;
+    reply(CIX_PUMP_PROGRESS);
     media_timer(b);
     run_once(&b->work);
     CHECK(b->busy && b->frames.active && fb.last_error != ETIMEDOUT);
@@ -591,7 +600,8 @@ int main(int argc, char **argv)
     media_timer(b);
     run_once(&b->work);
     CHECK(strstr(fault_line, "128x128") != NULL && strstr(fault_line, "active 1") != NULL);
-    CHECK(fb.last_error == ETIMEDOUT && b->lease && !b->lease->credit && b->admitted);
+    CHECK(fb.last_error == ETIMEDOUT && b->lease && !b->lease->credit && b->admitted && stall_reports == 1);
+    CHECK(strstr(fault_line, "last event 2005") != NULL);
     CHECK(media_quiesce(b) == EBUSY && b->lease && b->coded && b->pixels);
     CHECK(a->admitted && b->admitted && !c->admitted && !c->work.queued);
     CHECK(media_quiesce(a) == 0 && !c->admitted && b->admitted);
