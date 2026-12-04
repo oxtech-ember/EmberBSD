@@ -181,7 +181,7 @@ struct cixvpu_prepared *boot_fixture_prepare_geometry(bool large) {
     if (large) {
         request=(struct cixvpu_fw_slot_request){2048,1500,2048,2048,3072000};
         CHECK(cixvpu_fw_plan_build_frame_session(rpc_image,sizeof(rpc_image),1,&request,
-            2048,6144,&plan)==0);
+            2048,24576,&plan)==0);
         CHECK(plan.backing_pages>2048 && plan.backing_pages<=CIXVPU_FW_SESSION_MAX_PAGES);
         pixels=calloc(1,4608000);
         CHECK(pixels!=NULL);

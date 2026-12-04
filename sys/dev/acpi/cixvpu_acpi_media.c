@@ -25,11 +25,11 @@ static const struct cixvpu_m2m_format media_layouts[] = {
 };
 
 /* The v3 RPC negotiates actual bytes and maximum extents independently
- * in its protected (0) and frame-buffer (1) regions. These are initial
- * host quotas. The 24 MiB frame-buffer arena fits five full NV12 frames.
- * Firmware sufficiency must be measured on the device. */
+ * in its protected (0) and frame-buffer (1) regions. These bounds cover the mapped work areas and
+ * are charged to the wired-page quota before the firmware starts. */
 #define MEDIA_PROTECTED_PAGES (8U * 1024 * 1024 / CIXVPU_FW_PAGE_SIZE)
-#define MEDIA_OUTBUF_PAGES (24U * 1024 * 1024 / CIXVPU_FW_PAGE_SIZE)
+#define MEDIA_SMALL_OUTBUF_PAGES (24U * 1024 * 1024 / CIXVPU_FW_PAGE_SIZE)
+#define MEDIA_LARGE_OUTBUF_PAGES (96U * 1024 * 1024 / CIXVPU_FW_PAGE_SIZE)
 
 struct media_session {
 	LIST_ENTRY(media_session) link;
@@ -174,8 +174,12 @@ media_first(struct media_session *s)
 	if (!((slots.width == media_layouts[0].width && slots.height == media_layouts[0].height) ||
 	    (slots.width == media_layouts[1].width && slots.height == media_layouts[1].height)))
 		return EINVAL;
+	/* Region 1 contains multiple firmware-owned working buffers. The
+	 * full-size firmware requests over 30 MiB in one allocation alone. */
+	uint32_t outbuf_pages = slots.width == media_layouts[0].width ?
+	    MEDIA_SMALL_OUTBUF_PAGES : MEDIA_LARGE_OUTBUF_PAGES;
 	error = cixvpu_fw_plan_build_frame_session(n->firmware, n->firmware_bytes,
-	    1, &slots, MEDIA_PROTECTED_PAGES, MEDIA_OUTBUF_PAGES, &plan);
+	    1, &slots, MEDIA_PROTECTED_PAGES, outbuf_pages, &plan);
 	if (error != 0)
 		return error;
 	s->pixel_bytes = r->input_size;

@@ -655,7 +655,8 @@ static void session_work_layout_tests(void)
           E2BIG);
     CHECK(memcmp(&original, &plan, sizeof(plan)) == 0);
     /* Each reservation fits alone, yet their combined backing exceeds quota. */
-    CHECK(cixvpu_fw_plan_build_frame_session(image, 420736, 1, &slots, 8192, 8192, &plan) ==
+    CHECK(cixvpu_fw_plan_build_frame_session(image, 420736, 1, &slots, CIXVPU_FW_SESSION_MAX_PAGES / 2,
+            CIXVPU_FW_SESSION_MAX_PAGES / 2, &plan) ==
           E2BIG);
     CHECK(memcmp(&original, &plan, sizeof(plan)) == 0);
     plan.tables--;

@@ -548,7 +548,18 @@ int main(int argc, char **argv)
     reply(CIX_PUMP_COMPLETE);
     run_once(&a->work);
     CHECK(!a->busy && a->lease && a->pixels && a->coded);
-    CHECK(selected_plan.protected_pages == 2048 && selected_plan.outbuf_pages == 6144);
+    /* A measured full-size allocation needs more than 24 MiB, which must fit
+     * alongside other firmware reservations without unmapped replies. */
+    CHECK(selected_plan.protected_pages == 2048 && selected_plan.outbuf_pages == 24576);
+    const unsigned int allocation_pages = (31544256U + 4095) / 4096;
+    CHECK(allocation_pages <= selected_plan.outbuf_pages);
+    const unsigned int first_work = selected_plan.mappings - selected_plan.outbuf_pages;
+    for (unsigned int i = 0; i < selected_plan.outbuf_pages; i++) {
+        struct cixvpu_fw_plan_mapping mapping;
+        CHECK(cixvpu_fw_plan_mapping(&selected_plan, first_work + i, &mapping) == 0);
+        CHECK(mapping.address == CIXVPU_FW_PLAN_OUTBUF_ADDRESS + i * 4096 &&
+              mapping.role == CIXVPU_FW_PLAN_FRAME_RPC_DATA);
+    }
     CHECK(selected_plan.backing_pages > 2048 &&
           selected_plan.backing_pages <= CIXVPU_FW_SESSION_MAX_PAGES);
     struct cixvpu_fw_slot_span span;

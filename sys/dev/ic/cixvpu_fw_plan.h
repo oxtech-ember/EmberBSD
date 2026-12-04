@@ -10,7 +10,7 @@
 #define CIXVPU_FW_PLAN_MAX_CORES 4U
 #define CIXVPU_FW_PLAN_MAX_PAGES 2048U
 /* Bound total wired memory for a session with caller-sized work areas. */
-#define CIXVPU_FW_SESSION_MAX_PAGES 16384U
+#define CIXVPU_FW_SESSION_MAX_PAGES 32768U
 #define CIXVPU_FW_PROTECTED_WORK_BASE UINT32_C(0x24800000)
 #define CIXVPU_FW_PLAN_NO_CORE UINT32_MAX
 
