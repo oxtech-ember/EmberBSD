@@ -122,6 +122,10 @@ cixvpu_m2m_frames_step(struct cixvpu_m2m_frames *s, struct cixvpu_pump_result *e
 				error = EPROTO;
 				break;
 			}
+			error = cixvpu_hevc_repeat_headers(&s->headers, s->coded,
+			    s->request.capture_size, &event->bytes);
+			if (error != 0)
+				break;
 			/* Nonsync alone does not identify the slice type. */
 			error = cixvpu_m2m_front_capture(s->file, &job->capture, s->coded,
 			    (uint32_t)event->bytes, event->keyframe ? V4L2_BUF_FLAG_KEYFRAME : 0);

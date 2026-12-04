@@ -13,6 +13,7 @@
 #include <sys/time.h>
 #include <sys/queue.h>
 #include <dev/ic/cixvpu_m2m_frontend.h>
+#include <dev/ic/cixvpu_hevc_headers.h>
 #include "cixvpu_command.h"
 #include "cixvpu_fw_plan.h"
 

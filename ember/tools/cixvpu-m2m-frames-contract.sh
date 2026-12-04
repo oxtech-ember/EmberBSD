@@ -14,6 +14,6 @@ sed '/^#include /d' "$src/sys/dev/ic/cixvpu_m2m_frames.h" > "$tmp/frames.h"
 sed '/^#include /d' "$src/sys/dev/ic/cixvpu_m2m_frames.c" > "$tmp/frames.c"
 "${CC:-cc}" -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra -Werror ${CFLAGS:-} \
     -include "$src/ember/tools/cixvpu-m2m-test-abi.h" -I"$tmp" -I"$src/sys/dev/ic" \
-    "$src/ember/tools/cixvpu-m2m-frames-contract.c" "$src/sys/dev/ic/cixvpu_m2m_format.c" \
+    "$src/ember/tools/cixvpu-m2m-frames-contract.c" "$src/sys/dev/ic/cixvpu_m2m_format.c" "$src/sys/dev/ic/cixvpu_hevc_headers.c" \
     -o "${CIXVPU_FRAMES_TEST_OUTPUT:-$tmp/test}"
 ${TEST_RUNNER:-} "${CIXVPU_FRAMES_TEST_OUTPUT:-$tmp/test}"

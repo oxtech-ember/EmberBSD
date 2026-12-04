@@ -390,6 +390,7 @@ file	dev/ic/cixvpu_queue.c		cixvpu & video
 file	dev/ic/cixvpu_m2m_config.c	cixvpu & video
 file	dev/ic/cixvpu_m2m_ctrl.c	cixvpu & video
 file	dev/ic/cixvpu_m2m_format.c	cixvpu & video
+file	dev/ic/cixvpu_hevc_headers.c	cixvpu & video
 file	dev/ic/cixvpu_m2m_frames.c	cixvpu & video
 file	dev/ic/cixvpu_m2m_frontend.c	cixvpu & video
 file	dev/ic/cixvpu_m2m_mem.c		cixvpu & video

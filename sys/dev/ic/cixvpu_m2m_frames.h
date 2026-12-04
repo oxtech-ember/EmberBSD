@@ -4,9 +4,11 @@
 
 #include <dev/ic/cixvpu_m2m_frontend.h>
 #include <dev/ic/cixvpu_frame_pump.h>
+#include <dev/ic/cixvpu_hevc_headers.h>
 
 struct cixvpu_m2m_frames {
 	struct cixvpu_frame_pump pump;
+	struct cixvpu_hevc_headers headers;
 	struct cixvpu_m2m_file *file;
 	struct cixvpu_m2m_submission request;
 	void *coded;
