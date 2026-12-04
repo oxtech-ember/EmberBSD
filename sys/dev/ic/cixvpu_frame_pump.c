@@ -200,7 +200,7 @@ pump_setup(struct cixvpu_frame_pump *s, struct cixvpu_pump_result *r)
 		enum cixvpu_queue_command_kind command;
 		uint32_t index;
 	} commands[] = {
-		[CIX_SETUP_JOB] = { CIXVPU_Q_JOB_ONE, 0 },
+		[CIX_SETUP_JOB] = { CIXVPU_Q_JOB_STREAM, 0 },
 		[CIX_SETUP_NAL] = { CIXVPU_Q_NALU_START_CODES, CIXVPU_COMMAND_NALU_FORMAT },
 		[CIX_SETUP_PROFILE] = { CIXVPU_Q_HEVC_MAIN, CIXVPU_COMMAND_PROFILE_LEVEL },
 		[CIX_SETUP_PFRAMES] = { CIXVPU_Q_PFRAMES, CIXVPU_COMMAND_P_FRAMES },

@@ -1164,8 +1164,10 @@ cixvpu_prepared_queue_command(struct cixvpu_prepared *p,
 	code = CIXVPU_COMMAND_SET_OPTION;
 	switch (command.kind) {
 	case CIXVPU_Q_JOB_ONE:
+	case CIXVPU_Q_JOB_STREAM:
 		code = CIXVPU_COMMAND_JOB;
-		error = cixvpu_command_job(1, 1, 0, payload, sizeof(payload), &length);
+		error = cixvpu_command_job(1, command.kind == CIXVPU_Q_JOB_ONE ? 1 : 0,
+		    0, payload, sizeof(payload), &length);
 		break;
 	case CIXVPU_Q_NALU_START_CODES:
 		error = cixvpu_command_option(CIXVPU_COMMAND_NALU_FORMAT, 1,

@@ -49,6 +49,7 @@
 #define cixvpu_queue_identity MODEL_cixvpu_queue_identity
 #define cixvpu_queue_command_kind MODEL_cixvpu_queue_command_kind
 #define CIXVPU_Q_JOB_ONE MODEL_CIXVPU_Q_JOB_ONE
+#define CIXVPU_Q_JOB_STREAM MODEL_CIXVPU_Q_JOB_STREAM
 #define CIXVPU_Q_NALU_START_CODES MODEL_CIXVPU_Q_NALU_START_CODES
 #define CIXVPU_Q_BFRAMES_ZERO MODEL_CIXVPU_Q_BFRAMES_ZERO
 #define CIXVPU_Q_PFRAMES_ZERO MODEL_CIXVPU_Q_PFRAMES_ZERO
@@ -154,6 +155,7 @@
 #undef cixvpu_queue_identity
 #undef cixvpu_queue_command_kind
 #undef CIXVPU_Q_JOB_ONE
+#undef CIXVPU_Q_JOB_STREAM
 #undef CIXVPU_Q_NALU_START_CODES
 #undef CIXVPU_Q_BFRAMES_ZERO
 #undef CIXVPU_Q_PFRAMES_ZERO

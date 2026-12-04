@@ -178,7 +178,7 @@ enum cixvpu_queue_command_kind {
 	CIXVPU_Q_PFRAMES_ZERO, CIXVPU_Q_HEVC_MAIN, CIXVPU_Q_FIXED_QP,
 	CIXVPU_Q_GO, CIXVPU_Q_STOP, CIXVPU_Q_INPUT_FLUSH,
 	CIXVPU_Q_OUTPUT_FLUSH, CIXVPU_Q_PING, CIXVPU_Q_IDLE_ACK,
-	CIXVPU_Q_PFRAMES
+	CIXVPU_Q_PFRAMES, CIXVPU_Q_JOB_STREAM
 };
 struct cixvpu_queue_command {
 	enum cixvpu_queue_command_kind kind;

@@ -2179,7 +2179,7 @@ cixvpu_engine_publish(struct cixvpu_lease *lease)
 	int error = cixvpu_boot_doorbell(b);
 	lease->idle_acked = false;
 	if (error == 0 && b->report.switched_away && !lease->service_pending) {
-		struct cixvpu_queue_command job = { CIXVPU_Q_JOB_ONE, 0 };
+		struct cixvpu_queue_command job = { CIXVPU_Q_JOB_STREAM, 0 };
 		error = cixvpu_prepared_queue_command(b->prepared, &job);
 		if (error == 0) {
 			lease->service_pending = true;

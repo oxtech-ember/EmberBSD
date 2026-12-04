@@ -254,6 +254,9 @@ frame_setup_test(enum setup_case scenario)
     CHECK(cixvpu_frame_pump_configure(&s, &wanted) == EBUSY);
     CHECK(cixvpu_frame_pump_first(&s, output, sizeof(output)) == EBUSY);
     CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_PROGRESS && notice.calls == 1);
+    /* The streaming job must allow the second and subsequent pictures. */
+    CHECK(word(device_memory[118], 6) == (8U << 16 | CIXVPU_COMMAND_JOB));
+    CHECK(word(device_memory[118], 8) == 1 && word(device_memory[118], 9) == 0);
     const unsigned indexes[] = { 1, 3, 16, 17 };
     for (unsigned i = 0; i < 4; i++) {
         CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_PROGRESS &&

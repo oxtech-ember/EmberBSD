@@ -44,7 +44,9 @@ struct media_session {
 	callout_t timer;
 	uint8_t *pixels, *coded;
 	size_t pixel_bytes, coded_bytes;
-	uint64_t generation, deadline;
+	uint64_t generation, deadline, started_at, prepared_at;
+	uint64_t completed_frames;
+	uint32_t last_event;
 	int fault;
 	bool busy, start, scheduled, stopping, waiting, ready;
 };
@@ -151,6 +153,7 @@ media_stop(struct media_session *s)
 	memset(&s->frames, 0, sizeof(s->frames));
 	mutex_enter(&s->node->lock);
 	s->generation = 0;
+	s->completed_frames = 0;
 	mutex_exit(&s->node->lock);
 	media_available(s);
 	return 0;
@@ -252,8 +255,10 @@ media_pump(struct media_session *s, bool *wait)
 			return ETIMEDOUT;
 		struct cixvpu_pump_result ev;
 		error = cixvpu_m2m_frames_step(&s->frames, &ev);
-		if (error == 0 && ev.kind == CIX_PUMP_EVENT)
+		if (error == 0 && ev.kind == CIX_PUMP_EVENT) {
+			s->last_event = ev.event.wire.code;
 			error = cixvpu_engine_event(s->lease, &ev.event);
+		}
 		if (error != 0)
 			return error;
 		if (ev.kind == CIX_PUMP_WAIT) {
@@ -290,13 +295,18 @@ media_work(struct work *w, void *arg)
 			error = cixvpu_m2m_front_capture(s->file, &capture, NULL, 0, V4L2_BUF_FLAG_LAST);
 		}
 	} else {
-		if (error == 0 && start)
+		if (error == 0 && start) {
+			s->started_at = media_now();
+			s->last_event = 0;
 			error = media_start(s);
+			s->prepared_at = media_now();
+		}
 		bool wait = false;
 		if (error == 0)
 			error = media_pump(s, &wait);
 		if (error == 0) {
 			if (!s->frames.active) {
+				s->completed_frames++;
 				media_done(s);
 			} else {
 				mutex_enter(&n->lock);
@@ -314,12 +324,15 @@ media_work(struct work *w, void *arg)
 		const struct cixvpu_frame_pump *p = &s->frames.pump;
 		aprint_error_dev(n->child, "encoder frame %ux%u generation %llu "
 		    "error %d setup %u awaiting %u active %u send input/output %u/%u "
-		    "returned input/end %u/%u bytes %zu pump error %d\n",
+		    "returned input/end %u/%u bytes %zu pump error %d completed %llu startup us %llu pump us %llu last event %u\n",
 		    s->request.layout.width, s->request.layout.height,
 		    (unsigned long long)s->generation, error, (unsigned)p->setup,
 		    (unsigned)p->awaiting, (unsigned)s->frames.active,
 		    (unsigned)p->send_input, (unsigned)p->send_output,
-		    (unsigned)p->input_done, (unsigned)p->output_end, p->filled, p->error);
+		    (unsigned)p->input_done, (unsigned)p->output_end, p->filled, p->error,
+		    (unsigned long long)s->completed_frames,
+		    (unsigned long long)(s->prepared_at - s->started_at),
+		    (unsigned long long)(media_now() - s->prepared_at), s->last_event);
 	}
 	mutex_exit(&n->hardware_lock);
 	if (error != 0) {

@@ -71,6 +71,7 @@ struct cixvpu_queue_identity {
 };
 struct cixvpu_queue_event {
     unsigned kind;
+    struct { uint16_t code; } wire;
     struct cixvpu_command_response response;
 };
 struct cixvpu_engine {
