@@ -109,7 +109,7 @@ static struct workqueue test_queue;
 static struct cixvpu_engine test_engine;
 static struct cixvpu_lease test_slots[CIXVPU_ENGINE_SESSIONS];
 static struct cixvpu_m2m_frontend test_frontend;
-static uint64_t clock_us;
+static uint64_t clock_us, prepare_us, stop_us;
 static unsigned allocations, begins, stops, pauses, events;
 static bool refuse_stop, refuse_create, refuse_prepare;
 static void (*at_complete)(void);
@@ -301,6 +301,7 @@ int cixvpu_engine_stop(struct cixvpu_lease **l)
 {
     CHECK(*l && (*l)->owner && !(*l)->retained);
     stops++;
+    clock_us += stop_us;
     if (!(*l)->credit || refuse_stop)
         return EBUSY;
     (*l)->retained = true;
@@ -347,6 +348,7 @@ int cixvpu_frame_prepare_first(bus_dma_tag_t a, bus_dma_tag_t b, const struct ci
     CHECK(size == (size_t)plan->slots.stride_y * plan->slots.height * 3 / 2);
     CHECK(plan->cores == CIXVPU_ENGINE_SESSIONS);
     selected_plan = *plan;
+    clock_us += prepare_us;
     if (refuse_prepare)
         return EINVAL;
     *p = kmem_zalloc(sizeof(**p), KM_SLEEP);
@@ -505,13 +507,20 @@ int main(int argc, char **argv)
     CHECK(media_quiesce(c) == 0 && d->admitted); /* cancel an unused reservation */
     CHECK(media_quiesce(b) == 0 && media_quiesce(d) == 0 && !node->admissions);
 
+    /* Delayed first-use of the second slot must neither expire its own first
+     * picture nor consume the first slot's five-second firmware budget. */
+    prepare_us = 2729998;
     /* A and B both start before either returns its first picture. */
     CHECK(media_submit(a, &first) == 0 && media_submit(b, &first) == 0);
     CHECK(media_submit(c, &first) == EAGAIN);
     reply(CIX_PUMP_EVENT);
     reply(CIX_PUMP_WAIT);
     run_once(&a->work);
+    clock_us += 250000;
+    prepare_us = 7090039;
     run_once(&b->work);
+    prepare_us = 0;
+    CHECK(!fa.errors && !fb.errors && a->busy && b->busy);
     CHECK(begins == 2 && a->lease != b->lease && fa.reads == 1 && fb.reads == 1);
     CHECK(a->lease->owner->marker == fa.marker && b->lease->owner->marker == fb.marker);
     CHECK(events == 1 && a->timer.armed && a->busy && a->frames.active);
@@ -533,7 +542,9 @@ int main(int argc, char **argv)
     CHECK(!a->lease->credit && a->frames.active);
     reply(CIX_PUMP_WAIT);
     reply(CIX_PUMP_COMPLETE);
+    stop_us = 6200000;
     CHECK(media_quiesce(a) == 0 && !a->lease && node->admissions == 1);
+    stop_us = 0;
     CHECK(stops == 1 && pauses == 1 && !a->timer.armed && !c->admitted);
     CHECK(media_submit(d, &first) == EAGAIN && !d->admitted);
     for (unsigned int i = 0; i < 3; i++) {
@@ -564,11 +575,18 @@ int main(int argc, char **argv)
     /* A failed STOP must retain B's memory and keep its position charged. */
     CHECK(media_submit(a, &first) == 0 && media_submit(b, &first) == 0);
     CHECK(media_submit(c, &first) == EAGAIN);
+    run_once(&b->work);
+    clock_us += 2200000; /* B was already waiting before A's cold begin. */
+    prepare_us = 7100000;
     reply(CIX_PUMP_COMPLETE);
     run_once(&a->work);
-    run_once(&b->work);
+    prepare_us = 0;
     CHECK(begins == 4 && fb.reads == 3 && !b->lease->credit);
-    clock_us = b->deadline;
+    clock_us += 2799999;
+    media_timer(b);
+    run_once(&b->work);
+    CHECK(b->busy && b->frames.active && fb.last_error != ETIMEDOUT);
+    clock_us++;
     media_timer(b);
     run_once(&b->work);
     CHECK(strstr(fault_line, "128x128") != NULL && strstr(fault_line, "active 1") != NULL);

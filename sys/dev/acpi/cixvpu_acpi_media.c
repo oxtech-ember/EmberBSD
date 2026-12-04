@@ -65,7 +65,7 @@ struct cixvpu_media {
 	size_t firmware_bytes;
 	uint8_t pin[32];
 	char bus[32];
-	uint64_t serial;
+	uint64_t serial, lifecycle_us;
 };
 
 static uint64_t
@@ -74,6 +74,16 @@ media_now(void)
 	struct timeval tv;
 	getmicrouptime(&tv);
 	return (uint64_t)tv.tv_sec * 1000000 + (uint64_t)tv.tv_usec;
+}
+
+/* The worker and STREAMOFF serialize all hardware activity. Wiring the
+ * pages for a cold slot and retiring a slot prevent either picture pump
+ * from running. Exclude only those intervals, including failed attempts.
+ * Waiting for firmware or a missed interrupt still consumes real time. */
+static uint64_t
+media_frame_time(const struct cixvpu_media *n)
+{
+	return media_now() - n->lifecycle_us;
 }
 
 /* The spin mutex covers only queue membership and signalling, including the
@@ -146,6 +156,7 @@ media_available(struct media_session *s)
 static int
 media_stop(struct media_session *s)
 {
+	uint64_t start = media_now();
 	int error = 0;
 	if (s->lease != NULL)
 		error = cixvpu_engine_stop(&s->lease);
@@ -154,7 +165,7 @@ media_stop(struct media_session *s)
 	if (error == 0 && s->raw != NULL)
 		error = cixvpu_dma_free(&s->raw);
 	if (error != 0)
-		return error;
+		goto out;
 	if (s->pixels != NULL)
 		kmem_free(s->pixels, s->pixel_bytes);
 	if (s->coded != NULL)
@@ -166,7 +177,9 @@ media_stop(struct media_session *s)
 	s->completed_frames = 0;
 	mutex_exit(&s->node->lock);
 	media_available(s);
-	return 0;
+out:
+	s->node->lifecycle_us += media_now() - start;
+	return error;
 }
 
 static int
@@ -222,8 +235,12 @@ media_first(struct media_session *s)
 static int
 media_start(struct media_session *s)
 {
-	if (s->lease == NULL)
-		return media_first(s);
+	if (s->lease == NULL) {
+		uint64_t start = media_now();
+		int error = media_first(s);
+		s->node->lifecycle_us += media_now() - start;
+		return error;
+	}
 	uint64_t tag;
 	int error = cixvpu_frame_tag(&s->node->serial, &tag);
 	if (error != 0)
@@ -260,7 +277,7 @@ media_pump(struct media_session *s, bool *wait)
 		mutex_exit(&n->lock);
 		if (error != 0)
 			return error;
-		if (media_now() >= s->deadline)
+		if (media_frame_time(n) >= s->deadline)
 			return ETIMEDOUT;
 		struct cixvpu_pump_result ev;
 		error = cixvpu_m2m_frames_step(&s->frames, &ev);
@@ -305,6 +322,7 @@ media_work(struct work *w, void *arg)
 		}
 	} else {
 		if (error == 0 && start) {
+			s->deadline = media_frame_time(n) + UINT64_C(5000000);
 			s->started_at = media_now();
 			s->last_event = 0;
 			error = media_start(s);
@@ -396,7 +414,6 @@ media_submit(void *cookie, const struct cixvpu_m2m_submission *r)
 		}
 		s->request = *r;
 		s->busy = s->start = true;
-		s->deadline = media_now() + UINT64_C(5000000);
 		media_schedule(s);
 	}
 	mutex_exit(&n->lock);
