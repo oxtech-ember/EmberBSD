@@ -8,6 +8,7 @@
 #include <dev/acpi/cixvpu_acpi_runtime_irq.h>
 
 #define CIXVPU_ENGINE_FLAGS 19U
+#define CIXVPU_ENGINE_SESSIONS 2U
 
 struct acpi_attach_args;
 struct cixvpu_queue_event;
@@ -19,10 +20,11 @@ struct cixvpu_lease;
 /* Process context. Device attach creates one engine. Its owner serializes
  * begin, event and stop, including across separate open files. A wake queues
  * work and returns without entering a frontend or engine lock. The caller
- * keeps wake's cookie live until successful stop and join. Only one lease
- * may access the functional block while reset is global. */
+ * keeps wake's cookie live until successful stop and join. Device reset and power are shared until the last
+ * hardware context has stopped and both interrupt callbacks have joined. */
 int cixvpu_engine_create(device_t, const struct acpi_attach_args *,
     const struct cixvpu_resources *, struct cixvpu_engine **);
+bool cixvpu_engine_available(const struct cixvpu_engine *);
 int cixvpu_engine_destroy(struct cixvpu_engine **);
 
 /* prepared has been synchronized by cixvpu_frame_prepare_first. On success

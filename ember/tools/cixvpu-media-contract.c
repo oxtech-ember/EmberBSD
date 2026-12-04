@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* Run the actual media worker, attachment, close and per-open ownership code.
- * Time, workqueue delivery, firmware replies and the exclusive engine are
+ * Time, workqueue delivery, firmware replies and the two-slot engine are
  * controlled here. The real IRQ, ring and DMA paths have separate contracts. */
 #include <stdbool.h>
 #include <stdint.h>
@@ -85,6 +85,7 @@ struct cixvpu_dma {
 };
 struct cixvpu_lease {
     struct cixvpu_prepared *owner;
+    bool credit, retained;
 };
 typedef void (*cixvpu_runtime_wake)(void *, uint64_t, int);
 struct cixvpu_m2m_file {
@@ -106,12 +107,11 @@ const struct video_m2m_hw_if cixvpu_m2m_frontend_hw_if = {0};
 
 static struct workqueue test_queue;
 static struct cixvpu_engine test_engine;
-static struct cixvpu_lease test_lease;
-static struct cixvpu_prepared test_prepared;
+static struct cixvpu_lease test_slots[CIXVPU_ENGINE_SESSIONS];
 static struct cixvpu_m2m_frontend test_frontend;
 static uint64_t clock_us;
 static unsigned allocations, begins, stops, pauses, events;
-static bool credit, refuse_stop, refuse_create, refuse_prepare;
+static bool refuse_stop, refuse_create, refuse_prepare;
 static void (*at_complete)(void);
 static enum cixvpu_pump_kind replies[16];
 static unsigned reply_at, reply_count;
@@ -266,40 +266,64 @@ int cixvpu_engine_create(device_t dev, const struct acpi_attach_args *aa,
 }
 int cixvpu_engine_destroy(struct cixvpu_engine **e)
 {
-    CHECK(*e == &test_engine && !test_lease.owner);
+    CHECK(*e == &test_engine);
+    for (size_t i = 0; i < __arraycount(test_slots); i++)
+        CHECK(!test_slots[i].owner && !test_slots[i].retained);
     *e = NULL;
     return 0;
+}
+bool cixvpu_engine_available(const struct cixvpu_engine *e)
+{
+    CHECK(e == &test_engine);
+    for (size_t i = 0; i < __arraycount(test_slots); i++)
+        if (!test_slots[i].owner)
+            return true;
+    return false;
 }
 int cixvpu_engine_begin(struct cixvpu_engine *e, struct cixvpu_prepared **p,
                         cixvpu_runtime_wake wake, void *cookie, struct cixvpu_lease **out,
                         uint64_t *generation)
 {
-    CHECK(*p == &test_prepared && !test_lease.owner);
-    *generation = ++begins;
-    test_lease.owner = *p;
-    *p = NULL;
-    *out = &test_lease;
-    credit = false;
-    return 0;
+    CHECK(*p && !*out && cixvpu_engine_available(e));
+    for (size_t i = 0; i < __arraycount(test_slots); i++) {
+        struct cixvpu_lease *l = &test_slots[i];
+        if (l->owner)
+            continue;
+        l->owner = *p;
+        *p = NULL;
+        *out = l;
+        *generation = ++begins;
+        return 0;
+    }
+    return EBUSY;
 }
 int cixvpu_engine_stop(struct cixvpu_lease **l)
 {
-    CHECK(*l == &test_lease && test_lease.owner);
+    CHECK(*l && (*l)->owner && !(*l)->retained);
     stops++;
-    if (!credit || refuse_stop)
+    if (!(*l)->credit || refuse_stop)
         return EBUSY;
-    test_lease.owner = NULL;
+    (*l)->retained = true;
     *l = NULL;
+    for (size_t i = 0; i < __arraycount(test_slots); i++)
+        if (test_slots[i].owner && !test_slots[i].retained)
+            return 0;
+    for (size_t i = 0; i < __arraycount(test_slots); i++) {
+        if (test_slots[i].owner)
+            kmem_free(test_slots[i].owner, sizeof(*test_slots[i].owner));
+        test_slots[i] = (struct cixvpu_lease){0};
+    }
     return 0;
 }
-int cixvpu_engine_notify(void *l)
+int cixvpu_engine_notify(void *cookie)
 {
-    CHECK(l == &test_lease);
+    struct cixvpu_lease *l = cookie;
+    CHECK(l && l->owner && !l->retained);
     return 0;
 }
 int cixvpu_engine_event(struct cixvpu_lease *l, const struct cixvpu_queue_event *e)
 {
-    CHECK(l == &test_lease);
+    CHECK(l && l->owner && !l->retained);
     events++;
     return 0;
 }
@@ -321,16 +345,18 @@ int cixvpu_frame_prepare_first(bus_dma_tag_t a, bus_dma_tag_t b, const struct ci
 {
     CHECK(!*raw && !*p && size > 0);
     CHECK(size == (size_t)plan->slots.stride_y * plan->slots.height * 3 / 2);
+    CHECK(plan->cores == CIXVPU_ENGINE_SESSIONS);
     selected_plan = *plan;
     if (refuse_prepare)
         return EINVAL;
-    test_prepared.marker = *(const uint8_t *)pixels;
-    *p = &test_prepared;
+    *p = kmem_zalloc(sizeof(**p), KM_SLEEP);
+    (*p)->marker = *(const uint8_t *)pixels;
     return 0;
 }
 static int cixvpu_prepared_free(struct cixvpu_prepared **p)
 {
-    CHECK(*p == &test_prepared);
+    CHECK(*p);
+    kmem_free(*p, sizeof(**p));
     *p = NULL;
     return 0;
 }
@@ -353,7 +379,9 @@ int cixvpu_m2m_frames_begin(struct cixvpu_m2m_frames *s, struct cixvpu_m2m_file 
                             const struct cixvpu_queue_identity *id, int (*notify)(void *),
                             void *cookie, void *out, size_t capacity)
 {
-    CHECK(p == test_lease.owner && p->marker == f->marker && capacity == r->capture_size);
+    struct cixvpu_lease *l = cookie;
+    CHECK(p == l->owner && p->marker == f->marker && capacity == r->capture_size);
+    s->pump.cookie = cookie;
     s->active = true;
     s->file = f;
     s->request = *r;
@@ -362,10 +390,11 @@ int cixvpu_m2m_frames_begin(struct cixvpu_m2m_frames *s, struct cixvpu_m2m_file 
 int cixvpu_m2m_frames_next(struct cixvpu_m2m_frames *s, const struct cixvpu_m2m_submission *r,
                            void *pixels, size_t bytes, uint64_t tag, void *out, size_t capacity)
 {
-    CHECK(!s->active && test_lease.owner && tag && bytes == r->input_size);
+    struct cixvpu_lease *l = s->pump.cookie;
+    CHECK(!s->active && l->owner && l->owner->marker == s->file->marker && tag && bytes == r->input_size);
     s->active = true;
     s->request = *r;
-    credit = false;
+    l->credit = false;
     return 0;
 }
 int cixvpu_m2m_frames_step(struct cixvpu_m2m_frames *s, struct cixvpu_pump_result *r)
@@ -373,7 +402,9 @@ int cixvpu_m2m_frames_step(struct cixvpu_m2m_frames *s, struct cixvpu_pump_resul
     CHECK(s->active);
     r->kind = reply_at < reply_count ? replies[reply_at++] : CIX_PUMP_WAIT;
     if (r->kind == CIX_PUMP_COMPLETE) {
-        credit = true;
+        struct cixvpu_lease *l = s->pump.cookie;
+        CHECK(l->owner && !l->retained && l->owner->marker == s->file->marker);
+        l->credit = true;
         s->active = false;
         if (at_complete)
             at_complete();
@@ -383,7 +414,7 @@ int cixvpu_m2m_frames_step(struct cixvpu_m2m_frames *s, struct cixvpu_pump_resul
 int cixvpu_m2m_front_capture(struct cixvpu_m2m_file *f, const struct cixvpu_ticket *t,
                              const void *bytes, uint32_t size, uint32_t flags)
 {
-    CHECK(t->owner && !bytes && !size && flags == V4L2_BUF_FLAG_LAST && !test_lease.owner);
+    CHECK(t->owner && !bytes && !size && flags == V4L2_BUF_FLAG_LAST);
     f->captures++;
     return 0;
 }
@@ -430,6 +461,7 @@ int main(int argc, char **argv)
     struct acpi_attach_args aa = {0};
     struct cixvpu_resources res = {0};
     struct cixvpu_m2m_file fa = {.marker = 37}, fb = {.marker = 95};
+    struct cixvpu_m2m_file fc = {.marker = 48}, fd = {.marker = 56};
     struct cixvpu_media *node = NULL;
     /* A valid protocol 3.5 image with two text pages. */
     static const uint8_t fixture[4097] = {[4] = 5,      [5] = 3,     [6] = 8,     [7] = 8,
@@ -459,42 +491,65 @@ int main(int argc, char **argv)
     CHECK(cixvpu_media_attach("cixvpu0", &aa, &res, fw, fw_bytes, fw, &node) == 0);
     CHECK(node && test_frontend.attached && !strcmp(node->ops.bus, "platform:cixvpu0"));
     struct media_session *a = open_session(node, &fa), *b = open_session(node, &fb);
-    CHECK(media_submit(a, &first) == 0 && !begins);
-    CHECK(media_submit(b, &first) == EAGAIN && !b->work.queued);
-    CHECK(media_quiesce(a) == 0 && !begins && !node->owner);
-    run_once(&b->work);
-    CHECK(fb.ready == 1 && !fa.reads && !fb.reads);
+    struct media_session *c = open_session(node, &fc), *d = open_session(node, &fd);
+    CHECK(media_submit(a, &first) == 0 && media_submit(b, &first) == 0 && !begins);
+    CHECK(media_submit(c, &first) == EAGAIN && !c->work.queued);
+    CHECK(media_submit(d, &first) == EAGAIN && !d->work.queued);
+    CHECK(media_submit(c, &first) == EAGAIN); /* same outstanding retry */
+    CHECK(media_quiesce(a) == 0 && !begins && node->admissions == 2);
+    CHECK(c->admitted && !d->admitted);
+    CHECK(media_submit(a, &first) == EAGAIN && !a->work.queued);
+    run_once(&c->work);
+    CHECK(fc.ready == 1 && !fc.reads);
+    CHECK(media_quiesce(a) == 0); /* cancel a queued waiter */
+    CHECK(media_quiesce(c) == 0 && d->admitted); /* cancel an unused reservation */
+    CHECK(media_quiesce(b) == 0 && media_quiesce(d) == 0 && !node->admissions);
 
-    /* The first call returns promptly. Only its accepted input funds begin. */
-    CHECK(media_submit(a, &first) == 0);
+    /* A and B both start before either returns its first picture. */
+    CHECK(media_submit(a, &first) == 0 && media_submit(b, &first) == 0);
+    CHECK(media_submit(c, &first) == EAGAIN);
     reply(CIX_PUMP_EVENT);
     reply(CIX_PUMP_WAIT);
     run_once(&a->work);
-    CHECK(begins == 1 && fa.reads == 1 && test_prepared.marker == fa.marker);
+    run_once(&b->work);
+    CHECK(begins == 2 && a->lease != b->lease && fa.reads == 1 && fb.reads == 1);
+    CHECK(a->lease->owner->marker == fa.marker && b->lease->owner->marker == fb.marker);
     CHECK(events == 1 && a->timer.armed && a->busy && a->frames.active);
     media_wake(a, a->generation + 1, EIO);
-    CHECK(!a->fault && !a->work.queued);
+    CHECK(!a->fault && !a->work.queued && !b->work.queued);
     media_wake(a, a->generation, 0);
     media_wake(a, a->generation, 0);
     current = a;
     at_complete = submit_during_capture;
     reply(CIX_PUMP_COMPLETE);
     run_once(&a->work);
-    CHECK(!a->busy && a->work.queued && !a->waiting && !fa.ready);
+    CHECK(!a->busy && a->work.queued && !a->retry && !fa.ready);
     run_once(&a->work);
-    CHECK(fa.ready == 1 && credit && !a->work.queued);
-    CHECK(media_submit(b, &first) == EAGAIN && node->owner == a);
+    CHECK(fa.ready == 1 && a->lease->credit && !b->lease->credit);
 
-    /* STREAMOFF during an accepted frame must drain despite delayed IRQ. */
+    /* STREAMOFF while the accepted picture is running; B keeps its own queues. */
     CHECK(media_submit(a, &first) == 0);
     run_once(&a->work);
-    CHECK(!credit && a->frames.active);
+    CHECK(!a->lease->credit && a->frames.active);
     reply(CIX_PUMP_WAIT);
     reply(CIX_PUMP_COMPLETE);
-    CHECK(media_quiesce(a) == 0 && !a->lease && !node->owner);
-    CHECK(stops == 1 && pauses == 1 && credit && !a->timer.armed);
-    run_once(&b->work);
-    CHECK(fb.ready == 2 && !fa.captures);
+    CHECK(media_quiesce(a) == 0 && !a->lease && node->admissions == 1);
+    CHECK(stops == 1 && pauses == 1 && !a->timer.armed && !c->admitted);
+    CHECK(media_submit(d, &first) == EAGAIN && !d->admitted);
+    for (unsigned int i = 0; i < 3; i++) {
+        if (i)
+            CHECK(media_submit(b, &first) == 0);
+        else
+            media_wake(b, b->generation, 0);
+        reply(CIX_PUMP_COMPLETE);
+        run_once(&b->work);
+        CHECK(!b->busy && b->lease->credit && !c->work.queued && !d->work.queued);
+    }
+    CHECK(media_quiesce(b) == 0 && c->admitted && d->admitted && !fa.captures);
+    run_once(&c->work);
+    run_once(&d->work);
+    CHECK(fc.ready == 2 && fd.ready == 1);
+    CHECK(media_quiesce(c) == 0 && media_quiesce(d) == 0 && !node->admissions);
 
     /* A failed preparation never acquires hardware. */
     refuse_prepare = true;
@@ -502,24 +557,29 @@ int main(int argc, char **argv)
     run_once(&b->work);
     CHECK(strstr(fault_line, "128x128") != NULL && strstr(fault_line, "generation 0") != NULL);
     fault_line[0] = 0;
-    CHECK(fb.errors == 1 && fb.last_error == EINVAL && !b->lease && begins == 1);
-    CHECK(media_quiesce(b) == 0 && !b->pixels && !b->coded && !node->owner);
+    CHECK(fb.errors == 1 && fb.last_error == EINVAL && !b->lease && begins == 2);
+    CHECK(media_quiesce(b) == 0 && !b->pixels && !b->coded && !node->admissions);
     refuse_prepare = false;
 
-    /* A missing credit times out. A failed STOP retains pages and admission. */
-    CHECK(media_submit(b, &first) == 0);
+    /* A failed STOP must retain B's memory and keep its position charged. */
+    CHECK(media_submit(a, &first) == 0 && media_submit(b, &first) == 0);
+    CHECK(media_submit(c, &first) == EAGAIN);
+    reply(CIX_PUMP_COMPLETE);
+    run_once(&a->work);
     run_once(&b->work);
-    CHECK(begins == 2 && fb.reads == 2 && !credit);
+    CHECK(begins == 4 && fb.reads == 3 && !b->lease->credit);
     clock_us = b->deadline;
     media_timer(b);
     run_once(&b->work);
     CHECK(strstr(fault_line, "128x128") != NULL && strstr(fault_line, "active 1") != NULL);
-    CHECK(fb.last_error == ETIMEDOUT && b->lease && !credit && node->owner == b);
+    CHECK(fb.last_error == ETIMEDOUT && b->lease && !b->lease->credit && b->admitted);
     CHECK(media_quiesce(b) == EBUSY && b->lease && b->coded && b->pixels);
-    CHECK(media_submit(a, &first) == EAGAIN && !a->work.queued);
-    credit = true; /* The backend independently proves retirement on retry. */
-    CHECK(media_quiesce(b) == 0 && !node->owner);
-    run_once(&a->work);
+    CHECK(a->admitted && b->admitted && !c->admitted && !c->work.queued);
+    CHECK(media_quiesce(a) == 0 && !c->admitted && b->admitted);
+    b->lease->credit = true; /* The engine independently proves retirement on retry. */
+    CHECK(media_quiesce(b) == 0 && c->admitted);
+    run_once(&c->work);
+    CHECK(media_quiesce(c) == 0 && !node->admissions);
 
     /* EOS/LAST is visible only after a successful hardware retirement. */
     struct cixvpu_m2m_submission drain = first;
@@ -530,7 +590,7 @@ int main(int argc, char **argv)
     refuse_stop = true;
     CHECK(media_submit(a, &drain) == 0);
     run_once(&a->work);
-    CHECK(!fa.captures && fa.last_error == EBUSY && a->lease && node->owner == a);
+    CHECK(!fa.captures && fa.last_error == EBUSY && a->lease && a->admitted);
     refuse_stop = false;
     CHECK(media_quiesce(a) == 0 && !a->lease);
     CHECK(media_submit(a, &first) == 0);
@@ -538,7 +598,7 @@ int main(int argc, char **argv)
     run_once(&a->work);
     CHECK(media_submit(a, &drain) == 0);
     run_once(&a->work);
-    CHECK(fa.captures == 1 && !node->owner && !a->lease);
+    CHECK(fa.captures == 1 && !node->admissions && !a->lease);
     CHECK(media_quiesce(a) == 0);
     CHECK(selected_plan.protected_pages == 2048 && selected_plan.outbuf_pages == 6144);
     struct cixvpu_m2m_submission large = first;
@@ -566,10 +626,32 @@ int main(int argc, char **argv)
     struct cixvpu_fw_slot_span span;
     CHECK(cixvpu_fw_plan_slot(&selected_plan, CIXVPU_FW_SLOT_BITSTREAM, &span) == 0 &&
           span.bytes == large.capture_size);
+    CHECK(media_submit(b, &large) == 0);
+    reply(CIX_PUMP_COMPLETE);
+    run_once(&b->work);
+    CHECK(b->lease && b->lease != a->lease && !b->busy);
+    CHECK(a->pixels != b->pixels && a->coded != b->coded &&
+          a->lease->owner->marker == fa.marker && b->lease->owner->marker == fb.marker);
+    for (unsigned int i = 0; i < 3; i++) {
+        CHECK(media_submit(a, &large) == 0 && media_submit(b, &large) == 0);
+        reply(CIX_PUMP_COMPLETE);
+        run_once(&b->work);
+        CHECK(b->lease->credit && a->busy);
+        reply(CIX_PUMP_COMPLETE);
+        run_once(&a->work);
+        CHECK(a->lease->credit && !a->busy && !b->busy);
+    }
+    CHECK(media_quiesce(b) == 0 && !b->lease && a->admitted);
+    CHECK(media_submit(a, &large) == 0);
+    reply(CIX_PUMP_COMPLETE);
+    run_once(&a->work);
+    CHECK(a->completed_frames == 5);
     CHECK(media_quiesce(a) == 0 && !a->lease);
 
     media_release(a);
     media_release(b);
+    media_release(c);
+    media_release(d);
     CHECK(cixvpu_media_detach(&node, 0) == 0 && !node && !test_frontend.attached);
     CHECK(!allocations);
     printf("2048x1500 NV12 %zu HEVC %zu protected %u OUTBUF %u pages; "

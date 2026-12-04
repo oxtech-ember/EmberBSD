@@ -618,6 +618,10 @@ static void session_work_layout_tests(void)
     put32(image + 108, 0x7fff);
     put32(image + 172, 0x7f000);
     put32(image + 176, 0);
+    /* LSID1 can execute on physical core 1. Its firmware also reads the
+     * header at virtual address zero, so both firmware instances are mapped. */
+    CHECK(cixvpu_fw_plan_build_frame_session(image, 420736, 2, &slots, 1025, 2050, &plan) == 0);
+    CHECK(plan.cores == 2);
     CHECK(
         cixvpu_fw_plan_build_frame_session(image, 420736, 1, &slots, 1025, 2050, &plan) == 0);
     CHECK(plan.protected_pages == 1025 && plan.outbuf_pages == 2050);

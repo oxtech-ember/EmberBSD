@@ -1301,7 +1301,7 @@ cixvpu_dma_queue_pages(struct cixvpu_dma *dma,
 	error = cixvpu_dma_boot_pages(dma, owner, plan, &msg, &reply, rpc);
 	if (error != 0)
 		return error;
-	if (plan->slots_enabled != 1 || plan->boot_rpc != 1 || plan->cores != 1)
+	if (plan->slots_enabled != 1 || plan->boot_rpc != 1)
 		return ENOTSUP;
 	*host = *mve = NULL;
 	for (i = 0; i < dma->count; i++) {

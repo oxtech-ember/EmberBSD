@@ -295,7 +295,8 @@ cixvpu_fw_plan_check(const struct cixvpu_fw_info *info, unsigned int cores,
 	if (slots_enabled != 0 && boot_rpc != 1)
 		return EINVAL;
 	if (boot_rpc > 1 || (boot_rpc != 0 &&
-	    (cores != 1 || info->minor != 5)))
+	    (info->minor != 5 || (cores != 1 &&
+	    !(cores == 2 && protected_pages != 0 && slots_enabled == 1)))))
 		return EINVAL;
 	if (cores == 0 || cores > CIXVPU_FW_PLAN_MAX_CORES || info->major != 3 ||
 	    info->text_size < CIXVPU_FW_HEADER_SIZE ||

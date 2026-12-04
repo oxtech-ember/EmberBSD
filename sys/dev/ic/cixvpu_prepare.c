@@ -384,7 +384,7 @@ cixvpu_prepare_common(struct cixvpu_dma **owned,
 	    snapshot.slots.bitstream_bytes != checked.slots.bitstream_bytes ||
 	    !cixvpu_prepare_info_equal(&snapshot.info, &checked.info))
 		return EINVAL;
-	if (boot && (checked.cores != 1 || checked.info.major != 3 ||
+	if (boot && (checked.info.major != 3 ||
 	    checked.info.minor != 5 || memcmp(checked.info.version,
 	    boot_version, sizeof(checked.info.version)) != 0))
 		return ENOTSUP;
@@ -876,7 +876,7 @@ cixvpu_prepared_boot_receive_common(struct cixvpu_prepared *p,
 		goto failed;
 	if (reply.code == 2001 && length == 4) {
 		reply.core = cixvpu_prepare_get32(payload);
-		if (reply.core != 0) {
+		if (reply.core >= p->plan.cores) {
 			error = EPROTO;
 			goto failed;
 		}
@@ -936,8 +936,7 @@ cixvpu_prepare_queue_open(struct cixvpu_prepared *p,
 	if (p->queue.enabled || p->queue.held || !p->boot.published ||
 	    !p->boot.switched_in || !p->boot.pong)
 		return EBUSY;
-	if (p->plan.slots_enabled != 1 || p->plan.boot_rpc != 1 ||
-	    p->plan.cores != 1)
+	if (p->plan.slots_enabled != 1 || p->plan.boot_rpc != 1)
 		return ENOTSUP;
 	error = cixvpu_prepare_boot_output(p, identity, sizeof(*identity),
 	    _Alignof(struct cixvpu_queue_identity), &fault);

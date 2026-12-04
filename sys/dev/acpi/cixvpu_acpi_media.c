@@ -32,7 +32,7 @@ static const struct cixvpu_m2m_format media_layouts[] = {
 #define MEDIA_LARGE_OUTBUF_PAGES (96U * 1024 * 1024 / CIXVPU_FW_PAGE_SIZE)
 
 struct media_session {
-	LIST_ENTRY(media_session) link;
+	TAILQ_ENTRY(media_session) wait_link;
 	struct cixvpu_media *node;
 	struct cixvpu_m2m_file *file;
 	struct cixvpu_lease *lease;
@@ -48,7 +48,7 @@ struct media_session {
 	uint64_t completed_frames;
 	uint32_t last_event;
 	int fault;
-	bool busy, start, scheduled, stopping, waiting, ready;
+	bool admitted, queued, busy, start, scheduled, stopping, retry, ready;
 };
 struct cixvpu_media {
 	struct cixvpu_engine *engine;
@@ -56,8 +56,9 @@ struct cixvpu_media {
 	struct cixvpu_m2m_backend ops;
 	struct workqueue *wq;
 	kmutex_t lock, hardware_lock;
-	struct media_session *owner;
-	LIST_HEAD(, media_session) files;
+	TAILQ_HEAD(, media_session) waiters;
+	unsigned int admissions;
+	bool blocked;
 	device_t child;
 	bus_dma_tag_t tag, tag64;
 	const void *firmware;
@@ -112,21 +113,30 @@ media_wake(void *arg, uint64_t generation, int error)
 	mutex_exit(&s->node->lock);
 }
 
+/* hardware_lock serializes engine availability with begin and stop. Peer
+ * DMA can stay pinned until the last hardware lease has retired. Reserve
+ * reopened positions before waking the frontend so a new file cannot steal
+ * them while the frontend retry is being scheduled. */
 static void
 media_available(struct media_session *s)
 {
 	struct cixvpu_media *n = s->node;
+	bool available = cixvpu_engine_available(n->engine);
+
 	mutex_enter(&n->lock);
-	if (n->owner == s) {
-		n->owner = NULL;
-		struct media_session *other;
-		LIST_FOREACH(other, &n->files, link) {
-			if (other->waiting && !other->stopping) {
-				other->waiting = false;
-				other->ready = true;
-				media_schedule(other);
-			}
-		}
+	if (s->admitted) {
+		s->admitted = false;
+		n->admissions--;
+	}
+	n->blocked = !available;
+	while (!n->blocked && n->admissions < CIXVPU_ENGINE_SESSIONS &&
+	    !TAILQ_EMPTY(&n->waiters)) {
+		struct media_session *next = TAILQ_FIRST(&n->waiters);
+		TAILQ_REMOVE(&n->waiters, next, wait_link);
+		next->queued = false;
+		next->admitted = next->ready = true;
+		n->admissions++;
+		media_schedule(next);
 	}
 	mutex_exit(&n->lock);
 }
@@ -182,7 +192,7 @@ media_first(struct media_session *s)
 	uint32_t outbuf_pages = slots.width == media_layouts[0].width ?
 	    MEDIA_SMALL_OUTBUF_PAGES : MEDIA_LARGE_OUTBUF_PAGES;
 	error = cixvpu_fw_plan_build_frame_session(n->firmware, n->firmware_bytes,
-	    1, &slots, MEDIA_PROTECTED_PAGES, outbuf_pages, &plan);
+	    CIXVPU_ENGINE_SESSIONS, &slots, MEDIA_PROTECTED_PAGES, outbuf_pages, &plan);
 	if (error != 0)
 		return error;
 	s->pixel_bytes = r->input_size;
@@ -229,9 +239,8 @@ media_done(struct media_session *s)
 	s->busy = false;
 	/* The frontend may retry the next frame as soon as CAPTURE returns,
 	 * before the current worker has finished announcing completion. */
-	if (s->waiting && !s->stopping &&
-	    (s->node->owner == s || s->node->owner == NULL)) {
-		s->waiting = false;
+	if (s->retry && !s->stopping) {
+		s->retry = false;
 		s->ready = true;
 		media_schedule(s);
 	}
@@ -356,9 +365,6 @@ media_open(void *cookie, struct cixvpu_m2m_file *f, void **out)
 	s->file = f;
 	callout_init(&s->timer, CALLOUT_MPSAFE);
 	callout_setfunc(&s->timer, media_timer, s);
-	mutex_enter(&n->lock);
-	LIST_INSERT_HEAD(&n->files, s, link);
-	mutex_exit(&n->lock);
 	*out = s;
 	return 0;
 }
@@ -374,11 +380,20 @@ media_submit(void *cookie, const struct cixvpu_m2m_submission *r)
 		error = EBUSY;
 	else if (s->fault)
 		error = s->fault;
-	else if ((n->owner != NULL && n->owner != s) || s->busy) {
-		s->waiting = true;
+	else if (s->busy) {
+		s->retry = true;
+		error = EAGAIN;
+	} else if (!s->admitted && (n->blocked || n->admissions == CIXVPU_ENGINE_SESSIONS)) {
+		if (!s->queued) {
+			TAILQ_INSERT_TAIL(&n->waiters, s, wait_link);
+			s->queued = true;
+		}
 		error = EAGAIN;
 	} else {
-		n->owner = s;
+		if (!s->admitted) {
+			s->admitted = true;
+			n->admissions++;
+		}
 		s->request = *r;
 		s->busy = s->start = true;
 		s->deadline = media_now() + UINT64_C(5000000);
@@ -395,7 +410,11 @@ media_quiesce(void *cookie)
 	struct cixvpu_media *n = s->node;
 	mutex_enter(&n->lock);
 	s->stopping = true;
-	s->waiting = s->ready = false;
+	s->retry = s->ready = false;
+	if (s->queued) {
+		TAILQ_REMOVE(&n->waiters, s, wait_link);
+		s->queued = false;
+	}
 	mutex_exit(&n->lock);
 	(void)callout_halt(&s->timer, NULL);
 	workqueue_wait(n->wq, &s->work);
@@ -426,9 +445,6 @@ static void
 media_release(void *cookie)
 {
 	struct media_session *s = cookie;
-	mutex_enter(&s->node->lock);
-	LIST_REMOVE(s, link);
-	mutex_exit(&s->node->lock);
 	callout_destroy(&s->timer);
 	kmem_free(s, sizeof(*s));
 }
@@ -447,7 +463,7 @@ cixvpu_media_attach(device_t dev, const struct acpi_attach_args *aa,
 	n->tag = aa->aa_dmat;
 	n->tag64 = aa->aa_dmat64;
 	memcpy(n->pin, pin, sizeof(n->pin));
-	LIST_INIT(&n->files);
+	TAILQ_INIT(&n->waiters);
 	mutex_init(&n->lock, MUTEX_DEFAULT, IPL_SOFTCLOCK);
 	mutex_init(&n->hardware_lock, MUTEX_DEFAULT, IPL_NONE);
 	snprintf(n->bus, sizeof(n->bus), "platform:%s", device_xname(dev));

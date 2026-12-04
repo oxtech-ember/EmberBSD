@@ -1326,9 +1326,13 @@ static void engine_epoch_tests(void)
             }
             CHECK(error == 0 && lease->live);
             if (error != 0) return;
+            CHECK(cixvpu_engine_available(engine));
+            /* A second live or quarantined slot exhausts native admission. */
+            engine->slots[1] = lease;
             struct cixvpu_prepared *sentinel = (void *)&sentinel;
             CHECK(cixvpu_engine_begin(engine, &sentinel, engine_test_wake, engine,
                 &extra, &extra_generation) == EBUSY && !extra && extra_generation == 0);
+            engine->slots[1] = NULL;
             CHECK(cixvpu_engine_destroy(&engine) == EBUSY);
             if (fault != 1 || run == 0)
                 boot_fixture_stream_frame(boot_actual, run);
@@ -1348,10 +1352,10 @@ static void engine_epoch_tests(void)
                     CHECK(!lease->boot->report.lsid_free_written && !lease->boot->report.resources_released);
                 CHECK(cixvpu_engine_destroy(&engine) == EBUSY);
                 boot_fixture_drop(lease->boot->prepared);
-                if (lease->irq != NULL) AcpiOsFree(lease->irq);
+                if (engine->irq != NULL) AcpiOsFree(engine->irq);
                 cixvpu_engine_drop(&lease);
             } else {
-                CHECK(error == 0 && lease == NULL && !engine->active);
+                CHECK(error == 0 && lease == NULL && !engine->power_owner);
                 CHECK(boot_fixture_live() == 0 && !power_live && !clock_live);
                 CHECK(boot_fixture_large_released());
                 if (large)
@@ -2148,6 +2152,7 @@ static void boot_tests(void)
     /* Only fixture teardown after all permanent-hold assertions. */
     boot_fixture_drop(boot_actual); AcpiOsFree(ctx);
 }
+#include "cixvpu-shared-slot-contract.inc"
 #endif
 int main(void)
 {
@@ -2162,6 +2167,7 @@ int main(void)
     frame_reclaim_tests();
     frame_reopen_tests();
     engine_epoch_tests();
+    shared_slot_tests();
     frame_next_tests();
     frame_flush_tests();
     frame_export_tests();
