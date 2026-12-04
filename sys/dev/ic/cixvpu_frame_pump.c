@@ -218,6 +218,8 @@ pump_setup(struct cixvpu_frame_pump *s, struct cixvpu_pump_result *r)
 			error = cixvpu_prepared_queue_input_param(s->owner, &p);
 		} else {
 			struct cixvpu_queue_command c = {commands[s->setup].command, 0};
+			if (s->setup == CIX_SETUP_JOB && s->one_frame_jobs)
+				c.kind = CIXVPU_Q_JOB_ONE;
 			if (s->setup == CIX_SETUP_PROFILE)
 				c.value = s->settings.level;
 			if (s->setup == CIX_SETUP_PFRAMES)

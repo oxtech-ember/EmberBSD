@@ -317,6 +317,13 @@ int cixvpu_engine_stop(struct cixvpu_lease **l)
     }
     return 0;
 }
+int cixvpu_engine_job_limit(struct cixvpu_lease *l, bool *one_frame)
+{
+    CHECK(l && l->owner && !l->retained);
+    *one_frame = test_slots[0].owner && !test_slots[0].retained &&
+        test_slots[1].owner && !test_slots[1].retained;
+    return 0;
+}
 int cixvpu_engine_notify(void *cookie)
 {
     struct cixvpu_lease *l = cookie;

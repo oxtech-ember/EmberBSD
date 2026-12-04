@@ -114,8 +114,27 @@ runtime_service_tests(void)
     CHECK(cixvpu_engine_event(&lease, &e) == 0);
     CHECK(!boot.report.switched_away);
     e.response.kind = CIXVPU_COMMAND_SWITCH_OUT;
+    /* #19: a peer waited until the first owner's STOP despite separate
+     * CORELSID values. A live competitor must end the solo owner's
+     * unlimited grant exactly once and both JOB paths must become finite. */
+    bool limited = true;
+    CHECK(cixvpu_engine_job_limit(&lease, &limited) == 0 && !limited);
+    peer.live = true;
+    runtime_switch_full = true;
+    CHECK(cixvpu_engine_job_limit(&lease, &limited) == 0 && limited);
+    CHECK(lease.yield_pending && runtime_switch_requests == 1);
+    runtime_switch_full = false;
+    CHECK(cixvpu_engine_job_limit(&lease, &limited) == 0 && limited);
+    CHECK(!lease.yield_pending && runtime_switch_requests == 2);
+    CHECK(cixvpu_engine_job_limit(&lease, &limited) == 0 && runtime_switch_requests == 2);
+    e.response.kind = CIXVPU_COMMAND_JOB_DEQUEUED;
+    CHECK(cixvpu_engine_event(&lease, &e) == 0 && runtime_finite_jobs == 1 && runtime_jobs == 1);
+    peer.joined = true;
+    CHECK(cixvpu_engine_job_limit(&lease, &limited) == 0 && !limited);
+    CHECK(cixvpu_engine_event(&lease, &e) == 0 && runtime_finite_jobs == 1 && runtime_jobs == 2);
+    e.response.kind = CIXVPU_COMMAND_SWITCH_OUT;
     e.response.switch_core = 0;
     CHECK(cixvpu_engine_event(&lease, &e) == EPROTO);
-    CHECK(regs[0x14 / 4] == 0x0f0f0100 && runtime_jobs == 1);
+    CHECK(regs[0x14 / 4] == 0x0f0f0100 && runtime_jobs == 2);
     runtime_service_fixture = false;
 }

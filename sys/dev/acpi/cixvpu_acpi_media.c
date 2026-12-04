@@ -271,6 +271,9 @@ media_pump(struct media_session *s, bool *wait)
 {
 	struct cixvpu_media *n = s->node;
 	*wait = false;
+	int status = cixvpu_engine_job_limit(s->lease, &s->frames.pump.one_frame_jobs);
+	if (status != 0)
+		return status;
 	for (unsigned int i = 0; i < 16 && s->frames.active; i++) {
 		mutex_enter(&n->lock);
 		int error = s->fault;

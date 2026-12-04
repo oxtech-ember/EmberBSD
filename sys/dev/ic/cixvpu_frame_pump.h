@@ -33,7 +33,7 @@ struct cixvpu_frame_pump {
 	int error;
 	struct cixvpu_stream_settings settings;
 	enum cixvpu_setup_step setup;
-	bool awaiting;
+	bool awaiting, one_frame_jobs;
 	bool started, active, send_output, send_input;
 	bool read_output, read_input, output_end, input_done, keyframe, picture;
 };

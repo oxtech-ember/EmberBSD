@@ -684,13 +684,18 @@ static int sysctl_dispatch(SYSCTLFN_ARGS);
 /* Count commands at the firmware boundary. In this isolated scheduling
  * fixture the two rings accept each publication exactly once. */
 static bool runtime_service_fixture;
-static unsigned int runtime_idle_acks, runtime_jobs, runtime_switch_requests;
+static unsigned int runtime_idle_acks, runtime_jobs, runtime_finite_jobs, runtime_switch_requests;
+static bool runtime_switch_full;
 static int frame_command_actual(struct cixvpu_prepared *p,const struct cixvpu_queue_command *c)
 {
     if (runtime_service_fixture) {
         CHECK(p != NULL);
         if (c->kind == CIXVPU_Q_IDLE_ACK) runtime_idle_acks++;
-        else if (c->kind == CIXVPU_Q_SWITCH_OUT) runtime_switch_requests++;
+        else if (c->kind == CIXVPU_Q_SWITCH_OUT) {
+            if (runtime_switch_full) return EAGAIN;
+            runtime_switch_requests++;
+        }
+        else if (c->kind == CIXVPU_Q_JOB_ONE) runtime_finite_jobs++;
         else if (c->kind == CIXVPU_Q_JOB_STREAM) runtime_jobs++;
         else CHECK(false);
         return 0;

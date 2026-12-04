@@ -33,6 +33,8 @@ int cixvpu_engine_destroy(struct cixvpu_engine **);
  * lease on failure holds the device and may still receive a wake. */
 int cixvpu_engine_begin(struct cixvpu_engine *, struct cixvpu_prepared **,
     cixvpu_runtime_wake, void *, struct cixvpu_lease **, uint64_t *);
+/* Refresh stream JOB quantum under the hardware lock before pumping. */
+int cixvpu_engine_job_limit(struct cixvpu_lease *, bool *);
 int cixvpu_engine_notify(void *); /* pump cookie is the active lease */
 int cixvpu_engine_event(struct cixvpu_lease *, const struct cixvpu_queue_event *);
 /* Snapshot public scheduler state under the session lifecycle lock. */

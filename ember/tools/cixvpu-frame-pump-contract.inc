@@ -252,7 +252,7 @@ pump_response(struct cixvpu_prepared *p, uint16_t code, uint32_t value)
     boot_message(pos, code, 4, value, sum);
 }
 
-enum setup_case { SETUP_OK, SETUP_BAD_INDEX, SETUP_STOPPED, SETUP_OPTION_ERROR };
+enum setup_case { SETUP_OK, SETUP_SHARED, SETUP_BAD_INDEX, SETUP_STOPPED, SETUP_OPTION_ERROR };
 
 static void
 frame_setup_test(enum setup_case scenario)
@@ -275,10 +275,12 @@ frame_setup_test(enum setup_case scenario)
     CHECK(cixvpu_frame_pump_configure(&s, &wanted) == 0);
     CHECK(cixvpu_frame_pump_configure(&s, &wanted) == EBUSY);
     CHECK(cixvpu_frame_pump_first(&s, output, sizeof(output)) == EBUSY);
+    s.one_frame_jobs = scenario == SETUP_SHARED;
     CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_PROGRESS && notice.calls == 1);
-    /* The streaming job must allow the second and subsequent pictures. */
+    /* The FW expects a core count and a frame quantum, not a core mask. */
     CHECK(word(device_memory[118], 6) == (8U << 16 | CIXVPU_COMMAND_JOB));
-    CHECK(word(device_memory[118], 8) == 1 && word(device_memory[118], 9) == 0);
+    CHECK(word(device_memory[118], 8) == (scenario == SETUP_SHARED ? 0x00010001U : 1U));
+    CHECK(word(device_memory[118], 9) == 0);
     const unsigned indexes[] = { 1, 3, 16, 17 };
     for (unsigned i = 0; i < 4; i++) {
         CHECK(cixvpu_frame_pump_step(&s, &r) == 0 && r.kind == CIX_PUMP_PROGRESS &&

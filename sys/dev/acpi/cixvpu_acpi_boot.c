@@ -46,7 +46,7 @@ struct cixvpu_lease {
 	bool quiet, joined, live, stopping, returned, dispatch_pending, switch_requested;
 	unsigned int idle_round;
 	uint64_t idle_acks, switch_requests, switch_outs, redispatches, refills;
-	bool slot_retired;
+	bool slot_retired, job_published, one_frame_jobs, yield_pending;
 };
 
 struct cixvpu_retire_key {
@@ -2401,6 +2401,16 @@ cixvpu_engine_begin(struct cixvpu_engine *engine, struct cixvpu_prepared **owned
 		error = cixvpu_boot_receive(b);
 	if (error == 0) {
 		lease->live = true;
+		if (slot != 0) {
+			/* The incumbent can be between frames with no worker due.
+			 * End its unlimited firmware JOB when the peer joins. */
+			bool limited;
+			error = cixvpu_engine_job_limit(engine->slots[0], &limited);
+			if (error != 0)
+				lease->live = false;
+		}
+	}
+	if (error == 0) {
 		aprint_normal_dev(b->dev, "encoder generation %llu opened on LSID %u core %u\n",
 		    (unsigned long long)lease->generation, slot, slot);
 		return 0;
@@ -2445,9 +2455,48 @@ cixvpu_engine_control(struct cixvpu_lease *lease, enum cixvpu_queue_command_kind
 {
 	const struct cixvpu_queue_command command = { kind, 0 };
 	int error = cixvpu_prepared_queue_command(lease->boot->prepared, &command);
-	if (error == 0)
-		error = cixvpu_boot_doorbell(lease->boot);
-	return error;
+	if (error != 0)
+		return error;
+	error = cixvpu_boot_doorbell(lease->boot);
+	return error == EAGAIN ? EIO : error; /* already published */
+}
+
+/* The reference scheduler grants one picture per JOB when a peer joins.
+ * End the incumbent's unlimited grant and use the same quantum for later
+ * JOB_DEQUEUED refills until the other lease has retired. */
+int
+cixvpu_engine_job_limit(struct cixvpu_lease *lease, bool *one_frame)
+{
+	if (cpu_intr_p() || cpu_softintr_p())
+		return EWOULDBLOCK;
+	if (lease == NULL || one_frame == NULL || !lease->live || lease->stopping ||
+	    lease->engine->slots[lease->slot] != lease)
+		return EINVAL;
+	if (lease->io_error != 0)
+		return lease->io_error;
+	if (atomic_load_acquire(&lease->irq_fault) != 0)
+		return EIO;
+	const struct cixvpu_lease *peer = lease->engine->slots[1U - lease->slot];
+	bool shared = peer != NULL && peer->live && !peer->joined;
+	if (shared != lease->one_frame_jobs) {
+		lease->yield_pending = shared && lease->job_published &&
+		    !lease->switch_requested && !lease->boot->report.switched_away;
+		lease->one_frame_jobs = shared;
+	}
+	*one_frame = shared;
+	if (!lease->yield_pending)
+		return 0;
+	int error = cixvpu_engine_control(lease, CIXVPU_Q_SWITCH_OUT);
+	if (error == EAGAIN)
+		return 0; /* ring full, retry on the next pump visit */
+	if (error != 0) {
+		lease->io_error = error;
+		return error;
+	}
+	lease->switch_requested = true;
+	lease->switch_requests++;
+	lease->yield_pending = false;
+	return 0;
 }
 
 static int
@@ -2459,6 +2508,7 @@ cixvpu_engine_publish(struct cixvpu_lease *lease)
 	    lease->engine->slots[lease->slot] != lease || atomic_load_acquire(&lease->irq_fault) != 0)
 		return EIO;
 	lease->idle_round = 0;
+	lease->job_published = true; /* the first pump publication is its JOB */
 	int error = cixvpu_boot_doorbell(lease->boot);
 	return error != 0 ? error : cixvpu_engine_dispatch(lease);
 }
@@ -2501,6 +2551,7 @@ cixvpu_engine_message(struct cixvpu_lease *lease, const struct cixvpu_queue_even
 		if (lease->idle_round == 2 && !lease->switch_requested && !b->report.switched_away) {
 			error = cixvpu_engine_control(lease, CIXVPU_Q_SWITCH_OUT);
 			if (error == 0) {
+				lease->yield_pending = false;
 				lease->switch_requested = true;
 				lease->switch_requests++;
 			}
@@ -2522,6 +2573,7 @@ cixvpu_engine_message(struct cixvpu_lease *lease, const struct cixvpu_queue_even
 			return EPROTO;
 		b->report.switched_away = true;
 		b->report.resume_checked = false;
+		lease->yield_pending = false;
 		lease->switch_outs++;
 		lease->switch_requested = false;
 		b->report.switch_reason = r->switch_reason;
@@ -2537,7 +2589,8 @@ cixvpu_engine_message(struct cixvpu_lease *lease, const struct cixvpu_queue_even
 	case CIXVPU_COMMAND_JOB_DEQUEUED: {
 		/* Replace exactly the command dequeued, regardless of whether
 		 * more frame data or a later switch notification arrives. */
-		int error = cixvpu_engine_control(lease, CIXVPU_Q_JOB_STREAM);
+		int error = cixvpu_engine_control(lease, lease->one_frame_jobs ?
+		    CIXVPU_Q_JOB_ONE : CIXVPU_Q_JOB_STREAM);
 		if (error == 0) {
 			lease->refills++;
 			lease->idle_round = 0;
@@ -2588,6 +2641,17 @@ cixvpu_engine_report_stall(struct cixvpu_lease *lease)
 	    (unsigned long long)lease->switch_outs, b->report.switch_reason, b->report.switch_subreason,
 	    (unsigned long long)lease->redispatches, (unsigned long long)lease->refills,
 	    atomic_load_acquire(&lease->irq_fault), lease->io_error);
+	for (unsigned int i = 0; i < CIXVPU_ENGINE_SESSIONS; i++) {
+		const struct cixvpu_lease *l = lease->engine->slots[i];
+		if (l == NULL || !l->live || l->joined)
+			continue;
+		aprint_error_dev(b->dev, "encoder LSID %u JOB frames %u yield pending %u "
+		    "switch req/out %llu/%llu refills %llu LIRQVE/IRQHOST %u/%u\n",
+		    i, (unsigned)l->one_frame_jobs, (unsigned)l->yield_pending,
+		    (unsigned long long)l->switch_requests, (unsigned long long)l->switch_outs,
+		    (unsigned long long)l->refills, cixvpu_slot_read(l->boot, 0x1c),
+		    cixvpu_slot_read(l->boot, 0x20));
+	}
 }
 
 /* No session DMA is freed until all slot-local STOPs have completed and the
