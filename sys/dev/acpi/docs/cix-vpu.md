@@ -1,15 +1,12 @@
 # CIX P1 H.265 codec foundations
 
-Status: diagnostic ACPI attachment and checked source foundations.
-The hardware driver is incomplete.
-Origin: EmberBSD contributors, AI-assisted.
+The stock `EMBER64` attachment (flags `0x0`) describes the ACPI resources.
+The opt-in engine profile (flags `0x13`) attaches a native M2M video device
+when configured with the video child. It accepts NV12 input and returns HEVC
+access units. Each open has its own input and capture queues and DMA ownership.
+Two active sessions share the hardware using one-frame firmware jobs.
+The profile loads `cixvpu/hevcenc.fwb` through the kernel firmware interface.
 
-EmberBSD identifies the CIX P1 codec and validates its ACPI descriptions.
-The optional resource query does not activate the codec or establish its power state.
-There is no video device or M2M interface.
-The manual allocation and preparation profiles read an image into CPU memory.
-An explicit boot trial publishes the prepared root and starts the engine.
-Firmware readiness and frame encoding remain unqualified.
 The target is Orange Pi 6 Plus with CIX CD8180 and stock ACPI firmware.
 The OS owns firmware, DMA, interrupts, power/reset and the application API.
 Ports owns FFmpeg and GStreamer consumers.
@@ -34,8 +31,9 @@ The kernel also links CPU preparation, MMU and ring helpers. The explicit manual
 preparation profile calls ordinary CPU preparation. A separate manual boot
 profile calls the typed constructor, root publication and receive helpers.
 `sys/videoio.h` adds the standard `V4L2_PIX_FMT_HEVC` fourcc without changing
-structure layout or ioctl numbers. The existing `video(4)` driver remains
-capture-only; the presence of M2M declarations does not implement two queues.
+structure layout or ioctl numbers. The CIX engine profile uses `video_m2m_attach_mi` to expose both queues.
+The resource-only and manual boot profiles serve their respective diagnostic
+operations.
 
 ## Diagnostic ACPI attachment
 
@@ -899,14 +897,13 @@ ownership and checked cleanup. Neither path implements full SCMI support.
 The VPU has its own MMU. Use bus_dma for any platform translation; do not
 assume IOMMU bypass or infer a mandatory external SMMU from another device.
 
-Replace the diagnostic attachment with an operational driver only after power,
-clock and reset ownership is established. Implement firmware page loading,
-MMIO, interrupt handling, bounded waits and DMA synchronization.
-Add native M2M input/output queues, controls, buffers, poll and stream lifetime.
-Reset and close during a frame must stop DMA before releasing resources.
-Late completion must not reach a closed or reused session.
-Then connect the real device to FFmpeg/GStreamer and qualify the complete packages.
-Device DMA data correctness and codec execution require separate board acceptance.
+The engine profile implements firmware loading, bounded waits, DMA synchronization
+and per-open M2M streaming. On a normal close it joins interrupts and retires
+DMA after the hardware returns ownership. If ownership cannot be established,
+the driver retains the affected pages. The physical qualification includes
+paced output from both clients, reset and close during an active frame.
+The board profile records which cases have run on hardware.
+
 
 ## Physical diagnostic boundary
 
