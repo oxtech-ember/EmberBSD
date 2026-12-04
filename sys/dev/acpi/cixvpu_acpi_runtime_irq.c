@@ -43,8 +43,8 @@ struct cixvpu_acpi_runtime_irq {
 	kmutex_t lock;
 	void *interrupt;
 	uint64_t sequence;
-	uint32_t active;
-	bool masked, fault, quiet;
+	uint32_t active, quiet;
+	bool masked, fault;
 	struct cixvpu_runtime_slot slots[CIX_IRQ_SLOTS];
 };
 
@@ -123,7 +123,7 @@ irq_fault(struct cixvpu_acpi_runtime_irq *e)
 	e->fault = true;
 	irq_mask(e);
 	for (unsigned int i = 0; i < CIX_IRQ_SLOTS; i++)
-		if (e->active & (1U << i))
+		if ((e->active & ~e->quiet) & (1U << i))
 			schedule_slot(e, i);
 }
 
@@ -134,7 +134,7 @@ irq_handler(void *context)
 	mutex_enter(&e->lock);
 	uint32_t pending = e->masked ? 0 : irq_read(e, CIX_IRQ_RAW);
 	if (pending != 0) {
-		bool valid = (pending & ~e->active) == 0;
+		bool valid = (pending & ~(e->active & ~e->quiet)) == 0;
 		for (unsigned int i = 0; valid && i < CIX_IRQ_SLOTS; i++)
 			if (pending & (1U << i))
 				valid = slot_owned(e, i, e->slots[i].root);
@@ -270,14 +270,17 @@ cixvpu_runtime_irq_quiet(struct cixvpu_acpi_runtime_irq *e, unsigned int i,
 		error = ESTALE;
 	else if (e->worker == curlwp)
 		error = EDEADLK;
-	else if (e->active != (1U << i))
-		error = EBUSY;
+	else if ((e->active & (1U << i)) == 0)
+		error = ESTALE;
 	if (error != 0) {
 		mutex_exit(&e->lock);
 		return error;
 	}
-	e->quiet = true;
-	irq_mask(e);
+	/* Suppress future work for this generation before joining callbacks.
+	 * A live peer still owns its interrupt source on the same level line. */
+	e->quiet |= 1U << i;
+	if ((e->active & ~e->quiet) == 0)
+		irq_mask(e);
 	s->wake = NULL;
 	mutex_exit(&e->lock);
 	xc_barrier(0);
@@ -332,7 +335,7 @@ cixvpu_runtime_irq_unbind(struct cixvpu_acpi_runtime_irq *e, unsigned int i,
 	}
 	s->wake = NULL;
 	e->active &= ~(1U << i);
-	if (e->active == 0)
+	if ((e->active & ~e->quiet) == 0)
 		irq_mask(e);
 	mutex_exit(&e->lock);
 	workqueue_wait(e->wq, &s->work);
@@ -340,7 +343,7 @@ cixvpu_runtime_irq_unbind(struct cixvpu_acpi_runtime_irq *e, unsigned int i,
 	s->cookie = NULL;
 	s->generation = 0;
 	s->root = 0;
-	e->quiet = false;
+	e->quiet &= ~(1U << i);
 	mutex_exit(&e->lock);
 	return 0;
 }

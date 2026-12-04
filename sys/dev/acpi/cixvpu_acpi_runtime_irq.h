@@ -23,8 +23,8 @@ int cixvpu_runtime_irq_bind(struct cixvpu_acpi_runtime_irq *, unsigned int,
     uint32_t, cixvpu_runtime_wake, void *, uint64_t *);
 int cixvpu_runtime_irq_notify(struct cixvpu_acpi_runtime_irq *, unsigned int,
     uint64_t);
-/* Exclusive lifecycle stage before ALLOC_FREE. Mask and join hard interrupts
- * and worker callbacks for this generation, preserving the hardware slot and
+/* Lifecycle stage before ALLOC_FREE. Join callbacks for this generation.
+ * Leave the shared interrupt live for other active slots. Preserve this slot and
  * all DMA. Raw pending IRQ and firmware retirement must be checked separately.
  * A successful return permits disposal of the wake cookie even after a fault. */
 int cixvpu_runtime_irq_quiet(struct cixvpu_acpi_runtime_irq *, unsigned int,

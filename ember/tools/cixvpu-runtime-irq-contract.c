@@ -44,7 +44,16 @@ static void *intr_establish_xname_masked(unsigned irq,int ipl,int flags,int (*fn
 static void intr_mask(void *ih) {CHECK(ih==interrupt_arg&&mask_count==0);mask_count++;}
 static void intr_unmask(void *ih) {CHECK(ih==interrupt_arg&&mask_count==1);mask_count--;}
 static void intr_disestablish(void *ih) {CHECK(!lock_held&&!in_irq&&ih==interrupt_arg&&mask_count==1);interrupt_fn=NULL;interrupt_arg=NULL;barriers++;}
-static void xc_barrier(unsigned flags) {CHECK(flags==0&&!lock_held&&!in_irq&&mask_count==1);barriers++;}
+static int fire(void);
+static uint32_t during_join;
+static void xc_barrier(unsigned flags) {
+    CHECK(flags==0&&!lock_held&&!in_irq);barriers++;
+    if (during_join) {
+        CHECK(mask_count==0);
+        regs[6]|=during_join;during_join=0;
+        CHECK(fire()==1);
+    }
+}
 static uint32_t bus_space_read_4(bus_space_tag_t t,bus_space_handle_t h,bus_size_t off)
 { (void)t;(void)h;CHECK(off<sizeof(regs)&&lock_held);return regs[off/4]; }
 static void bus_space_write_4(bus_space_tag_t t,bus_space_handle_t h,bus_size_t off,uint32_t v)
@@ -76,6 +85,62 @@ static void wake(void *cookie,uint64_t generation,int error) {
 static void hw(unsigned i,uint32_t root) {
     uint32_t *r=regs+(0x200+0x40*i)/4;r[1]=root;r[2]=r[3]=root!=0;r[5]=r[6]=0;
 }
+static void shared_quiet(const struct cixvpu_acpi_control *ctl,
+    const struct cixvpu_resources *resources, unsigned failure)
+{
+    struct cixvpu_acpi_runtime_irq *e=NULL;
+    struct session a={0}, b={0}, next={0};
+    CHECK(cixvpu_runtime_irq_create(ctl,resources,&e)==0);
+    hw(0,0x1003);hw(1,0x2003);
+    CHECK(cixvpu_runtime_irq_bind(e,0,0x1003,wake,&a,&a.generation)==0);
+    CHECK(cixvpu_runtime_irq_bind(e,1,0x2003,wake,&b,&b.generation)==0);
+    regs[6]=1;
+    CHECK(fire()==1 && regs[6]==0 && queue_len==1);
+    /* The old callback is queued. A distinct event arrives during its join. */
+    during_join=2;
+    CHECK(cixvpu_runtime_irq_quiet(e,0,a.generation)==0);
+    CHECK(queue_len==1 && mask_count==0 && a.wakes==0 && regs[6]==0);
+    run_worker();
+    CHECK(b.wakes==1 && b.error==0);
+    CHECK(cixvpu_runtime_irq_notify(e,0,a.generation)==ESTALE);
+    CHECK(cixvpu_runtime_irq_notify(e,1,a.generation)==ESTALE);
+    CHECK(cixvpu_runtime_irq_status(e,0,a.generation)==0);
+    CHECK(cixvpu_runtime_irq_notify(e,1,b.generation)==0);
+
+    unsigned before=writes;
+    if (failure) {
+        /* Late retiring source, foreign source, or a changed peer root. */
+        uint32_t pending=failure==1?3:failure==2?6:2;
+        if (failure==3)
+            hw(1,0x3003);
+        regs[6]=pending;
+        CHECK(fire()==1 && writes==before && regs[6]==pending && mask_count==1);
+        CHECK(queue_len==1);
+        run_worker();
+        CHECK(b.wakes==2 && b.error==EIO && a.wakes==0);
+        regs[6]=0;
+        CHECK(cixvpu_runtime_irq_status(e,0,a.generation)==EIO);
+        CHECK(cixvpu_runtime_irq_status(e,1,b.generation)==EIO);
+    } else {
+        hw(0,0);
+        CHECK(cixvpu_runtime_irq_unbind(e,0,a.generation)==0 && mask_count==0);
+        CHECK(cixvpu_runtime_irq_status(e,0,a.generation)==ESTALE);
+        regs[6]=2;CHECK(fire()==1 && regs[6]==0);
+        run_worker();
+        CHECK(b.wakes==2 && b.error==0);
+        hw(0,0x4003);
+        CHECK(cixvpu_runtime_irq_bind(e,0,0x4003,wake,&next,&next.generation)==0);
+        CHECK(next.generation!=a.generation);
+        CHECK(cixvpu_runtime_irq_quiet(e,0,a.generation)==ESTALE);
+        CHECK(cixvpu_runtime_irq_quiet(e,0,next.generation)==0 && mask_count==0);
+        a.generation=next.generation;
+    }
+    hw(0,0);hw(1,0);
+    CHECK(cixvpu_runtime_irq_unbind(e,0,a.generation)==0);
+    CHECK(cixvpu_runtime_irq_quiet(e,1,b.generation)==0 && mask_count==1);
+    CHECK(cixvpu_runtime_irq_unbind(e,1,b.generation)==0);
+    CHECK(cixvpu_runtime_irq_destroy(&e)==0);
+}
 int main(void) {
     struct cixvpu_acpi_runtime_irq *engine=NULL;
     struct session a={0},b={0},c={0};
@@ -95,7 +160,7 @@ int main(void) {
     CHECK(cixvpu_runtime_irq_bind(engine,0,0x2003,wake,&a,&a.generation)==EBUSY);
     CHECK(cixvpu_runtime_irq_bind(engine,0,0x1003,wake,&a,&a.generation)==0&&mask_count==0);
     CHECK(cixvpu_runtime_irq_bind(engine,2,0x2003,wake,&b,&b.generation)==0&&b.generation!=a.generation);
-    CHECK(cixvpu_runtime_irq_quiet(engine,0,a.generation)==EBUSY&&mask_count==0);
+    CHECK(cixvpu_runtime_irq_quiet(engine,0,b.generation)==ESTALE&&mask_count==0);
     CHECK(cixvpu_runtime_irq_notify(engine,0,b.generation)==ESTALE&&writes==0);
     regs[0x298/4]=1;
     CHECK(cixvpu_runtime_irq_notify(engine,2,b.generation)==EBUSY&&writes==0);
@@ -147,5 +212,7 @@ int main(void) {
     CHECK(cixvpu_runtime_irq_status(engine,0,c.generation)==ESTALE);
     CHECK(cixvpu_runtime_irq_destroy(&engine)==0);
     CHECK(interrupt_fn==NULL&&workers>=4);
+    for (unsigned failure=0;failure<4;failure++)
+        shared_quiet(&control,&r,failure);
     printf("cixvpu runtime IRQ: %u checks, 0 failures\n",checks);return 0;
 }
