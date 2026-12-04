@@ -2361,6 +2361,9 @@ cixvpu_engine_stop(struct cixvpu_lease **owned)
 			    (unsigned)r->rpc_header_valid, r->rpc_state, r->rpc_callid,
 			    r->rpc_size, (unsigned)r->rpc_alloc_valid, r->rpc_alloc_size,
 			    r->rpc_alloc_max_size, r->rpc_alloc_region, r->rpc_alloc_log2_alignment);
+			if (r->rpc_resize_valid)
+				aprint_error_dev(b->dev, "firmware RESIZE address %#x requested %u bytes\n",
+				    r->rpc_resize_address, r->rpc_resize_new_size);
 		}
 		return error;
 	}
