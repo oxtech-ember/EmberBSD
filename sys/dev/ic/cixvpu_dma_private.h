@@ -8,6 +8,9 @@
 
 struct cixvpu_prepared;
 
+/* Sort a disposable list of equal-sized page starts and reject aliases. */
+int cixvpu_dma_disjoint_pages(uint64_t *, size_t);
+
 /*
  * Internal allocator/preparer interface. The owner is the actual live prepared
  * wrapper. Calls are externally serialized and require thread context.
@@ -56,7 +59,8 @@ enum cixvpu_dma_rpc_result {
 	CIXVPU_DMA_RPC_DEBUG_REPLIED,
 	CIXVPU_DMA_RPC_RESIZE_REPLIED,
 	CIXVPU_DMA_RPC_SECOND_ALLOC_REPLIED,
-	CIXVPU_DMA_RPC_FRAME_ALLOC_REPLIED
+	CIXVPU_DMA_RPC_FRAME_ALLOC_REPLIED,
+	CIXVPU_DMA_RPC_FRAME_FREE_REPLIED
 };
 int cixvpu_dma_boot_rpc_step(struct cixvpu_dma *,
     const struct cixvpu_prepared *, const struct cixvpu_fw_plan *,
@@ -69,7 +73,10 @@ int cixvpu_dma_boot_ack(struct cixvpu_dma *,
 
 /*
  * Closed queue copies/publications for the serialized prepared owner only.
- * Revalidate every loaded map and known span before synchronization or stores.
+ * The stopped allocator validates all maps before handing pages to firmware.
+ * Runtime plans retain an index of immutable spans, preflight every control
+ * and payload map they touch, and recheck the entire owner before retirement.
+ * Diagnostic plans perform the full preflight per operation.
  * Snapshot copies into the preparer's retained scratch, never a page view.
  * Publish consumes a complete CPU ring image but writes only changed spans.
  * Refill rearms all output backing before the release cursor publication.
@@ -83,6 +90,9 @@ enum cixvpu_dma_queue {
 int cixvpu_dma_queue_cursor(struct cixvpu_dma *,
     const struct cixvpu_prepared *, const struct cixvpu_fw_plan *,
     enum cixvpu_dma_queue, struct cixvpu_dma_boot_snapshot *, uint16_t *);
+/* Four-byte device-owned queue header for a stall observation. */
+int cixvpu_dma_queue_mve_positions(struct cixvpu_dma *, const struct cixvpu_prepared *,
+    const struct cixvpu_fw_plan *, enum cixvpu_dma_queue, uint32_t *);
 int cixvpu_dma_queue_snapshot(struct cixvpu_dma *,
     const struct cixvpu_prepared *, const struct cixvpu_fw_plan *,
     enum cixvpu_dma_queue, struct cixvpu_dma_boot_snapshot *);
@@ -93,8 +103,32 @@ int cixvpu_dma_queue_publish(struct cixvpu_dma *,
 int cixvpu_dma_queue_ack(struct cixvpu_dma *,
     const struct cixvpu_prepared *, const struct cixvpu_fw_plan *,
     enum cixvpu_dma_queue, uint16_t);
+/* Source is CPU-only and externally serialized; both hardware input planes
+ * have already returned and completed POSTWRITE. */
+int cixvpu_dma_queue_fill_nv12(struct cixvpu_dma *, const struct cixvpu_prepared *,
+    const struct cixvpu_fw_plan *, const uint8_t *, size_t);
 int cixvpu_dma_queue_return(struct cixvpu_dma *,
     const struct cixvpu_prepared *, const struct cixvpu_fw_plan *,
     enum cixvpu_dma_queue, uint16_t, uint32_t, uint32_t, void *, size_t);
+
+#include <dev/ic/cixvpu_retire_private.h>
+int cixvpu_dma_bind_retirement(struct cixvpu_dma *, const struct cixvpu_prepared *,
+    struct cixvpu_retire_key *, cixvpu_retire_authority);
+bool cixvpu_dma_retirement_authorized(const struct cixvpu_dma *, const struct cixvpu_dma *,
+    struct cixvpu_retire_key *, bool);
+
+/* Private normal-stream teardown after the backend has proved LSID shutdown. */
+int cixvpu_dma_stopped_check(struct cixvpu_dma *, const struct cixvpu_prepared *,
+    const struct cixvpu_fw_plan *);
+enum cixvpu_canary_operation {
+	CIXVPU_CANARY_ARM, CIXVPU_CANARY_CHECK, CIXVPU_CANARY_FINAL
+};
+int cixvpu_dma_stopped_canary(struct cixvpu_dma *, const struct cixvpu_prepared *,
+    const struct cixvpu_fw_plan *, enum cixvpu_canary_operation);
+int cixvpu_dma_stopped_release_one(struct cixvpu_dma **, const struct cixvpu_prepared *,
+    const struct cixvpu_fw_plan *, struct cixvpu_retire_key *);
+int cixvpu_dma_stopped_release_pair(struct cixvpu_dma **, const struct cixvpu_prepared *,
+    const struct cixvpu_fw_plan *, struct cixvpu_dma **, const struct cixvpu_prepared *,
+    const struct cixvpu_fw_plan *, struct cixvpu_retire_key *);
 
 #endif

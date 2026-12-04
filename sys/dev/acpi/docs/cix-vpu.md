@@ -281,15 +281,17 @@ pages, consumer/producer interleavings, cross-page partial-tail copy, queue
 wrap/full conditions and fault injection. Only the separate manual first-frame
 policy selects active operations. The CPU-only probe and strict bootstrap
 profiles keep their existing behavior.
-Native active queue traffic, device DMA data correctness, one HEVC frame and
-host decode remain unqualified.
+The physical CIX P1 trial below exercised the active queues and returned
+one independently decoded diagnostic frame. Reuse of an exposed owner and
+sustained encoding still require board qualification.
 
 ## Manual first-frame experiment
 
 A trial configuration with SCMI flags 0x80 and VPU flags 0xa on `EMBER64`
-is a source-only manual experiment. The default remains inactive.
-Its complete kernel build, native trial and host decode remain pending. Preserve working
-default and recovery entries. Do not reuse a boot-long held owner.
+selects the opt-in single-frame test. On 2026-11-20 the board exported
+389 bytes of HEVC for the fixed NV12 fixture. An independent decoder
+returned the expected pixels. Preserve working default and recovery entries.
+Do not reuse a boot-long held owner.
 
 The selected synthetic fixture is 128×128 progressive NV12 with both strides 128.
 Y uses `16+28*((x/16+2*(y/16))%8)`; UV pairs use 90,160. The 24576-byte fixture
@@ -913,6 +915,260 @@ Current hardware evidence and its applicability belong to the [DevBoards profile
 The accepted closed bootstrap performs no GO or codec frame. Exposed prepared owners, power claims and IRQ registration remain held with IRQ masked.
 A full power cycle is required before another epoch. Warm retry, DMA drain and post-exposure reclamation remain unqualified.
 The closed allocation/resize policy above is not a general allocator, FREE service or video queue.
+
+## Observe firmware stop after one frame
+
+A local trial can select the existing one-frame profile with VPU flags
+`0xb` and SCMI flags `0x80`. After both input and output have returned,
+the output ends a frame and the message queue was read empty, this mode
+publishes one STOP. It records a subsequent STATE/STOPPED (state zero).
+A STOPPED message read before the command cannot satisfy the observation.
+The original message, publication and time limits still apply. A timeout,
+unexpected buffer return or firmware error ends the trial with its error.
+
+Read the UART lines `firmware STOP published` and `STOPPED observed`.
+After STOPPED the driver samples CORELSID and JOBQUEUE. These are two
+successive scheduler register reads. No read proves that outstanding DMA
+has drained. The terminal path retains all exposed resources and masks the
+IRQ on success and failure. Use the same full power-cycle recovery as the
+one-frame trial. The 96-byte frame status keeps its layout. Its last stage
+is 16 while sending or waiting for STOP, and 17 after observing STOPPED.
+Flags `0xa` still finish at the completed frame.
+
+## Observe LSID0 termination after firmware stop
+
+The local trial with VPU flags `0xc` and SCMI flags `0x80` continues after
+the stage 17 firmware reply. It accepts only the original one-core LSID0
+job and idle slots on this four-core board profile. It compares the retained
+MMU_CTRL with its own root control word and checks the current non-protected
+allocation before pause, while paused and immediately before termination.
+UART exports only the match flag. It checks for foreign
+work again after confirming the scheduling pause by readback, removes its own
+job and checks the queue readback. It restores scheduling and reads it back. It then writes LSID0 TERMINATE once
+and waits at most 100 ms and 10,001 reads for self-clear.
+
+Stage 18 covers scheduler removal, termination and status checks. Stage 19
+records four idle core slots, four invalid job slots and a zero raw IRQ
+sample after termination. UART reports whether termination was requested
+and cleared, followed by the sampled registers when available. An unexpected
+IRQ, occupied slot or timeout leaves the trial in quarantine. The pages,
+LSID allocation, interrupt handler, power and clocks remain owned after every
+post-exposure outcome. Before freezing the report, the driver closes interrupt
+admission, masks its interrupt and waits for all CPUs to pass the native PIC
+dispatch barrier. A handler already in flight can still contribute the final
+error. The board must cold-start before another trial.
+
+An RPC or message error records its operation on UART. A rejected decoded
+message records its numeric code and payload length. EVENT records its
+subtype. These opt-in stop trials also print up to the first twelve bytes of
+a rejected, size-checked response on UART, including unsolicited replies. The bounded frame loop
+accepts two PROCESSED forms. A CIX P1 running the pinned HEVC firmware
+sent only the four-byte discriminator after EOF on 2026-12-03. The full
+76-byte form adds the protocol 3.5 performance counters. Both carry the
+same advisory subtype and neither grants frame or stop completion.
+
+A physical CIX P1 subsequently returned SWITCHED_OUT (2002, twelve bytes)
+after both buffer returns. The driver accepts one such core-zero transition
+and one matching SWITCHED_IN (2001, four bytes). A pending STOP can wake the
+same non-protected LSID: after confirming idle cores, it pauses the scheduler,
+rejects foreign or malformed jobs and adds at most one one-core job to an
+empty queue. It reads back the job and restored scheduler. Raw switch reasons,
+whether a wake was attempted and the next switch-in are recorded. The STOPPED
+state reply must still arrive after STOP. PONG, IDLE, JOB_DEQUEUED, the sized
+PROCESSED event and the three-word TRACE (embedded header, checksum and count) remain advisory. Stream-error events
+fail the session. DUMP/DEBUG and FLUSH replies require requests this profile
+did not publish. Decoder allocation, reference-release and optional tracing
+features are outside this fixed encode trial.
+
+The [Sky1 driver](https://github.com/Sky1-Linux/linux-sky1/blob/57e018a398248d7e5e4d798610df79a557c0629f/patches/0010-media-cix-Add-Sky1-video-codec-VPU-driver.patch)
+groups product ID `0x5664` with the V52/V76 register family. The
+[Arm LSID RFC](https://lore.kernel.org/all/20261119153758.1426673-17-charvi.mehta@arm.com/)
+and [single-session scheduler RFC](https://lore.kernel.org/all/20261119153758.1426673-18-charvi.mehta@arm.com/)
+describe queue removal followed by termination and reset on timeout for
+the Mali-V76 decoder. Neither source establishes a CIX interconnect drain
+predicate. The CPU dispatch barrier covers in-flight IRQ handlers. A platform
+transaction-completion predicate is still needed for DMA reclamation.
+
+## Gate scheduling for the terminated LSID
+
+VPU flags `0xd` with SCMI flags `0x80` extend the termination trial. After
+stage 19, stage 20 checks that LSID0 remains allocated in non-protected
+mode with the retained MMU root, four idle cores, four invalid job slots and
+no raw IRQ. If LSID0 SCHED is 1, the driver writes zero once. If SCHED is
+already 0 it skips the write. A second full sample must still match the
+same allocation, protection and root with SCHED=0, idle cores and slots and
+no raw IRQ to reach stage 21. UART reports the last sample and whether the
+driver wrote SCHED. The global scheduler keeps its
+prior state. This gate preserves the LSID allocation, its address space and
+all quarantined resources until a cold boot.
+
+## Check both firmware port flushes
+
+VPU flags `0xe` with SCMI flags `0x80` select a one-frame shutdown trial.
+The CIX reference handles each JOB_DEQUEUED by queuing another firmware job.
+On 2026-12-03 the single-frame trial observed SWITCHED_IN after waking LSID0
+for STOP, but received no STOPPED reply before timeout. This profile supplies
+one additional one-core, one-frame firmware job after EOF and SWITCHED_OUT,
+before STOP. It supplies no further input or output buffer. UART reports the
+number of job-dequeue notices, the command producer after STOP, and the last
+observed firmware consumer and host producer. Cursors are diagnostic only.
+
+After a fresh STOPPED reply, the driver sends INPUT_FLUSH, waits for a fresh
+zero-length INPUT_FLUSHED reply, sends OUTPUT_FLUSH and waits for its distinct
+OUTPUT_FLUSHED reply. Stages 22 and 23 cover the per-port waits. Each pending
+command permits at most one scheduler wake. Only both matched replies permit
+the termination and per-LSID scheduling-gate checks. Unsolicited, duplicate,
+malformed and missing acknowledgements retain the mappings. No second frame
+or session is submitted. The final raw interrupt sample follows the CPU
+dispatch barrier and preserves unexpected pending bits without acknowledging them.
+
+On 2026-12-03 a CIX P1 with kernel `951a5ed97e24` returned the 389-byte
+128×128 HEVC frame, a fresh STOPPED and both port flush acknowledgements.
+LSID0 TERMINATE self-cleared. The four cores and job slots were idle, with
+zero raw IRQ. SCHED read zero after termination with ALLOC=1, NPROT=1
+and the original MMU root. That kernel returned EBUSY in stage 20 before
+a SCHED write. The run retained all device-visible storage and IRQ ownership.
+
+The pinned Sky1 source, `mvx_session_streamoff`, waits for pending commands,
+requests STOP, flushes each active port and waits for the corresponding
+replies. `mvx_v4l2_release` releases both vb2 queues before dropping the
+session reference. `release_fw_bin` invokes `mvx_fw_destruct` and unmaps
+firmware storage before unregistering the session. Unregister removes the
+scheduler session, terminates and unmaps its LSID, then drops the runtime-PM
+reference. The top-level MMU is destroyed afterwards. The scheduler timeout
+path logs the timeout and can continue. These separate resource lifetimes do
+not provide a common bus-completion acknowledgement.
+
+## Return the scheduler slot while retaining its address space
+
+VPU flags `0xf` perform the complete `0xe` probe, mask the interrupt and
+wait for dispatched CPU handlers. Stage 24 checks an empty firmware
+command ring, zero raw IRQ, the original allocated non-protected MMU
+root, SCHED=0, TERMINATE=0 and empty scheduler slots. It writes ALLOC=0
+once to LSID0, as in the Sky1 driver and the Arm scheduler RFC. Stage 25
+requires ALLOC=0, SCHED=0, TERMINATE=0, idle cores and jobs and zero raw
+IRQ. An inconclusive readback ends the trial without retry. The experiment
+pins the old RAM, translations, interrupt and power resources until cold
+boot on every path. The hardware scheduler slot and DMA pages have
+different lifetimes.
+
+## Run two retained synthetic owners
+
+VPU flags `0x10` with SCMI flags `0x80` prepare two independent 128×128
+NV12 images and firmware/MMU owners before the first DMA sync. A uses
+handles 1 and 2 and tag 3. Its complete `0xf` shutdown, empty command
+cursor, deallocated scheduler slot and masked interrupt are prerequisites
+for B. B uses handles 4 and 5 and tag 6. It checks for a different root
+before allocating the hardware slot. It confirms the new allocation,
+self-clearing startup termination and programmed MMU identity before
+submitting its one-core job. The sixth board run completed A's stage 25 with both ports flushed and
+LSID0 freed. B reached setup and returned EBUSY. The old status export did
+not distinguish register conditions before and after startup TERMINATE.
+The driver now samples the first owner's cold allocation and reset on the
+same silicon. Before B's termination it admits zero, A's retained root or the
+same cold MMU value with no address or access permission. It admits an initial
+SCHED=1 only when the cold allocation had that value and all slots are idle.
+If termination is already pending it waits for self-clear without a second write.
+After self-clear the root may still match or have reset to the known empty
+value. Both phases require ALLOC=1, NPROT=1, idle jobs/cores and zero IRQ.
+UART records the actual two register snapshots and root equality without
+printing any DMA address. Before writing CTRL and again before changing the
+root, the driver requires the exact post-termination root, an
+allocated non-protected slot, disabled LSID scheduling, cleared termination,
+an enabled global scheduler, idle cores and queues, and zero raw IRQ. Before
+pausing the scheduler it checks the same idle state with B's root and enabled
+LSID scheduling. The original handler stays masked and B
+polls its own raw IRQ and command rings within the same finite budgets.
+The first host copy and its status remain immutable, and both DMA owners
+are retained until cold boot after exposure. Any mismatch ends the trial.
+
+On unit zero, read A at `hw.cixvpu0.frame_status` and
+`hw.cixvpu0.hevc_frame`. Read B at `hw.cixvpu0_b.frame_status` and
+`hw.cixvpu0_b.hevc_frame`. Both exports use the existing 96-byte status.
+B's luma is 240 minus A's luma. Its NV12 U/V values are 166/96 rather
+than A's 90/160. Decode both copies independently to compare the images.
+
+The [CIX BSP LSID implementation](https://github.com/minisforum-cix-p1-repo/cix_opensource__vpu_driver/blob/66180b68ba259c230613bb7dd1634ce4b5ad3716/driver/dev/mvx_lsid.c#L206)
+saves the disabled slot and then writes ALLOC_FREE. The BSP's normal
+session teardown and the Arm RFC also destroy firmware buffers. The exact
+CIX interconnect completion semantics of outstanding writes and page walks
+remain unresolved. bus_dma(9) POSTREAD/POSTWRITE synchronize memory after
+a DMA access. The two-owner trial keeps both address spaces valid across
+slot reassignment.
+
+On 2026-12-03 the next physical run encoded both synthetic inputs. After
+B's ALLOC the hardware already reported TERMINATE=1. Waiting for self-clear
+left A's retained root unchanged, with B's slot allocated and non-protected.
+Both owners reached stage 25 with a 389-byte HEVC frame and independent
+decoders produced their two expected, distinct images.
+
+## Exercise normal DMA reclamation with a returned output buffer
+
+VPU flags `0x11` and SCMI flags `0x80` run the same two synthetic owners.
+After A has returned its input and final output, acknowledged STOP and both
+port flushes, terminated its slot and read back ALLOC_FREE, the driver fills
+A's returned 64 KiB CAPTURE payload with a deterministic pattern. Its remaining
+DMA allocations, firmware/MMU data and frozen host bitstream stay intact.
+B encodes its separate input with its own storage, root, handles and tag.
+
+Reclamation requires the same confirmed shutdown from B, the original
+masked and drained CPU interrupt, an empty scheduler and command ring,
+zero raw IRQ and a byte-for-byte reread of A's output canary. Both complete
+DMA maps must validate. All four scheduler slots must read free, including
+dormant slots absent from CORELSID and JOBQUEUE. The two DMA owners bind
+one private backend authority before publishing either root. A consumed key,
+a key from another pair, an incomplete normal stop or partial controls teardown
+cannot authorize a native unload. The diagnostic backend then asserts the block reset,
+disestablishes the IRQ, stops the functional clock, releases its four core
+power leases and checks the top-level power/control teardown. A second
+POSTREAD then verifies all canary bytes again. The intervening PREREAD
+allows observation of late writes without rewriting the pattern. It completes
+role-specific bus_dma POST operations and unloads, unmaps and frees the two
+sets of backing pages. Final UART reports canary status, control release and
+the actual counts. The expected successful result is 679 pages per owner.
+Each frozen bitstream remains in separate CPU-owned memory for export.
+Any failed check retains the DMA allocations for diagnosis until cold boot.
+
+The vendor V4L2 stop callback specifies when returned buffers cease to be
+device-accessible. Its session teardown drops the firmware and scheduler
+ownership and returns page tables to the allocator. The diagnostic additionally
+observes both port replies and slot readbacks, performs the controlled payload
+reuse under B and stops the powered block. Its canary covers A's returned
+payload over this interval. No independent AXI transaction counter is sampled.
+[Vendor V4L2 stop](https://github.com/minisforum-cix-p1-repo/cix_opensource__vpu_driver/blob/66180b68ba259c230613bb7dd1634ce4b5ad3716/driver/if/v4l2/mvx_v4l2_vidioc.c#L481)
+and [session destructor](https://github.com/minisforum-cix-p1-repo/cix_opensource__vpu_driver/blob/66180b68ba259c230613bb7dd1634ce4b5ad3716/driver/if/mvx_session.c#L3481).
+
+On 2026-12-03 the physical P1 at source `7b55861f2b05` completed the
+two-owner profile. Both canary comparisons passed, the hardware controls
+were released, and both owners returned 679 DMA pages. The board also
+completed a normal reboot after the trial.
+
+## Reopen after returning all DMA and power resources
+
+VPU flags `0x12` and SCMI flags `0x80` start a third owner after the
+complete release above. C reopens and validates the firmware file, allocates
+its own CPU and DMA storage, and acquires a fresh masked interrupt, clock
+and power leases. It samples all four hardware slots after power-on, confirms
+the allocator, protection and scheduler states, and accepts only an empty
+or previously observed attribute-only reset MMU word. It waits for any
+already-pending startup termination and checks those states again before
+programming its root. The UART reports both startup samples. The firmware
+sees a new queue identity (input handle 7,
+output handle 8, input tag 9). The 128×128 NV12 input has luma
+`16 + 28 * ((x / 16 + y / 16) % 8)` using integer division; U and V are
+110 and 140. Unit zero exports its frozen stream at `hw.cixvpu0_c.hevc_frame`
+and its 96-byte status at `hw.cixvpu0_c.frame_status`. The original A and
+B exports remain readable throughout.
+
+C must return both buffers, complete the normal STOP and two flushes,
+terminate and free its slot, and drain the CPU interrupt. Releasing C's
+DMA also requires checking all four idle slots, verifying its own returned
+output canary, retiring the new interrupt and power leases, and repeating
+the complete canary comparison after power-off. The UART line beginning
+`new session after release` records C's last hardware stage, individual
+handshakes, output length, controls release, actual freed pages and final
+error. A successful run reports stage 25 and 679 pages for C. A failure
+after exposure retains that generation's mappings.
 
 ## Physical acceptance and recovery
 

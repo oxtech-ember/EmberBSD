@@ -15,6 +15,7 @@
 #define CIXVPU_COMMAND_STOP 1002U
 #define CIXVPU_COMMAND_INPUT_FLUSH 1003U
 #define CIXVPU_COMMAND_OUTPUT_FLUSH 1004U
+#define CIXVPU_COMMAND_SWITCH 1005U
 #define CIXVPU_COMMAND_PING 1006U
 #define CIXVPU_COMMAND_JOB 1009U
 #define CIXVPU_COMMAND_SET_OPTION 1010U
@@ -47,17 +48,21 @@ enum cixvpu_command_hevc_main_level {
 	CIXVPU_COMMAND_HEVC_LEVEL_62 = 25
 };
 #define CIXVPU_COMMAND_TEXT_BYTES 128U
+#define CIXVPU_COMMAND_PROCESSED_BYTES 76U
 
 enum cixvpu_command_response_kind {
 	CIXVPU_COMMAND_CONFIRMED,
 	CIXVPU_COMMAND_OPTION_FAILED,
 	CIXVPU_COMMAND_FATAL,
 	CIXVPU_COMMAND_STATE,
-	CIXVPU_COMMAND_JOB_DEQUEUED
+	CIXVPU_COMMAND_JOB_DEQUEUED,
+	CIXVPU_COMMAND_FRAME_PROCESSED, CIXVPU_COMMAND_SWITCH_IN,
+	CIXVPU_COMMAND_SWITCH_OUT, CIXVPU_COMMAND_TRACE
 };
 struct cixvpu_command_response {
 	enum cixvpu_command_response_kind kind;
-	uint32_t index, state, error, valid_job;
+	uint32_t index, state, error, valid_job, processed_bytes;
+	uint32_t switch_core, switch_reason, switch_subreason;
 	bool index_valid;
 	uint8_t text[CIXVPU_COMMAND_TEXT_BYTES]; /* Raw bytes, not a C string. */
 };
@@ -111,6 +116,9 @@ int cixvpu_command_option(uint32_t index, uint32_t value, void *out,
 int cixvpu_command_hevc_main(uint32_t main_tier_level, void *out,
     size_t capacity, size_t *length);
 int cixvpu_command_input_frame_rate(uint32_t fps_q16, void *out,
+    size_t capacity, size_t *length);
+/* INPUT/PARAM type 10. Constant mode is 3; target in bits/s and maximum zero. */
+int cixvpu_command_input_rate_control_cbr(uint32_t bits_per_second, void *out,
     size_t capacity, size_t *length);
 int cixvpu_command_input_rate_control_off(void *out, size_t capacity,
     size_t *length);

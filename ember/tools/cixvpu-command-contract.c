@@ -51,7 +51,9 @@ static const struct {
 	{1010, 8, {16,0,0,0,0,0,0,0},
 	 {0xf2,3,8,0,2,4,8,0,16,0,0,0,0,0,0,0}},
 	{1010, 8, {56,0,0,0,26,0,0,0},
-	 {0xf2,3,8,0,0x44,4,8,0,56,0,0,0,26,0,0,0}}
+	 {0xf2,3,8,0,0x44,4,8,0,56,0,0,0,26,0,0,0}},
+	{3003,16, {10,0,0,0,3,0,0,0,0,9,0x3d,0,0,0,0,0},
+	 {0xbb,0xb,16,0,0xc8,0x14,0x4d,0,10,0,0,0,3,0,0,0,0,9,0x3d,0,0,0,0,0}}
 };
 
 static int
@@ -63,6 +65,7 @@ setup_write(unsigned int kind, void *out, size_t capacity, size_t *length)
 	case 2: return cixvpu_command_input_rate_control_off(out, capacity, length);
 	case 3: return cixvpu_command_option(16, 0, out, capacity, length);
 	case 4: return cixvpu_command_option(56, 26, out, capacity, length);
+	case 5: return cixvpu_command_input_rate_control_cbr(4000000, out, capacity, length);
 	default: CHECK(false); return EINVAL;
 	}
 }
@@ -143,7 +146,7 @@ setup_ring_tests(void)
 	size_t length;
 
 	for (unsigned int k = 0; k < sizeof(setup) / sizeof(setup[0]); k++) {
-		uint16_t transport = k == 1 || k == 2 ?
+		uint16_t transport = k == 1 || k == 2 || k == 5 ?
 		    CIXVPU_COMMAND_INPUT_PARAM : CIXVPU_COMMAND_SET_OPTION;
 
 		CHECK(setup_write(k, payload, sizeof(payload), &length) == 0);
@@ -153,7 +156,7 @@ setup_ring_tests(void)
 		    transport, payload, length, &sum, &next, &next_sum) == 0);
 		CHECK(memcmp(ring + 4072, setup[k].wire, 8) == 0);
 		CHECK(memcmp(ring, setup[k].wire + 8, length) == 0);
-		CHECK(next == (k == 2 ? 4 : 2));
+		CHECK(next == length / sizeof(uint32_t));
 		memcpy(saved, ring, sizeof(ring)); next = 99; next_sum.sum = 99;
 		CHECK(cixvpu_ring_write_sum(ring, sizeof(ring), 1, 0,
 		    transport, payload, length, &sum, &next, &next_sum) == EAGAIN);
@@ -226,7 +229,7 @@ response_tests(void)
 {
 	struct cixvpu_command_response out, before;
 	uint8_t data[134];
-	const uint16_t codes[] = {2003, 2004, 2010, 2011, 2017};
+	const uint16_t codes[] = {2001, 2002, 2003, 2004, 2010, 2011, 2017, 2050};
 
 	memset(&out, 0xa5, sizeof(out));
 	CHECK(cixvpu_command_response(2003, NULL, 0, &out) == 0);
@@ -249,10 +252,21 @@ response_tests(void)
 	CHECK(out.index_valid && memcmp(out.text, data + 5, 128) == 0);
 	CHECK(cixvpu_command_response(2004, data + 1, 4, &out) == 0);
 	CHECK(out.kind == CIXVPU_COMMAND_JOB_DEQUEUED && out.valid_job == UINT32_MAX);
+	memset(data, 0, 16); data[1] = 1; data[5] = 7; data[9] = 11;
+	CHECK(cixvpu_command_response(2002, data + 1, 12, &out) == 0);
+	CHECK(out.kind == CIXVPU_COMMAND_SWITCH_OUT && out.switch_core == 1 &&
+	    out.switch_reason == 7 && out.switch_subreason == 11);
+	CHECK(cixvpu_command_response(2001, data + 1, 4, &out) == 0);
+	CHECK(out.kind == CIXVPU_COMMAND_SWITCH_IN && out.switch_core == 1);
+	CHECK(cixvpu_command_response(2050, data, 12, &out) == 0 && out.kind == CIXVPU_COMMAND_TRACE);
+	CHECK(cixvpu_command_response(2016, data + 1, 4, &out) == EIO);
+	data[1] = 2; CHECK(cixvpu_command_response(2016, data + 1, 4, &out) == EIO);
 	for (size_t c = 0; c < sizeof(codes) / sizeof(codes[0]); c++) {
 		for (size_t length = 0; length <= 133; length++) {
 			bool valid = codes[c] == 2003 ? (length == 0 || length == 4) :
 			    (codes[c] == 2010 || codes[c] == 2017 ? length == 132 : length == 4);
+			if (codes[c] == 2002) valid = length == 12;
+			if (codes[c] == 2050) valid = length == 12;
 			if (valid) continue;
 			memset(&out, 0xa5, sizeof(out)); memcpy(&before, &out, sizeof(out));
 			CHECK(cixvpu_command_response(codes[c], data, length, &out) == EPROTO);

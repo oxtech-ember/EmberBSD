@@ -5,6 +5,8 @@
 #define cixvpu_acpi_boot_create_rpc model_cixvpu_acpi_boot_create_rpc
 #define cixvpu_acpi_boot_create_frame model_cixvpu_acpi_boot_create_frame
 #define cixvpu_acpi_boot_once model_cixvpu_acpi_boot_once
+#define cixvpu_acpi_boot_reopen model_cixvpu_acpi_boot_reopen
+#define cixvpu_acpi_boot_next model_cixvpu_acpi_boot_next
 #define cixvpu_acpi_boot_report model_cixvpu_acpi_boot_report
 #define device_xname control_device_xname
 #define main cixvpu_control_contract_main
@@ -17,6 +19,10 @@
 #define cixvpu_prepare_boot_cpu model_prepare_boot_cpu
 #define cixvpu_frame_source model_frame_source
 #define cixvpu_prepare_frame_slots_cpu model_prepare_frame_slots_cpu
+#define cixvpu_stopped_pair model_stopped_pair
+#define cixvpu_prepared_stopped_pair_check model_stopped_pair_check
+#define cixvpu_prepared_stopped_canary model_prepared_stopped_canary
+#define cixvpu_prepared_stopped_release_pair model_prepared_stopped_release_pair
 #define cixvpu_prepared_free model_prepared_free
 #define cixvpu_prepared_sync_initial model_prepared_sync_initial
 #define cixvpu_prepared_publish_root model_prepared_publish_root
@@ -39,12 +45,16 @@
 #define CIXVPU_BOOT_RPC_RESIZE_REPLIED MODEL_BOOT_RPC_RESIZE_REPLIED
 #define CIXVPU_BOOT_RPC_SECOND_ALLOC_REPLIED MODEL_BOOT_RPC_SECOND_ALLOC_REPLIED
 #define CIXVPU_BOOT_RPC_FRAME_ALLOC_REPLIED MODEL_BOOT_RPC_FRAME_ALLOC_REPLIED
+#define CIXVPU_BOOT_RPC_FRAME_FREE_REPLIED MODEL_BOOT_RPC_FRAME_FREE_REPLIED
 #define cixvpu_queue_identity MODEL_cixvpu_queue_identity
 #define cixvpu_queue_command_kind MODEL_cixvpu_queue_command_kind
 #define CIXVPU_Q_JOB_ONE MODEL_CIXVPU_Q_JOB_ONE
+#define CIXVPU_Q_JOB_STREAM MODEL_CIXVPU_Q_JOB_STREAM
+#define CIXVPU_Q_SWITCH_OUT MODEL_CIXVPU_Q_SWITCH_OUT
 #define CIXVPU_Q_NALU_START_CODES MODEL_CIXVPU_Q_NALU_START_CODES
 #define CIXVPU_Q_BFRAMES_ZERO MODEL_CIXVPU_Q_BFRAMES_ZERO
 #define CIXVPU_Q_PFRAMES_ZERO MODEL_CIXVPU_Q_PFRAMES_ZERO
+#define CIXVPU_Q_PFRAMES MODEL_CIXVPU_Q_PFRAMES
 #define CIXVPU_Q_HEVC_MAIN MODEL_CIXVPU_Q_HEVC_MAIN
 #define CIXVPU_Q_FIXED_QP MODEL_CIXVPU_Q_FIXED_QP
 #define CIXVPU_Q_GO MODEL_CIXVPU_Q_GO
@@ -57,6 +67,7 @@
 #define cixvpu_queue_param_kind MODEL_cixvpu_queue_param_kind
 #define CIXVPU_Q_FRAME_RATE MODEL_CIXVPU_Q_FRAME_RATE
 #define CIXVPU_Q_RC_OFF MODEL_CIXVPU_Q_RC_OFF
+#define CIXVPU_Q_RC_CBR MODEL_CIXVPU_Q_RC_CBR
 #define cixvpu_queue_input_param MODEL_cixvpu_queue_input_param
 #define cixvpu_queue_slot MODEL_cixvpu_queue_slot
 #define CIXVPU_Q_INPUT_ONCE MODEL_CIXVPU_Q_INPUT_ONCE
@@ -69,8 +80,17 @@
 #define CIXVPU_Q_IDLE MODEL_CIXVPU_Q_IDLE
 #define CIXVPU_Q_INPUT_FLUSHED MODEL_CIXVPU_Q_INPUT_FLUSHED
 #define CIXVPU_Q_OUTPUT_FLUSHED MODEL_CIXVPU_Q_OUTPUT_FLUSHED
+#define cixvpu_channel_observation MODEL_cixvpu_channel_observation
+#define cixvpu_queue_observation MODEL_cixvpu_queue_observation
+#define cixvpu_prepared_queue_observe MODEL_cixvpu_prepared_queue_observe
+#define cixvpu_queue_positions MODEL_cixvpu_queue_positions
+#define cixvpu_prepared_message_positions MODEL_cixvpu_prepared_message_positions
+#define cixvpu_queue_rejection MODEL_cixvpu_queue_rejection
+#define cixvpu_prepared_queue_rejection MODEL_cixvpu_prepared_queue_rejection
 #define cixvpu_queue_event MODEL_cixvpu_queue_event
 #define cixvpu_prepared_queue_open MODEL_cixvpu_prepared_queue_open
+#define cixvpu_prepared_queue_next_frame MODEL_cixvpu_prepared_queue_next_frame
+#define cixvpu_prepared_queue_open_stream MODEL_cixvpu_prepared_queue_open_stream
 #define cixvpu_prepared_queue_rpc_pending MODEL_cixvpu_prepared_queue_rpc_pending
 #define cixvpu_prepared_queue_command MODEL_cixvpu_prepared_queue_command
 #define cixvpu_prepared_queue_input_param MODEL_cixvpu_prepared_queue_input_param
@@ -94,6 +114,8 @@
 #undef cixvpu_acpi_boot_create_rpc
 #undef cixvpu_acpi_boot_create_frame
 #undef cixvpu_acpi_boot_once
+#undef cixvpu_acpi_boot_reopen
+#undef cixvpu_acpi_boot_next
 #undef cixvpu_acpi_boot_report
 #undef cixvpu_dma
 #undef cixvpu_dma_page
@@ -104,6 +126,10 @@
 #undef cixvpu_prepare_boot_cpu
 #undef cixvpu_frame_source
 #undef cixvpu_prepare_frame_slots_cpu
+#undef cixvpu_stopped_pair
+#undef cixvpu_prepared_stopped_pair_check
+#undef cixvpu_prepared_stopped_canary
+#undef cixvpu_prepared_stopped_release_pair
 #undef cixvpu_prepared_free
 #undef cixvpu_prepared_sync_initial
 #undef cixvpu_prepared_publish_root
@@ -126,15 +152,19 @@
 #undef CIXVPU_BOOT_RPC_RESIZE_REPLIED
 #undef CIXVPU_BOOT_RPC_SECOND_ALLOC_REPLIED
 #undef CIXVPU_BOOT_RPC_FRAME_ALLOC_REPLIED
+#undef CIXVPU_BOOT_RPC_FRAME_FREE_REPLIED
 #undef bus_space_read_4
 #undef bus_space_barrier
 #undef delay
 #undef cixvpu_queue_identity
 #undef cixvpu_queue_command_kind
 #undef CIXVPU_Q_JOB_ONE
+#undef CIXVPU_Q_JOB_STREAM
+#undef CIXVPU_Q_SWITCH_OUT
 #undef CIXVPU_Q_NALU_START_CODES
 #undef CIXVPU_Q_BFRAMES_ZERO
 #undef CIXVPU_Q_PFRAMES_ZERO
+#undef CIXVPU_Q_PFRAMES
 #undef CIXVPU_Q_HEVC_MAIN
 #undef CIXVPU_Q_FIXED_QP
 #undef CIXVPU_Q_GO
@@ -147,6 +177,7 @@
 #undef cixvpu_queue_param_kind
 #undef CIXVPU_Q_FRAME_RATE
 #undef CIXVPU_Q_RC_OFF
+#undef CIXVPU_Q_RC_CBR
 #undef cixvpu_queue_input_param
 #undef cixvpu_queue_slot
 #undef CIXVPU_Q_INPUT_ONCE
@@ -159,8 +190,17 @@
 #undef CIXVPU_Q_IDLE
 #undef CIXVPU_Q_INPUT_FLUSHED
 #undef CIXVPU_Q_OUTPUT_FLUSHED
+#undef cixvpu_channel_observation
+#undef cixvpu_queue_observation
+#undef cixvpu_prepared_queue_observe
+#undef cixvpu_queue_positions
+#undef cixvpu_prepared_message_positions
+#undef cixvpu_queue_rejection
+#undef cixvpu_prepared_queue_rejection
 #undef cixvpu_queue_event
 #undef cixvpu_prepared_queue_open
+#undef cixvpu_prepared_queue_next_frame
+#undef cixvpu_prepared_queue_open_stream
 #undef cixvpu_prepared_queue_rpc_pending
 #undef cixvpu_prepared_queue_command
 #undef cixvpu_prepared_queue_input_param
@@ -175,6 +215,8 @@
 struct cixvpu_dma;
 #include "real-prepare-header.inc"
 #include "boot-header.inc"
+#include "engine-irq.inc"
+#include "engine-header.inc"
 extern struct cixvpu_prepared *boot_fixture_prepare(void);
 extern void boot_fixture_runtime(bool);
 extern bool boot_fixture_exposed(struct cixvpu_prepared *);
@@ -193,8 +235,17 @@ extern void boot_fixture_rpc_words(uint32_t, uint32_t, uint32_t, uint32_t,
 extern uint32_t boot_fixture_rpc_word(unsigned int);
 extern void boot_fixture_set_rpc_commit(void (*)(void));
 extern struct cixvpu_prepared *boot_fixture_prepare_frame(void);
+extern struct cixvpu_prepared *boot_fixture_prepare_geometry(bool);
+extern bool boot_fixture_large_released(void);
+extern void boot_fixture_change_returned_output(void);
+extern void boot_fixture_frame_third(bool);
+extern void boot_fixture_stream_frame(struct cixvpu_prepared *, unsigned int);
+extern struct cixvpu_prepared *boot_fixture_prepare_peer(struct cixvpu_prepared *, unsigned int);
+extern unsigned int boot_fixture_pair_unloaded(void);
+extern void boot_fixture_pair_drop(struct cixvpu_prepared *, struct cixvpu_prepared *);
 extern void boot_fixture_frame_start(unsigned int);
 extern void boot_fixture_frame_notify(void);
+extern void boot_fixture_frame_resumed(void);
 extern unsigned int boot_fixture_frame_publications(void);
 extern void boot_fixture_frame_tick(void);
 
@@ -224,10 +275,26 @@ static const struct {
     {384,24576,0x241bc000U,0}, {384,24576,0x241c2000U,0},
     {186048,186048,0x70800000U,1}
 };
-static bool boot_term_issued;
+static bool boot_term_issued, boot_fw_running, frame_pair_test, frame_next_term_seen;
+static unsigned int frame_pair_fault, frame_reopen_fault;
+static bool frame_reopening, reopen_ctrl_written, reopen_root_written;
+void boot_fixture_frame_pair(bool, bool);
+static unsigned int frame_term_requests, frame_scheduler_pauses, frame_gate_samples;
+enum frame_lsid_fault {
+    LSID_OK, LSID_FOREIGN, LSID_FOREIGN_GATED, LSID_QUEUE_STUCK,
+    LSID_TERM_TIMEOUT, LSID_CORE_BUSY, LSID_LATE_IRQ, LSID_DISPATCHING_IRQ,
+    LSID_GATE_ALLOC, LSID_GATE_NPROT, LSID_GATE_PRE_DISABLED, LSID_GATE_STUCK,
+    LSID_GATE_LOST, LSID_GATE_PROTECTION_CHANGED, LSID_GATE_CORE, LSID_GATE_JOB,
+    LSID_GATE_IRQ, LSID_GLOBAL_PAUSE_STUCK, LSID_GLOBAL_RESUME_STUCK,
+    LSID_ALLOC_FOREIGN, LSID_ALLOC_GATED, LSID_TWO_JOBS, LSID_TWO_CORES, LSID_RAW_AT_FREEZE, LSID_ROOT_FOREIGN,
+    LSID_ROOT_AFTER_RESTORE, LSID_GATE_RESERVED, LSID_GATE_INITIAL_JOB,
+    LSID_GATE_REOPENED, LSID_GATE_CLOSED_ROOT_LOST, LSID_GATE_CLOSED_IRQ,
+    LSID_FREE_STUCK, LSID_FREE_FOREIGN, LSID_FREE_CORE, LSID_FREE_RAW_IRQ, LSID_FREE_SCHED
+};
+static enum frame_lsid_fault frame_lsid_fault;
 static uint64_t boot_now;
 static uint32_t boot_regs[2][0x400 / 4];
-static struct { bus_space_handle_t h; bus_size_t offset; uint32_t value; } boot_trace[128];
+static struct { bus_space_handle_t h; bus_size_t offset; uint32_t value; } boot_trace[256];
 static unsigned int boot_barriers;
 static int (*boot_handler)(void *);
 static void *boot_handler_arg;
@@ -246,7 +313,7 @@ static void *intr_establish_xname_masked(int irq, int ipl, int type,
 {
     CHECK(irq == 358 && ipl == IPL_VM && type == (IST_LEVEL | IST_MPSAFE));
     CHECK(name != NULL && fn != NULL && arg != NULL); boot_intrs++;
-    CHECK(maps==0 && !power_live && !clock_live);
+    CHECK(maps == unmaps && !power_live && !clock_live);
     assert(fn != NULL && arg != NULL);
     if (boot_fault==22) CHECK(fn(arg)==0 && boot_writes==0);
     if (boot_fault == 2) return NULL;
@@ -272,6 +339,94 @@ static void intr_disestablish(void *cookie)
 static uint32_t bus_space_read_4(bus_space_tag_t t, bus_space_handle_t h, bus_size_t offset)
 {
     (void)t; CHECK((h == 1 || h == 2) && offset < 0x400 && offset % 4 == 0);
+    if (frame_reopening && h == 1 && !boot_fw_running && boot_regs[1][0x20c/4] == 1) {
+        if (offset == 0x208)
+            return frame_reopen_fault == 4 || (frame_reopen_fault == 8 && reopen_ctrl_written) ? 0 : 1;
+        if (offset == 0x218 && frame_reopen_fault == 11 && !frame_next_term_seen) {
+            frame_next_term_seen = true;
+            return 1;
+        }
+        if (offset == 0x10 && frame_reopen_fault == 6 && boot_term_issued) return 0xfff1;
+        if (offset == 0x204 && frame_reopen_fault == 7 && boot_term_issued) return 0x77770001;
+        if (offset == 0x204 && frame_reopen_fault == 9 && reopen_root_written) return 0x77770001;
+        if (offset == 0x18 && frame_reopen_fault == 10 && boot_regs[1][0x214/4] == 1) return 2;
+        if (offset == 0x24c && frame_reopen_fault == 13) return 1;
+    }
+    if (frame_pair_test && h == 1 && !boot_fw_running) {
+        if (offset == 0x218 && frame_pair_fault == 19 && boot_regs[1][0x20c/4] == 1 &&
+            !frame_next_term_seen) {frame_next_term_seen=true;return 1;}
+        if (offset == 0x208 && frame_pair_fault == 18 && boot_regs[1][0x20c / 4] == 1) return 0;
+        if (offset == 0x218 && boot_term_issued) frame_next_term_seen = true;
+        if (frame_next_term_seen && offset == 0x20c && frame_pair_fault == 5) return 2;
+        if (frame_next_term_seen && offset == 0x204 && frame_pair_fault == 6) return 0x77770001;
+        if (frame_next_term_seen && offset == 0x10 && frame_pair_fault == 7) return 0xfff1;
+        if (boot_regs[1][0x214/4] == 1 && offset == 0x18 && frame_pair_fault == 8) return 2;
+        if (boot_regs[1][0x200/4] == 0x1fe && offset == 0x208 && frame_pair_fault == 9) return 0;
+        if (boot_regs[1][0x20c/4] == 1 && offset == 0x204 && frame_pair_fault == 10)
+            return 0x77770001;
+    }
+    if (frame_pair_test && h == 1 && offset == 0x208 && boot_regs[1][0x20c / 4] == 1)
+        return 1;
+    if (h == 1 && boot_fw_running && frame_term_requests == 0) {
+        if (offset == 0x204 && (frame_lsid_fault == LSID_ROOT_FOREIGN ||
+            (frame_lsid_fault == LSID_ROOT_AFTER_RESTORE && frame_scheduler_pauses != 0 &&
+             boot_regs[1][4 / 4] == 1)))
+            return boot_regs[1][offset / 4] ^ 0x1000U;
+        if (offset == 0x208) return 1;
+        if (offset == 0x20c && (frame_lsid_fault == LSID_ALLOC_FOREIGN ||
+            (frame_lsid_fault == LSID_ALLOC_GATED && frame_scheduler_pauses != 0))) return 2;
+        if (offset == 0x14 && frame_lsid_fault == LSID_TWO_JOBS) return 0xffff0000U;
+        if (offset == 0x10 && frame_lsid_fault == LSID_TWO_CORES) return 0xff00;
+    }
+    if (h == 1 && boot_fw_running && offset == 0x14) {
+        if (frame_lsid_fault == LSID_FOREIGN ||
+            (frame_lsid_fault == LSID_FOREIGN_GATED && frame_scheduler_pauses != 0))
+            return UINT32_C(0xffffff03);
+    }
+    if (h == 1 && frame_trial && ((frame_scenario >= 42 && frame_scenario <= 46) || frame_scenario == 54) &&
+        boot_fw_running && boot_fixture_frame_publications() >= 13) {
+        if (offset == 0x208) return 1;
+        if (offset == 0x14 && frame_scenario == 44) return 0xffffff03U;
+    }
+    if (h == 1 && frame_term_requests != 0) {
+        if (offset == 0x20c) frame_gate_samples++;
+        if (offset == 0x204 && frame_gate_samples == 3 && frame_lsid_fault == LSID_FREE_FOREIGN)
+            return boot_regs[1][offset / 4] ^ 0x1000U;
+        if (boot_regs[1][0x20c / 4] == 0) {
+            if (offset == 0x10 && frame_lsid_fault == LSID_FREE_CORE) return 0xfff0;
+            if (offset == 0x18 && frame_lsid_fault == LSID_FREE_RAW_IRQ) return 1;
+            if (offset == 0x214 && frame_lsid_fault == LSID_FREE_SCHED) return 1;
+        }
+        if (offset == 0x20c && frame_lsid_fault == LSID_GATE_ALLOC) return 2;
+        if (offset == 0x214 && frame_lsid_fault == LSID_GATE_RESERVED) return 2;
+        if (offset == 0x14 && frame_lsid_fault == LSID_GATE_INITIAL_JOB && frame_gate_samples == 1)
+            return 0xffffff03;
+        if (offset == 0x214 && frame_lsid_fault == LSID_GATE_REOPENED)
+            return frame_gate_samples == 1 ? 0 : 1;
+        if (frame_lsid_fault == LSID_GATE_CLOSED_ROOT_LOST || frame_lsid_fault == LSID_GATE_CLOSED_IRQ) {
+            if (offset == 0x214) return 0;
+            if (frame_gate_samples == 2 && offset == 0x204 && frame_lsid_fault == LSID_GATE_CLOSED_ROOT_LOST)
+                return boot_regs[1][offset / 4] ^ 0x1000U;
+            if (frame_gate_samples == 2 && offset == 0x18 && frame_lsid_fault == LSID_GATE_CLOSED_IRQ)
+                return 2;
+        }
+        if (offset == 0x214 && frame_lsid_fault == LSID_GATE_PRE_DISABLED) return 0;
+        if (offset == 0x208) {
+            if (frame_lsid_fault == LSID_GATE_NPROT ||
+                (frame_lsid_fault == LSID_GATE_PROTECTION_CHANGED && boot_regs[1][0x214 / 4] == 0))
+                return 0;
+            return 1;
+        }
+        if (boot_regs[1][0x214 / 4] == 0) {
+            if (offset == 0x20c && frame_lsid_fault == LSID_GATE_LOST) return 0;
+            if (offset == 0x10 && frame_lsid_fault == LSID_GATE_CORE) return 0xfff0;
+            if (offset == 0x14 && frame_lsid_fault == LSID_GATE_JOB) return 0xffffff03;
+            if (offset == 0x18 && frame_lsid_fault == LSID_GATE_IRQ) return 1;
+        }
+        if (offset == 0x218 && frame_lsid_fault == LSID_TERM_TIMEOUT) return 1;
+        if (offset == 0x10 && frame_lsid_fault == LSID_CORE_BUSY) return 0xfff0;
+        if (offset == 0x18 && frame_lsid_fault == LSID_LATE_IRQ) return 2;
+    }
     if (h == 1 && offset == 0x218) {
         boot_term_reads++;
         if (!boot_term_issued || boot_fault==4 || boot_fault==11 || boot_fault==12)
@@ -293,11 +448,43 @@ static void bus_space_write_4(bus_space_tag_t t, bus_space_handle_t h,
     assert(boot_writes < sizeof(boot_trace)/sizeof(boot_trace[0]));
     boot_trace[boot_writes].h=h; boot_trace[boot_writes].offset=offset;
     boot_trace[boot_writes++].value=value;
+    if (frame_pair_test && h == 1 && !boot_fw_running) {
+        if (offset == 0x20c && value == 1) {
+            if (frame_pair_fault == 12 || frame_pair_fault == 14) boot_regs[1][0x214/4] = 1;
+            if (frame_pair_fault == 17) boot_regs[1][0x214/4] = 2;
+        }
+        if (offset == 0x218 && value == 1) {
+            if (frame_pair_fault == 11) boot_regs[1][0x204/4] = 0;
+            if (frame_pair_fault == 13) boot_regs[1][0x204/4] = 0xc0000000U;
+            if (frame_pair_fault == 15) boot_regs[1][0x204/4] = 0x11122223U;
+            if (frame_pair_fault == 12) boot_regs[1][0x214/4] = 0;
+        }
+    }
+    if (frame_reopening && h == 1 && offset == 0x200) reopen_ctrl_written = true;
+    if (frame_reopening && h == 1 && offset == 0x204) reopen_root_written = true;
     if (h==1 && offset==0x204 && boot_fault==10) boot_regs[1][0x14/4]=0;
     if (h == 1 && offset == 0x204) CHECK(boot_fixture_exposed(boot_actual));
+    if (h == 1 && boot_fw_running) {
+        if (offset == 0x20c && value == 0 && frame_lsid_fault == LSID_FREE_STUCK) return;
+        if (offset == 0x214 && value == 0 && frame_lsid_fault == LSID_GATE_STUCK) return;
+        if (offset == 4 && value == 0) {
+            frame_scheduler_pauses++;
+            if (frame_lsid_fault == LSID_GLOBAL_PAUSE_STUCK) return;
+        }
+        if (offset == 4 && value == 1 && frame_lsid_fault == LSID_GLOBAL_RESUME_STUCK)
+            return;
+        if (offset == 0x218 && value == 1) frame_term_requests++;
+        if (offset == 0x14 && frame_lsid_fault == LSID_QUEUE_STUCK) return;
+    }
+    if (h == 1 && frame_trial && ((frame_scenario >= 42 && frame_scenario <= 46) || frame_scenario == 54) &&
+        boot_fw_running && offset == 4 && value == 1 &&
+        frame_term_requests == 0 && boot_fixture_frame_publications() == 14 &&
+        (boot_regs[1][0x14 / 4] & 0xf) == 0)
+        boot_fixture_frame_resumed();
     boot_regs[h == 1 ? 1 : 0][offset / 4] = value;
     if (h==1 && offset==0x218 && value==1) boot_term_issued=true;
-    if (h==1 && offset==4 && value==1) {
+    if (h==1 && offset==4 && value==1 && !boot_fw_running) {
+        boot_fw_running=true;
         boot_fixture_runtime(!boot_rpc_test && boot_fault != 7 && boot_fault != 5 && boot_fault != 21);
         if(frame_trial)boot_fixture_frame_start(frame_scenario);
         if (boot_rpc_test) {
@@ -308,7 +495,10 @@ static void bus_space_write_4(bus_space_tag_t t, bus_space_handle_t h,
         if (boot_fault == 23 || boot_fault == 24) boot_fixture_rpc(1,0x12345678,0xfedcba98);
         if (boot_fault == 25) boot_fixture_rpc_alloc();
     }
-    if(h==1 && offset==0x220 && value==1 && boot_regs[1][1]==1 && frame_trial) {
+    if(h==1 && offset==0x220 && value==1 && boot_regs[1][1]==1 && frame_trial && boot_fw_running) {
+        if (((frame_scenario >= 42 && frame_scenario <= 46) || frame_scenario == 54) &&
+            boot_fixture_frame_publications() == 13)
+            boot_regs[1][0x14 / 4] = 0x0f0f0f0f;
         if (frame_alloc_pending!=0) {
             CHECK(frame_alloc_pending<=__arraycount(frame_alloc_wire));
             CHECK(boot_fixture_rpc_word(0)==2 && boot_fixture_rpc_word(1)==2 &&
@@ -423,8 +613,8 @@ typedef uint64_t u_quad_t;
 _Static_assert(sizeof(struct sysctlnode)==96,"native LP64 sysctlnode layout");
 
 struct sysctllog {unsigned int count;};
-static struct sysctlnode frame_nodes[3];
-static struct sysctllog frame_log;
+static struct sysctlnode frame_nodes[9];
+static struct sysctllog frame_log, peer_log, third_log;
 static unsigned int frame_node_count,frame_node_calls,frame_teardowns,frame_lookups;
 static bool frame_copy_fault,frame_tree_locked,frame_query_churn;
 static unsigned int frame_copyins,frame_copyouts,frame_copyout_fault;
@@ -434,25 +624,28 @@ static int sysctl_createv(struct sysctllog **log,int cflags,const struct sysctln
     sysctlfn fn,unsigned long long q,void *data,size_t n,...)
 {
     (void)desc;CHECK(cflags==0 && log!=NULL && label!=NULL && q==0);
-    CHECK((flags&CTLFLAG_PERMANENT)==0 && frame_node_count<3);
+    unsigned int parent_index = (frame_node_count / 3) * 3;
+    struct sysctllog *selected_log = parent_index == 0 ? &frame_log : parent_index == 3 ? &peer_log : &third_log;
+    CHECK((flags&CTLFLAG_PERMANENT)==0 && frame_node_count < 9);
     frame_node_calls++;
     if(boot_fault==60+frame_node_calls-1)return ENOMEM;
-    if(frame_node_count==0)CHECK(root==NULL && type==CTLTYPE_NODE && data==NULL);
-    else CHECK(root!=NULL && *root==&frame_nodes[0] && type==CTLTYPE_STRUCT && data!=NULL);
+    if(frame_node_count==parent_index)CHECK(root==NULL && type==CTLTYPE_NODE && data==NULL);
+    else CHECK(root!=NULL && *root==&frame_nodes[parent_index] && type==CTLTYPE_STRUCT && data!=NULL);
     struct sysctlnode *node=&frame_nodes[frame_node_count++];
     memset(node,0,sizeof(*node));node->sysctl_flags=flags|type|SYSCTL_VERSION;
     node->sysctl_num=(int)frame_node_count;node->sysctl_data=data;node->sysctl_size=n;node->sysctl_func=fn;
     snprintf(node->sysctl_name,sizeof(node->sysctl_name),"%s",label);node->sysctl_ver=1;node->sysctl_desc=desc;
-    if(frame_node_count>1) {node->sysctl_parent=&frame_nodes[0];frame_nodes[0].sysctl_child=&frame_nodes[1];frame_nodes[0].sysctl_clen=frame_node_count-1;}
+    if(frame_node_count>parent_index+1) {node->sysctl_parent=&frame_nodes[parent_index];frame_nodes[parent_index].sysctl_child=&frame_nodes[parent_index+1];frame_nodes[parent_index].sysctl_clen=frame_node_count-parent_index-1;}
 
-    CHECK(fn!=NULL);*log=&frame_log;frame_log.count=frame_node_count;if(out)*out=node;
+    CHECK(fn!=NULL);*log=selected_log;selected_log->count=frame_node_count-parent_index;if(out)*out=node;
     return 0;
 }
 static void sysctl_teardown(struct sysctllog **log)
 {
     assert(log!=NULL);if(*log==NULL)return;
-    CHECK(*log==&frame_log && !frame_tree_locked);
-    frame_teardowns++;frame_node_count=frame_log.count=0;*log=NULL;
+    CHECK((*log==&frame_log || *log==&peer_log || *log==&third_log) && !frame_tree_locked);
+    CHECK(frame_node_count>=(*log)->count);
+    frame_teardowns++;frame_node_count-=(*log)->count;(*log)->count=0;*log=NULL;
 }
 static int sysctl_lookup(SYSCTLFN_ARGS)
 {
@@ -494,8 +687,25 @@ static int sysctl_dispatch(SYSCTLFN_ARGS);
 #undef sysctl_treelock
 
 
+/* Count commands at the firmware boundary. In this isolated scheduling
+ * fixture the two rings accept each publication exactly once. */
+static bool runtime_service_fixture;
+static unsigned int runtime_idle_acks, runtime_jobs, runtime_finite_jobs, runtime_switch_requests;
+static bool runtime_switch_full;
 static int frame_command_actual(struct cixvpu_prepared *p,const struct cixvpu_queue_command *c)
 {
+    if (runtime_service_fixture) {
+        CHECK(p != NULL);
+        if (c->kind == CIXVPU_Q_IDLE_ACK) runtime_idle_acks++;
+        else if (c->kind == CIXVPU_Q_SWITCH_OUT) {
+            if (runtime_switch_full) return EAGAIN;
+            runtime_switch_requests++;
+        }
+        else if (c->kind == CIXVPU_Q_JOB_ONE) runtime_finite_jobs++;
+        else if (c->kind == CIXVPU_Q_JOB_STREAM) runtime_jobs++;
+        else CHECK(false);
+        return 0;
+    }
     if(frame_trial && frame_scenario==13 && frame_command_calls++==0)return EAGAIN;
     int error=cixvpu_prepared_queue_command(p,c);
     if(frame_trial && frame_scenario==14 && error==0) {
@@ -523,6 +733,64 @@ static int frame_copy_actual(struct cixvpu_prepared *p,void *out,size_t n,struct
 #define cixvpu_prepared_boot_rpc_header boot_rpc_header_actual
 #define cixvpu_prepared_publish_root boot_publish_actual
 #define cixvpu_prepared_boot_rpc_step boot_rpc_step_actual
+void xc_barrier(unsigned int);
+/* Hardware tests below exercise the real engine. IRQ routing has its own
+ * actual-source concurrency contract; here its native provider is modeled. */
+struct cixvpu_acpi_runtime_irq {
+    bool bound, quiet, sticky_at_join;
+    uint32_t root;
+    cixvpu_runtime_wake wake;
+    void *cookie;
+};
+int cixvpu_runtime_irq_create(const struct cixvpu_acpi_control *c,
+    const struct cixvpu_resources *r, struct cixvpu_acpi_runtime_irq **out)
+{
+    CHECK(c->mapped && r->irq == 358 && *out == NULL);
+    *out = allocate(sizeof(**out));
+    return *out == NULL ? ENOMEM : 0;
+}
+int cixvpu_runtime_irq_bind(struct cixvpu_acpi_runtime_irq *irq, unsigned int slot,
+    uint32_t root, cixvpu_runtime_wake wake, void *cookie, uint64_t *generation)
+{
+    CHECK(!irq->bound && slot == 0 && boot_regs[1][0x204 / 4] == root && root != 0);
+    irq->root = root; irq->bound = true; irq->wake = wake; irq->cookie = cookie;
+    *generation = 1;
+    return 0;
+}
+int cixvpu_runtime_irq_notify(struct cixvpu_acpi_runtime_irq *irq, unsigned int slot, uint64_t generation)
+{
+    const unsigned int base = 0x200 + 0x40 * slot;
+    CHECK(irq->bound && !irq->quiet && (slot == 0 || (runtime_service_fixture && slot == 1)) && generation == 1);
+    if (irq->quiet || boot_regs[1][(base + 4) / 4] != irq->root) return EBUSY;
+    bus_space_write_4(NULL, 1, base + 0x20, 1);
+    bus_space_barrier(NULL, 1, base + 0x20, 4, BUS_SPACE_BARRIER_READ | BUS_SPACE_BARRIER_WRITE);
+    return 0;
+}
+int cixvpu_runtime_irq_quiet(struct cixvpu_acpi_runtime_irq *irq, unsigned int slot, uint64_t generation)
+{
+    CHECK(irq->bound && slot == 0 && generation == 1);
+    irq->quiet = true;
+    return 0;
+}
+int cixvpu_runtime_irq_status(struct cixvpu_acpi_runtime_irq *irq, unsigned int slot, uint64_t generation)
+{
+    CHECK(irq->bound && irq->quiet && slot == 0 && generation == 1);
+    return irq->sticky_at_join ? EIO : 0;
+}
+int cixvpu_runtime_irq_unbind(struct cixvpu_acpi_runtime_irq *irq, unsigned int slot, uint64_t generation)
+{
+    CHECK(irq->bound && irq->quiet && slot == 0 && generation == 1);
+    CHECK(boot_regs[1][0x20c / 4] == 0);
+    irq->bound = false;
+    return 0;
+}
+int cixvpu_runtime_irq_destroy(struct cixvpu_acpi_runtime_irq **owned)
+{
+    CHECK(!(*owned)->bound);
+    AcpiOsFree(*owned);
+    *owned = NULL;
+    return 0;
+}
 #include "boot-source.inc"
 #undef cixvpu_prepared_queue_output_copy
 #undef cixvpu_prepared_queue_command
@@ -531,14 +799,35 @@ static int frame_copy_actual(struct cixvpu_prepared *p,void *out,size_t n,struct
 #undef cixvpu_prepared_publish_root
 #undef cixvpu_prepared_boot_rpc_header
 
+static unsigned int dispatch_barriers;
+void xc_barrier(unsigned int flags)
+{
+    struct cixvpu_acpi_boot *b = boot_handler_arg;
+
+    CHECK(flags == 0 && b != NULL && boot_pic_mask_count == 1);
+    assert(b != NULL);
+    CHECK(atomic_load_acquire(&b->irq_ready) == 0);
+    CHECK(!b->report.held || (frame_pair_test && b->report.last_stage == CIXVPU_BOOT_FRAME_LSID_FREE));
+    if (frame_lsid_fault == LSID_RAW_AT_FREEZE) boot_regs[1][0x18 / 4] = 2;
+    if (frame_lsid_fault == LSID_DISPATCHING_IRQ)
+        atomic_or_uint(&b->irq_unexpected, 2);
+    dispatch_barriers++;
+}
+
 static void boot_fixture(void)
 {
     profile_fixture(); cold = 0;
+    attach_cf.cf_flags = 10;
     boot_core_bad=0; boot_core_on_fail=boot_core_off_fail=boot_core_no_lease=-1; memset(boot_core_live,0,sizeof(boot_core_live));
     boot_masks = boot_unmasks = boot_intrs = boot_disestablish = 0;
     boot_term_reads = boot_writes = boot_delays = boot_barriers = 0; boot_now = 0; boot_fault = 0;
     boot_handler = NULL; boot_handler_arg = NULL; boot_pic_mask_count = 0;
-    boot_term_issued=false;
+    boot_term_issued = boot_fw_running = frame_pair_test = false;
+    boot_fixture_frame_pair(false, false);
+    frame_next_term_seen = false; frame_pair_fault = 0;
+    frame_reopening = reopen_ctrl_written = reopen_root_written = false; frame_reopen_fault = 0;
+    frame_term_requests = frame_scheduler_pauses = frame_gate_samples = dispatch_barriers = 0;
+    frame_lsid_fault = LSID_OK;
     boot_rpc_test=false; boot_rpc_commit_events=boot_rpc_notify_events=0;
     boot_rpc_deferrals=0;
     frame_bootstrap_test=false;frame_bootstrap_notifies=0;
@@ -617,6 +906,626 @@ static void frame_trial_tests(void)
         AcpiOsFree(b->frame_result);AcpiOsFree(b);
     }
 }
+static void frame_stop_tests(void)
+{
+    const int expected[] = {0, ETIMEDOUT, ETIMEDOUT, EIO};
+
+    for (unsigned int i = 0; i < __arraycount(expected); i++) {
+        struct cixvpu_acpi_boot *b = NULL;
+        struct cixvpu_prepared *owner;
+
+        boot_fixture();
+        frame_trial = true;
+        frame_scenario = 34 + i;
+        attach_cf.cf_flags = 11;
+        CHECK(cixvpu_acpi_boot_create_frame(VPU, &fixture_aa, &attach_description, &b) == 0);
+        assert(b != NULL);
+        owner = boot_actual = boot_fixture_prepare_frame();
+        CHECK(cixvpu_acpi_boot_once(b, &owner) == expected[i] && owner == NULL);
+        CHECK(boot_fixture_frame_publications() == 14 && b->report.frame_complete);
+        CHECK(b->report.stop_published && b->report.stopped_observed == (i == 0));
+        if (i == 0) {
+            CHECK(b->report.stop_corelsid == boot_regs[1][0x10 / 4]);
+            CHECK(b->report.stop_jobqueue == boot_regs[1][0x14 / 4]);
+        }
+        CHECK(b->report.last_stage == (i == 0 ? CIXVPU_BOOT_FRAME_STOPPED : CIXVPU_BOOT_FRAME_STOP));
+        CHECK(b->report.exposed && b->report.held && boot_disestablish == 0 && boot_masks == 1);
+        CHECK(cixvpu_prepared_free(&boot_actual) == EBUSY);
+        boot_fixture_drop(boot_actual);
+        sysctl_teardown(&b->frame_log);
+        cixvpu_frame_claimed = 0;
+        AcpiOsFree(b->frame_result);
+        AcpiOsFree(b);
+    }
+}
+
+/* The full frame path must retain every exposed mapping after LSID termination. */
+static void frame_lsid_tests(void)
+{
+    uint32_t full_event_total = 0;
+    static const struct {
+        unsigned int scenario;
+        enum frame_lsid_fault fault;
+        int error;
+        bool stopped, requested, cleared, idle;
+    } cases[] = {
+        {34, LSID_OK, 0, true, true, true, true},
+        {38, LSID_OK, 0, true, true, true, true},
+        {39, LSID_OK, ENOTSUP, false, false, false, false},
+        {40, LSID_OK, 0, true, true, true, true},
+        {41, LSID_OK, EPROTO, false, false, false, false},
+        {35, LSID_OK, ETIMEDOUT, false, false, false, false},
+        {36, LSID_OK, ETIMEDOUT, false, false, false, false},
+        {37, LSID_OK, EIO, false, false, false, false},
+        {34, LSID_FOREIGN, EBUSY, true, false, false, false},
+        {34, LSID_ALLOC_FOREIGN, EBUSY, true, false, false, false},
+        {34, LSID_ROOT_FOREIGN, EBUSY, true, false, false, false},
+        {34, LSID_ROOT_AFTER_RESTORE, EBUSY, true, false, false, false},
+        {34, LSID_ALLOC_GATED, EBUSY, true, false, false, false},
+        {34, LSID_TWO_JOBS, EBUSY, true, false, false, false},
+        {34, LSID_TWO_CORES, EBUSY, true, false, false, false},
+        {34, LSID_FOREIGN_GATED, EBUSY, true, false, false, false},
+        {34, LSID_QUEUE_STUCK, EBUSY, true, false, false, false},
+        {34, LSID_GLOBAL_PAUSE_STUCK, EBUSY, true, false, false, false},
+        {34, LSID_GLOBAL_RESUME_STUCK, EBUSY, true, false, false, false},
+        {34, LSID_TERM_TIMEOUT, ETIMEDOUT, true, true, false, false},
+        {34, LSID_CORE_BUSY, EBUSY, true, true, true, false},
+        {34, LSID_LATE_IRQ, EBUSY, true, true, true, false},
+        {34, LSID_DISPATCHING_IRQ, EIO, true, true, true, true},
+        {34, LSID_RAW_AT_FREEZE, EIO, true, true, true, true},
+        {42, LSID_OK, 0, true, true, true, true},
+        {43, LSID_OK, EPROTO, false, false, false, false},
+        {44, LSID_OK, EBUSY, false, false, false, false},
+        {45, LSID_OK, EPROTO, false, false, false, false}
+    };
+
+    for (unsigned int i = 0; i < __arraycount(cases); i++) {
+        struct cixvpu_acpi_boot *b = NULL;
+        struct cixvpu_prepared *owner;
+        unsigned int term_writes = 0;
+
+        boot_fixture();
+        frame_trial = true;
+        frame_scenario = cases[i].scenario;
+        frame_lsid_fault = cases[i].fault;
+        attach_cf.cf_flags = 12;
+        CHECK(cixvpu_acpi_boot_create_frame(VPU, &fixture_aa, &attach_description, &b) == 0);
+        assert(b != NULL);
+        owner = boot_actual = boot_fixture_prepare_frame();
+        CHECK(cixvpu_acpi_boot_once(b, &owner) == cases[i].error && owner == NULL);
+        for (unsigned int j = 0; j < boot_writes; j++)
+            if (boot_trace[j].h == 1 && boot_trace[j].offset == 0x218 && boot_trace[j].value == 1)
+                term_writes++;
+        CHECK(term_writes == (cases[i].requested ? 2U : 1U));
+        CHECK(b->report.stop_published == (cases[i].scenario != 39 && cases[i].scenario != 41 &&
+            cases[i].scenario != 43 && cases[i].scenario != 45));
+        CHECK(b->report.stopped_observed == cases[i].stopped);
+        if (cases[i].scenario == 39 || cases[i].scenario == 41) {
+            CHECK(b->report.frame_receive_error == cases[i].error && b->report.rejected_code == 2016);
+            CHECK(b->report.rejected_event == (cases[i].scenario == 39 ? 0x81U : 3U));
+            CHECK(b->report.rejected_length == (cases[i].scenario == 39 ? 76U : 8U));
+        }
+        if (cases[i].scenario == 43) {
+            CHECK(b->report.rejected_code == 2002 && b->report.rejected_length == 8);
+            CHECK(b->report.rejected_prefix[4] == 7 && b->report.rejected_prefix[8] == 0);
+        }
+        if (cases[i].scenario == 42) {
+            CHECK(b->report.switch_out_seen && b->report.switch_in_seen);
+            CHECK(b->report.resume_checked && b->report.resume_written);
+            CHECK(b->report.switch_reason == 7 && b->report.switch_subreason == 11);
+        }
+        if (cases[i].scenario == 38) full_event_total = b->report.frame_received_bytes;
+        if (cases[i].scenario == 40)
+            CHECK(full_event_total == b->report.frame_received_bytes + 72U);
+        CHECK(b->report.term_requested == cases[i].requested);
+        CHECK(b->report.term_cleared == cases[i].cleared);
+        CHECK((b->report.last_stage == CIXVPU_BOOT_FRAME_LSID_IDLE) == cases[i].idle);
+        CHECK(boot_regs[1][4 / 4] == (cases[i].fault == LSID_GLOBAL_RESUME_STUCK ? 0U : 1U));
+        CHECK(dispatch_barriers == 1);
+        if (cases[i].fault == LSID_GLOBAL_PAUSE_STUCK)
+            CHECK((boot_regs[1][0x14 / 4] & 0xf) == 0);
+        if (cases[i].fault == LSID_FOREIGN || cases[i].fault == LSID_ALLOC_FOREIGN ||
+            cases[i].fault == LSID_TWO_JOBS || cases[i].fault == LSID_TWO_CORES ||
+            cases[i].fault == LSID_ROOT_FOREIGN)
+            CHECK(frame_scheduler_pauses == 0);
+        if (cases[i].fault == LSID_FOREIGN_GATED) CHECK(frame_scheduler_pauses == 1);
+        CHECK(b->report.frame_complete && b->report.exposed && b->report.held);
+        CHECK(boot_disestablish == 0 && boot_masks == 1);
+        CHECK(cixvpu_prepared_free(&boot_actual) == EBUSY);
+        boot_fixture_drop(boot_actual);
+        sysctl_teardown(&b->frame_log);
+        cixvpu_frame_claimed = 0;
+        AcpiOsFree(b->frame_result);
+        AcpiOsFree(b);
+    }
+}
+
+static void frame_lsid_gate_tests(void)
+{
+    static const struct {
+        enum frame_lsid_fault fault;
+        int error;
+        bool write;
+    } cases[] = {
+        { LSID_OK, 0, true }, { LSID_TERM_TIMEOUT, ETIMEDOUT, false },
+        { LSID_GATE_ALLOC, EBUSY, false }, { LSID_GATE_NPROT, EBUSY, false },
+        { LSID_GATE_PRE_DISABLED, 0, false }, { LSID_GATE_STUCK, EBUSY, true },
+        { LSID_GATE_RESERVED, EBUSY, false }, { LSID_GATE_INITIAL_JOB, EBUSY, false },
+        { LSID_GATE_REOPENED, EBUSY, false }, { LSID_GATE_CLOSED_ROOT_LOST, EBUSY, false },
+        { LSID_GATE_CLOSED_IRQ, EBUSY, false },
+        { LSID_GATE_LOST, EBUSY, true }, { LSID_GATE_PROTECTION_CHANGED, EBUSY, true },
+        { LSID_GATE_CORE, EBUSY, true },
+        { LSID_GATE_JOB, EBUSY, true }, { LSID_GATE_IRQ, EBUSY, true }
+    };
+    for (unsigned int i = 0; i < __arraycount(cases); i++) {
+        struct cixvpu_acpi_boot *b = NULL;
+        struct cixvpu_prepared *owner;
+        unsigned int gate_writes = 0;
+
+        boot_fixture();
+        frame_trial = true;
+        frame_scenario = 40;
+        frame_lsid_fault = cases[i].fault;
+        attach_cf.cf_flags = 13;
+        CHECK(cixvpu_acpi_boot_create_frame(VPU, &fixture_aa, &attach_description, &b) == 0);
+        assert(b != NULL);
+        owner = boot_actual = boot_fixture_prepare_frame();
+        CHECK(cixvpu_acpi_boot_once(b, &owner) == cases[i].error && owner == NULL);
+        for (unsigned int j = 0; j < boot_writes; j++) {
+            if (boot_trace[j].h != 1) continue;
+            if (boot_trace[j].offset == 0x214 && boot_trace[j].value == 0) gate_writes++;
+            CHECK(boot_trace[j].offset != 0x20c || boot_trace[j].value == 1);
+        }
+        CHECK(gate_writes == (cases[i].write ? 1U : 0U));
+        enum cixvpu_boot_stage expected_stage = CIXVPU_BOOT_FRAME_GATE;
+        if (cases[i].error == 0) expected_stage = CIXVPU_BOOT_FRAME_GATED;
+        if (cases[i].fault == LSID_TERM_TIMEOUT) expected_stage = CIXVPU_BOOT_FRAME_TERMINATE;
+        CHECK(b->report.last_stage == expected_stage);
+        CHECK(b->report.gate_requested == cases[i].write);
+        if (cases[i].error == 0) {
+            CHECK(frame_gate_samples == 2);
+            CHECK(b->report.gate_alloc == 1 && b->report.gate_nprot == 1 && b->report.gate_sched == 0);
+            CHECK(cixvpu_frame_slots_idle(b->report.gate_corelsid,
+                b->report.gate_jobqueue, b->report.gate_irq));
+        }
+        CHECK(b->report.held && b->report.exposed && b->report.frame_complete);
+        CHECK(b->report.stopped_observed && boot_masks == 1 && boot_disestablish == 0);
+        CHECK(cixvpu_prepared_free(&boot_actual) == EBUSY);
+        boot_fixture_drop(boot_actual);
+        sysctl_teardown(&b->frame_log);
+        cixvpu_frame_claimed = 0;
+        AcpiOsFree(b->frame_result);
+        AcpiOsFree(b);
+    }
+}
+
+static void frame_lsid_free_tests(void)
+{
+    static const struct {
+        enum frame_lsid_fault fault;
+        int error;
+        bool write;
+    } cases[] = {
+        { LSID_GATE_PRE_DISABLED, 0, true }, { LSID_OK, 0, true },
+        { LSID_FREE_FOREIGN, EBUSY, false }, { LSID_FREE_STUCK, EBUSY, true },
+        { LSID_FREE_CORE, EBUSY, true }, { LSID_FREE_RAW_IRQ, EBUSY, true },
+        { LSID_FREE_SCHED, EBUSY, true }, { LSID_RAW_AT_FREEZE, EIO, false }
+    };
+    for (unsigned int i = 0; i < __arraycount(cases); i++) {
+        struct cixvpu_acpi_boot *b = NULL;
+        struct cixvpu_prepared *owner;
+        unsigned int writes = 0;
+
+        boot_fixture();
+        frame_trial = true;
+        frame_scenario = 47;
+        frame_lsid_fault = cases[i].fault;
+        attach_cf.cf_flags = 15;
+        CHECK(cixvpu_acpi_boot_create_frame(VPU, &fixture_aa, &attach_description, &b) == 0);
+        assert(b != NULL);
+        owner = boot_actual = boot_fixture_prepare_frame();
+        CHECK(cixvpu_acpi_boot_once(b, &owner) == cases[i].error && owner == NULL);
+        for (unsigned int j = 0; j < boot_writes; j++)
+            if (boot_trace[j].h == 1 && boot_trace[j].offset == 0x20c && boot_trace[j].value == 0)
+                writes++;
+        CHECK(writes == (unsigned int)cases[i].write);
+        CHECK(b->report.input_flushed && b->report.output_flushed && b->report.term_cleared);
+        CHECK(b->report.lsid_free_written == cases[i].write);
+        CHECK((b->report.last_stage == CIXVPU_BOOT_FRAME_LSID_FREE) == (cases[i].error == 0));
+        CHECK(b->report.frame_complete && b->report.held && b->report.exposed);
+        CHECK(boot_masks == 1 && boot_disestablish == 0 && dispatch_barriers == 1);
+        CHECK(cixvpu_boot_normal_stop(b) == (cases[i].error == 0));
+        if (cases[i].error == 0) {
+            CHECK(cixvpu_prepared_stopped_canary(boot_actual, true) == EBUSY);
+            CHECK(cixvpu_prepared_stopped_canary(boot_actual, false) == 0);
+            CHECK(cixvpu_prepared_stopped_canary(boot_actual, false) == EBUSY);
+            if (cases[i].fault == LSID_OK)
+                boot_fixture_change_returned_output();
+            CHECK(cixvpu_prepared_stopped_canary(boot_actual, true) ==
+                (cases[i].fault == LSID_OK ? EIO : 0));
+            CHECK(cixvpu_prepared_stopped_canary(boot_actual, true) == EBUSY);
+        } else {
+            CHECK(cixvpu_prepared_stopped_canary(boot_actual, false) == EBUSY);
+        }
+        CHECK(cixvpu_prepared_free(&boot_actual) == EBUSY);
+        boot_fixture_drop(boot_actual);
+        sysctl_teardown(&b->frame_log);
+        cixvpu_frame_claimed = 0;
+        AcpiOsFree(b->frame_result);
+        AcpiOsFree(b);
+    }
+}
+
+static void frame_reclaim_tests(void)
+{
+    for (unsigned int f = 0; f <= 15; f++) {
+        struct cixvpu_acpi_boot *a = NULL, *b = NULL;
+        struct cixvpu_prepared *owner;
+        boot_fixture();
+        frame_trial = true;
+        frame_scenario = 47;
+        attach_cf.cf_flags = CIXVPU_BOOT_FRAME_RECLAIM_FLAGS;
+        CHECK(cixvpu_acpi_boot_create_frame(VPU, &fixture_aa, &attach_description, &a) == 0);
+        assert(a != NULL);
+        owner = boot_actual = boot_fixture_prepare_frame();
+        CHECK(cixvpu_acpi_boot_once(a, &owner) == 0 && owner == NULL);
+        CHECK(cixvpu_boot_normal_stop(a));
+        owner = boot_actual = boot_fixture_prepare_peer(a->prepared, f);
+        /* Preserve the completed self-clear across the firmware model handoff. */
+        boot_regs[1][0x218/4] = 0;
+        boot_fw_running = boot_term_issued = false;
+        frame_pair_test = true; frame_term_requests = frame_scheduler_pauses = frame_gate_samples = 0;
+        if (f == 2) faults |= F_RESET_ASSERT;
+        if (f == 3) boot_core_off_fail = 2;
+        if (f == 4) frame_pair_fault = 7; /* Foreign core as B enters. */
+        if (f >= 7) {
+            const unsigned int slot_offsets[] = {0xc, 0x14, 0x18};
+            unsigned int slot = 1 + (f - 7) / 3;
+            unsigned int offset = 0x200 + 0x40 * slot + slot_offsets[(f - 7) % 3];
+            boot_regs[1][offset / 4] = 1;
+        }
+        int error = cixvpu_acpi_boot_next(a, &owner, &b);
+        CHECK((error == 0) == (f == 0));
+        assert(b != NULL);
+        CHECK(owner == NULL && a->report.canary_armed && b->report.distinct_root);
+        CHECK(a->report.canary_verified == (f != 1 && f != 4));
+        CHECK(a->report.resources_released == (f == 0 || f == 6));
+        CHECK(boot_fixture_pair_unloaded() == (f == 0 ? 1358U : 0));
+        CHECK((a->prepared == NULL) == (f == 0) && (b->prepared == NULL) == (f == 0));
+        CHECK(a->report.released_owner_pages == (f == 0 ? 679U : 0));
+        CHECK(b->report.released_owner_pages == (f == 0 ? 679U : 0));
+        CHECK(a->retire_key.consumed == (f == 0));
+        if (f >= 7) {
+            CHECK(boot_disestablish == 0 && a->report.core_released == 0);
+            CHECK(cixvpu_boot_normal_stop(a) && cixvpu_boot_normal_stop(b));
+        }
+        if (f == 2 || f == 3 || f >= 7) {
+            struct cixvpu_retire_key foreign = a->retire_key;
+            CHECK(cixvpu_prepared_stopped_release_pair(&a->prepared, &b->prepared, &foreign) == EBUSY);
+            CHECK(cixvpu_prepared_stopped_release_pair(&a->prepared, &b->prepared, &a->retire_key) == EBUSY);
+            CHECK(cixvpu_prepared_stopped_release_pair(&b->prepared, &a->prepared, &a->retire_key) == EBUSY);
+            CHECK(cixvpu_prepared_stopped_release_one(&a->prepared, &a->retire_key).error == EBUSY);
+            CHECK(boot_fixture_pair_unloaded() == 0 && !a->retire_key.consumed);
+        }
+        if (f != 0) {
+            CHECK(cixvpu_prepared_free(&a->prepared) == EBUSY);
+            CHECK(cixvpu_prepared_free(&b->prepared) == EBUSY);
+        }
+        boot_fixture_pair_drop(a->prepared,b->prepared);
+        sysctl_teardown(&b->frame_log); sysctl_teardown(&a->frame_log);
+        cixvpu_frame_claimed=0;
+        AcpiOsFree(a->frame_result);AcpiOsFree(a);AcpiOsFree(b->frame_result);AcpiOsFree(b);
+    }
+}
+
+/* Reacquire real modeled leases without resetting the host device or its sysctls.
+ * Only the modeled VPU's termination latch and power-on register defaults change. */
+static void frame_reopen_tests(void)
+{
+    for (unsigned int fault = 0; fault <= 13; fault++) {
+        bool ok = fault == 0 || fault == 11 || fault == 12;
+        struct cixvpu_acpi_boot *a = NULL, *b = NULL, *c = NULL;
+        struct cixvpu_prepared *p;
+        boot_fixture();
+        frame_trial = true; frame_scenario = 47;
+        attach_cf.cf_flags = CIXVPU_BOOT_FRAME_REOPEN_FLAGS;
+        CHECK(cixvpu_acpi_boot_create_frame(VPU, &fixture_aa, &attach_description, &a) == 0);
+        p = boot_actual = boot_fixture_prepare_frame();
+        CHECK(cixvpu_acpi_boot_once(a, &p) == 0 && p == NULL);
+        p = boot_actual = boot_fixture_prepare_peer(a->prepared, 0);
+        CHECK(cixvpu_acpi_boot_reopen(a,&p,&c)==EBUSY && c==NULL);
+        boot_regs[1][0x218/4] = 0;
+        frame_pair_test=true;boot_fw_running=boot_term_issued=false;
+        frame_term_requests=frame_scheduler_pauses=frame_gate_samples=0;
+        CHECK(cixvpu_acpi_boot_next(a, &p, &b) == 0 && p == NULL);
+        CHECK(boot_fixture_live()==0 && !power_live && !clock_live && !boot_handler);
+        CHECK(a->report.released_owner_pages==679 && b->report.released_owner_pages==679);
+
+        boot_fixture_frame_third(fault == 3);
+        p = boot_actual = boot_fixture_prepare_frame();
+        frame_pair_test=boot_term_issued=boot_fw_running=false;
+        frame_reopening = true; frame_reopen_fault = fault; frame_next_term_seen = false;
+        boot_regs[1][0x218/4] = 0;
+        boot_regs[1][4/4] = fault == 12 ? 1 : 0;
+        boot_regs[1][0x204/4] = fault == 5 ? 0x77770001 : 0;
+        unsigned int start_writes = boot_writes;
+        frame_term_requests=frame_scheduler_pauses=frame_gate_samples=0;
+        if (fault == 1) boot_core_off_fail=3;
+        if (fault == 2) frame_lsid_fault=LSID_TERM_TIMEOUT;
+        int error = cixvpu_acpi_boot_reopen(a,&p,&c);
+        CHECK((error == 0) == ok && p == NULL && c != NULL);
+        assert(c != NULL);
+        CHECK(a->reopen_attempted && c->reopened && c->previous_generation==a && c->first==NULL);
+        CHECK(c->frame_frozen && c->report.frame_complete == (ok || fault <= 3));
+        CHECK(c->report.released_owner_pages == (ok ? 679U : 0U));
+        CHECK(c->report.resources_released == (ok || fault == 3));
+        CHECK(c->retire_key.consumed == ok);
+        CHECK(boot_intrs == 2 && !a->prepared && !b->prepared);
+        if (fault >= 4 && !ok) {
+            bool term = false, ctrl = false, root = false, queued = false;
+            for (unsigned int i = start_writes; i < boot_writes; i++) {
+                if (boot_trace[i].h != 1) continue;
+                term |= boot_trace[i].offset == 0x218;
+                ctrl |= boot_trace[i].offset == 0x200;
+                root |= boot_trace[i].offset == 0x204;
+                queued |= boot_trace[i].offset == 0x14;
+            }
+            CHECK(term == (fault >= 6 && fault <= 10));
+            CHECK(ctrl == (fault >= 8 && fault <= 10));
+            CHECK(root == (fault >= 9 && fault <= 10));
+            CHECK(!queued && boot_disestablish == 1);
+        }
+        if (fault == 11) {
+            unsigned int term = 0;
+            for (unsigned int i = start_writes; i < boot_writes; i++)
+                if (boot_trace[i].h == 1 && boot_trace[i].offset == 0x218) term++;
+            CHECK(term == 1); /* Shutdown only. Initial TERMINATE was already pending. */
+        }
+        CHECK(strcmp(frame_nodes[0].sysctl_name,"cixvpu0")==0);
+        CHECK(strcmp(frame_nodes[3].sysctl_name,"cixvpu0_b")==0);
+        CHECK(strcmp(frame_nodes[6].sysctl_name,"cixvpu0_c")==0);
+        struct cixvpu_prepared *unused = (void *)&unused;
+        struct cixvpu_acpi_boot *repeat = NULL;
+        unsigned int prior_writes = boot_writes;
+        CHECK(cixvpu_acpi_boot_reopen(a, &unused, &repeat) == EBUSY);
+        CHECK(repeat == NULL && prior_writes == boot_writes);
+        if (ok) {
+            CHECK(boot_fixture_live()==0 && c->prepared==NULL && !power_live && !clock_live && !boot_handler);
+            CHECK(c->report.stage==CIXVPU_BOOT_FRAME_RELEASED && c->report.last_stage==CIXVPU_BOOT_FRAME_LSID_FREE);
+        } else {
+            struct cixvpu_stopped_owner retired;
+            CHECK(c->report.held && boot_fixture_live() != 0);
+            if (c->report.exposed) {
+                CHECK(cixvpu_prepared_free(&c->prepared) == EBUSY);
+                retired = cixvpu_prepared_stopped_release_one(&c->prepared, &a->retire_key);
+                CHECK(retired.error == EBUSY && retired.pages == 0);
+                boot_fixture_drop(c->prepared);
+            } else {
+                CHECK(cixvpu_prepared_free(&c->prepared) == 0);
+            }
+        }
+        sysctl_teardown(&c->frame_log);sysctl_teardown(&b->frame_log);sysctl_teardown(&a->frame_log);
+        AcpiOsFree(c->frame_result);AcpiOsFree(c);AcpiOsFree(b->frame_result);AcpiOsFree(b);
+        AcpiOsFree(a->frame_result);AcpiOsFree(a);cixvpu_frame_claimed=0;
+    }
+}
+
+static void engine_test_wake(void *arg, uint64_t generation, int error)
+{
+    CHECK(arg != NULL && generation != 0 && error == 0);
+}
+static void engine_epoch_tests(void)
+{
+    for (unsigned int fault = 0; fault < 6; fault++) {
+        struct cixvpu_engine *engine = NULL;
+        boot_fixture();
+        frame_trial = frame_reopening = true;
+        frame_scenario = 47;
+        attach_cf.cf_flags = CIXVPU_ENGINE_FLAGS;
+        CHECK(cixvpu_engine_create(VPU, &fixture_aa, &attach_description, &engine) == 0);
+        struct cixvpu_engine *other = NULL;
+        CHECK(cixvpu_engine_create(VPU, &fixture_aa, &attach_description, &other) == EBUSY && !other);
+        for (unsigned int run = 0; run < 2; run++) {
+            struct cixvpu_lease *lease = NULL, *extra = NULL;
+            /* The full-size owner must free its exact software allocation,
+             * both after STOP/power-off and after a rejected, unexposed open. */
+            const bool large = run == 1 && (fault == 0 || fault == 3);
+            struct cixvpu_prepared *prepared = boot_actual = boot_fixture_prepare_geometry(large);
+            uint64_t generation = 0, extra_generation = 0;
+            CHECK(cixvpu_prepared_sync_initial(prepared) == 0);
+            boot_regs[1][0x204/4] = (fault == 3 && run == 1) ? 0x12345003 : 0;
+            boot_regs[1][0x218/4] = boot_regs[1][4/4] = 0;
+            boot_term_issued = boot_fw_running = false;
+            frame_term_requests = frame_scheduler_pauses = frame_gate_samples = 0;
+            int error = cixvpu_engine_begin(engine, &prepared, engine_test_wake, engine, &lease, &generation);
+            CHECK(prepared == NULL && lease != NULL && generation == 1U + run);
+            if (lease == NULL) return;
+            if (fault == 3 && run == 1) {
+                CHECK(error == EBUSY && !lease->boot->report.exposed && lease->quiet);
+                CHECK(cixvpu_engine_destroy(&engine) == EBUSY);
+                CHECK(cixvpu_prepared_free(&lease->boot->prepared) == 0);
+                CHECK(boot_fixture_large_released());
+                puts("2048x1500: unexposed owner freed after rejected open");
+                CHECK(cixvpu_runtime_irq_destroy(&lease->irq) == 0);
+                cixvpu_engine_drop(&lease);
+                break;
+            }
+            CHECK(error == 0 && lease->live);
+            if (error != 0) return;
+            CHECK(cixvpu_engine_available(engine));
+            /* A second live or quarantined slot exhausts native admission. */
+            engine->slots[1] = lease;
+            struct cixvpu_prepared *sentinel = (void *)&sentinel;
+            CHECK(cixvpu_engine_begin(engine, &sentinel, engine_test_wake, engine,
+                &extra, &extra_generation) == EBUSY && !extra && extra_generation == 0);
+            engine->slots[1] = NULL;
+            CHECK(cixvpu_engine_destroy(&engine) == EBUSY);
+            if (fault != 1 || run == 0)
+                boot_fixture_stream_frame(boot_actual, run);
+            if (fault == 2 && run == 1) boot_core_off_fail = 3;
+            if (fault == 4 && run == 1)
+                lease->irq->sticky_at_join = true; /* error was never delivered to wake */
+            if (fault == 5 && run == 1) {
+                struct cixvpu_queue_event unexpected = { .kind = CIXVPU_Q_OUTPUT_FLUSHED };
+                CHECK(cixvpu_engine_event(lease, &unexpected) == EPROTO);
+                CHECK(cixvpu_engine_notify(lease) == EPROTO);
+            }
+            error = cixvpu_engine_stop(&lease);
+            if ((fault == 1 || fault == 2 || fault == 4 || fault == 5) && run == 1) {
+                CHECK(error != 0 && lease != NULL && lease->quiet && lease->boot->report.held);
+                CHECK(lease->boot->prepared != NULL && boot_fixture_live() != 0);
+                if (fault == 4 || fault == 5)
+                    CHECK(!lease->boot->report.lsid_free_written && !lease->boot->report.resources_released);
+                CHECK(cixvpu_engine_destroy(&engine) == EBUSY);
+                boot_fixture_drop(lease->boot->prepared);
+                if (engine->irq != NULL) AcpiOsFree(engine->irq);
+                cixvpu_engine_drop(&lease);
+            } else {
+                CHECK(error == 0 && lease == NULL && !engine->power_owner);
+                CHECK(boot_fixture_live() == 0 && !power_live && !clock_live);
+                CHECK(boot_fixture_large_released());
+                if (large)
+                    puts("2048x1500: two credits, STOP, canary and exact-size retirement passed");
+                if (error != 0) return;
+            }
+        }
+        CHECK(cixvpu_engine_destroy(&engine) == 0 && engine == NULL);
+    }
+}
+
+static void frame_next_tests(void)
+{
+    /* Model A's completed hardware handoff; B uses its actual DMA/ring code. */
+    uint32_t fixture_root = 0;
+    for (unsigned int fault = 0; fault <= 19; fault++) {
+        struct cixvpu_acpi_boot first = {0}, *next = NULL;
+        struct cixvpu_prepared *owner;
+        int error;
+        bool success = fault == 0 || fault == 11 || fault == 12 || fault == 13 || fault == 19;
+
+        boot_fixture();
+        attach_cf.cf_flags = CIXVPU_BOOT_FRAME_PAIR_FLAGS;
+        frame_pair_test = frame_trial = true;
+        frame_pair_fault = fault;
+        frame_scenario = 47;
+        first.dev = VPU; first.aa = fixture_aa; first.resources = attach_description;
+        first.control.mapped = first.control.profile_mapped = true;
+        first.control.bsh = 1; first.control.profile_bsh = 2;
+        first.control.span = first.control.profile_span = 0x10000;
+        first.control.profile.usable_core_mask = 15;
+        first.prepared = (void *)&first;
+        first.irq_cookie = &boot_handler;
+        first.irq_masked = first.frame_frozen = 1;
+        first.report.held = first.report.exposed = true;
+        first.report.last_stage = CIXVPU_BOOT_FRAME_LSID_FREE;
+        first.root_control = fault == 1 ? fixture_root : 0x12345;
+        first.frame_status[0] = 0xa5;
+        first.report.restart_samples_valid = 3;
+        first.initial_sched = fault == 12 ? 1 : 0;
+        if (fault >= 11) boot_regs[1][0x204/4] = first.root_control;
+        if (fault == 13) first.initial_root[1] = 0xc0000000U;
+        if (fault == 16) {
+            first.initial_root[0] = 0x77770001;
+            boot_regs[1][0x204/4] = first.initial_root[0];
+        }
+        if (fault == 2) first.report.error = EBUSY;
+        if (fault == 3) boot_regs[1][0x14 / 4] = 0xffffff03U;
+        boot_handler_arg = &first;
+        boot_pic_mask_count = 1;
+        boot_regs[1][4 / 4] = 1;
+        owner = boot_actual = boot_fixture_prepare_frame();
+        boot_fixture_frame_pair(true, fault == 4);
+        error = cixvpu_acpi_boot_next(&first, &owner, &next);
+        CHECK((error == 0) == success);
+        CHECK((owner != NULL) == (fault == 2 || fault == 3));
+        CHECK((next == NULL) == (fault == 2));
+        if (next != NULL) {
+            CHECK(next->frame_frozen == 1 && next->report.error == error);
+            CHECK(next->report.distinct_root == (fault == 0 || fault >= 4));
+            CHECK(next->report.frame_complete == success);
+            CHECK(next->report.lsid_free_written == success);
+            CHECK(strcmp(frame_nodes[0].sysctl_name, "cixvpu0_b") == 0);
+            if (fault >= 11) {
+                CHECK(next->report.restart_samples_valid == ((fault == 14 || (fault >= 16 && fault <= 18)) ? 1U : 3U));
+                CHECK(next->report.restart_samples[0].root_prior == (fault != 16));
+                if (fault == 11) CHECK(next->report.restart_samples[1].root_zero);
+                if (fault == 13) CHECK(next->report.restart_samples[1].root_initial);
+                if (fault == 19) CHECK(next->report.restart_samples[0].term == 1 && next->report.restart_samples[1].term == 0);
+                if (fault == 18) CHECK(next->report.restart_samples[0].nprot == 0);
+            }
+            if (success) {
+                CHECK(next->report.last_stage == CIXVPU_BOOT_FRAME_LSID_FREE);
+                fixture_root = next->root_control;
+                CHECK(fixture_root != 0);
+            }
+            if (fault == 1 || fault == 3) CHECK(boot_writes == 0);
+            for (unsigned int j = 0; j < boot_writes; j++) {
+                if (fault == 5 || fault == 6 || fault == 7 || fault == 10)
+                    CHECK(boot_trace[j].offset != 0x200);
+                if (fault >= 5 && fault != 8 && !success)
+                    CHECK(boot_trace[j].offset != 0x204);
+                if (fault >= 5 && !success)
+                    CHECK(boot_trace[j].offset != 4 && boot_trace[j].offset != 0x14);
+                if (fault == 10 || fault == 14 || (fault >= 16 && fault <= 18)) CHECK(boot_trace[j].offset != 0x218);
+            }
+            if (owner == NULL) CHECK(cixvpu_prepared_free(&boot_actual) == EBUSY);
+            sysctl_teardown(&next->frame_log);
+            AcpiOsFree(next->frame_result); AcpiOsFree(next);
+        }
+        CHECK(first.report.held && first.frame_frozen && first.frame_status[0] == 0xa5);
+        CHECK(boot_unmasks == 0 && boot_disestablish == 0 && boot_intrs == 0 && boot_pic_mask_count == 1);
+        if (owner != NULL) CHECK(cixvpu_prepared_free(&owner) == 0);
+        else boot_fixture_drop(boot_actual);
+        boot_fixture_frame_pair(false, false);
+    }
+}
+
+static void frame_flush_tests(void)
+{
+    static const struct {
+        unsigned int scenario;
+        int error;
+        unsigned int actions;
+    } cases[] = {
+        {47, 0, 16}, {48, EPROTO, 14}, {49, EPROTO, 15},
+        {50, EPROTO, 16}, {51, ETIMEDOUT, 15}, {52, ETIMEDOUT, 16},
+        {53, EPROTO, 15}, {54, 0, 16}
+    };
+    for (unsigned int i = 0; i < __arraycount(cases); i++) {
+        struct cixvpu_acpi_boot *b = NULL;
+        struct cixvpu_prepared *owner;
+
+        boot_fixture();
+        frame_trial = true;
+        frame_scenario = cases[i].scenario;
+        attach_cf.cf_flags = 14;
+        CHECK(cixvpu_acpi_boot_create_frame(VPU, &fixture_aa, &attach_description, &b) == 0);
+        assert(b != NULL);
+        owner = boot_actual = boot_fixture_prepare_frame();
+        CHECK(cixvpu_acpi_boot_once(b, &owner) == cases[i].error && owner == NULL);
+        CHECK(boot_fixture_frame_publications() == cases[i].actions);
+        CHECK(b->report.stopped_observed && b->report.frame_complete);
+        CHECK(b->report.service_job == (cases[i].scenario == 54));
+        CHECK(b->report.input_flushed == (cases[i].scenario == 47 || cases[i].scenario == 50 ||
+            cases[i].scenario == 52 || cases[i].scenario == 53 || cases[i].scenario == 54));
+        CHECK(b->report.output_flushed == (cases[i].error == 0));
+        if (cases[i].error == 0) {
+            CHECK(b->report.stop_cursor_error == 0 && b->report.final_cursor_error == 0);
+            CHECK(b->report.stop_cursor_write != b->report.final_cursor_write);
+            CHECK(b->report.final_cursor_read == b->report.final_cursor_write);
+            CHECK(b->report.gate_root_matches);
+        }
+        CHECK(b->report.term_requested == (cases[i].error == 0));
+        CHECK(b->report.held && b->report.exposed && dispatch_barriers == 1);
+        CHECK(boot_disestablish == 0 && cixvpu_prepared_free(&boot_actual) == EBUSY);
+        boot_fixture_drop(boot_actual);
+        sysctl_teardown(&b->frame_log);
+        cixvpu_frame_claimed = 0;
+        AcpiOsFree(b->frame_result);
+        AcpiOsFree(b);
+    }
+}
+
 static void frame_advisory_tests(void)
 {
     struct cixvpu_acpi_boot b;memset(&b,0,sizeof(b));
@@ -632,7 +1541,7 @@ static void frame_advisory_tests(void)
 static void frame_fault_tests(void)
 {
     const struct {unsigned int scenario;int error;} cases[]={
-        {2,EPROTO},{3,ETIMEDOUT},{4,EIO},{5,EIO},{6,ENOTSUP},
+        {2,EPROTO},{3,ETIMEDOUT},{4,EIO},{5,EIO},{6,EPROTO},
         {7,EPROTO},{8,EIO},{9,EIO},{10,EPROTO},{11,ENOTSUP},{12,EPROTO},
         {13,0},{14,EIO},{15,EIO},{16,EIO},{17,EIO},{20,0},{21,E2BIG},{22,0},{23,E2BIG},{24,0},{25,E2BIG},{26,EIO},{27,0},{28,0},{29,EPROTO},{30,ETIMEDOUT},{31,0},{32,0},{33,E2BIG}
     };
@@ -1269,6 +2178,7 @@ static void boot_tests(void)
     /* Only fixture teardown after all permanent-hold assertions. */
     boot_fixture_drop(boot_actual); AcpiOsFree(ctx);
 }
+#include "cixvpu-shared-slot-contract.inc"
 #endif
 int main(void)
 {
@@ -1276,6 +2186,17 @@ int main(void)
 #ifdef CIXVPU_BOOT_ORCH_API
     frame_bootstrap_tests();
     frame_trial_tests();
+    frame_stop_tests();
+    frame_lsid_tests();
+    frame_lsid_gate_tests();
+    frame_lsid_free_tests();
+    frame_reclaim_tests();
+    frame_reopen_tests();
+    engine_epoch_tests();
+    shared_slot_tests();
+    runtime_service_tests();
+    frame_next_tests();
+    frame_flush_tests();
     frame_export_tests();
     frame_advisory_tests();
     frame_fault_tests();

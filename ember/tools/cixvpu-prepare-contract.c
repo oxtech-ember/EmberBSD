@@ -138,6 +138,10 @@ static int prepare_queue_cursor(struct cixvpu_dma *d,const struct cixvpu_prepare
 #define cixvpu_mmu_link prepare_link
 #define cixvpu_mmu_encode prepare_encode
 #include "prepare-source.inc"
+#ifdef CIXVPU_TEST_FRAME_PUMP
+#include "pump-h.inc"
+#include "pump-c.inc"
+#endif
 #undef kmem_zalloc
 #undef cixvpu_dma_page
 #undef cixvpu_dma_free
@@ -347,8 +351,8 @@ static void boundary_tests(void)
 #ifdef CIXVPU_SYNC_API
 /* A separate poisoned device backing models bounce, not CPU cache hardware.
  * Literal masks are independently checked against the protocol role list. */
-static uint8_t device_memory[2048][4096];
-static unsigned int pres[2048], posts[2048], sync_calls;
+static uint8_t device_memory[CIXVPU_FW_SESSION_MAX_PAGES][4096];
+static unsigned int pres[CIXVPU_FW_SESSION_MAX_PAGES], posts[CIXVPU_FW_SESSION_MAX_PAGES], sync_calls;
 static bool bounce;
 static struct cixvpu_fw_plan sync_plan;
 static const unsigned int want_pre[] = {
@@ -407,7 +411,8 @@ static void sync_fixture(const struct cixvpu_fw_plan *plan, bool use_bounce)
 {
     sync_plan = *plan; bounce = use_bounce; sync_calls = 0;
     memset(pres, 0, sizeof(pres)); memset(posts, 0, sizeof(posts));
-    memset(device_memory, 0xb7, sizeof(device_memory));
+    CHECK(plan->backing_pages <= CIXVPU_FW_SESSION_MAX_PAGES);
+    memset(device_memory, 0xb7, plan->backing_pages * sizeof(device_memory[0]));
     sync_observer = observe_sync;
 }
 static struct cixvpu_prepared *prepared_begin(unsigned int cores, struct cixvpu_fw_plan *plan)
@@ -956,6 +961,9 @@ static void rpc_observe(unsigned int i, bus_addr_t off, bus_size_t len, int ops)
         address = rpc_active->dma->rpc_frame_alloc_count==4 ? 0x241c2000U : 0x241bc000U;
     if (word(dev,1)==2 && dev[20]==1)
         address = rpc_outbuf_address;
+    if(word(dev,1)==3 && rpc_outbuf_address>=0x70800000U &&
+        (word(dev,3)==rpc_outbuf_address || word(cpu,3)==rpc_outbuf_address))
+        address = rpc_outbuf_address;
     if(ops==BUS_DMASYNC_POSTWRITE && off==0) {
         if(word(dev,1)==2 && address==0x20000000U) CHECK(rpc_active->dma->rpc_alloc_used);
         if(word(dev,1)==2 && address==0x24000000U) CHECK(rpc_active->dma->rpc_second_alloc_used);
@@ -963,7 +971,7 @@ static void rpc_observe(unsigned int i, bus_addr_t off, bus_size_t len, int ops)
         if(word(dev,1)==2 && address==0x241ac000U) CHECK(rpc_active->dma->rpc_frame_alloc_count==2);
         if(word(dev,1)==2 && address==0x241bc000U) CHECK(rpc_active->dma->rpc_frame_alloc_count==3);
         if(word(dev,1)==2 && address==0x241c2000U) CHECK(rpc_active->dma->rpc_frame_alloc_count==4);
-        if(word(dev,1)==3) CHECK(rpc_active->dma->rpc_resize_used && !rpc_active->dma->rpc_resize_committed);
+        if(word(dev,1)==3 && word(dev,3)<0x70000000U) CHECK(rpc_active->dma->rpc_resize_used && !rpc_active->dma->rpc_resize_committed);
         if(word(dev,1)==1) CHECK(rpc_active->dma->rpc_debug_count>0 && rpc_active->dma->rpc_debug_count<=16);
     }
     if(ops & BUS_DMASYNC_PREWRITE) {
@@ -2079,10 +2087,11 @@ static void queue_return_wire(unsigned int page,uint16_t pos,uint16_t code,
  * missing data/leaf sync, truncated UV return and ACK before all input POSTs. */
 _Alignas(max_align_t) static uint8_t team_y[3072000], team_uv[1536000];
 static unsigned int team_sealed, team_returned, team_acked;
+static unsigned int team_y_start = 385;
 static void team_frame_bytes(bool device)
 {
     const uint8_t *sources[] = {team_y, team_uv};
-    const unsigned int starts[] = {385, 1135}, counts[] = {750, 375};
+    const unsigned int starts[] = {team_y_start, team_y_start + 750}, counts[] = {750, 375};
     for (unsigned int plane = 0; plane < 2; plane++)
         for (unsigned int j = 0; j < counts[plane]; j++)
             CHECK(memcmp(device ? device_bytes(starts[plane]+j) : resources[starts[plane]+j].kva,
@@ -2109,6 +2118,7 @@ static struct cixvpu_dma *team_frame_begin_with_profile(struct cixvpu_fw_plan *p
     *source = (struct cixvpu_frame_source){team_y, team_uv, sizeof(team_y), sizeof(team_uv)};
     hashes=page_calls=map_calls=link_calls=encode_calls=meta_calls=0;
     fail_meta=fail_page=fail_map=fail_link=fail_encode=view_fault=duplicate_map=rpc_table_fault=0;
+    team_y_start = 385;
     team_view_fault=team_sealed=team_returned=team_acked=0;
     fail_free=fail_seal=false; seal_observer=team_frame_seal;
     return owner;
@@ -2138,7 +2148,7 @@ static void rpc_frame_request(unsigned int alloc)
 
 static void boot_rpc_frame_tests(void)
 {
-    enum fault { NONE, BOOT_ONLY, NO_QUEUE, BEFORE_SECOND_BOOT, OLD_SLOTS, MIN, MAX, REGION, UNKNOWN_REGION, ALIGN, ZERO, OVERSIZE, OVERFLOW };
+    enum fault { NONE, BOOT_ONLY, NO_QUEUE, BEFORE_SECOND_BOOT, OLD_SLOTS, MIN, MAX, REGION, UNKNOWN_REGION, ALIGN, ZERO, OVERSIZE, OVERFLOW, PADDED_ALIGNMENT, GROW_WORK, RECYCLE_WORK, INTERIOR_FREE };
     static const struct {
         unsigned int accepted, requested;
         enum fault fault;
@@ -2147,11 +2157,13 @@ static void boot_rpc_frame_tests(void)
     } cases[] = {
         {4,0,NONE,false,EBUSY}, {4,1,NONE,false,EBUSY}, {4,2,NONE,true,ENOSPC},
         {3,4,NONE,false,ENOTSUP}, {4,4,MIN,false,ENOTSUP},
-        {4,4,MAX,false,ENOTSUP}, {4,4,REGION,false,ENOTSUP},
+        {4,4,GROW_WORK,true,ENOSPC}, {4,4,RECYCLE_WORK,false,ENOTSUP},
+        {4,4,INTERIOR_FREE,false,ENOTSUP}, {4,4,REGION,false,ENOTSUP},
         {4,4,UNKNOWN_REGION,false,ENOTSUP}, {4,4,ALIGN,false,ENOTSUP},
         {4,4,ZERO,false,ENOTSUP}, {7,7,OVERSIZE,false,ENOSPC},
         {4,4,OVERFLOW,false,ENOSPC}, {4,4,OLD_SLOTS,false,ENOTSUP},
         {8,6,NONE,true,ENOSPC},
+        {5,5,PADDED_ALIGNMENT,true,ENOSPC},
         {0,4,BOOT_ONLY,false,ENOTSUP}, {0,4,NO_QUEUE,false,ENOTSUP},
         {0,0,BOOT_ONLY,false,ENOTSUP}, {0,0,NO_QUEUE,false,ENOTSUP},
         {0,0,BEFORE_SECOND_BOOT,false,ENOTSUP},
@@ -2276,7 +2288,67 @@ static void boot_rpc_frame_tests(void)
                 memcmp(original,rpc,sizeof(original))==0);
         }
 
+        if (fault == GROW_WORK) {
+            const uint32_t start = 0x70800000U;
+            rpc_frame_request(4);
+            put32(rpc+12, 512);
+            put32(rpc+16, 3 * 4096);
+            rpc_outbuf_address = start;
+            CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 &&
+                result==CIXVPU_BOOT_RPC_FRAME_ALLOC_REPLIED && word(rpc,3)==start);
+            rpc_frame_request(6);
+            rpc_outbuf_address = start + 3 * 4096;
+            CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 && word(rpc,3)==rpc_outbuf_address);
+            rpc_resize_request(start, 3 * 4096);
+            rpc_outbuf_address = start;
+            CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 &&
+                result==CIXVPU_BOOT_RPC_RESIZE_REPLIED && word(rpc,3)==start);
+        }
+        if (fault == RECYCLE_WORK || fault == INTERIOR_FREE) {
+            const uint32_t base = 0x70800000U;
+            static const uint8_t zero_page[4096];
+            sync_observer = boot_observe;
+            rpc_frame_request(4);
+            put32(rpc + 12, 5000);
+            put32(rpc + 16, 3 * 4096);
+            CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 && word(rpc,3)==base);
+            rpc_frame_request(6);
+            CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 && word(rpc,3)==base+3*4096);
+            for (unsigned int j=0; j<4; j++) memset(device_memory[TEAM_ROOT+j], 0x75+j, 4096);
+            if (fault == RECYCLE_WORK) {
+                rpc_resize_request(base, 1);
+                CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 && word(rpc,3)==base);
+                CHECK(device_memory[TEAM_ROOT][0]==0x75);
+                CHECK(memcmp(device_memory[TEAM_ROOT+1],zero_page,4096)==0);
+                rpc_resize_request(base, 3*4096);
+                CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 && word(rpc,3)==base);
+                rpc_request(1,4,4);
+                put32(rpc+12,base);
+                CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 &&
+                    word(rpc,0)==2 && word(rpc,2)==0);
+                for (unsigned int j=0; j<3; j++) CHECK(memcmp(device_memory[TEAM_ROOT+j],zero_page,4096)==0);
+                CHECK(device_memory[TEAM_ROOT+3][0]==0x78);
+                rpc_frame_request(6);
+                CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 && word(rpc,3)==base);
+                rpc_request(1,4,4);
+                put32(rpc+12,base);
+                CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0);
+            }
+        }
+        if (fault == PADDED_ALIGNMENT) {
+            /* The next 186048-byte request starts at the next 64 KiB boundary. */
+            rpc_frame_request(5);
+            rpc[21] = 16;
+            rpc_outbuf_address = 0x70830000U;
+            CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 &&
+                word(rpc,3)==rpc_outbuf_address);
+            rpc_frame_request(6);
+            rpc_outbuf_address = 0x7085e000U;
+            CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==0 &&
+                word(rpc,3)==rpc_outbuf_address);
+        }
         rpc_frame_request(cases[test].requested);
+        if (fault == PADDED_ALIGNMENT) rpc[21] = 22;
         if (fault==MIN) put32(rpc+12,word(rpc,3)+1);
         if (fault==MAX) put32(rpc+16,word(rpc,4)+1);
         if (fault==REGION) rpc[20]^=1;
@@ -2287,6 +2359,11 @@ static void boot_rpc_frame_tests(void)
                 frame_alloc_requests[cases[test].requested].maximum+1;
             put32(rpc+12,bytes);
             put32(rpc+16,bytes);
+        }
+        if (fault == GROW_WORK) rpc_resize_request(0x70800000U, 3 * 4096 + 1);
+        if (fault == RECYCLE_WORK || fault == INTERIOR_FREE) {
+            rpc_request(1,4,4);
+            put32(rpc+12, fault == RECYCLE_WORK ? 0x70800000U : 0x70801000U);
         }
         const int want=cases[test].error;
         memcpy(original,rpc,sizeof(original));
@@ -2302,6 +2379,119 @@ static void boot_rpc_frame_tests(void)
         CHECK(cixvpu_prepared_boot_rpc_step(p,&result)==want && native_calls==calls);
         boot_drop(p);
     }
+}
+
+static void runtime_work_arena_tests(void)
+{
+    struct cixvpu_fw_plan plan;
+    struct cixvpu_frame_source source;
+    struct cixvpu_dma *dma = team_frame_begin_with_profile(&plan, &source, false);
+    const struct cixvpu_fw_slot_request slots = plan.slots;
+    CHECK(cixvpu_dma_free(&dma) == 0);
+    CHECK(cixvpu_fw_plan_build_frame_session(
+              rpc_image, sizeof(rpc_image), 1, &slots, 32, 48, &plan) == 0);
+    struct cixvpu_fw_slot_span y;
+    CHECK(cixvpu_fw_plan_slot(&plan, CIXVPU_FW_SLOT_Y, &y) == 0);
+    team_y_start = y.first_backing;
+    reset();
+    CHECK(cixvpu_dma_alloc(&tag32, &tag64, &plan, &dma) == 0);
+    struct cixvpu_prepared *p = NULL;
+    CHECK(prepare_frame_slots(
+              &dma, &plan, rpc_image, sizeof(rpc_image), fixture_pin, &source, &p) == 0);
+    sync_fixture(&plan, true);
+    CHECK(cixvpu_prepared_sync_initial(p) == 0);
+    boot_host = 118;
+    boot_mve = 119;
+    boot_rpc = 124;
+    boot_nevents = 0;
+    boot_unstable = boot_append = false;
+    boot_alloc_change = boot_resize_change = 0;
+    sync_observer = boot_observe;
+    queue_bootstrap(p);
+    const struct cixvpu_queue_identity id = {10, 11, 12};
+    CHECK(cixvpu_prepared_queue_open(p, &id) == 0);
+    /* The packet path must not walk all RPC work pages to read two cursors. */
+    uint64_t before = dma_page_lookups;
+    struct cixvpu_queue_positions position = {0};
+    CHECK(cixvpu_prepared_message_positions(p, &position) == 0);
+    uint64_t lookups = dma_page_lookups - before;
+    printf("runtime queue: %llu page-plan lookups for %u backing pages\n",
+        (unsigned long long)lookups, p->dma->count);
+    CHECK(lookups <= 12);
+    /* Index both ends of the retained address set and the metadata itself.
+     * Rejected aliases leave ownership live. A corrupted selected map
+     * returns an error before a native access to that map. */
+    bool index_fault = false;
+    const uint32_t last_backing = p->dma->count - 1;
+    CHECK(cixvpu_dma_boot_output(p->dma, p, (uint8_t *)p->dma->owners[last_backing].kva + 4095,
+                                 2, &index_fault) == EINVAL && !index_fault);
+    CHECK(cixvpu_dma_boot_output(p->dma, p, p->dma->owners[0].map,
+                                 1, &index_fault) == EINVAL && !index_fault);
+    CHECK(cixvpu_dma_boot_output(p->dma, p, (uint8_t *)p->dma + p->dma->bytes - 1,
+                                 1, &index_fault) == EINVAL && !index_fault);
+    struct cixvpu_dma_owner *h, *v, *r;
+    unsigned int index_calls = native_calls;
+    p->dma->owners[boot_rpc].map->dm_nsegs = 2;
+    CHECK(cixvpu_dma_boot_pages(p->dma, p, &p->plan, &h, &v, &r) == EIO);
+    p->dma->owners[boot_rpc].map->dm_nsegs = 1;
+    CHECK(native_calls == index_calls);
+
+    enum cixvpu_boot_rpc_result result;
+    rpc_request(1, 2, 12);
+    CHECK(cixvpu_prepared_boot_rpc_step(p, &result) == 0 &&
+          result == CIXVPU_BOOT_RPC_ALLOC_REPLIED);
+    rpc_resize_request(0x20000000, 524288);
+    CHECK(cixvpu_prepared_boot_rpc_step(p, &result) == 0 &&
+          result == CIXVPU_BOOT_RPC_RESIZE_REPLIED);
+    rpc_second_request();
+    CHECK(cixvpu_prepared_boot_rpc_step(p, &result) == 0 &&
+          result == CIXVPU_BOOT_RPC_SECOND_ALLOC_REPLIED);
+    uint8_t *rpc = device_memory[boot_rpc];
+    const uint32_t boot_sizes[] = {7143424, 7143424, 7143424 - 4096, 7143424};
+    const unsigned int last = p->dma->boot_work->page.backing_index + 7143424 / 4096 - 1;
+    for (unsigned int i = 0; i < 4; i++) {
+        if (i == 1) {
+            device_memory[last - 1][0] = 0x73;
+            device_memory[last][0] = 0xe6;
+        }
+        rpc_resize_request(0x20000000, boot_sizes[i]);
+        CHECK(cixvpu_prepared_boot_rpc_step(p, &result) == 0 &&
+              result == CIXVPU_BOOT_RPC_RESIZE_REPLIED);
+        CHECK(word(rpc, 3) == 0x20000000);
+        if (i != 0) {
+            CHECK(device_memory[last - 1][0] == 0x73);
+            CHECK(device_memory[last][0] == (i == 1 ? 0xe6 : 0));
+        }
+    }
+    /* Alternate regions, including an empty reservation and a second
+     * protected allocation with the same tuple as the bootstrap object. */
+    static const struct {
+        uint32_t region, bytes, log2_alignment, address;
+    } requests[] = {{1, 512, 8, 0x70800000U}, {0, 0, 8, 0x24800000U},
+        {0, 512, 16, 0x24810000U}, {0, 16384, 12, 0x24814000U}};
+    for (size_t i = 0; i < sizeof(requests) / sizeof(requests[0]); i++) {
+        rpc_request(1, 2, 12);
+        put32(rpc + 12, requests[i].bytes);
+        put32(rpc + 16, 16384);
+        rpc[20] = requests[i].region;
+        rpc[21] = requests[i].log2_alignment;
+        CHECK(cixvpu_prepared_boot_rpc_step(p, &result) == 0);
+        CHECK(result == CIXVPU_BOOT_RPC_FRAME_ALLOC_REPLIED);
+        CHECK(word(rpc, 3) == requests[i].address);
+    }
+    rpc_resize_request(requests[1].address, 12300);
+    CHECK(cixvpu_prepared_boot_rpc_step(p, &result) == 0);
+    CHECK(word(rpc, 3) == requests[1].address);
+    for (size_t i = 0; i < sizeof(requests) / sizeof(requests[0]); i++) {
+        rpc_request(1, 4, 4);
+        put32(rpc + 12, requests[i].address);
+        CHECK(cixvpu_prepared_boot_rpc_step(p, &result) == 0);
+        CHECK(result == CIXVPU_BOOT_RPC_FRAME_FREE_REPLIED);
+    }
+    rpc_resize_request(0x20000000, 8U * 1024 * 1024 + 1);
+    CHECK(cixvpu_prepared_boot_rpc_step(p, &result) == ENOSPC);
+    CHECK(word(rpc, 0) == 1 && word(rpc, 2) == 8);
+    boot_drop(p);
 }
 
 static void team_frame_tables(const struct cixvpu_fw_plan *plan)
@@ -2456,6 +2646,26 @@ static void queue_transfer_tests(void)
     CHECK(cixvpu_prepared_queue_submit(p,CIXVPU_Q_OUTPUT_EMPTY)==EBUSY && native_calls==calls);
     struct cixvpu_queue_event event;
     struct cixvpu_buffer_frame_result input;
+    struct cixvpu_queue_observation observe;
+    /* The second encoder in #21 published both buffers and got no credit.
+     * Distinguish an unread descriptor from a read descriptor with no return.
+     * Exercise all three pairs with a pending RPC, without consuming it. */
+    put32(device_memory[124], 1);
+    unsigned int sync_before = native_calls;
+    CHECK(cixvpu_prepared_queue_observe(p, &observe) == 0 && native_calls == sync_before + 6);
+    CHECK(observe.channels[0].host_written == 6 && observe.channels[0].mve_read == 2);
+    CHECK(observe.channels[1].host_written == 30 && observe.channels[1].mve_read == 0);
+    CHECK(observe.channels[2].host_written == 12 && observe.channels[2].mve_read == 0);
+    CHECK(observe.channels[1].mve_written == 0 && observe.channels[1].host_read == 0);
+    CHECK(observe.channels[2].mve_written == 0 && observe.channels[2].host_read == 0);
+    device_memory[121][2] = 30;
+    device_memory[123][2] = 12;
+    CHECK(cixvpu_prepared_queue_observe(p, &observe) == 0);
+    CHECK(observe.channels[1].mve_read == 30 && observe.channels[1].mve_written == 0);
+    CHECK(observe.channels[2].mve_read == 12 && observe.channels[2].mve_written == 0);
+    CHECK(word(device_memory[124], 0) == 1 && p->queue.pending == 0);
+    put32(device_memory[124], 0);
+    calls = native_calls;
     memset(&input,0xa5,sizeof(input));
     CHECK(cixvpu_prepared_queue_input_return(p,&input)==EBUSY && native_calls==calls);
     queue_notify(p,2005);
@@ -2463,6 +2673,8 @@ static void queue_transfer_tests(void)
     calls=native_calls;
     CHECK(cixvpu_prepared_queue_receive(p,&event)==EBUSY && native_calls==calls);
     queue_return_wire(121,0,3001,queue_frame,72);
+    CHECK(cixvpu_prepared_queue_observe(p, &observe) == 0);
+    CHECK(observe.channels[1].mve_written == 19 && observe.channels[1].host_read == 0);
     CHECK(cixvpu_prepared_queue_input_return(p,&input)==0 && !input.rejected && !input.corrupt);
     CHECK(device_memory[120][0]==19 && device_memory[120][2]==30);
     uint8_t returned[40],copy[8];struct cixvpu_buffer_bitstream_result result,saved;
@@ -2494,6 +2706,82 @@ static void queue_transfer_tests(void)
     enum cixvpu_boot_rpc_result rpc;
     CHECK(cixvpu_prepared_boot_rpc_step(p,&rpc)==EBUSY && native_calls==calls);
     CHECK(cixvpu_prepared_free(&p)==EBUSY);boot_drop(p);
+}
+#ifdef CIXVPU_TEST_FRAME_PUMP
+#include "cixvpu-frame-pump-contract.inc"
+#endif
+static void queue_next_frame_tests(bool stale)
+{
+    const struct cixvpu_queue_identity id = { 1, 2, 3 };
+    struct cixvpu_prepared *p = queue_owner();
+    struct cixvpu_queue_event event;
+    struct cixvpu_buffer_frame_result input;
+    struct cixvpu_buffer_bitstream_result output;
+    static uint8_t pixels[16388 + 4102];
+    uint8_t returned[40], src_wire[72], dst_wire[40], out[8];
+    struct cixvpu_fw_slot_span y, uv;
+
+    queue_bootstrap(p);
+    CHECK(cixvpu_prepared_queue_open_stream(p, &id) == 0);
+    CHECK(p->queue.frame.force_idr && !p->queue.frame.eos);
+    queue_check_copy = queue_refill = queue_churn = queue_consumer_churn = false;
+    queue_reads = queue_pre_reads = queue_acks = 0;
+    sync_observer = queue_observe;
+    device_memory[119][2] = 2;
+    memset(pixels, 0xd2, 16388);
+    memset(pixels + 16388, 0x4e, 4102);
+    CHECK(cixvpu_prepared_queue_next_frame(p, pixels, sizeof(pixels), 4, false, false) == EBUSY);
+    CHECK(cixvpu_prepared_queue_submit(p, CIXVPU_Q_OUTPUT_EMPTY) == 0);
+    CHECK(cixvpu_prepared_queue_submit(p, CIXVPU_Q_INPUT_ONCE) == 0);
+    memcpy(src_wire, p->queue.frame_wire, sizeof(src_wire));
+    memcpy(dst_wire, p->queue.output_wire, sizeof(dst_wire));
+    queue_notify(p, 2005);
+    queue_return_wire(121, 0, 3001, src_wire, sizeof(src_wire));
+    CHECK(cixvpu_prepared_queue_receive(p, &event) == 0);
+    CHECK(cixvpu_prepared_queue_input_return(p, &input) == 0);
+    CHECK(cixvpu_prepared_queue_next_frame(p, pixels, sizeof(pixels), 4, false, false) == EBUSY);
+    memcpy(returned, dst_wire, sizeof(returned));
+    put32(returned + 16, 0x10);
+    put32(returned + 28, 4);
+    queue_notify(p, 2006);
+    queue_return_wire(123, 0, 3002, returned, sizeof(returned));
+    CHECK(cixvpu_prepared_queue_receive(p, &event) == 0);
+    CHECK(cixvpu_prepared_queue_output_copy(p, out, sizeof(out), &output) == 0);
+    unsigned calls = native_calls;
+    CHECK(cixvpu_prepared_queue_next_frame(p, pixels, sizeof(pixels), 3, false, false) == EINVAL);
+    CHECK(cixvpu_prepared_queue_next_frame(p, pixels, sizeof(pixels)-1, 4, false, false) == EINVAL);
+    CHECK(cixvpu_prepared_queue_next_frame(p, resources[0].kva, sizeof(pixels), 4, false, false) == EINVAL);
+    CHECK(native_calls == calls && p->queue.frame.tag == 3);
+    CHECK(cixvpu_prepared_queue_next_frame(p, pixels, sizeof(pixels), 4, false, true) == 0);
+    CHECK(cixvpu_fw_plan_slot(&p->plan, CIXVPU_FW_SLOT_Y, &y) == 0);
+    CHECK(cixvpu_fw_plan_slot(&p->plan, CIXVPU_FW_SLOT_UV, &uv) == 0);
+    CHECK(device_memory[y.first_backing][0] == 0xd2 && device_memory[y.first_backing+4][3] == 0xd2);
+    CHECK(device_memory[uv.first_backing][0] == 0x4e && device_memory[uv.first_backing+1][5] == 0x4e);
+    CHECK(device_memory[uv.first_backing+1][6] == 0);
+    CHECK(p->queue.frame.tag == 4 && p->queue.output.tag == 4);
+    CHECK(!p->queue.frame.force_idr && p->queue.frame.eos);
+    CHECK(cixvpu_prepared_queue_submit(p, CIXVPU_Q_OUTPUT_EMPTY) == 0);
+    CHECK(cixvpu_prepared_queue_submit(p, CIXVPU_Q_INPUT_ONCE) == 0);
+    if (!stale) {
+        /* The final output can arrive before the final input credit. */
+        memcpy(returned, p->queue.output_wire, sizeof(returned));
+        put32(returned + 16, 0x11);
+        put32(returned + 28, 4);
+        queue_notify(p, 2006);
+        queue_return_wire(123, p->queue.rx[1], 3002, returned, sizeof(returned));
+        CHECK(cixvpu_prepared_queue_receive(p, &event) == 0);
+        CHECK(cixvpu_prepared_queue_output_copy(p, out, sizeof(out), &output) == 0);
+        CHECK(output.flags == 0x11 && output.filled == 4);
+        memcpy(src_wire, p->queue.frame_wire, sizeof(src_wire));
+    }
+    /* Injecting the old FRAME here checks late delivery across generations. */
+    queue_notify(p, 2005);
+    queue_return_wire(121, p->queue.rx[0], 3001, src_wire, sizeof(src_wire));
+    CHECK(cixvpu_prepared_queue_receive(p, &event) == 0);
+    CHECK(cixvpu_prepared_queue_input_return(p, &input) == (stale ? EPROTO : 0));
+    CHECK(cixvpu_prepared_queue_next_frame(p, pixels, sizeof(pixels), 5, false, false) ==
+        (stale ? EPROTO : EBUSY));
+    boot_drop(p);
 }
 static void queue_failure_tests(void)
 {
@@ -2731,11 +3019,14 @@ static void queue_command_tests(void)
         {CIXVPU_Q_NALU_START_CODES,0,1010,8,1,1},
         {CIXVPU_Q_BFRAMES_ZERO,0,1010,8,17,0},
         {CIXVPU_Q_PFRAMES_ZERO,0,1010,8,16,0},
+        {CIXVPU_Q_PFRAMES,8,1010,8,16,8},
+        {CIXVPU_Q_HEVC_MAIN,15,1010,8,3,0x000f0001},
         {CIXVPU_Q_HEVC_MAIN,13,1010,8,3,0x000d0001},
         {CIXVPU_Q_FIXED_QP,26,1010,8,56,26},
         {CIXVPU_Q_GO,0,1001,0,0,0}, {CIXVPU_Q_STOP,0,1002,0,0,0},
         {CIXVPU_Q_INPUT_FLUSH,0,1003,0,0,0},
         {CIXVPU_Q_OUTPUT_FLUSH,0,1004,0,0,0},
+        {CIXVPU_Q_SWITCH_OUT,0,1005,0,0,0},
         {CIXVPU_Q_PING,0,1006,0,0,0}, {CIXVPU_Q_IDLE_ACK,0,1012,0,0,0}
     };
     struct cixvpu_prepared *p=queue_ready();
@@ -2750,7 +3041,21 @@ static void queue_command_tests(void)
         }
     }
     struct cixvpu_queue_command command={CIXVPU_Q_HEVC_MAIN,0};
+    struct cixvpu_queue_input_param rate={CIXVPU_Q_RC_CBR,4000000};
+    unsigned int pos=p->queue.tx[1].write;
+    CHECK(cixvpu_prepared_queue_input_param(p,&rate)==0);
+    CHECK(word(device_memory[120],4+pos)==(3003 | (16U<<16)));
+    CHECK(word(device_memory[120],6+pos)==10 && word(device_memory[120],7+pos)==3);
+    CHECK(word(device_memory[120],8+pos)==4000000 && word(device_memory[120],9+pos)==0);
     unsigned int calls=native_calls;
+    CHECK(cixvpu_prepared_queue_command(p,&command)==EINVAL && native_calls==calls);
+    rate.value=0;
+    CHECK(cixvpu_prepared_queue_input_param(p,&rate)==EINVAL && native_calls==calls);
+    rate.value=480000001;
+    CHECK(cixvpu_prepared_queue_input_param(p,&rate)==EINVAL && native_calls==calls);
+    command=(struct cixvpu_queue_command){CIXVPU_Q_PFRAMES,INT32_MAX};
+    CHECK(cixvpu_prepared_queue_command(p,&command)==EINVAL && native_calls==calls);
+    command=(struct cixvpu_queue_command){CIXVPU_Q_PFRAMES_ZERO,8};
     CHECK(cixvpu_prepared_queue_command(p,&command)==EINVAL && native_calls==calls);
     command=(struct cixvpu_queue_command){CIXVPU_Q_FIXED_QP,52};
     CHECK(cixvpu_prepared_queue_command(p,&command)==EINVAL && native_calls==calls);
@@ -2836,10 +3141,21 @@ int main(void)
 #ifdef CIXVPU_FW_PLAN_FRAME_ADDRESS
     team_frame_owner_tests(); team_frame_failure_tests();
     boot_rpc_frame_tests();
-    queue_transfer_tests();
+    queue_transfer_tests(); queue_next_frame_tests(false); queue_next_frame_tests(true);
+#ifdef CIXVPU_TEST_FRAME_PUMP
+    frame_setup_test(SETUP_OK); frame_setup_test(SETUP_SHARED); frame_setup_test(SETUP_BAD_INDEX);
+    frame_setup_test(SETUP_STOPPED); frame_setup_test(SETUP_OPTION_ERROR);
+    frame_first_prepare_test(); frame_combined_config_test(false); frame_combined_config_test(true);
+    frame_pump_test(false); frame_pump_test(true);
+    frame_pump_fault_test(0x10000, 4, ENOTSUP); /* statistics are not video */
+    frame_pump_fault_test(0x90, 4, EPROTO); /* configuration only */
+    frame_pump_fault_test(0x10, 5, EMSGSIZE); /* destination too small */
+    frame_pump_fault_test(0x11, 1, EPROTO); /* unsolicited EOS */
+#endif
     queue_failure_tests(); queue_wrap_tests();
     queue_admission_tests(); queue_response_tests(); queue_atomic_tests();
     queue_capacity_tests();
+    runtime_work_arena_tests();
     queue_command_tests();
     queue_rpc_gate_tests();
     queue_open_tests();

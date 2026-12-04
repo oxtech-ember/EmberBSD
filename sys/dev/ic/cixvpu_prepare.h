@@ -136,7 +136,8 @@ enum cixvpu_boot_rpc_result {
 	CIXVPU_BOOT_RPC_DEBUG_REPLIED,
 	CIXVPU_BOOT_RPC_RESIZE_REPLIED,
 	CIXVPU_BOOT_RPC_SECOND_ALLOC_REPLIED,
-	CIXVPU_BOOT_RPC_FRAME_ALLOC_REPLIED
+	CIXVPU_BOOT_RPC_FRAME_ALLOC_REPLIED,
+	CIXVPU_BOOT_RPC_FRAME_FREE_REPLIED
 };
 /*
  * Closed plan1 bootstrap only. The published owner remains externally
@@ -176,16 +177,17 @@ enum cixvpu_queue_command_kind {
 	CIXVPU_Q_JOB_ONE, CIXVPU_Q_NALU_START_CODES, CIXVPU_Q_BFRAMES_ZERO,
 	CIXVPU_Q_PFRAMES_ZERO, CIXVPU_Q_HEVC_MAIN, CIXVPU_Q_FIXED_QP,
 	CIXVPU_Q_GO, CIXVPU_Q_STOP, CIXVPU_Q_INPUT_FLUSH,
-	CIXVPU_Q_OUTPUT_FLUSH, CIXVPU_Q_PING, CIXVPU_Q_IDLE_ACK
+	CIXVPU_Q_OUTPUT_FLUSH, CIXVPU_Q_PING, CIXVPU_Q_IDLE_ACK,
+	CIXVPU_Q_PFRAMES, CIXVPU_Q_JOB_STREAM, CIXVPU_Q_SWITCH_OUT
 };
 struct cixvpu_queue_command {
 	enum cixvpu_queue_command_kind kind;
-	uint32_t value; /* Only HEVC_MAIN and FIXED_QP use this field. */
+	uint32_t value; /* P frame count, HEVC Main-tier firmware level, or fixed QP. */
 };
-enum cixvpu_queue_param_kind { CIXVPU_Q_FRAME_RATE, CIXVPU_Q_RC_OFF };
+enum cixvpu_queue_param_kind { CIXVPU_Q_FRAME_RATE, CIXVPU_Q_RC_OFF, CIXVPU_Q_RC_CBR };
 struct cixvpu_queue_input_param {
 	enum cixvpu_queue_param_kind kind;
-	uint32_t value; /* Nonzero raw Q16 for FRAME_RATE; zero for RC_OFF. */
+	uint32_t value; /* Q16 fps, zero for RC_OFF, or target bits/s for RC_CBR. */
 };
 enum cixvpu_queue_slot { CIXVPU_Q_INPUT_ONCE, CIXVPU_Q_OUTPUT_EMPTY };
 enum cixvpu_queue_event_kind {
@@ -193,8 +195,15 @@ enum cixvpu_queue_event_kind {
 	CIXVPU_Q_PONG, CIXVPU_Q_IDLE, CIXVPU_Q_INPUT_FLUSHED,
 	CIXVPU_Q_OUTPUT_FLUSHED
 };
+struct cixvpu_queue_rejection {
+	uint16_t code, length;
+	uint32_t event_code; /* Numeric discriminator for EVENT only. */
+	uint8_t prefix[12]; /* Fixed prefix of a validated response-ring payload. */
+};
+struct cixvpu_queue_rejection cixvpu_prepared_queue_rejection(const struct cixvpu_prepared *);
 struct cixvpu_queue_event {
 	enum cixvpu_queue_event_kind kind;
+	struct cixvpu_queue_rejection wire;
 	struct cixvpu_command_response response;
 };
 /*
@@ -237,6 +246,16 @@ struct cixvpu_queue_event {
  */
 int cixvpu_prepared_queue_open(struct cixvpu_prepared *,
     const struct cixvpu_queue_identity *);
+/* The first streaming frame uses the prepared input, requests IDR and leaves
+ * EOS clear. Each following frame needs a returned input and a completed
+ * output AU. Supply a strictly increasing tag, the full contiguous padded
+ * NV12 image and its flags. On success submit both buffers normally.
+ * No firmware publication or notification occurs while changing frames. */
+int cixvpu_prepared_queue_open_stream(struct cixvpu_prepared *,
+    const struct cixvpu_queue_identity *);
+int cixvpu_prepared_queue_next_frame(struct cixvpu_prepared *, const void *,
+    size_t, uint64_t, bool, bool);
+
 #define CIXVPU_QUEUE_RPC_PENDING_API 1
 /*
  * Fresh read-only RPC gate for a caller with no publication credit left.
@@ -249,6 +268,21 @@ int cixvpu_prepared_queue_open(struct cixvpu_prepared *,
  * and rearms its two-byte consumer cursor. No response, ACK, store or MMIO.
  */
 int cixvpu_prepared_queue_rpc_pending(struct cixvpu_prepared *, bool *);
+/* Advisory positions in words at the time of a stall. Each channel samples its
+ * own MVE header. Host positions come from published and acknowledged cursors.
+ * The three channels are command, input and output, in that order. */
+struct cixvpu_channel_observation {
+	uint16_t host_written, mve_read, mve_written, host_read;
+};
+struct cixvpu_queue_observation {
+	struct cixvpu_channel_observation channels[3];
+};
+int cixvpu_prepared_queue_observe(struct cixvpu_prepared *,
+    struct cixvpu_queue_observation *);
+/* Bounded read-only producer/consumer observation of the command queue. */
+struct cixvpu_queue_positions { uint16_t read, write; };
+int cixvpu_prepared_message_positions(struct cixvpu_prepared *,
+    struct cixvpu_queue_positions *);
 int cixvpu_prepared_queue_command(struct cixvpu_prepared *,
     const struct cixvpu_queue_command *);
 int cixvpu_prepared_queue_input_param(struct cixvpu_prepared *,
@@ -262,5 +296,6 @@ int cixvpu_prepared_queue_input_return(struct cixvpu_prepared *,
 int cixvpu_prepared_queue_output_copy(struct cixvpu_prepared *, void *, size_t,
     struct cixvpu_buffer_bitstream_result *);
 int cixvpu_prepared_queue_hold(struct cixvpu_prepared *, int);
+
 
 #endif

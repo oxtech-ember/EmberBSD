@@ -604,6 +604,69 @@ team_frame_tests(void)
     CHECK(build_slots(image, 420736, 1, &request, &bad) == E2BIG);
 }
 
+static void session_work_layout_tests(void)
+{
+    uint8_t image[CIXVPU_FW_HEADER_SIZE];
+    const struct cixvpu_fw_slot_request slots = {2048, 1500, 2048, 2048, 65536};
+    struct cixvpu_fw_plan plan, original;
+    struct cixvpu_fw_plan_mapping map;
+    struct cixvpu_fw_plan_page page;
+    fixture(image);
+    put32(image + 96, 420736);
+    put32(image + 100, 0x70000);
+    put32(image + 104, 15);
+    put32(image + 108, 0x7fff);
+    put32(image + 172, 0x7f000);
+    put32(image + 176, 0);
+    /* LSID1 can execute on physical core 1. Its firmware also reads the
+     * header at virtual address zero, so both firmware instances are mapped. */
+    CHECK(cixvpu_fw_plan_build_frame_session(image, 420736, 2, &slots, 1025, 2050, &plan) == 0);
+    CHECK(plan.cores == 2);
+    CHECK(
+        cixvpu_fw_plan_build_frame_session(image, 420736, 1, &slots, 1025, 2050, &plan) == 0);
+    CHECK(plan.protected_pages == 1025 && plan.outbuf_pages == 2050);
+    unsigned int boot_pages = 0;
+    for (unsigned int i = 0; i < plan.mappings; i++) {
+        CHECK(cixvpu_fw_plan_mapping(&plan, i, &map) == 0);
+        CHECK(cixvpu_fw_plan_page(&plan, map.leaf_backing_index, &page) == 0);
+        CHECK(page.leaf_address == (map.address & ~0x3fffffU));
+        if (map.address < 0x20000000U || map.address >= 0x24000000U)
+            continue;
+        CHECK(map.address == 0x20000000U + boot_pages * 4096);
+        CHECK(map.role == CIXVPU_FW_PLAN_RPC_DATA);
+        CHECK(cixvpu_fw_plan_page(&plan, map.backing_index, &page) == 0);
+        CHECK(page.role == map.role && page.ordinal == boot_pages);
+        boot_pages++;
+    }
+    CHECK(boot_pages == 2048);
+    const unsigned int start = plan.mappings - 3075;
+    for (unsigned int i = 0; i < 3075; i++) {
+        const unsigned int offset = i < 1025 ? i : i - 1025;
+        const uint32_t base = i < 1025 ? 0x24800000U : 0x70800000U;
+        CHECK(cixvpu_fw_plan_mapping(&plan, start + i, &map) == 0);
+        CHECK(
+            map.address == base + offset * 4096 && map.role == CIXVPU_FW_PLAN_FRAME_RPC_DATA);
+        CHECK(cixvpu_fw_plan_page(&plan, map.leaf_backing_index, &page) == 0);
+        CHECK(page.role == CIXVPU_FW_PLAN_LEAF &&
+              page.leaf_address == (map.address & ~0x3fffffU));
+        CHECK(cixvpu_fw_plan_page(&plan, map.backing_index, &page) == 0);
+        CHECK(page.role == CIXVPU_FW_PLAN_FRAME_RPC_DATA && page.ordinal == i);
+    }
+    original = plan;
+    CHECK(cixvpu_fw_plan_build_frame_session(image, 420736, 1, &slots, 0, 2, &plan) == EINVAL);
+    CHECK(cixvpu_fw_plan_build_frame_session(image, 420736, 1, &slots, 1, 0, &plan) == EINVAL);
+    CHECK(cixvpu_fw_plan_build_frame_session(image, 420736, 1, &slots, UINT32_MAX, 2, &plan) ==
+          E2BIG);
+    CHECK(memcmp(&original, &plan, sizeof(plan)) == 0);
+    /* Each reservation fits alone, yet their combined backing exceeds quota. */
+    CHECK(cixvpu_fw_plan_build_frame_session(image, 420736, 1, &slots, CIXVPU_FW_SESSION_MAX_PAGES / 2,
+            CIXVPU_FW_SESSION_MAX_PAGES / 2, &plan) ==
+          E2BIG);
+    CHECK(memcmp(&original, &plan, sizeof(plan)) == 0);
+    plan.tables--;
+    CHECK(cixvpu_fw_plan_mapping(&plan, start, &map) == EINVAL);
+}
+
 static void
 frame_probe_tests(void)
 {
@@ -656,6 +719,65 @@ frame_probe_tests(void)
 }
 
 
+static void
+rpc_memory(void)
+{
+	uint8_t wire[12] = {0};
+	struct cixvpu_rpc_request r = {0};
+	const struct cixvpu_rpc_reservation region = { 0x30000000, 0x10000000 };
+	struct cixvpu_rpc_extent extent = {0};
+	put32(wire, 19176); put32(wire + 4, 1733208);
+	wire[8] = 0; wire[9] = 12;
+	CHECK(cixvpu_rpc_decode_memory(2, wire, sizeof(wire), &r) == 0);
+	CHECK(r.bytes == 19176 && r.capacity == 1733208 && r.alignment == 4096 && r.region == 0);
+	CHECK(cixvpu_rpc_fit(&region, &r, 0x30000100, &extent) == 0);
+	CHECK(extent.address == 0x30001000 && extent.committed == 20480 && extent.reserved == 1736704);
+	wire[9] = 22;
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 12, &r) == 0);
+	CHECK(cixvpu_rpc_fit(&region, &r, 0x30000001, &extent) == 0 && extent.address == 0x30400000);
+	/* Reusing any output on rejection must preserve the valid allocation. */
+	struct cixvpu_rpc_extent saved = extent;
+	CHECK(cixvpu_rpc_fit(&region, &r, 0x3ff00000, &extent) == ENOSPC);
+	CHECK(memcmp(&saved, &extent, sizeof(extent)) == 0);
+	wire[8] = 2;
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 12, &r) == EPROTO);
+	wire[8] = 1; wire[9] = 32;
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 12, &r) == EPROTO);
+	wire[9] = 8;
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 11, &r) == EPROTO);
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 12, &r) == 0 && r.alignment == 4096);
+	put32(wire, 42); put32(wire+4, 41);
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 12, &r) == EPROTO);
+	put32(wire, extent.address); put32(wire+4, 30001);
+	CHECK(cixvpu_rpc_decode_memory(3, wire, 8, &r) == 0);
+	uint32_t committed = 0;
+	CHECK(cixvpu_rpc_resize_extent(&extent, &r, &committed) == 0 && committed == 32768);
+	put32(wire+4, extent.reserved+1);
+	CHECK(cixvpu_rpc_decode_memory(3, wire, 8, &r) == 0);
+	CHECK(cixvpu_rpc_resize_extent(&extent, &r, &committed) == ENOSPC && committed == 32768);
+	put32(wire, extent.address+4096);
+	CHECK(cixvpu_rpc_decode_memory(3, wire, 8, &r) == 0);
+	CHECK(cixvpu_rpc_resize_extent(&extent, &r, &committed) == EINVAL);
+	put32(wire, extent.address);
+	CHECK(cixvpu_rpc_decode_memory(4, wire, 4, &r) == 0 && r.address == extent.address);
+	CHECK(cixvpu_rpc_decode_memory(4, wire, 8, &r) == EPROTO);
+	put32(wire, extent.address+1);
+	CHECK(cixvpu_rpc_decode_memory(4, wire, 4, &r) == EPROTO);
+	CHECK(cixvpu_rpc_decode_memory(5, wire, 4, &r) == ENOTSUP);
+	/* Exact end, one additional page and overflow in the frame aperture. */
+	const struct cixvpu_rpc_reservation end = { 0xefffe000, 8192 };
+	wire[8] = 1; wire[9] = 12;
+	put32(wire, 0); put32(wire+4, 8192);
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 12, &r) == 0);
+	CHECK(cixvpu_rpc_fit(&end, &r, end.base, &extent) == 0);
+	CHECK(extent.committed == 0 && extent.reserved == 8192);
+	CHECK(cixvpu_rpc_fit(&end, &r, end.base + 1, &extent) == ENOSPC);
+	CHECK(cixvpu_rpc_fit(&region, &r, region.base, &extent) == EINVAL);
+	put32(wire, UINT32_MAX); put32(wire+4, UINT32_MAX);
+	CHECK(cixvpu_rpc_decode_memory(2, wire, 12, &r) == 0);
+	CHECK(cixvpu_rpc_fit(&end, &r, end.base, &extent) == ENOSPC);
+}
+
 int
 main(void)
 {
@@ -672,6 +794,7 @@ main(void)
         CIXVPU_FW_PLAN_RPC
     };
 
+    rpc_memory();
     fixture(image);
     CHECK(cixvpu_fw_plan_build(image, 8192, 2, &plan) == 0);
     CHECK(plan.backing_pages == 149); /* 2+2*3+2+7+128+1+3. */
@@ -830,6 +953,7 @@ main(void)
     team_frame_tests();
     slot_tests();
     frame_probe_tests();
+    session_work_layout_tests();
     printf("CIX VPU firmware plan: %u checks, 0 failures\n", checks);
     return 0;
 }

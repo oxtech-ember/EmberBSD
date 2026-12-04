@@ -153,9 +153,9 @@ cixvpu_command_input_frame_rate(uint32_t fps_q16, void *out, size_t capacity,
 	return 0;
 }
 
-int
-cixvpu_command_input_rate_control_off(void *out, size_t capacity,
-    size_t *length)
+static int
+cixvpu_command_input_rate_control(uint32_t mode, uint32_t bitrate, void *out,
+    size_t capacity, size_t *length)
 {
 	uint8_t *p = out;
 	int error;
@@ -164,11 +164,27 @@ cixvpu_command_input_rate_control_off(void *out, size_t capacity,
 	if (error != 0)
 		return error;
 	cixvpu_command_put32(p, CIXVPU_COMMAND_RATE_CONTROL);
-	cixvpu_command_put32(p + 4, 0);
-	cixvpu_command_put32(p + 8, 0);
+	cixvpu_command_put32(p + 4, mode);
+	cixvpu_command_put32(p + 8, bitrate);
 	cixvpu_command_put32(p + 12, 0);
 	*length = 16;
 	return 0;
+}
+
+int
+cixvpu_command_input_rate_control_off(void *out, size_t capacity, size_t *length)
+{
+	return cixvpu_command_input_rate_control(0, 0, out, capacity, length);
+}
+
+int
+cixvpu_command_input_rate_control_cbr(uint32_t bits_per_second, void *out,
+    size_t capacity, size_t *length)
+{
+	if (bits_per_second < 1000 || bits_per_second > 480000000)
+		return EINVAL;
+	return cixvpu_command_input_rate_control(3, bits_per_second, out,
+	    capacity, length);
 }
 
 int
@@ -186,6 +202,19 @@ cixvpu_command_response(uint16_t code, const void *payload, size_t length,
 		return EINVAL;
 	memset(&response, 0, sizeof(response));
 	switch (code) {
+	case 2001:
+	case 2002:
+		if (length != (code == 2001 ? 4U : 12U))
+			return EPROTO;
+		response.switch_core = cixvpu_command_le32(p);
+		if (code == 2001) {
+			response.kind = CIXVPU_COMMAND_SWITCH_IN;
+		} else {
+			response.kind = CIXVPU_COMMAND_SWITCH_OUT;
+			response.switch_reason = cixvpu_command_le32(p + 4);
+			response.switch_subreason = cixvpu_command_le32(p + 8);
+		}
+		break;
 	case 2003:
 		if (length != 0 && length != 4)
 			return EPROTO;
@@ -222,6 +251,25 @@ cixvpu_command_response(uint16_t code, const void *payload, size_t length,
 		if (response.state != 0 && response.state != 2)
 			return EPROTO;
 		response.kind = CIXVPU_COMMAND_STATE;
+		break;
+	case 2016:
+		/* The board can omit the optional performance counters. */
+		if (length < 4)
+			return EPROTO;
+		if (cixvpu_command_le32(p) == 1 || cixvpu_command_le32(p) == 2)
+			return EIO;
+		if (cixvpu_command_le32(p) != 3)
+			return ENOTSUP;
+		if (length != 4 && length != CIXVPU_COMMAND_PROCESSED_BYTES)
+			return EPROTO;
+		response.processed_bytes = (uint32_t)length;
+		response.kind = CIXVPU_COMMAND_FRAME_PROCESSED;
+		break;
+	case 2050:
+		/* The trace embeds the traced message header, checksum and count. */
+		if (length != 12)
+			return EPROTO;
+		response.kind = CIXVPU_COMMAND_TRACE;
 		break;
 	default:
 		return ENOTSUP;

@@ -28,6 +28,7 @@ if [ -f "$src/sys/dev/ic/cixvpu_dma.c" ]; then
     if [ -f "$src/sys/dev/ic/cixvpu_dma_private.h" ]; then
         ruby -e 'p=ARGV[0]; h=File.readlines(ARGV[1]).reject { |s| s.start_with?("#include ") }.join; File.write(p,h+File.read(p))' \
             "$work/dma-source.inc" "$src/sys/dev/ic/cixvpu_dma_private.h"
+        ruby -e 'p=ARGV[0];h=File.readlines(ARGV[1]).reject { |s| s.start_with?("#include ") }.join;File.write(p,h+File.read(p))' "$work/dma-source.inc" "$src/sys/dev/ic/cixvpu_retire_private.h"
     fi
 fi
 # CFLAGS is an intentional compiler argument list.
