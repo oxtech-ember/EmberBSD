@@ -1195,6 +1195,7 @@ cixvpu_prepared_queue_command(struct cixvpu_prepared *p,
 	case CIXVPU_Q_STOP: code = CIXVPU_COMMAND_STOP; break;
 	case CIXVPU_Q_INPUT_FLUSH: code = CIXVPU_COMMAND_INPUT_FLUSH; break;
 	case CIXVPU_Q_OUTPUT_FLUSH: code = CIXVPU_COMMAND_OUTPUT_FLUSH; break;
+	case CIXVPU_Q_SWITCH_OUT: code = CIXVPU_COMMAND_SWITCH; break;
 	case CIXVPU_Q_PING: code = CIXVPU_COMMAND_PING; break;
 	case CIXVPU_Q_IDLE_ACK: code = CIXVPU_COMMAND_IDLE_ACK; break;
 	default: return ENOTSUP;

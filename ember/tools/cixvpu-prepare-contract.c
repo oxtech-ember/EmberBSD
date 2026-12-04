@@ -3004,6 +3004,7 @@ static void queue_command_tests(void)
         {CIXVPU_Q_GO,0,1001,0,0,0}, {CIXVPU_Q_STOP,0,1002,0,0,0},
         {CIXVPU_Q_INPUT_FLUSH,0,1003,0,0,0},
         {CIXVPU_Q_OUTPUT_FLUSH,0,1004,0,0,0},
+        {CIXVPU_Q_SWITCH_OUT,0,1005,0,0,0},
         {CIXVPU_Q_PING,0,1006,0,0,0}, {CIXVPU_Q_IDLE_ACK,0,1012,0,0,0}
     };
     struct cixvpu_prepared *p=queue_ready();

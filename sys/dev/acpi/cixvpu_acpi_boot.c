@@ -43,7 +43,9 @@ struct cixvpu_lease {
 	uint64_t generation, irq_generation;
 	volatile unsigned int irq_fault;
 	int io_error;
-	bool quiet, joined, live, stopping, returned, service_pending, idle_acked;
+	bool quiet, joined, live, stopping, returned, dispatch_pending, switch_requested;
+	unsigned int idle_round;
+	uint64_t idle_acks, switch_requests, switch_outs, redispatches, refills;
 	bool slot_retired;
 };
 
@@ -2421,6 +2423,33 @@ cixvpu_engine_begin(struct cixvpu_engine *engine, struct cixvpu_prepared **owned
 	return error;
 }
 
+/* The FW command ring and hardware JOBQUEUE are independent queues.
+ * A firmware JOB is replenished on JOB_DEQUEUED. A hardware entry is
+ * needed after SWITCH_OUT even if both buffer doorbells ran before that
+ * response was consumed. There may never be another userspace buffer. */
+static int
+cixvpu_engine_dispatch(struct cixvpu_lease *lease)
+{
+	if (!lease->boot->report.switched_away || lease->dispatch_pending)
+		return 0;
+	int error = cixvpu_shared_queue(lease->boot, false);
+	if (error == 0) {
+		lease->dispatch_pending = true;
+		lease->redispatches++;
+	}
+	return error;
+}
+
+static int
+cixvpu_engine_control(struct cixvpu_lease *lease, enum cixvpu_queue_command_kind kind)
+{
+	const struct cixvpu_queue_command command = { kind, 0 };
+	int error = cixvpu_prepared_queue_command(lease->boot->prepared, &command);
+	if (error == 0)
+		error = cixvpu_boot_doorbell(lease->boot);
+	return error;
+}
+
 static int
 cixvpu_engine_publish(struct cixvpu_lease *lease)
 {
@@ -2429,20 +2458,9 @@ cixvpu_engine_publish(struct cixvpu_lease *lease)
 	if (!lease->live || lease->stopping ||
 	    lease->engine->slots[lease->slot] != lease || atomic_load_acquire(&lease->irq_fault) != 0)
 		return EIO;
-	struct cixvpu_acpi_boot *b = lease->boot;
-	int error = cixvpu_boot_doorbell(b);
-	lease->idle_acked = false;
-	if (error == 0 && b->report.switched_away && !lease->service_pending) {
-		struct cixvpu_queue_command job = { CIXVPU_Q_JOB_STREAM, 0 };
-		error = cixvpu_prepared_queue_command(b->prepared, &job);
-		if (error == 0) {
-			lease->service_pending = true;
-			error = cixvpu_boot_doorbell(b);
-		}
-		if (error == 0)
-			error = cixvpu_frame_resume_stop(b, cixvpu_boot_now());
-	}
-	return error;
+	lease->idle_round = 0;
+	int error = cixvpu_boot_doorbell(lease->boot);
+	return error != 0 ? error : cixvpu_engine_dispatch(lease);
 }
 
 int
@@ -2473,14 +2491,27 @@ cixvpu_engine_message(struct cixvpu_lease *lease, const struct cixvpu_queue_even
 	if (event->kind == CIXVPU_Q_PONG)
 		return 0;
 	if (event->kind == CIXVPU_Q_IDLE) {
-		if (lease->idle_acked)
-			return 0;
-		struct cixvpu_queue_command cmd = { CIXVPU_Q_IDLE_ACK, 0 };
-		int error = cixvpu_prepared_queue_command(b->prepared, &cmd);
-		if (error != 0)
-			return error;
-		lease->idle_acked = true;
-		return cixvpu_boot_doorbell(b);
+		/* Each consumed IDLE needs its own reply. On the second idle
+		 * indication the v3 protocol asks the firmware to switch out
+		 * before acknowledging; the next SWITCH_OUT will redispatch
+		 * the active picture. Plain doorbells do not replenish JOBs. */
+		int error = 0;
+		if (lease->idle_round < 2)
+			lease->idle_round++;
+		if (lease->idle_round == 2 && !lease->switch_requested && !b->report.switched_away) {
+			error = cixvpu_engine_control(lease, CIXVPU_Q_SWITCH_OUT);
+			if (error == 0) {
+				lease->switch_requested = true;
+				lease->switch_requests++;
+			}
+		}
+		if (error == 0)
+			error = cixvpu_engine_control(lease, CIXVPU_Q_IDLE_ACK);
+		if (error == 0) {
+			lease->idle_acks++;
+			error = cixvpu_engine_dispatch(lease);
+		}
+		return error;
 	}
 	if (event->kind != CIXVPU_Q_RESPONSE)
 		return EPROTO;
@@ -2491,14 +2522,29 @@ cixvpu_engine_message(struct cixvpu_lease *lease, const struct cixvpu_queue_even
 			return EPROTO;
 		b->report.switched_away = true;
 		b->report.resume_checked = false;
-		return 0;
+		lease->switch_outs++;
+		lease->switch_requested = false;
+		b->report.switch_reason = r->switch_reason;
+		b->report.switch_subreason = r->switch_subreason;
+		return cixvpu_engine_dispatch(lease);
 	case CIXVPU_COMMAND_SWITCH_IN:
 		if (!cixvpu_boot_core_valid(b, r->switch_core) || !b->report.switched_away)
 			return EPROTO;
 		b->report.switched_away = false;
-		lease->service_pending = false;
+		lease->dispatch_pending = false;
+		lease->idle_round = 0;
 		return 0;
-	case CIXVPU_COMMAND_JOB_DEQUEUED:
+	case CIXVPU_COMMAND_JOB_DEQUEUED: {
+		/* Replace exactly the command dequeued, regardless of whether
+		 * more frame data or a later switch notification arrives. */
+		int error = cixvpu_engine_control(lease, CIXVPU_Q_JOB_STREAM);
+		if (error == 0) {
+			lease->refills++;
+			lease->idle_round = 0;
+			error = cixvpu_engine_dispatch(lease);
+		}
+		return error;
+	}
 	case CIXVPU_COMMAND_TRACE:
 	case CIXVPU_COMMAND_FRAME_PROCESSED:
 		return 0;
@@ -2520,6 +2566,28 @@ cixvpu_engine_event(struct cixvpu_lease *lease, const struct cixvpu_queue_event 
 	if (lease->io_error == 0)
 		lease->io_error = cixvpu_engine_message(lease, event);
 	return lease->io_error;
+}
+
+void
+cixvpu_engine_report_stall(struct cixvpu_lease *lease)
+{
+	if (lease == NULL || !lease->live || lease->joined ||
+	    lease->engine->slots[lease->slot] != lease)
+		return;
+	struct cixvpu_acpi_boot *b = lease->boot;
+	aprint_error_dev(b->dev, "encoder scheduler generation %llu LSID %u "
+	    "enable %u cores %#x jobs %#x IRQ %#x alloc %u sched %u term %u "
+	    "away %u pending %u idle %u ACK %llu switch req/out %llu/%llu "
+	    "reason %u/%u requeues %llu JOB refills %llu irq fault %u error %d\n",
+	    (unsigned long long)lease->generation, lease->slot, cixvpu_boot_read(b, false, 4),
+	    cixvpu_boot_read(b, false, 0x10), cixvpu_boot_read(b, false, 0x14),
+	    cixvpu_boot_read(b, false, 0x18), cixvpu_slot_read(b, 0x0c),
+	    cixvpu_slot_read(b, 0x14), cixvpu_slot_read(b, 0x18),
+	    (unsigned)b->report.switched_away, (unsigned)lease->dispatch_pending, lease->idle_round,
+	    (unsigned long long)lease->idle_acks, (unsigned long long)lease->switch_requests,
+	    (unsigned long long)lease->switch_outs, b->report.switch_reason, b->report.switch_subreason,
+	    (unsigned long long)lease->redispatches, (unsigned long long)lease->refills,
+	    atomic_load_acquire(&lease->irq_fault), lease->io_error);
 }
 
 /* No session DMA is freed until all slot-local STOPs have completed and the

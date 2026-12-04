@@ -50,6 +50,7 @@
 #define cixvpu_queue_command_kind MODEL_cixvpu_queue_command_kind
 #define CIXVPU_Q_JOB_ONE MODEL_CIXVPU_Q_JOB_ONE
 #define CIXVPU_Q_JOB_STREAM MODEL_CIXVPU_Q_JOB_STREAM
+#define CIXVPU_Q_SWITCH_OUT MODEL_CIXVPU_Q_SWITCH_OUT
 #define CIXVPU_Q_NALU_START_CODES MODEL_CIXVPU_Q_NALU_START_CODES
 #define CIXVPU_Q_BFRAMES_ZERO MODEL_CIXVPU_Q_BFRAMES_ZERO
 #define CIXVPU_Q_PFRAMES_ZERO MODEL_CIXVPU_Q_PFRAMES_ZERO
@@ -156,6 +157,7 @@
 #undef cixvpu_queue_command_kind
 #undef CIXVPU_Q_JOB_ONE
 #undef CIXVPU_Q_JOB_STREAM
+#undef CIXVPU_Q_SWITCH_OUT
 #undef CIXVPU_Q_NALU_START_CODES
 #undef CIXVPU_Q_BFRAMES_ZERO
 #undef CIXVPU_Q_PFRAMES_ZERO
@@ -679,8 +681,20 @@ static int sysctl_dispatch(SYSCTLFN_ARGS);
 #undef sysctl_treelock
 
 
+/* Count commands at the firmware boundary. In this isolated scheduling
+ * fixture the two rings accept each publication exactly once. */
+static bool runtime_service_fixture;
+static unsigned int runtime_idle_acks, runtime_jobs, runtime_switch_requests;
 static int frame_command_actual(struct cixvpu_prepared *p,const struct cixvpu_queue_command *c)
 {
+    if (runtime_service_fixture) {
+        CHECK(p != NULL);
+        if (c->kind == CIXVPU_Q_IDLE_ACK) runtime_idle_acks++;
+        else if (c->kind == CIXVPU_Q_SWITCH_OUT) runtime_switch_requests++;
+        else if (c->kind == CIXVPU_Q_JOB_STREAM) runtime_jobs++;
+        else CHECK(false);
+        return 0;
+    }
     if(frame_trial && frame_scenario==13 && frame_command_calls++==0)return EAGAIN;
     int error=cixvpu_prepared_queue_command(p,c);
     if(frame_trial && frame_scenario==14 && error==0) {
@@ -734,10 +748,11 @@ int cixvpu_runtime_irq_bind(struct cixvpu_acpi_runtime_irq *irq, unsigned int sl
 }
 int cixvpu_runtime_irq_notify(struct cixvpu_acpi_runtime_irq *irq, unsigned int slot, uint64_t generation)
 {
-    CHECK(irq->bound && !irq->quiet && slot == 0 && generation == 1);
-    if (irq->quiet || boot_regs[1][0x204 / 4] != irq->root) return EBUSY;
-    bus_space_write_4(NULL, 1, 0x220, 1);
-    bus_space_barrier(NULL, 1, 0x220, 4, BUS_SPACE_BARRIER_READ | BUS_SPACE_BARRIER_WRITE);
+    const unsigned int base = 0x200 + 0x40 * slot;
+    CHECK(irq->bound && !irq->quiet && (slot == 0 || (runtime_service_fixture && slot == 1)) && generation == 1);
+    if (irq->quiet || boot_regs[1][(base + 4) / 4] != irq->root) return EBUSY;
+    bus_space_write_4(NULL, 1, base + 0x20, 1);
+    bus_space_barrier(NULL, 1, base + 0x20, 4, BUS_SPACE_BARRIER_READ | BUS_SPACE_BARRIER_WRITE);
     return 0;
 }
 int cixvpu_runtime_irq_quiet(struct cixvpu_acpi_runtime_irq *irq, unsigned int slot, uint64_t generation)
@@ -2168,6 +2183,7 @@ int main(void)
     frame_reopen_tests();
     engine_epoch_tests();
     shared_slot_tests();
+    runtime_service_tests();
     frame_next_tests();
     frame_flush_tests();
     frame_export_tests();

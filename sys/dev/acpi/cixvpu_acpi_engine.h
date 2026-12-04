@@ -35,6 +35,8 @@ int cixvpu_engine_begin(struct cixvpu_engine *, struct cixvpu_prepared **,
     cixvpu_runtime_wake, void *, struct cixvpu_lease **, uint64_t *);
 int cixvpu_engine_notify(void *); /* pump cookie is the active lease */
 int cixvpu_engine_event(struct cixvpu_lease *, const struct cixvpu_queue_event *);
+/* Snapshot public scheduler state under the session lifecycle lock. */
+void cixvpu_engine_report_stall(struct cixvpu_lease *);
 /* Normal stop follows completion of the last submitted frame. Any incomplete
  * frame or hardware/ownership fault retains the lease and its pages. */
 int cixvpu_engine_stop(struct cixvpu_lease **);
