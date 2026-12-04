@@ -268,6 +268,17 @@ int cixvpu_prepared_queue_next_frame(struct cixvpu_prepared *, const void *,
  * and rearms its two-byte consumer cursor. No response, ACK, store or MMIO.
  */
 int cixvpu_prepared_queue_rpc_pending(struct cixvpu_prepared *, bool *);
+/* Advisory positions in words at the time of a stall. Each channel samples its
+ * own MVE header. Host positions come from published and acknowledged cursors.
+ * The three channels are command, input and output, in that order. */
+struct cixvpu_channel_observation {
+	uint16_t host_written, mve_read, mve_written, host_read;
+};
+struct cixvpu_queue_observation {
+	struct cixvpu_channel_observation channels[3];
+};
+int cixvpu_prepared_queue_observe(struct cixvpu_prepared *,
+    struct cixvpu_queue_observation *);
 /* Bounded read-only producer/consumer observation of the command queue. */
 struct cixvpu_queue_positions { uint16_t read, write; };
 int cixvpu_prepared_message_positions(struct cixvpu_prepared *,

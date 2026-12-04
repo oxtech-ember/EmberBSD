@@ -1521,6 +1521,28 @@ cixvpu_dma_queue_cursor(struct cixvpu_dma *dma,
 }
 
 int
+cixvpu_dma_queue_mve_positions(struct cixvpu_dma *dma,
+    const struct cixvpu_prepared *owner, const struct cixvpu_fw_plan *plan,
+    enum cixvpu_dma_queue queue, uint32_t *out)
+{
+	struct cixvpu_dma_owner *host, *mve, *rpc;
+	bool fault;
+	int error;
+
+	error = cixvpu_dma_queue_pages(dma, owner, plan, queue, &host, &mve, &rpc);
+	if (error == 0)
+		error = cixvpu_dma_boot_output(dma, owner, out, sizeof(*out), &fault);
+	if (error != 0)
+		return error;
+	bus_dmamap_sync(dma->tag, mve->map, 0, 4, BUS_DMASYNC_POSTREAD);
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
+	uint32_t cursors = le32dec(mve->kva);
+	bus_dmamap_sync(dma->tag, mve->map, 0, 4, BUS_DMASYNC_PREREAD);
+	*out = cursors;
+	return 0;
+}
+
+int
 cixvpu_dma_queue_snapshot(struct cixvpu_dma *dma,
     const struct cixvpu_prepared *owner, const struct cixvpu_fw_plan *plan,
     enum cixvpu_dma_queue queue, struct cixvpu_dma_boot_snapshot *snapshot)

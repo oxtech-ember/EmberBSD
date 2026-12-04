@@ -2646,6 +2646,26 @@ static void queue_transfer_tests(void)
     CHECK(cixvpu_prepared_queue_submit(p,CIXVPU_Q_OUTPUT_EMPTY)==EBUSY && native_calls==calls);
     struct cixvpu_queue_event event;
     struct cixvpu_buffer_frame_result input;
+    struct cixvpu_queue_observation observe;
+    /* The second encoder in #21 published both buffers and got no credit.
+     * Distinguish an unread descriptor from a read descriptor with no return.
+     * Exercise all three pairs with a pending RPC, without consuming it. */
+    put32(device_memory[124], 1);
+    unsigned int sync_before = native_calls;
+    CHECK(cixvpu_prepared_queue_observe(p, &observe) == 0 && native_calls == sync_before + 6);
+    CHECK(observe.channels[0].host_written == 6 && observe.channels[0].mve_read == 2);
+    CHECK(observe.channels[1].host_written == 30 && observe.channels[1].mve_read == 0);
+    CHECK(observe.channels[2].host_written == 12 && observe.channels[2].mve_read == 0);
+    CHECK(observe.channels[1].mve_written == 0 && observe.channels[1].host_read == 0);
+    CHECK(observe.channels[2].mve_written == 0 && observe.channels[2].host_read == 0);
+    device_memory[121][2] = 30;
+    device_memory[123][2] = 12;
+    CHECK(cixvpu_prepared_queue_observe(p, &observe) == 0);
+    CHECK(observe.channels[1].mve_read == 30 && observe.channels[1].mve_written == 0);
+    CHECK(observe.channels[2].mve_read == 12 && observe.channels[2].mve_written == 0);
+    CHECK(word(device_memory[124], 0) == 1 && p->queue.pending == 0);
+    put32(device_memory[124], 0);
+    calls = native_calls;
     memset(&input,0xa5,sizeof(input));
     CHECK(cixvpu_prepared_queue_input_return(p,&input)==EBUSY && native_calls==calls);
     queue_notify(p,2005);
@@ -2653,6 +2673,8 @@ static void queue_transfer_tests(void)
     calls=native_calls;
     CHECK(cixvpu_prepared_queue_receive(p,&event)==EBUSY && native_calls==calls);
     queue_return_wire(121,0,3001,queue_frame,72);
+    CHECK(cixvpu_prepared_queue_observe(p, &observe) == 0);
+    CHECK(observe.channels[1].mve_written == 19 && observe.channels[1].host_read == 0);
     CHECK(cixvpu_prepared_queue_input_return(p,&input)==0 && !input.rejected && !input.corrupt);
     CHECK(device_memory[120][0]==19 && device_memory[120][2]==30);
     uint8_t returned[40],copy[8];struct cixvpu_buffer_bitstream_result result,saved;

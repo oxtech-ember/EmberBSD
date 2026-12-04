@@ -90,6 +90,9 @@ enum cixvpu_dma_queue {
 int cixvpu_dma_queue_cursor(struct cixvpu_dma *,
     const struct cixvpu_prepared *, const struct cixvpu_fw_plan *,
     enum cixvpu_dma_queue, struct cixvpu_dma_boot_snapshot *, uint16_t *);
+/* Four-byte device-owned queue header for a stall observation. */
+int cixvpu_dma_queue_mve_positions(struct cixvpu_dma *, const struct cixvpu_prepared *,
+    const struct cixvpu_fw_plan *, enum cixvpu_dma_queue, uint32_t *);
 int cixvpu_dma_queue_snapshot(struct cixvpu_dma *,
     const struct cixvpu_prepared *, const struct cixvpu_fw_plan *,
     enum cixvpu_dma_queue, struct cixvpu_dma_boot_snapshot *);

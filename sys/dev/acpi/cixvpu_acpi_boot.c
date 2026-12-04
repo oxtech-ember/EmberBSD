@@ -2628,6 +2628,21 @@ cixvpu_engine_report_stall(struct cixvpu_lease *lease)
 	    lease->engine->slots[lease->slot] != lease)
 		return;
 	struct cixvpu_acpi_boot *b = lease->boot;
+	struct cixvpu_queue_observation queues;
+	int error = cixvpu_prepared_queue_observe(b->prepared, &queues);
+	if (error != 0) {
+		aprint_error_dev(b->dev, "encoder generation %llu queue observation error %d\n",
+		    (unsigned long long)lease->generation, error);
+	} else {
+		static const char *const names[] = { "command", "input", "output" };
+		for (unsigned int i = 0; i < __arraycount(names); i++) {
+			const struct cixvpu_channel_observation *q = &queues.channels[i];
+			aprint_error_dev(b->dev, "encoder generation %llu %s queue "
+			    "host TX/MVE read %u/%u MVE TX/host read %u/%u\n",
+			    (unsigned long long)lease->generation, names[i],
+			    q->host_written, q->mve_read, q->mve_written, q->host_read);
+		}
+	}
 	aprint_error_dev(b->dev, "encoder scheduler generation %llu LSID %u "
 	    "enable %u cores %#x jobs %#x IRQ %#x alloc %u sched %u term %u "
 	    "away %u pending %u idle %u ACK %llu switch req/out %llu/%llu "

@@ -80,6 +80,9 @@
 #define CIXVPU_Q_IDLE MODEL_CIXVPU_Q_IDLE
 #define CIXVPU_Q_INPUT_FLUSHED MODEL_CIXVPU_Q_INPUT_FLUSHED
 #define CIXVPU_Q_OUTPUT_FLUSHED MODEL_CIXVPU_Q_OUTPUT_FLUSHED
+#define cixvpu_channel_observation MODEL_cixvpu_channel_observation
+#define cixvpu_queue_observation MODEL_cixvpu_queue_observation
+#define cixvpu_prepared_queue_observe MODEL_cixvpu_prepared_queue_observe
 #define cixvpu_queue_positions MODEL_cixvpu_queue_positions
 #define cixvpu_prepared_message_positions MODEL_cixvpu_prepared_message_positions
 #define cixvpu_queue_rejection MODEL_cixvpu_queue_rejection
@@ -187,6 +190,9 @@
 #undef CIXVPU_Q_IDLE
 #undef CIXVPU_Q_INPUT_FLUSHED
 #undef CIXVPU_Q_OUTPUT_FLUSHED
+#undef cixvpu_channel_observation
+#undef cixvpu_queue_observation
+#undef cixvpu_prepared_queue_observe
 #undef cixvpu_queue_positions
 #undef cixvpu_prepared_message_positions
 #undef cixvpu_queue_rejection

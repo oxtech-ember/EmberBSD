@@ -1073,6 +1073,34 @@ cixvpu_prepared_queue_rpc_pending(struct cixvpu_prepared *p, bool *out)
 }
 
 int
+cixvpu_prepared_queue_observe(struct cixvpu_prepared *p,
+    struct cixvpu_queue_observation *out)
+{
+	struct cixvpu_queue_observation result;
+	bool fault;
+	int error;
+
+	if ((error = cixvpu_prepare_queue_context(p)) != 0 ||
+	    (error = cixvpu_prepare_boot_output(p, out, sizeof(*out),
+	    _Alignof(struct cixvpu_queue_observation), &fault)) != 0)
+		return error;
+	for (unsigned int q = CIXVPU_DMA_MESSAGE; q <= CIXVPU_DMA_OUTPUT; q++) {
+		uint32_t mve;
+		error = cixvpu_dma_queue_mve_positions(p->dma, p, &p->plan, q, &mve);
+		if (error != 0)
+			return error;
+		result.channels[q] = (struct cixvpu_channel_observation){
+			.host_written = p->queue.tx[q].write, .mve_read = mve >> 16,
+			.mve_written = (uint16_t)mve,
+			.host_read = q == CIXVPU_DMA_MESSAGE ? p->boot.cursor :
+			    p->queue.rx[q - CIXVPU_DMA_INPUT]
+		};
+	}
+	*out = result;
+	return 0;
+}
+
+int
 cixvpu_prepared_message_positions(struct cixvpu_prepared *p,
     struct cixvpu_queue_positions *out)
 {
