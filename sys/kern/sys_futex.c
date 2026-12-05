@@ -1838,7 +1838,7 @@ release_futex(uintptr_t const uptr, lwpid_t const tid, bool const is_pi,
     bool const is_pending)
 {
 	int *uaddr;
-	struct futex *f;
+	register_t retval;
 	int oldval, newval, actual;
 	int error;
 
@@ -1869,100 +1869,32 @@ release_futex(uintptr_t const uptr, lwpid_t const tid, bool const is_pi,
 	 *
 	 * XXX eventual PI handling?
 	 */
-	if (__predict_false(is_pending && (oldval & ~FUTEX_WAITERS) == 0)) {
-		register_t retval;
-		(void) futex_func_wake(/*shared*/true, uaddr, 1,
-		    FUTEX_BITSET_MATCH_ANY, &retval);
-		return;
-	}
-
-	/* Optimistically test whether we need to do anything at all.  */
-	if ((oldval & FUTEX_TID_MASK) != tid)
-		return;
+	if (__predict_false(is_pending && (oldval & ~FUTEX_WAITERS) == 0))
+		goto wake;
 
 	/*
-	 * We need to handle the case where this thread owned the futex,
-	 * but it was uncontended.  In this case, there won't be any
-	 * kernel state to look up.  All we can do is mark the futex
-	 * as a zombie to be mopped up the next time another thread
-	 * attempts to acquire it.
-	 *
-	 * N.B. It's important to ensure to set FUTEX_OWNER_DIED in
-	 * this loop, even if waiters appear while we're are doing
-	 * so.  This is beause FUTEX_WAITERS is set by user space
-	 * before calling __futex() to wait, and the futex needs
-	 * to be marked as a zombie when the new waiter gets into
-	 * the kernel.
+	 * A waiter can set FUTEX_WAITERS before it enters the kernel.
+	 * Mark the word even if the queue does not exist yet.  A late
+	 * waiter checks the word under the same lock used by wake.
 	 */
-	if ((oldval & FUTEX_WAITERS) == 0) {
-		do {
-			error = futex_load(uaddr, &oldval);
-			if (error)
-				return;
-			if ((oldval & FUTEX_TID_MASK) != tid)
-				return;
-			newval = oldval | FUTEX_OWNER_DIED;
-			error = ucas_int(uaddr, oldval, newval, &actual);
-			if (error)
-				return;
-		} while (actual != oldval);
-
-		/*
-		 * If where is still no indication of waiters, then there is
-		 * no more work for us to do.
-		 */
-		if ((oldval & FUTEX_WAITERS) == 0)
-			return;
-	}
-
-	/*
-	 * Look for a shared futex since we have no positive indication
-	 * it is private.  If we can't, tough.
-	 */
-	error = futex_lookup(uaddr, /*shared*/true, &f);
-	if (error)
-		return;
-
-	/*
-	 * If there's no kernel state for this futex, there's nothing to
-	 * release.
-	 */
-	if (f == NULL)
-		return;
-
-	/* Work under the futex queue lock.  */
-	futex_queue_lock(f);
-
-	/*
-	 * Fetch the word: if the tid doesn't match ours, skip;
-	 * otherwise, set the owner-died bit, atomically.
-	 */
-	do {
-		error = futex_load(uaddr, &oldval);
-		if (error)
-			goto out;
+	for (;;) {
 		if ((oldval & FUTEX_TID_MASK) != tid)
-			goto out;
+			return;
 		newval = oldval | FUTEX_OWNER_DIED;
 		error = ucas_int(uaddr, oldval, newval, &actual);
 		if (error)
-			goto out;
-	} while (actual != oldval);
-
-	/*
-	 * If there may be waiters, try to wake one.  If anything goes
-	 * wrong, tough.
-	 *
-	 * XXX eventual PI handling?
-	 */
-	if (oldval & FUTEX_WAITERS) {
-		(void)futex_wake(f, /*nwake*/1, NULL, /*nrequeue*/0,
-		    FUTEX_BITSET_MATCH_ANY);
+			return;
+		if (actual == oldval)
+			break;
+		oldval = actual;
 	}
+	if ((oldval & FUTEX_WAITERS) == 0)
+		return;
 
-	/* Unlock the queue and release the futex.  */
-out:	futex_queue_unlock(f);
-	futex_rele(f);
+wake:
+	/* The robust list does not indicate whether the key is private. */
+	(void)futex_func_wake(/*shared*/true, uaddr, 1,
+	    FUTEX_BITSET_MATCH_ANY, &retval);
 }
 
 /*

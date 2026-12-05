@@ -121,6 +121,9 @@ test_pos_robust_list(void *arg)
 		d->rhead.list.next = &pos_locks[i].list;
 	}
 
+	/* A waiter set the bit but has not entered the kernel yet. */
+	pos_locks[0].fword |= FUTEX_WAITERS;
+
 	pos_locks[i].fword = _lwp_self();
 	d->rhead.pending_list = &pos_locks[i].list;
 
