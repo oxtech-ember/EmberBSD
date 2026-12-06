@@ -34,7 +34,7 @@ static char source_url[STRSIZE];
 static char hostname[64] = "emberbsd";
 static char username[32] = "";
 static char wizard_timezone[64] = "UTC";
-static const char *profile = "Standard (without X11)";
+static msg profile = MSG_w_profile_standard_no_x;
 static int profile_index;
 static bool profile_ready;
 static int desktop_index;
@@ -45,7 +45,7 @@ static bool desktop_mounted;
 static char runtime_bundle[STRSIZE], runtime_sum[129], runtime_cache[STRSIZE];
 static bool runtime_mounted;
 #endif
-static const char *activity = "Preparing installation";
+static const char *activity;
 static char source_error[128];
 static char boot_medium[STRSIZE];
 static bool desktop_clear(void);
@@ -80,7 +80,7 @@ draw(const struct wizard_frame *f)
 	/* Legacy helper windows and font changes can invalidate cached cells. */
 	clearok(stdscr, TRUE);
 	if (!screen_ready()) {
-		addnstr("Resize terminal to 80 columns and 25 rows. Esc: back.",
+		addnstr(msg_string(MSG_w_resize),
 		    getmaxx(stdscr) - 1);
 		refresh();
 		return;
@@ -100,7 +100,7 @@ draw(const struct wizard_frame *f)
 			    (p == WIZARD_YELLOW || p == WIZARD_RED || p == WIZARD_AMBER)))
 				attr |= A_BOLD;
 			attrset(attr);
-			mvaddch(top + y, left + x, f->text[y][x]);
+			mvaddnwstr(top + y, left + x, &f->text[y][x], 1);
 		}
 	}
 	attrset(A_NORMAL);
@@ -113,28 +113,47 @@ draw(const struct wizard_frame *f)
 static void
 frame(struct wizard_frame *f, const char *title)
 {
-	char label[64];
-	wizard_frame_init(f, stage, title);
+	char label[64], step[64];
+
+	snprintf(step, sizeof(step), fmtcheck(msg_string(MSG_w_step), "STEP %d OF 6"),
+	    stage + 1);
+	const struct wizard_labels labels = {
+		.installation = msg_string(MSG_w_install_label),
+		.step = step,
+		.no_writes = msg_string(MSG_w_no_writes),
+		.back = msg_string(MSG_w_back_button),
+		.next = msg_string(MSG_w_continue_button),
+		.navigation = msg_string(MSG_w_navigation),
+		.steps = {
+			msg_string(MSG_w_step_lang), msg_string(MSG_w_step_disk),
+			msg_string(MSG_w_step_source), msg_string(MSG_w_step_system),
+			msg_string(MSG_w_step_settings), msg_string(MSG_w_step_review)
+		}
+	};
+	wizard_frame_init(f, stage, title, &labels);
 	snprintf(label, sizeof(label), "EMBERBSD %s", EMBER_VERSION);
 	wizard_frame_text(f, 0, 3, label, WIZARD_AMBER);
 	if (wizard_installing) {
 		wizard_frame_text(f, 2, 44, "                                 ", WIZARD_MUTED);
-		wizard_frame_text(f, 2, 44, "Changes are now being written.", WIZARD_MUTED);
+		wizard_frame_text(f, 2, 44, msg_string(MSG_w_writing), WIZARD_MUTED);
 	}
 }
 
+enum choice_form {
+	FORM_MENU, FORM_KEYBOARD, FORM_SOURCE, FORM_SYSTEM, FORM_DESKTOP,
+	FORM_SETTINGS
+};
+
 static int
-choose(const char *title, const char * const *options, int count, int first)
+choose(const char *title, const char * const *options, int count, int first,
+    enum choice_form form)
 {
 	struct wizard_frame f;
 	int key, pos = first, focus = 0;
-	bool settings_form = stage == 4 && count == 5 &&
-	    strcmp(options[4], "Continue to review") == 0;
-	bool source_form = stage == 2 && count == 5 &&
-	    strcmp(title, "Choose your installation source") == 0;
-	bool system_form = stage == 3 && count == 4;
-	bool desktop_form = stage == 3 &&
-	    strcmp(title, "Choose your graphics environment") == 0;
+	bool settings_form = form == FORM_SETTINGS;
+	bool source_form = form == FORM_SOURCE;
+	bool system_form = form == FORM_SYSTEM;
+	bool desktop_form = form == FORM_DESKTOP;
 
 	for (;;) {
 		int spacing = stage == 3 ? 3 : (stage == 4 ? 2 : 1);
@@ -149,23 +168,25 @@ choose(const char *title, const char * const *options, int count, int first)
 		}
 		int start = pos >= visible ? pos - visible + 1 : 0;
 		frame(&f, title);
-		static const char * const instructions[] = {
-			"Choose how you want to use the installer.",
-			"Choose a target disk. Check its model and size.",
-			"Use this USB image or download a matching build.",
-			"Install a ready set or choose the components.",
-			"A few settings for the first start.",
-			"Check the target and the changes below."
+		const char * const instructions[] = {
+			msg_string(MSG_w_intro_hint),
+			msg_string(MSG_w_disk_hint),
+			msg_string(MSG_w_source_hint),
+			msg_string(MSG_w_system_hint),
+			msg_string(MSG_w_settings_hint),
+			msg_string(MSG_w_review_hint)
 		};
 		if (stage >= 0 && stage < 6)
-			wizard_frame_text(&f, 6, 22, instructions[stage], WIZARD_MUTED);
+			wizard_frame_text(&f, 6, 22, form == FORM_KEYBOARD ?
+			    msg_string(MSG_w_keyboard_hint) : instructions[stage],
+			    WIZARD_MUTED);
 		for (int i = start; i < count && i < start + visible; i++) {
 			if (settings_form) {
 				if (i < 4) {
-					char line[54];
-					snprintf(line, sizeof(line), "%-53.53s", options[i]);
-					wizard_frame_text(&f, 9 + 2 * i, 22, line,
-					    i == pos ? WIZARD_SELECTED : WIZARD_TEXT);
+					int color = i == pos ? WIZARD_SELECTED : WIZARD_TEXT;
+					wizard_frame_text(&f, 9 + 2 * i, 22,
+					    "                                                     ", color);
+					wizard_frame_text(&f, 9 + 2 * i, 22, options[i], color);
 				}
 			} else if (source_form) {
 				if (i < 2)
@@ -176,42 +197,42 @@ choose(const char *title, const char * const *options, int count, int first)
 			else
 				wizard_frame_choice(&f, 9 + spacing * (i - start), options[i], i == pos);
 			if (system_form && i < 3) {
-				static const char * const detail[] = {
-					"Base and developer tools; no X11.",
-					"The essential system with fewer tools.",
-					"Choose individual binary sets."
+				const char * const detail[] = {
+					msg_string(MSG_w_base_no_x),
+					msg_string(MSG_w_minimal_hint),
+					msg_string(MSG_w_custom_hint)
 				};
 				wizard_frame_text(&f, 10 + 2 * i, 26, i == 0 && desktop_index == 1 ?
-				    "Base and developer tools; X11 with desktop." : detail[i], WIZARD_MUTED);
+				    msg_string(MSG_w_base_with_x) : detail[i], WIZARD_MUTED);
 			}
 		}
 		if (system_form)
 			wizard_frame_text(&f, 19, 22, desktop_index == 2 ?
-			    "KDE Plasma experimental profile. SSH is enabled." : desktop_index ?
-			    "Wi-Fi manager with XFCE. SSH is enabled." :
-			    "Wi-Fi via console. SSH is enabled.", WIZARD_MUTED);
+			    msg_string(MSG_w_plasma_ssh) : desktop_index ?
+			    msg_string(MSG_w_xfce_ssh) :
+			    msg_string(MSG_w_console_ssh), WIZARD_MUTED);
 		if (desktop_form) {
 			wizard_frame_text(&f, 6, 22,
-			    "Optional. Installed together with the system.", WIZARD_MUTED);
-			wizard_frame_text(&f, 10, 26, "Console system without desktop packages.", WIZARD_MUTED);
-			wizard_frame_text(&f, 13, 26, "X11 desktop and Wi-Fi manager.", WIZARD_MUTED);
-			wizard_frame_text(&f, 16, 26, "Experimental Wayland desktop; matching bundle required.", WIZARD_MUTED);
-			wizard_frame_text(&f, 19, 22, "Desktop packages are verified before disk writes.", WIZARD_MUTED);
+			    msg_string(MSG_w_optional_desktop), WIZARD_MUTED);
+			wizard_frame_text(&f, 10, 26, msg_string(MSG_w_console_hint), WIZARD_MUTED);
+			wizard_frame_text(&f, 13, 26, msg_string(MSG_w_xfce_hint), WIZARD_MUTED);
+			wizard_frame_text(&f, 16, 26, msg_string(MSG_w_plasma_hint), WIZARD_MUTED);
+			wizard_frame_text(&f, 19, 22, msg_string(MSG_w_desktop_verify), WIZARD_MUTED);
 		}
 		if (settings_form)
 			wizard_frame_text(&f, 17, 22,
-			    "Root password    entered after copying", WIZARD_MUTED);
+			    msg_string(MSG_w_root_password), WIZARD_MUTED);
 		if (source_form) {
-			wizard_frame_text(&f, 10, 26, "Install without a network connection.", WIZARD_MUTED);
-			wizard_frame_text(&f, 14, 26, "Choose the URL of a matching build.", WIZARD_MUTED);
-			wizard_frame_text(&f, 17, 22, "[ Custom server & build path ]",
+			wizard_frame_text(&f, 10, 26, msg_string(MSG_w_source_offline), WIZARD_MUTED);
+			wizard_frame_text(&f, 14, 26, msg_string(MSG_w_source_url_hint), WIZARD_MUTED);
+			wizard_frame_text(&f, 17, 22, msg_string(MSG_w_custom_action),
 			    pos == 2 ? WIZARD_SELECTED : WIZARD_AMBER);
-			wizard_frame_text(&f, 18, 22, "[ View the recent command log ]",
+			wizard_frame_text(&f, 18, 22, msg_string(MSG_w_log_action),
 			    pos == 3 ? WIZARD_SELECTED : WIZARD_AMBER);
 		}
-		wizard_frame_text(&f, 21, 22, "[ Back ]",
+		wizard_frame_text(&f, 21, 22, msg_string(MSG_w_back_button),
 		    focus == 1 ? WIZARD_SELECTED : WIZARD_AMBER);
-		wizard_frame_text(&f, 21, 58, "[ Continue ]",
+		wizard_frame_text(&f, 21, 58, msg_string(MSG_w_continue_button),
 		    focus == 1 ? WIZARD_AMBER : WIZARD_SELECTED);
 		if (source_error[0])
 			wizard_frame_text(&f, 19, 22, source_error, WIZARD_RED);
@@ -219,13 +240,13 @@ choose(const char *title, const char * const *options, int count, int first)
 			int media_row = count > 1 ? 14 : 12;
 			wizard_frame_text(&f, media_row, 22, boot_medium, WIZARD_DISABLED);
 			wizard_frame_text(&f, media_row + 1, 26,
-			    "Boot media - not an installation target", WIZARD_MUTED);
+			    msg_string(MSG_w_boot_media), WIZARD_MUTED);
 		}
 		if (stage == 1) {
-			wizard_frame_text(&f, 10, 26, "Target disk", WIZARD_TEXT);
-			wizard_frame_text(&f, 16, 22, "Layout     Automatic / GPT", WIZARD_TEXT);
-			wizard_frame_text(&f, 18, 22, "[ A: Advanced partitioning ]", WIZARD_AMBER);
-			wizard_frame_text(&f, 19, 22, "The selected disk is erased after confirmation.", WIZARD_YELLOW);
+			wizard_frame_text(&f, 10, 26, msg_string(MSG_w_target_disk), WIZARD_TEXT);
+			wizard_frame_text(&f, 16, 22, msg_string(MSG_w_auto_layout), WIZARD_TEXT);
+			wizard_frame_text(&f, 18, 22, msg_string(MSG_w_advanced_partition), WIZARD_AMBER);
+			wizard_frame_text(&f, 19, 22, msg_string(MSG_w_erase_warning), WIZARD_YELLOW);
 		}
 		draw(&f);
 		key = getch();
@@ -264,7 +285,7 @@ input(const char *title, char *value, size_t size)
 		frame(&f, title);
 		wizard_frame_text(&f, 9, 22, value + (len > 52 ? len - 52 : 0),
 		    WIZARD_SELECTED);
-		wizard_frame_text(&f, 12, 22, "Ctrl-U: clear the field", WIZARD_MUTED);
+		wizard_frame_text(&f, 12, 22, msg_string(MSG_w_clear_field), WIZARD_MUTED);
 		wizard_frame_text(&f, 19, 22, source_error, WIZARD_RED);
 		draw(&f);
 		curs_set(1);
@@ -298,6 +319,7 @@ int
 wizard_intro(void)
 {
 	struct wizard_frame f;
+	char label[64];
 	int key;
 
 #ifndef MACH_amd64
@@ -307,24 +329,23 @@ wizard_intro(void)
 	if (!screen_ready())
 		return 0;
 	for (;;) {
-		memset(&f, 0, sizeof(f));
-		for (int y = 0; y < WIZARD_ROWS; y++)
-			memset(f.text[y], ' ', WIZARD_COLS);
+		wizard_frame_clear(&f);
 		wizard_frame_logo(&f);
 		wizard_frame_text(&f, 0, 3, "EMBERBSD " EMBER_VERSION,
 		    WIZARD_AMBER);
-		wizard_frame_text(&f, 0, 62, "INSTALLATION", WIZARD_MUTED);
+		wizard_frame_text(&f, 0, 62, msg_string(MSG_w_install_label), WIZARD_MUTED);
 		for (int x = 3; x < 77; x++) {
 			wizard_frame_text(&f, 1, x, "-", WIZARD_EDGE);
 			wizard_frame_text(&f, 22, x, "-", WIZARD_EDGE);
 		}
-		wizard_frame_text(&f, 2, 3, "Welcome. Let us set up your system.", WIZARD_STRONG);
+		wizard_frame_text(&f, 2, 3, msg_string(MSG_w_welcome), WIZARD_STRONG);
 		wizard_frame_text(&f, 18, 4,
-		    "Choose settings. Review changes. Install.", WIZARD_MUTED);
-		wizard_frame_text(&f, 20, 3, "[ Start installation ]", WIZARD_SELECTED);
-		wizard_frame_text(&f, 20, 40, "[ A: Recovery & advanced ]", WIZARD_AMBER);
-		wizard_frame_text(&f, 23, 3, "Enter Start    A Advanced    Q Exit", WIZARD_MUTED);
-		wizard_frame_text(&f, 24, 3, "Build: " EMBER_BUILD_ID, WIZARD_MUTED);
+		    msg_string(MSG_w_welcome_hint), WIZARD_MUTED);
+		wizard_frame_text(&f, 20, 3, msg_string(MSG_w_start_button), WIZARD_SELECTED);
+		wizard_frame_text(&f, 20, 40, msg_string(MSG_w_advanced_button), WIZARD_AMBER);
+		wizard_frame_text(&f, 23, 3, msg_string(MSG_w_welcome_keys), WIZARD_MUTED);
+		snprintf(label, sizeof(label), fmtcheck(msg_string(MSG_w_build), "Build: %s"), EMBER_BUILD_ID);
+		wizard_frame_text(&f, 24, 3, label, WIZARD_MUTED);
 		draw(&f);
 		key = getch();
 		if (key == '\n' || key == '\r' || key == KEY_ENTER)
@@ -337,10 +358,12 @@ wizard_intro(void)
 }
 
 int
-wizard_initial_choice(const char *title, const char * const *names, int count, int first)
+wizard_initial_choice(const char *title, const char * const *names, int count,
+    int first, bool keyboard)
 {
 	stage = 0;
-	int rv = choose(title, names, count, first);
+	int rv = choose(title, names, count, first,
+	    keyboard ? FORM_KEYBOARD : FORM_MENU);
 	wizard_initial_back = rv < 0;
 	return rv;
 }
@@ -360,7 +383,7 @@ wizard_release_console(void)
 int
 wizard_disk_choice(const char * const *names, int count)
 {
-	return choose("Where should EmberBSD be installed?", names, count, 0);
+	return choose(msg_string(MSG_w_disk_title), names, count, 0, FORM_MENU);
 }
 
 void
@@ -400,12 +423,12 @@ wizard_disk_is_root(const char *dev)
 static int
 select_source(void)
 {
-	static const char * const options[] = {
-		"Bootable USB / installation image", "EmberBSD CDN / network",
-		"Custom server & build path", "View the recent command log", "Back"
+	const char * const options[] = {
+		msg_string(MSG_w_usb_option), msg_string(MSG_w_net_option),
+		msg_string(MSG_w_custom_option), msg_string(MSG_w_log_option), msg_string(MSG_w_back)
 	};
-	int choice = choose("Choose your installation source", options, 5,
-	    net_source ? 1 : 0);
+	int choice = choose(msg_string(MSG_w_source_title), options, 5,
+	    net_source ? 1 : 0, FORM_SOURCE);
 	if (choice < 0 || choice == 4)
 		return SET_ABANDON;
 	if (choice == 3) {
@@ -426,8 +449,8 @@ select_source(void)
 		}
 		for (int n = 0; n < count; n++)
 			entries[n] = lines[n];
-		entries[count++] = "Return to source selection";
-		choose("Recent command details", entries, count, count - 1);
+		entries[count++] = msg_string(MSG_w_source_return);
+		choose(msg_string(MSG_w_log_title), entries, count, count - 1, FORM_MENU);
 		return SET_RETRY;
 	}
 	source_error[0] = '\0';
@@ -446,12 +469,12 @@ select_source(void)
 		    "https://%s/%s%s%s", SYSINST_HTTP_HOST,
 		    SYSINST_FTP_DIR, *prefix ? "/" : "", prefix);
 	}
-	if (!input("Set directory URL (an immutable build)", source_url,
+	if (!input(msg_string(MSG_w_url_title), source_url,
 	    sizeof(source_url)))
 		return SET_RETRY;
 	int rv = wizard_network_source(source_url);
 	if (rv != SET_OK)
-		strlcpy(source_error, "Check URL/network and HTTPS certificate support.",
+		strlcpy(source_error, msg_string(MSG_w_network_error),
 		    sizeof(source_error));
 	return rv;
 }
@@ -619,7 +642,7 @@ wizard_allow_install(bool guided)
 {
 #ifdef EMBER_BASE_RUNTIME_GCC16
 	if (!guided) {
-		hit_enter_to_continue("Use guided installation with this image.", NULL);
+		hit_enter_to_continue(msg_string(MSG_w_guided_required), NULL);
 		return false;
 	}
 #else
@@ -640,7 +663,7 @@ wizard_apply_runtime(void)
 	/* Bootstrap with live tools before executing a target child process. */
 	(void)unsetenv("LD_LIBRARY_PATH");
 	(void)unsetenv("LD_PRELOAD");
-	wizard_progress("Installing the system runtime");
+	wizard_progress(msg_string(MSG_w_runtime_progress));
 	make_target_dir("/var/cache/ember-runtime");
 	strlcpy(archive, target_expand("/var/cache/ember-runtime.tar.xz"),
 	    sizeof(archive));
@@ -677,7 +700,7 @@ preflight(void)
 	bool ok = false;
 	int fd;
 
-	wizard_progress("Checking source metadata before disk writes");
+	wizard_progress(msg_string(MSG_w_source_progress));
 	if (net_source) {
 		strlcpy(idpath, "/tmp/ember-build-id.XXXXXX", sizeof(idpath));
 		strlcpy(sums, "/tmp/ember-checksums.XXXXXX", sizeof(sums));
@@ -725,7 +748,7 @@ out:
 		unlink(sums);
 	}
 	if (!ok)
-		strlcpy(source_error, "Build check failed. Retry or choose another source.",
+		strlcpy(source_error, msg_string(MSG_w_source_error),
 		    sizeof(source_error));
 	return ok;
 }
@@ -751,21 +774,21 @@ wizard_retry_source(void)
 static bool
 settings(void)
 {
-	static const char * const zones[] = {
+	const char * const zones[] = {
 		"UTC", "Europe/Moscow", "Europe/Berlin", "America/New_York",
-		"Asia/Tokyo", "Back"
+		"Asia/Tokyo", msg_string(MSG_w_back)
 	};
 	char hostline[80], userline[80], tzline[80], netline[80];
 	const char *options[5] = { hostline, tzline, netline, userline,
-	    "Continue to review" };
+	    msg_string(MSG_w_continue_review) };
 	for (;;) {
-		snprintf(hostline, sizeof(hostline), "Computer name    %s", hostname);
-		snprintf(tzline, sizeof(tzline), "Time zone        %s", wizard_timezone);
-		snprintf(netline, sizeof(netline), "Network          %s",
-		    network_up ? "configured" : "optional for USB");
-		snprintf(userline, sizeof(userline), "Local account    %s",
-		    username[0] ? username : "none (root console)");
-		int choice = choose("Make this system yours", options, 5, 4);
+		snprintf(hostline, sizeof(hostline), fmtcheck(msg_string(MSG_w_computer_label), "Computer name    %s"), hostname);
+		snprintf(tzline, sizeof(tzline), fmtcheck(msg_string(MSG_w_timezone_label), "Time zone        %s"), wizard_timezone);
+		snprintf(netline, sizeof(netline), fmtcheck(msg_string(MSG_w_network_label), "Network          %s"),
+		    network_up ? msg_string(MSG_w_network_configured) : msg_string(MSG_w_network_optional));
+		snprintf(userline, sizeof(userline), fmtcheck(msg_string(MSG_w_account_label), "Local account    %s"),
+		    username[0] ? username : msg_string(MSG_w_account_empty));
+		int choice = choose(msg_string(MSG_w_settings_title), options, 5, 4, FORM_SETTINGS);
 		if (choice < 0)
 			return false;
 		if (choice == 4)
@@ -773,30 +796,30 @@ settings(void)
 		if (choice == 0) {
 			char val[sizeof(hostname)];
 			strlcpy(val, hostname, sizeof(val));
-			while (input("Hostname (lowercase letters, digits and hyphens)", val,
+			while (input(msg_string(MSG_w_hostname_title), val,
 			    sizeof(val))) {
 				if (wizard_valid_name(val, 0)) {
 					strlcpy(hostname, val, sizeof(hostname));
 					break;
 				}
-				strlcpy(source_error, "Use a valid lowercase hostname.", sizeof(source_error));
+				strlcpy(source_error, msg_string(MSG_w_hostname_error), sizeof(source_error));
 			}
 			source_error[0] = '\0';
 		} else if (choice == 1) {
-			int z = choose("Choose a timezone", zones, 6, 0);
+			int z = choose(msg_string(MSG_w_timezone_title), zones, 6, 0, FORM_MENU);
 			if (z >= 0 && z < 5)
 				strlcpy(wizard_timezone, zones[z], sizeof(wizard_timezone));
 		} else if (choice == 3) {
 			char val[sizeof(username)];
 			strlcpy(val, username, sizeof(val));
-			while (input("Local username (empty: root console only)", val,
+			while (input(msg_string(MSG_w_username_title), val,
 			    sizeof(val))) {
 				if (val[0] == '\0' || (wizard_valid_name(val, 1) &&
 				    getpwnam(val) == NULL)) {
 					strlcpy(username, val, sizeof(username));
 					break;
 				}
-				strlcpy(source_error, "Use a new lowercase username (not a system account).",
+				strlcpy(source_error, msg_string(MSG_w_username_error),
 				    sizeof(source_error));
 			}
 			source_error[0] = '\0';
@@ -837,11 +860,11 @@ review(const struct install_partition_desc *install)
 	char text[128];
 	int key;
 
-	frame(&f, "Ready to install");
-	wizard_frame_text(&f, 6, 22, "Check the target and the changes below.", WIZARD_MUTED);
-	snprintf(text, sizeof(text), "Target       %s", pm->diskdev_descr);
+	frame(&f, msg_string(MSG_w_review_title));
+	wizard_frame_text(&f, 6, 22, msg_string(MSG_w_review_hint), WIZARD_MUTED);
+	snprintf(text, sizeof(text), fmtcheck(msg_string(MSG_w_review_target), "Target       %s"), pm->diskdev_descr);
 	wizard_frame_text(&f, 9, 22, text, WIZARD_TEXT);
-	snprintf(text, sizeof(text), "Layout       %s", msg_string(pm->parts->pscheme->short_name));
+	snprintf(text, sizeof(text), fmtcheck(msg_string(MSG_w_review_layout), "Layout       %s"), msg_string(pm->parts->pscheme->short_name));
 	for (size_t i = 0; i < install->num; i++) {
 		const struct part_usage_info *p = &install->infos[i];
 		char part[64];
@@ -871,7 +894,7 @@ review(const struct install_partition_desc *install)
 	}
 	wizard_frame_text(&f, 11, 22, text, WIZARD_TEXT);
 	if (wizard_optional_omissions()) {
-		snprintf(text, sizeof(text), "Optional compatibility sets omitted: %u",
+		snprintf(text, sizeof(text), fmtcheck(msg_string(MSG_w_review_omitted), "Optional compatibility sets omitted: %u"),
 		    wizard_optional_omissions());
 		wizard_frame_text(&f, 20, 22, text, WIZARD_MUTED);
 	}
@@ -880,29 +903,30 @@ review(const struct install_partition_desc *install)
 		int secure;
 		if (wizard_parse_url(source_url, host, sizeof(host), path,
 		    sizeof(path), &secure)) {
-			snprintf(text, sizeof(text), "Source       %s / %s", secure ? "HTTPS" : "HTTP", host);
+			snprintf(text, sizeof(text), fmtcheck(msg_string(MSG_w_review_source_net), "Source       %s / %s"), secure ? "HTTPS" : "HTTP", host);
 			wizard_frame_text(&f, 13, 22, text, WIZARD_TEXT);
 		}
 	} else
-		wizard_frame_text(&f, 13, 22, "Source       USB / installation image", WIZARD_TEXT);
-	wizard_frame_text(&f, 14, 22, "Build        " EMBER_BUILD_ID, WIZARD_MUTED);
-	snprintf(text, sizeof(text), "System       %s", profile);
+		wizard_frame_text(&f, 13, 22, msg_string(MSG_w_review_source_usb), WIZARD_TEXT);
+	snprintf(text, sizeof(text), fmtcheck(msg_string(MSG_w_review_build), "Build        %s"), EMBER_BUILD_ID);
+	wizard_frame_text(&f, 14, 22, text, WIZARD_MUTED);
+	snprintf(text, sizeof(text), fmtcheck(msg_string(MSG_w_review_system), "System       %s"), msg_string(profile));
 	wizard_frame_text(&f, 15, 22, text, WIZARD_TEXT);
 	wizard_frame_text(&f, 16, 22, desktop_index == 2 ?
-	    "Desktop      KDE Plasma / experimental" : desktop_index ?
-	    "Desktop      XFCE / Wi-Fi manager" :
-	    "Desktop      None / console Wi-Fi", WIZARD_TEXT);
-	snprintf(text, sizeof(text), "Computer     %s", hostname);
+	    msg_string(MSG_w_review_plasma) : desktop_index ?
+	    msg_string(MSG_w_review_xfce) :
+	    msg_string(MSG_w_review_console), WIZARD_TEXT);
+	snprintf(text, sizeof(text), fmtcheck(msg_string(MSG_w_review_computer), "Computer     %s"), hostname);
 	wizard_frame_text(&f, 17, 22, text, WIZARD_TEXT);
-	snprintf(text, sizeof(text), "%s / user: %s", wizard_timezone,
-	    username[0] ? username : "none");
+	snprintf(text, sizeof(text), fmtcheck(msg_string(MSG_w_review_user), "%s / user: %s"), wizard_timezone,
+	    username[0] ? username : msg_string(MSG_w_none_lower));
 	wizard_frame_text(&f, 18, 22, text, WIZARD_MUTED);
 	wizard_frame_text(&f, 19, 22,
-	    "ALL DATA ON THE TARGET DISK WILL BE ERASED.", WIZARD_YELLOW);
+	    msg_string(MSG_w_erase_caps), WIZARD_YELLOW);
 	wizard_frame_text(&f, 21, 56, "                       ", WIZARD_TEXT);
-	wizard_frame_text(&f, 21, 56, "[ I: Install system ]", WIZARD_SELECTED);
+	wizard_frame_text(&f, 21, 56, msg_string(MSG_w_install_action), WIZARD_SELECTED);
 	wizard_frame_text(&f, 23, 3,
-	    "I Install    Esc Back    Passwords are entered after copying.     ", WIZARD_MUTED);
+	    msg_string(MSG_w_review_keys), WIZARD_MUTED);
 	for (;;) {
 		bool ready = screen_ready();
 		draw(&f);
@@ -918,9 +942,9 @@ review(const struct install_partition_desc *install)
 bool
 wizard_prepare(struct install_partition_desc *install)
 {
-	static const char * const desktops[] = {
-		"None - console only", "XFCE with Wi-Fi manager",
-		"KDE Plasma - experimental"
+	const char * const desktops[] = {
+		msg_string(MSG_w_console_option), msg_string(MSG_w_xfce_option),
+		msg_string(MSG_w_plasma_option)
 	};
 	stage = 1;
 	wizard_expert_requested = false;
@@ -945,15 +969,15 @@ wizard_prepare(struct install_partition_desc *install)
 				stage = 3;
 		} else if (stage == 3) {
 			char graphics[64];
-			snprintf(graphics, sizeof(graphics), "[ Graphics: %s ]",
+			snprintf(graphics, sizeof(graphics), fmtcheck(msg_string(MSG_w_graphics_button), "[ Graphics: %s ]"),
 			    desktop_index == 2 ? "KDE Plasma" :
-			    (desktop_index ? "XFCE + Wi-Fi" : "None"));
+			    (desktop_index ? "XFCE + Wi-Fi" : msg_string(MSG_w_none_upper)));
 			const char *profiles[] = {
-				"Standard system", "Minimal system", "Custom components", graphics
+				msg_string(MSG_w_standard_option), msg_string(MSG_w_minimal_option), msg_string(MSG_w_custom_components), graphics
 			};
-			int p = choose("Choose system and graphics", profiles, 4, profile_index);
+			int p = choose(msg_string(MSG_w_system_title), profiles, 4, profile_index, FORM_SYSTEM);
 			if (p == 3) {
-				int d = choose("Choose your graphics environment", desktops, 3, desktop_index);
+				int d = choose(msg_string(MSG_w_graphics_title), desktops, 3, desktop_index, FORM_DESKTOP);
 				if (d >= 0 && d < 3)
 					desktop_index = d;
 				continue;
@@ -971,8 +995,9 @@ wizard_prepare(struct install_partition_desc *install)
 			if (p == 2)
 				customise_sets();
 			wizard_desktop_sets(desktop_index == 1);
-			profile = p == 0 ? (desktop_index == 1 ? "Standard" : "Standard (without X11)") :
-			    (p == 1 ? "Minimal" : "Custom");
+			profile = p == 0 ? (desktop_index == 1 ? MSG_w_profile_standard :
+			    MSG_w_profile_standard_no_x) :
+			    (p == 1 ? MSG_w_profile_minimal : MSG_w_profile_custom);
 			stage = 4;
 		} else if (stage == 4) {
 			stage = settings() ? 5 : 3;
@@ -993,10 +1018,10 @@ wizard_progress(const char *what)
 {
 	struct wizard_frame f;
 	activity = what;
-	frame(&f, wizard_installing ? "Installing EmberBSD" : "Checking installation source");
+	frame(&f, wizard_installing ? msg_string(MSG_w_progress_installing) : msg_string(MSG_w_progress_checking));
 	wizard_frame_text(&f, 6, 22, what, WIZARD_AMBER);
-	wizard_frame_text(&f, 19, 22, "Details are recorded in /tmp/sysinst.log.", WIZARD_MUTED);
-	wizard_frame_text(&f, 21, 22, "Keep the installation source connected.           ", WIZARD_TEXT);
+	wizard_frame_text(&f, 19, 22, msg_string(MSG_w_progress_log), WIZARD_MUTED);
+	wizard_frame_text(&f, 21, 22, msg_string(MSG_w_progress_keep), WIZARD_TEXT);
 	draw(&f);
 }
 
@@ -1005,7 +1030,7 @@ wizard_command_window(void)
 {
 	WINDOW *win;
 	int top, left;
-	wizard_progress(activity);
+	wizard_progress(activity != NULL ? activity : msg_string(MSG_w_progress_preparing));
 	if (!wizard_frame_origin(getmaxy(stdscr), getmaxx(stdscr), &top, &left))
 		return NULL;
 	win = subwin(stdscr, 10, 53, top + 9, left + 22);
@@ -1016,13 +1041,51 @@ wizard_command_window(void)
 	return win;
 }
 
+/* Use the normal account skeleton, with a locale for this new login only. */
+static bool
+wizard_add_user(void)
+{
+	const char *locale = msg_string(MSG_sysinst_message_locale);
+	char target_skel[PATH_MAX], skel[sizeof("/tmp/sysinst-skel.XXXXXX")] =
+	    "/tmp/sysinst-skel.XXXXXX";
+	char profile_path[sizeof(skel) + sizeof("/.profile")];
+	int fd, error = -1;
+
+	if (desktop_index == 0 || locale == NULL ||
+	    strncmp(locale, "ru_RU.", 6) != 0)
+		return run_program(RUN_PROGRESS | RUN_CHROOT,
+		    "/usr/sbin/useradd -m -s /bin/sh -G wheel %s", username) == 0;
+
+	if (strlcpy(target_skel, target_expand(skel), sizeof(target_skel)) >=
+	    sizeof(target_skel) || mkdtemp(target_skel) == NULL)
+		return false;
+	snprintf(skel, sizeof(skel), "/tmp/%s", strrchr(target_skel, '/') + 1);
+	if (run_program(RUN_PROGRESS | RUN_CHROOT, "/bin/cp -R /etc/skel/. %s",
+	    skel) == 0) {
+		snprintf(profile_path, sizeof(profile_path), "%s/.profile", skel);
+		fd = open(target_expand(profile_path),
+		    O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0644);
+		if (fd != -1) {
+			int written = dprintf(fd, "\n# Language for this login.\n"
+			    "export LANG=ru_RU.UTF-8\nexport LANGUAGE=ru\n");
+			if (close(fd) == 0 && written >= 0)
+				error = run_program(RUN_PROGRESS | RUN_CHROOT,
+				    "/usr/sbin/useradd -m -s /bin/sh -G wheel -k %s %s",
+				    skel, username);
+		}
+	}
+	if (run_program(RUN_PROGRESS | RUN_CHROOT, "/bin/rm -rf %s", skel) != 0)
+		return false;
+	return error == 0;
+}
+
 bool
 wizard_configure(void)
 {
 	char path[STRSIZE], zone[STRSIZE];
-	static const char * const done[] = { "Finish installation", "Advanced settings" };
+	const char * const done[] = { msg_string(MSG_w_finish), msg_string(MSG_w_advanced_settings) };
 
-	wizard_progress("Applying the selected system settings");
+	wizard_progress(msg_string(MSG_w_apply_settings));
 	if (network_up)
 		mnt_net_config();
 	if (desktop_index != 0) {
@@ -1053,14 +1116,13 @@ wizard_configure(void)
 	if ((unlink(path) != 0 && errno != ENOENT) || symlink(zone, path) != 0)
 		return false;
 	if (username[0]) {
-		if (run_program(RUN_PROGRESS | RUN_CHROOT,
-		    "/usr/sbin/useradd -m -s /bin/sh -G wheel %s", username) != 0 ||
+		if (!wizard_add_user() ||
 		    run_program(RUN_DISPLAY | RUN_PROGRESS | RUN_CHROOT,
 		    "passwd -l %s", username) != 0)
 			return false;
 	}
 	for (;;) {
-		int choice = choose("System copied and configured", done, 2, 0);
+		int choice = choose(msg_string(MSG_w_finished_title), done, 2, 0, FORM_MENU);
 		if (choice == 0)
 			return true;
 		if (choice == 1)

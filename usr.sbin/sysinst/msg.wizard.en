@@ -1,0 +1,157 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+
+message w_resize {Resize terminal to 80 columns and 25 rows. Esc: back.}
+message w_writing {Changes are now being written.}
+message w_continue_review {Continue to review}
+message w_source_title {Choose your installation source}
+message w_graphics_title {Choose your graphics environment}
+message w_intro_hint {Choose the installer language.}
+message w_disk_hint {Choose a target disk. Check its model and size.}
+message w_source_hint {Use this USB image or download a matching build.}
+message w_system_hint {Install a ready set or choose the components.}
+message w_settings_hint {A few settings for the first start.}
+message w_review_hint {Check the target and the changes below.}
+message w_base_no_x {Base and developer tools; no X11.}
+message w_minimal_hint {The essential system with fewer tools.}
+message w_custom_hint {Choose individual binary sets.}
+message w_base_with_x {Base and developer tools; X11 with desktop.}
+message w_plasma_ssh {KDE Plasma experimental profile. SSH is enabled.}
+message w_xfce_ssh {Wi-Fi manager with XFCE. SSH is enabled.}
+message w_console_ssh {Wi-Fi via console. SSH is enabled.}
+message w_optional_desktop {Optional. Installed together with the system.}
+message w_console_hint {Console system without desktop packages.}
+message w_xfce_hint {X11 desktop and Wi-Fi manager.}
+message w_plasma_hint {Experimental Wayland desktop; matching bundle required.}
+message w_desktop_verify {Desktop packages are verified before disk writes.}
+message w_root_password {Root password    entered after copying}
+message w_source_offline {Install without a network connection.}
+message w_source_url_hint {Choose the URL of a matching build.}
+message w_custom_action {[ Custom server & build path ]}
+message w_log_action {[ View the recent command log ]}
+message w_back_button {[ Back ]}
+message w_continue_button {[ Continue ]}
+message w_boot_media {Boot media - not an installation target}
+message w_target_disk {Target disk}
+message w_auto_layout {Layout     Automatic / GPT}
+message w_advanced_partition {[ A: Advanced partitioning ]}
+message w_erase_warning {The selected disk is erased after confirmation.}
+message w_clear_field {Ctrl-U: clear the field}
+message w_install_label {INSTALLATION}
+message w_welcome {Welcome. Let us set up your system.}
+message w_welcome_hint {Choose settings. Review changes. Install.}
+message w_start_button {[ Start installation ]}
+message w_advanced_button {[ A: Recovery & advanced ]}
+message w_welcome_keys {Enter Start    A Advanced    Q Exit}
+message w_disk_title {Where should EmberBSD be installed?}
+message w_usb_option {Bootable USB / installation image}
+message w_net_option {EmberBSD CDN / network}
+message w_custom_option {Custom server & build path}
+message w_log_option {View the recent command log}
+message w_back {Back}
+message w_source_return {Return to source selection}
+message w_log_title {Recent command details}
+message w_url_title {Set directory URL (an immutable build)}
+message w_network_error {Check URL/network and HTTPS certificate support.}
+message w_guided_required {Use guided installation with this image.}
+message w_runtime_progress {Installing the system runtime}
+message w_source_progress {Checking source metadata before disk writes}
+message w_source_error {Build check failed. Retry or choose another source.}
+message w_computer_label {Computer name    %s}
+message w_timezone_label {Time zone        %s}
+message w_network_label {Network          %s}
+message w_network_configured {configured}
+message w_network_optional {optional for USB}
+message w_account_label {Local account    %s}
+message w_account_empty {none (root console)}
+message w_settings_title {Make this system yours}
+message w_hostname_title {Hostname (lowercase letters, digits and hyphens)}
+message w_hostname_error {Use a valid lowercase hostname.}
+message w_timezone_title {Choose a timezone}
+message w_username_title {Local username (empty: root console only)}
+message w_username_error {Use a new lowercase username (not a system account).}
+message w_review_title {Ready to install}
+message w_review_target {Target       %s}
+message w_review_layout {Layout       %s}
+message w_review_omitted {Optional compatibility sets omitted: %u}
+message w_review_source_net {Source       %s / %s}
+message w_review_source_usb {Source       USB / installation image}
+message w_review_build {Build        %s}
+message w_review_system {System       %s}
+message w_review_plasma {Desktop      KDE Plasma / experimental}
+message w_review_xfce {Desktop      XFCE / Wi-Fi manager}
+message w_review_console {Desktop      None / console Wi-Fi}
+message w_review_computer {Computer     %s}
+message w_review_user {%s / user: %s}
+message w_none_lower {none}
+message w_erase_caps {ALL DATA ON THE TARGET DISK WILL BE ERASED.}
+message w_install_action {[ I: Install system ]}
+message w_review_keys {I Install    Esc Back    Passwords are entered after copying.}
+message w_console_option {None - console only}
+message w_xfce_option {XFCE with Wi-Fi manager}
+message w_plasma_option {KDE Plasma - experimental}
+message w_graphics_button {[ Graphics: %s ]}
+message w_none_upper {None}
+message w_standard_option {Standard system}
+message w_minimal_option {Minimal system}
+message w_custom_components {Custom components}
+message w_system_title {Choose system and graphics}
+message w_profile_standard {Standard}
+message w_profile_standard_no_x {Standard (without X11)}
+message w_profile_minimal {Minimal}
+message w_profile_custom {Custom}
+message w_progress_installing {Installing EmberBSD}
+message w_progress_preparing {Preparing installation}
+message w_progress_checking {Checking installation source}
+message w_progress_log {Details are recorded in /tmp/sysinst.log.}
+message w_progress_keep {Keep the installation source connected.}
+message w_finish {Finish installation}
+message w_advanced_settings {Advanced settings}
+message w_apply_settings {Applying the selected system settings}
+message w_finished_title {System copied and configured}
+message w_language_title {Language and keyboard}
+message w_step {STEP %d OF 6}
+message w_step_lang {LANGUAGE}
+message w_step_disk {DISK}
+message w_step_source {SOURCE}
+message w_step_system {SYSTEM}
+message w_step_settings {SETTINGS}
+message w_step_review {REVIEW}
+message w_no_writes {No changes made to the disk yet.}
+message w_navigation {Tab Move    Arrows Select    Enter Continue    Esc Back}
+message w_build {Build: %s}
+
+message w_keyboard_title {Keyboard layout}
+message w_keyboard_hint {Choose the keyboard layout.}
+message w_KB_USER {User-defined}
+message w_KB_US {US-English}
+message w_KB_UK {UK-English}
+message w_KB_BE {Belgian}
+message w_KB_BR {Brazilian}
+message w_KB_CF {Canadian French}
+message w_KB_CZ {Czech}
+message w_KB_DK {Danish}
+message w_KB_NL {Dutch}
+message w_KB_EE {Estonian}
+message w_KB_FI {Finnish}
+message w_KB_FR {French (AZERTY)}
+message w_KB_BEPO {French (BEPO)}
+message w_KB_DE {German (QWERTZ)}
+message w_KB_NEO {German (Neo 2)}
+message w_KB_GR {Greek}
+message w_KB_HU {Hungarian}
+message w_KB_IS {Icelandic}
+message w_KB_IT {Italian}
+message w_KB_JP {Japanese}
+message w_KB_LA {Latin American}
+message w_KB_NO {Norwegian}
+message w_KB_PL {Polish}
+message w_KB_PT {Portuguese}
+message w_KB_RU {Russian}
+message w_KB_ES {Spanish}
+message w_KB_SV {Swedish}
+message w_KB_SF {Swiss French}
+message w_KB_SG {Swiss German}
+message w_KB_TR {Turkish (Q-Layout)}
+message w_KB_UA {Ukrainian}
+message w_KB_US_COLEMAK {US-Colemak}
+message w_KB_US_DVORAK {US-Dvorak}

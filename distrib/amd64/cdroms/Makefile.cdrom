@@ -59,5 +59,6 @@ image_md_pre: ${EFIBOOTIMG} ${CA_BUNDLE}
 	${INSTALL} ${COPY} -m 0555 ${.CURDIR}/../install.sh cdrom/install.sh
 	${INSTALL} ${COPY} -m 0444 ${CA_BUNDLE} cdrom/etc/openssl/cert.pem
 	${MKDIR} ${MKDIRPERM} cdrom/mnt2 cdrom/targetroot
-	${INSTALL} ${COPY} ${SYSINSTDIR}/sysinstmsgs.?? cdrom/usr/share/sysinst/catalog/
+	${INSTALL} ${COPY} ${SYSINSTDIR}/sysinstmsgs.?? ${SYSINSTDIR}/sysinstmsgs.ru.KOI8-R \
+	    cdrom/usr/share/sysinst/catalog/
 	${MKDIR} ${MKDIRPERM} cdrom/var

@@ -69,8 +69,8 @@ do
 done
 
 # Make the sysinst binary message files usable with text tools
-set -- $(tr '\000' '\n' < $inp1); off1=$(( $(( $2 + 2 )) \* 8 ))
-set -- $(tr '\000' '\n' < $inp2); off2=$(( $(( $2 + 2 )) \* 8 ))
+set -- $(tr '\000' '\n' < $inp1); off1=$(( ($2 + 2) * 8 ))
+set -- $(tr '\000' '\n' < $inp2); off2=$(( ($2 + 2) * 8 ))
 dd bs=1 skip=$off1 if=$inp1 2>/dev/null | tr '\n' '~' | tr '\000' '\n' > $TMP1
 dd bs=1 skip=$off2 if=$inp2 2>/dev/null | tr '\n' '~' | tr '\000' '\n' > $TMP2
 

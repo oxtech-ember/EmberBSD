@@ -1237,6 +1237,7 @@ pseudo-device	wsfont
 # Give us a choice of fonts based on monitor size
 options 	FONT_BOLD8x16
 options 	FONT_BOLD16x32
+options 	FONT_VT220KOI8x10_KOI8_R
 options 	FONT_SPLEEN12x24
 options 	FONT_SPLEEN16x32
 

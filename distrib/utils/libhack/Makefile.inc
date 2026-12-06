@@ -22,10 +22,13 @@ CPPFLAGS+=	-DSMALL
 CPPFLAGS+=	-DLIBHACK
 
 HACKOBJS+=	getcap.o getgrent.o getnet.o getnetgr.o getpwent.o jemalloc.o \
-		localeconv.o multibyte.o perror.o runetable.o setlocale.o \
-		nl_langinfo.o strcasecmp.o sysctl.o \
+		perror.o strcasecmp.o sysctl.o \
 		strerror.o strsignal.o syslog.o utmp.o fmtcheck.o \
 		aligned_alloc.o regcomp.o regexec.o wrap.o
+
+.if ${HACK_FULL_LOCALE:Uno} != "yes"
+HACKOBJS+=	localeconv.o multibyte.o runetable.o setlocale.o nl_langinfo.o
+.endif
 
 .if (${USE_YP} != "no")
 HACKOBJS+=	yplib.o

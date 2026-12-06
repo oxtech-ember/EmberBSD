@@ -69,3 +69,5 @@
 ./usr/share/sysinst/catalog/sysinstmsgs.es	base-util-share
 ./usr/share/sysinst/catalog/sysinstmsgs.fr	base-util-share
 ./usr/share/sysinst/catalog/sysinstmsgs.pl	base-util-share
+./usr/share/sysinst/catalog/sysinstmsgs.ru.KOI8-R	base-util-share
+./usr/share/sysinst/catalog/sysinstmsgs.ru	base-util-share

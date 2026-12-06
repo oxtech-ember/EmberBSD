@@ -2,6 +2,7 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 #include "wizard_ui.h"
 
 /* Use the same generated logo data as the boot loaders. */
@@ -25,60 +26,78 @@ wizard_frame_text(struct wizard_frame *f, int y, int x, const char *s,
 {
 	if (y < 0 || y >= WIZARD_ROWS || x < 0 || x >= WIZARD_COLS - 1)
 		return;
-	while (*s != '\0' && x < WIZARD_COLS - 1) {
-		unsigned char ch = *s++;
-		f->text[y][x] = ch >= ' ' && ch <= '~' ? ch : '?';
+	mbstate_t state = { 0 };
+	size_t left = strlen(s);
+
+	while (left != 0 && x < WIZARD_COLS - 1) {
+		wchar_t ch;
+		size_t n = mbrtowc(&ch, s, left, &state);
+		if (n == (size_t)-1 || n == (size_t)-2) {
+			memset(&state, 0, sizeof(state));
+			n = 1;
+			ch = L'?';
+		}
+		f->text[y][x] = wcwidth(ch) == 1 ? ch : L'?';
 		f->color[y][x++] = color;
+		s += n;
+		left -= n;
 	}
 }
 
 void
-wizard_frame_init(struct wizard_frame *f, int step, const char *title)
+wizard_frame_clear(struct wizard_frame *f)
 {
-	static const char * const steps[] = {
-		"LANGUAGE", "DISK", "SOURCE", "SYSTEM", "SETTINGS", "REVIEW"
-	};
-	char line[32];
-
 	memset(f, 0, sizeof(*f));
-	for (int y = 0; y < WIZARD_ROWS; y++) {
-		memset(f->text[y], ' ', WIZARD_COLS);
-		f->text[y][WIZARD_COLS] = '\0';
-	}
+	for (int y = 0; y < WIZARD_ROWS; y++)
+		wmemset(f->text[y], L' ', WIZARD_COLS);
+}
+
+void
+wizard_frame_init(struct wizard_frame *f, int step, const char *title,
+    const struct wizard_labels *labels)
+{
+	char line[64];
+
+	wizard_frame_clear(f);
 	wizard_frame_text(f, 0, 3, "EMBERBSD", WIZARD_AMBER);
-	wizard_frame_text(f, 0, 62, "INSTALLATION", WIZARD_MUTED);
+	wizard_frame_text(f, 0, 62, labels->installation, WIZARD_MUTED);
 	for (int x = 3; x < 77; x++) {
 		wizard_frame_text(f, 1, x, "-", WIZARD_EDGE);
 		wizard_frame_text(f, 22, x, "-", WIZARD_EDGE);
 	}
 	if (step >= 0 && step < 6)
-		snprintf(line, sizeof(line), "STEP %d OF 6", step + 1);
+		snprintf(line, sizeof(line), "%s", labels->step);
 	else
-		strcpy(line, "INSTALLATION");
+		snprintf(line, sizeof(line), "%s", labels->installation);
 	wizard_frame_text(f, 2, 3, line, WIZARD_AMBER);
 	if (step >= 0 && step < 6)
-		wizard_frame_text(f, 2, 44, "No changes made to the disk yet.", WIZARD_MUTED);
+		wizard_frame_text(f, 2, 44, labels->no_writes, WIZARD_MUTED);
 	for (int y = 4; y <= 20; y++)
 		wizard_frame_text(f, y, 19, "|", WIZARD_EDGE);
 	wizard_frame_text(f, 4, 22, title, WIZARD_STRONG);
 	for (int i = 0; i < 6; i++) {
-		snprintf(line, sizeof(line), "%c %02d %-9s",
-		    i == step ? '>' : (i < step ? '+' : ' '), i + 1, steps[i]);
+		snprintf(line, sizeof(line), "%c %02d          ",
+		    i == step ? '>' : (i < step ? '+' : ' '), i + 1);
 		wizard_frame_text(f, 6 + i * 2, 3, line,
 		    i == step ? WIZARD_SELECTED : (i < step ? WIZARD_TEXT : WIZARD_MUTED));
+		wizard_frame_text(f, 6 + i * 2, 8, labels->steps[i],
+		    i == step ? WIZARD_SELECTED : (i < step ? WIZARD_TEXT : WIZARD_MUTED));
 	}
-	wizard_frame_text(f, 21, 22, "[ Back ]", WIZARD_AMBER);
-	wizard_frame_text(f, 21, 58, "[ Continue ]", WIZARD_SELECTED);
+	wizard_frame_text(f, 21, 22, labels->back, WIZARD_AMBER);
+	wizard_frame_text(f, 21, 58, labels->next, WIZARD_SELECTED);
 	wizard_frame_text(f, 23, 3,
-	    "Tab Move    Arrows Select    Enter Continue    Esc Back", WIZARD_MUTED);
+	    labels->navigation, WIZARD_MUTED);
 }
 
 void
 wizard_frame_choice(struct wizard_frame *f, int row, const char *text, int selected)
 {
-	char line[54];
-	snprintf(line, sizeof(line), "(%c) %-49.49s", selected ? 'o' : ' ', text);
-	wizard_frame_text(f, row, 22, line, selected ? WIZARD_SELECTED : WIZARD_TEXT);
+	const int color = selected ? WIZARD_SELECTED : WIZARD_TEXT;
+
+	wizard_frame_text(f, row, 22,
+	    "                                                     ", color);
+	wizard_frame_text(f, row, 22, selected ? "(o) " : "( ) ", color);
+	wizard_frame_text(f, row, 26, text, color);
 }
 
 int

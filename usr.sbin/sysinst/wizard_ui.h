@@ -5,6 +5,7 @@
 
 #include <stddef.h>
 #include <stdio.h>
+#include <wchar.h>
 #define WIZARD_COLS 80
 #define WIZARD_ROWS 25
 enum wizard_palette {
@@ -13,10 +14,16 @@ enum wizard_palette {
 	WIZARD_SELECTED
 };
 struct wizard_frame {
-	char text[WIZARD_ROWS][WIZARD_COLS + 1];
+	wchar_t text[WIZARD_ROWS][WIZARD_COLS + 1];
 	unsigned char color[WIZARD_ROWS][WIZARD_COLS];
 };
-void wizard_frame_init(struct wizard_frame *, int, const char *);
+struct wizard_labels {
+	const char *installation, *step, *no_writes, *back, *next, *navigation;
+	const char *steps[6];
+};
+void wizard_frame_clear(struct wizard_frame *);
+void wizard_frame_init(struct wizard_frame *, int, const char *,
+    const struct wizard_labels *);
 void wizard_frame_text(struct wizard_frame *, int, int, const char *, int);
 void wizard_frame_logo(struct wizard_frame *);
 void wizard_frame_choice(struct wizard_frame *, int, const char *, int);

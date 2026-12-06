@@ -251,3 +251,16 @@ Run `ruby ember/tests/x11-host-freetype.rb` and `ruby ember/tests/x11-host-expat
 The accepted release retains inherited SiS manual preprocessor diagnostics; its generated manual renders successfully.
 The native Wi-Fi leaf can report absent pkg_install version metadata; installation and runtime checks still pass.
 Neither diagnostic is suppressed or presented as a clean full warning log.
+
+
+## Russian interface
+
+Select **Russian** in the language menu. Select the keyboard layout separately.
+Use a UTF-8 terminal for serial or PTY access. On the amd64 wscons
+framebuffer, sysinst uses a KOI8-R catalog and a Cyrillic font while the
+Russian interface is active. The option is shown only if the font works.
+Sysinst restores the console font when you leave.
+
+When you choose Russian and a graphical profile, the installer sets
+`LANG=ru_RU.UTF-8` and `LANGUAGE=ru` in the new user's login profile.
+This applies only to an ordinary account that the wizard creates.

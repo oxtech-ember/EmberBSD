@@ -46,6 +46,7 @@
 #include <fcntl.h>
 #include <dirent.h>
 #include <locale.h>
+#include <wchar.h>
 
 #include "defs.h"
 #include "md.h"
@@ -53,6 +54,7 @@
 #include "menu_defs.h"
 #include "txtwalk.h"
 #include "wizard.h"
+#include "wizard_console.h"
 
 int debug;
 char machine[SSTRSIZE];
@@ -94,7 +96,12 @@ char dist_postfix[SSTRSIZE];
 char dist_tgz_postfix[SSTRSIZE];
 WINDOW *mainwin;
 
-static void select_language(const char*);
+static void select_language(const char *);
+static bool activate_language(const char *);
+#ifdef SYSINST_CONFIGURED_LANGUAGE
+static void use_configured_language(const char *);
+#endif
+static const char *default_catalog;
 __dead static void usage(void);
 __dead static void miscsighandler(int);
 static void ttysighandler(int);
@@ -285,6 +292,21 @@ main(int argc, char **argv)
 	/* Prevent kernel conole messages from messing up the display */
 	discard_console_output();
 
+#ifdef MACH_amd64
+	/*
+	 * A wide-oriented stream retains its output encoding. Serial and
+	 * PTY terminals use UTF-8 even when the catalog currently uses a
+	 * single-byte encoding.
+	 */
+	if (isatty(STDOUT_FILENO) && !wizard_console_is_wscons() &&
+	    setlocale(LC_CTYPE, "ru_RU.UTF-8") != NULL)
+		(void)fputwc(L'\r', stdout);
+#endif
+
+#ifdef SYSINST_CONFIGURED_LANGUAGE
+	use_configured_language(msg_cat_dir);
+#endif
+
 	/* initialize message window */
 	if (menu_init()) {
 		__menu_initerror();
@@ -374,9 +396,68 @@ set_language(menudesc *m, void *arg)
 {
 	char **fnames = arg;
 
-	msg_file(fnames[m->cursel]);
+	if (!activate_language(fnames[m->cursel])) {
+		(void)activate_language(default_catalog);
+		hit_enter_to_continue("The language could not be displayed.", NULL);
+	}
 	return 1;
 }
+
+/* Load the catalog and choose the matching terminal encoding. */
+static bool
+activate_language(const char *file)
+{
+	const char *locale;
+	bool koi8;
+
+	if (msg_file(file) != 0)
+		return false;
+	locale = msg_string(MSG_sysinst_message_locale);
+	koi8 = locale != NULL && strcmp(locale, "ru_RU.KOI8-R") == 0;
+	if (locale == NULL || setlocale(LC_CTYPE, locale) == NULL) {
+		if (locale != NULL && strncmp(locale, "ru_RU.", 6) == 0)
+			return false;
+		locale = "C";
+		(void)setlocale(LC_CTYPE, locale);
+	}
+	if (!wizard_console_russian(koi8))
+		return false;
+	setenv("LC_CTYPE", locale, 1);
+	return true;
+}
+
+#ifdef SYSINST_CONFIGURED_LANGUAGE
+static void
+use_configured_language(const char *path)
+{
+	static char catalog_path[PATH_MAX];
+	const char * const dirs[] = { path, ".",
+#ifdef CATALOG_DIR
+	    CATALOG_DIR,
+#endif
+	};
+	const char *name = "sysinstmsgs." SYSINST_CONFIGURED_LANGUAGE;
+
+	if (strcmp(SYSINST_CONFIGURED_LANGUAGE, "ru") == 0 &&
+	    wizard_console_is_wscons()) {
+		if (!wizard_console_has_russian())
+			return;
+		name = "sysinstmsgs.ru.KOI8-R";
+	}
+	for (size_t i = 0; i < __arraycount(dirs); i++) {
+		if (dirs[i] == NULL)
+			continue;
+		int len = snprintf(catalog_path, sizeof(catalog_path), "%s/%s",
+		    dirs[i], name);
+		if (len > 0 && (size_t)len < sizeof(catalog_path) &&
+		    activate_language(catalog_path)) {
+			default_catalog = catalog_path;
+			return;
+		}
+	}
+	(void)activate_language(NULL);
+}
+#endif
 
 /*
  * Search for sysinstmsg.* files in the given dir, collect
@@ -385,6 +466,7 @@ set_language(menudesc *m, void *arg)
  */
 struct found_msgs {
 	char **lang_msg, **fnames;
+	bool wscons;
 	int max_lang, num_lang;
 
 };
@@ -402,13 +484,18 @@ find_language_files(const char *path, struct found_msgs *res)
 		return;
 
 	while ((dirent = readdir(dir)) != 0) {
-		if (memcmp(dirent->d_name, "sysinstmsgs.", 12))
+		if (strncmp(dirent->d_name, "sysinstmsgs.", 12) != 0)
 			continue;
 
-		strcpy(fname, path);
-		strcat(fname, "/");
-		strcat(fname, dirent->d_name);
-		if (msg_file(fname))
+		const char *lang = dirent->d_name + 12;
+		if ((!strcmp(lang, "ru") && res->wscons) ||
+		    (!strcmp(lang, "ru.KOI8-R") &&
+		     (!res->wscons || !wizard_console_has_russian())))
+			continue;
+
+		int len = snprintf(fname, sizeof(fname), "%s/%s", path,
+		    dirent->d_name);
+		if (len < 0 || (size_t)len >= sizeof(fname) || msg_file(fname))
 			continue;
 		cp = msg_string(MSG_sysinst_message_language);
 		if (cp == NULL)
@@ -449,10 +536,11 @@ select_language(const char *msg_cat_path)
 {
 	struct found_msgs found;
 	menu_ent *opt = 0;
-	const char *cp;
 	int lang_menu = -1;
 	int lang;
 
+	found.wscons = wizard_console_is_wscons();
+	(void)activate_language(default_catalog);
 	found.max_lang = 16;
 	found.num_lang = 0;
 	found.lang_msg = malloc(found.max_lang * sizeof *found.lang_msg);
@@ -460,9 +548,13 @@ select_language(const char *msg_cat_path)
 	if (!found.lang_msg || !found.fnames)
 		goto done;
 	found.lang_msg[0] = strdup(msg_string(MSG_sysinst_message_language));
-	found.fnames[0] = NULL;
-	if (found.lang_msg[0] == NULL)
+	found.fnames[0] = default_catalog == NULL ? NULL : strdup(default_catalog);
+	if (found.lang_msg[0] == NULL ||
+	    (default_catalog != NULL && found.fnames[0] == NULL)) {
+		free(found.lang_msg[0]);
+		free(found.fnames[0]);
 		goto done;
+	}
 	found.num_lang = 1;
 
 	if (msg_cat_path != NULL)
@@ -474,15 +566,17 @@ select_language(const char *msg_cat_path)
 		find_language_files(CATALOG_DIR, &found);
 #endif
 
-	msg_file(0);
+	(void)activate_language(default_catalog);
 
 	if (found.num_lang <= 1)
 		goto done;
 	if (wizard_active) {
-		lang = wizard_initial_choice("Language and keyboard",
-		    (const char * const *)found.lang_msg, found.num_lang, 0);
-		if (lang >= 0)
-			msg_file(found.fnames[lang]);
+		lang = wizard_initial_choice(msg_string(MSG_w_language_title),
+		    (const char * const *)found.lang_msg, found.num_lang, 0, false);
+		if (lang >= 0 && !activate_language(found.fnames[lang])) {
+			(void)activate_language(default_catalog);
+			hit_enter_to_continue("The language could not be displayed.", NULL);
+		}
 		goto done;
 	}
 
@@ -514,12 +608,6 @@ select_language(const char *msg_cat_path)
 	free(found.lang_msg);
 	free(found.fnames);
 
-	/* set locale according to selected language */
-	cp = msg_string(MSG_sysinst_message_locale);
-	if (cp) {
-		setlocale(LC_CTYPE, cp);
-		setenv("LC_CTYPE", cp, 1);
-	}
 }
 
 #ifndef md_may_remove_boot_medium

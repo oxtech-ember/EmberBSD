@@ -1,0 +1,19 @@
+# Russian installer catalogs and character classes.
+# SPDX-License-Identifier: BSD-2-Clause
+COPY ${OBJDIR}/sysinst/sysinstmsgs.ru sysinstmsgs.ru
+COPY ${OBJDIR}/sysinst/sysinstmsgs.ru.KOI8-R sysinstmsgs.ru.KOI8-R
+MTREE ./usr/share/locale type=dir mode=0755
+MTREE ./usr/share/locale/ru_RU.KOI8-R type=dir mode=0755
+COPY ${DESTDIR}/usr/share/locale/ru_RU.KOI8-R/LC_CTYPE usr/share/locale/ru_RU.KOI8-R/LC_CTYPE
+MTREE ./usr/share/locale/ru_RU.UTF-8 type=dir mode=0755
+COPY ${DESTDIR}/usr/share/locale/ru_RU.UTF-8/LC_CTYPE usr/share/locale/ru_RU.UTF-8/LC_CTYPE
+MTREE ./usr/share/locale/de_DE.ISO8859-15 type=dir mode=0755
+COPY ${DESTDIR}/usr/share/locale/de_DE.ISO8859-15/LC_CTYPE usr/share/locale/de_DE.ISO8859-15/LC_CTYPE
+MTREE ./usr/share/locale/en_US.ISO8859-1 type=dir mode=0755
+COPY ${DESTDIR}/usr/share/locale/en_US.ISO8859-1/LC_CTYPE usr/share/locale/en_US.ISO8859-1/LC_CTYPE
+MTREE ./usr/share/locale/es_ES.ISO8859-15 type=dir mode=0755
+COPY ${DESTDIR}/usr/share/locale/es_ES.ISO8859-15/LC_CTYPE usr/share/locale/es_ES.ISO8859-15/LC_CTYPE
+MTREE ./usr/share/locale/fr_FR.ISO8859-15 type=dir mode=0755
+COPY ${DESTDIR}/usr/share/locale/fr_FR.ISO8859-15/LC_CTYPE usr/share/locale/fr_FR.ISO8859-15/LC_CTYPE
+MTREE ./usr/share/locale/pl_PL.ISO8859-2 type=dir mode=0755
+COPY ${DESTDIR}/usr/share/locale/pl_PL.ISO8859-2/LC_CTYPE usr/share/locale/pl_PL.ISO8859-2/LC_CTYPE

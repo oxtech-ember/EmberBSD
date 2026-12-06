@@ -36,7 +36,8 @@ PARSELISTENV+=	BOOTMODEL=${BOOTMODEL:Q}
 
 .if defined(USE_SYSINST)
 LISTS+=		${DISTRIBDIR}/common/list.sysinst
-LISTS+=		${AMD64COMMON}/list.https
+LISTS+=		${AMD64COMMON}/list.https ${AMD64COMMON}/list.locale
+HACK_FULL_LOCALE= yes
 CRUNCHENV+=	SMALLPROG_HTTPS=1
 
 .include "${NETBSDSRCDIR}/distrib/common/Makefile.https-certs"

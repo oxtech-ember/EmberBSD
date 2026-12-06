@@ -5,7 +5,7 @@
 extern bool wizard_active, wizard_automatic, wizard_installing;
 extern bool wizard_custom;
 extern bool wizard_initial_back, wizard_expert_requested;
-int wizard_initial_choice(const char *, const char * const *, int, int);
+int wizard_initial_choice(const char *, const char * const *, int, int, bool);
 void wizard_release_console(void);
 int wizard_intro(void);
 bool wizard_prepare(struct install_partition_desc *);

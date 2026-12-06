@@ -14,10 +14,10 @@
 #include "wizard_ui.h"
 #include "wizard_console.h"
 
-static bool palette_changed, font_changed;
+static bool palette_changed;
 #ifdef WSKBD
-static bool registered;
-static char old_font[128];
+static bool font_changed, registered, russian_font;
+static char old_font[128], prior_russian_font[128];
 static unsigned char old_red[16], old_green[16], old_blue[16];
 #endif
 
@@ -31,10 +31,70 @@ wizard_console_restore(void)
 
 	if (palette_changed && ioctl(STDIN_FILENO, WSDISPLAYIO_PUTCMAP, &cmap) != 0)
 		fprintf(stderr, "sysinst: cannot restore the console palette\n");
+	if (!wizard_console_russian(false))
+		fprintf(stderr, "sysinst: cannot restore the console font\n");
 	if (font_changed && ioctl(STDIN_FILENO, WSDISPLAYIO_SFONT, &font) != 0)
 		fprintf(stderr, "sysinst: cannot restore the console font\n");
 #endif
-	palette_changed = font_changed = false;
+	palette_changed = false;
+#ifdef WSKBD
+	font_changed = false;
+#endif
+}
+
+bool
+wizard_console_is_wscons(void)
+{
+#ifdef WSKBD
+	unsigned int type;
+
+	return ioctl(STDIN_FILENO, WSDISPLAYIO_GTYPE, &type) == 0;
+#else
+	return false;
+#endif
+}
+
+bool
+wizard_console_russian(bool enable)
+{
+#ifdef WSKBD
+	struct wsdisplay_getfont current = { .gf_name = prior_russian_font,
+	    .gf_size = sizeof(prior_russian_font) };
+	char name[] = "vt220_koi8_r_8x10";
+	struct wsdisplay_usefontdata font = {
+	    .name = enable ? name : prior_russian_font };
+
+	if (enable == russian_font)
+		return true;
+	if (!registered) {
+		if (atexit(wizard_console_restore) != 0)
+			return false;
+		registered = true;
+	}
+	if (enable &&
+	    (ioctl(STDIN_FILENO, WSDISPLAYIO_GFONT, &current) != 0 ||
+	     current.gf_actual > sizeof(prior_russian_font) ||
+	     prior_russian_font[0] == '\0'))
+		return false;
+	if (ioctl(STDIN_FILENO, WSDISPLAYIO_SFONT, &font) != 0)
+		return false;
+	russian_font = enable;
+	return true;
+#else
+	return !enable;
+#endif
+}
+
+bool
+wizard_console_has_russian(void)
+{
+#ifdef WSKBD
+	if (russian_font)
+		return true;
+	return wizard_console_russian(true) && wizard_console_russian(false);
+#else
+	return false;
+#endif
 }
 
 bool
@@ -63,7 +123,8 @@ wizard_console_setup(void)
 			return false;
 		registered = true;
 	}
-	if (!font_changed && ioctl(STDIN_FILENO, WSDISPLAYIO_GINFO, &info) == 0 &&
+	if (!russian_font && !font_changed &&
+	    ioctl(STDIN_FILENO, WSDISPLAYIO_GINFO, &info) == 0 &&
 	    ioctl(STDIN_FILENO, WSDISPLAYIO_GFONT, &current) == 0 &&
 	    current.gf_actual <= sizeof(old_font) && old_font[0] != '\0') {
 		const char *name = info.width >= 1280 && info.height >= 800 ? "Spleen 16x32" :

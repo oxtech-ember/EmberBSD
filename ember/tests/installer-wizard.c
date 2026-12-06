@@ -1,6 +1,7 @@
 /* Origin: EmberBSD text installer contracts, 2026-10-13. */
 /* SPDX-License-Identifier: BSD-2-Clause */
 #include <assert.h>
+#include <locale.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -34,20 +35,26 @@ main(void)
 	assert(wizard_checksum_entry(manifest, "base.tar.xz", sum) == -1);
 	fclose(manifest);
 
-	wizard_frame_init(&f, 2, "Choose an installation source");
-	assert(strncmp(f.text[0] + 3, "EMBERBSD", 8) == 0);
-	assert(strncmp(f.text[0] + 62, "INSTALLATION", 12) == 0);
-	assert(strncmp(f.text[2] + 3, "STEP 3 OF 6", 11) == 0);
-	assert(strncmp(f.text[10] + 3, "> 03 SOURCE", 11) == 0);
+	const struct wizard_labels labels = {
+		"INSTALLATION", "STEP 3 OF 6", "No changes made to the disk yet.",
+		"[ Back ]", "[ Continue ]",
+		"Tab Move    Arrows Select    Enter Continue    Esc Back",
+		{ "LANGUAGE", "DISK", "SOURCE", "SYSTEM", "SETTINGS", "REVIEW" }
+	};
+	wizard_frame_init(&f, 2, "Choose an installation source", &labels);
+	assert(wcsncmp(f.text[0] + 3, L"EMBERBSD", 8) == 0);
+	assert(wcsncmp(f.text[0] + 62, L"INSTALLATION", 12) == 0);
+	assert(wcsncmp(f.text[2] + 3, L"STEP 3 OF 6", 11) == 0);
+	assert(wcsncmp(f.text[10] + 3, L"> 03 SOURCE", 11) == 0);
 	for (int y = 4; y <= 20; y++)
 		assert(f.text[y][19] == '|');
 	for (int x = 3; x < 77; x++) {
 		assert(f.text[1][x] == '-');
 		assert(f.text[22][x] == '-');
 	}
-	assert(strncmp(f.text[4] + 22, "Choose an installation source", 29) == 0);
-	assert(strncmp(f.text[21] + 58, "[ Continue ]", 12) == 0);
-	assert(strncmp(f.text[23] + 3, "Tab Move", 8) == 0);
+	assert(wcsncmp(f.text[4] + 22, L"Choose an installation source", 29) == 0);
+	assert(wcsncmp(f.text[21] + 58, L"[ Continue ]", 12) == 0);
+	assert(wcsncmp(f.text[23] + 3, L"Tab Move", 8) == 0);
 	for (int x = 3; x < 17; x++)
 		assert(f.color[10][x] == WIZARD_SELECTED);
 	assert(wizard_console_rgb[3][0] == 255 && wizard_console_rgb[3][1] == 171 &&
@@ -58,25 +65,30 @@ main(void)
 	assert(wizard_frame_origin(32, 85, &top, &left) && top == 3 && left == 2);
 	assert(!wizard_frame_origin(24, 80, &top, &left));
 	wizard_frame_choice(&f, 9, "wd0 / 32 GiB / QEMU HARDDISK", 1);
-	assert(strncmp(f.text[9] + 22, "(o) wd0", 7) == 0);
+	assert(wcsncmp(f.text[9] + 22, L"(o) wd0", 7) == 0);
 	for (int x = 22; x < 75; x++)
 		assert(f.color[9][x] == WIZARD_SELECTED);
 	wizard_frame_text(&f, 6, 77, "abcdef", WIZARD_RED);
-	assert(strcmp(f.text[6] + 77, "ab ") == 0);
+	assert(wcscmp(f.text[6] + 77, L"ab ") == 0);
 	wizard_frame_text(&f, -1, 0, "bad", WIZARD_TEXT);
 	wizard_frame_text(&f, 25, 0, "bad", WIZARD_TEXT);
 	wizard_frame_text(&f, 5, 23, "a\033b\nc", WIZARD_TEXT);
-	assert(strncmp(f.text[5] + 23, "a?b?c", 5) == 0);
+	assert(wcsncmp(f.text[5] + 23, L"a?b?c", 5) == 0);
 	wizard_frame_logo(&f);
-	assert(strstr(f.text[13], "||") != NULL);
-	assert(strstr(f.text[14], "\\_/") != NULL);
+	assert(wcsstr(f.text[13], L"||") != NULL);
+	assert(wcsstr(f.text[14], L"\\_/") != NULL);
 	for (int y = 0; y < WIZARD_ROWS; y++) {
-		assert(strlen(f.text[y]) == WIZARD_COLS);
+		assert(wcslen(f.text[y]) == WIZARD_COLS);
 		for (int x = 0; x < WIZARD_COLS; x++)
 			assert(f.text[y][x] >= ' ' && f.text[y][x] <= '~');
 	}
 	assert(wizard_parse_url("https://cdn.emberbsd.oxteam.me/releases/abc/amd64/binary/sets",
 	    host, sizeof(host), path, sizeof(path), &https));
+	if (setlocale(LC_CTYPE, "C.UTF-8") == NULL)
+		assert(setlocale(LC_CTYPE, "en_US.UTF-8") != NULL);
+	wizard_frame_text(&f, 7, 75, "Установка", WIZARD_TEXT);
+	assert(wcscmp(f.text[7] + 75, L"Уста ") == 0);
+
 	assert(https == 1 && strcmp(host, "cdn.emberbsd.oxteam.me") == 0);
 	assert(strcmp(path, "/releases/abc/amd64/binary/sets") == 0);
 	assert(wizard_parse_url("http://10.0.2.100/build", host,
@@ -104,6 +116,6 @@ main(void)
 	assert(!wizard_can_confirm('I', 24, 80));
 	assert(!wizard_can_confirm('I', 25, 79));
 	assert(!wizard_can_confirm('\n', 25, 80));
-	puts("PASS: bounded 80x25 ASCII frame, original eyes, input validation and menu movement");
+	puts("PASS: bounded 80x25 frame with UTF-8, original eyes, input validation and menu movement");
 	return 0;
 }

@@ -4,8 +4,11 @@
 #
 
 MENUS_MD=	../i386/menus.md
-MSG_MD=		../i386/msg.md.${SYSINSTLANG} msg.mbr.${SYSINSTLANG}
+# Keep message numbers stable. Load a configured language at startup.
+SYSINST_BUILTIN_LANG=	en
+MSG_MD=		../i386/msg.md.${SYSINST_BUILTIN_LANG} msg.mbr.${SYSINST_BUILTIN_LANG}
 MD_OPTIONS=	BOOTSEL AOUT2ELF HAVE_INSTALL_IMAGE
+LANGUAGES=de en es fr pl ru
 NO_MBR=no
 HAVE_DVD_IMAGE=yes
 

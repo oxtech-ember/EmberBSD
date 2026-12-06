@@ -28,6 +28,13 @@ DPSRCS+= defs.h
 
 SYSINSTLANG?=	en
 LANGUAGES?=	de en es fr pl
+SYSINST_BUILTIN_LANG?=	${SYSINSTLANG}
+.if ${SYSINST_BUILTIN_LANG} != ${SYSINSTLANG}
+CPPFLAGS.main.c+=	-DSYSINST_CONFIGURED_LANGUAGE=\"${SYSINSTLANG}\"
+CATALOG_LANGUAGES=	${LANGUAGES}
+.else
+CATALOG_LANGUAGES=	${LANGUAGES:N${SYSINST_BUILTIN_LANG}}
+.endif
 
 MENUS_MI=	menus.mi
 MENUS_MI+=	${NOPARTMAN:D:Umenus.pm}
@@ -57,10 +64,18 @@ MENUS_MI+=	menus.entropy
 CPPFLAGS+=	-DCHECK_ENTROPY=1
 .endif
 
-MSG_MD?=	msg.md.${SYSINSTLANG}
+MSG_MD?=	msg.md.${SYSINST_BUILTIN_LANG}
 MENUS_MD?=	menus.md.${SYSINSTLANG}
 
 .include <bsd.own.mk>		# for mk.conf
+
+.if !empty(LANGUAGES:Mru)
+.if !empty(EMBER_HOST_PREFIX:U)
+HOST_ICONV?=	${EMBER_HOST_PREFIX}/bin/iconv
+.else
+HOST_ICONV?=	iconv
+.endif
+.endif
 #.include "${NETBSDSRCDIR}/distrib/common/Makefile.distrib"
 
 DISTRIBVER!=	${HOST_SH} ${NETBSDSRCDIR}/sys/conf/osrelease.sh
@@ -244,7 +259,8 @@ DPSRCS+=	msg_defs.h menu_defs.h
 
 CLEANFILES=	menu_defs.c menu_defs.h menus.def menus.def.rendered menus.def.tmp \
 		msg_defs.c msg_defs.h msg.def msgtouch \
-		sysinstmsgs.* ember-build-config ember-build-config.tmp \
+		sysinstmsgs.* catalog.*.src catalog.*.src.tmp \
+		ember-build-config ember-build-config.tmp \
 		${_EMBER_SYSINST_STAMPS} ${_EMBER_SYSINST_STAMPS:S/$/.tmp/}
 
 .PATH: ${.CURDIR}/../..
@@ -278,14 +294,14 @@ msgtouch: ${DISTRIBVERDEP} ember-build-version ember-build-id
 	touch ${.TARGET}
 
 .if !defined(NOPARTMAN)
-MSG_MD+=	msg.pm.${SYSINSTLANG}
+MSG_MD+=	msg.pm.${SYSINST_BUILTIN_LANG}
 .endif
 
 .if ${CHECK_ENTROPY:Uyes} != "no"
-MSG_MD+=	msg.entropy.${SYSINSTLANG}
+MSG_MD+=	msg.entropy.${SYSINST_BUILTIN_LANG}
 .endif
 
-msg.def: msg.mi.${SYSINSTLANG} ${MSG_MD} msgtouch
+msg.def: msg.mi.${SYSINST_BUILTIN_LANG} ${MSG_MD} msg.wizard.en msgtouch
 	${_MKTARGET_CREATE}
 	${TOOL_SED} "s/@@VERSION@@/${DISTRIBVER}/" ${.ALLSRC} | \
 	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${EMBER_BUILD_ID}/" | \
@@ -304,21 +320,41 @@ menus.def.rendered: ${MENUS_MI} ${MENUS_MD} msgtouch
 	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${EMBER_BUILD_ID}/" | \
 	${TOOL_AWK} -f ${UNIF_AWK} -v defines="${MD_OPTIONS}" > ${.TARGET}
 
-sysinstmsgs.fmtcnt: msg.mi.${SYSINSTLANG} ${MSG_MD} msgtouch msg_defs.h
+sysinstmsgs.fmtcnt: msg.mi.${SYSINST_BUILTIN_LANG} ${MSG_MD} msg.wizard.en msgtouch msg_defs.h
 	${_MKTARGET_CREATE}
 	${TOOL_SED} "s/@@VERSION@@/${DISTRIBVER}/" \
-		${.ALLSRC:M*.${SYSINSTLANG}} | \
+		${.ALLSRC:Nmsgtouch:Nmsg_defs.h} | \
 	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${EMBER_BUILD_ID}/" | \
 	${TOOL_AWK} -f ${UNIF_AWK} -v defines="${MD_OPTIONS}" | \
-	${HOST_SH} ${MSG_XLAT_SH} -c > ${.TARGET}
+	LC_ALL=C ${HOST_SH} ${MSG_XLAT_SH} -c > ${.TARGET}
 
-.for LANG in ${LANGUAGES:N${SYSINSTLANG}}
-sysinstmsgs.${LANG}: msg.mi.${LANG} ${MSG_MD:S/.${SYSINSTLANG}$/.${LANG}/} msgtouch msg_defs.h sysinstmsgs.fmtcnt
+# Catalog offsets are measured in bytes, regardless of the build locale.
+.for LANG in ${LANGUAGES}
+.if ${LANG} == "ru"
+_WIZARD_MSG.${LANG}=msg.wizard.ru
+.else
+_WIZARD_MSG.${LANG}=msg.wizard.en
+.endif
+catalog.${LANG}.src: msg.mi.${LANG} ${MSG_MD:S/.${SYSINST_BUILTIN_LANG}$/.${LANG}/} ${_WIZARD_MSG.${LANG}} msgtouch
 	${_MKTARGET_CREATE}
-	${TOOL_SED} "s/@@VERSION@@/${DISTRIBVER}/" ${.ALLSRC:M*.${LANG}} | \
+	${TOOL_SED} "s/@@VERSION@@/${DISTRIBVER}/" ${.ALLSRC:Nmsgtouch} | \
 	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${EMBER_BUILD_ID}/" | \
-	${TOOL_AWK} -f ${UNIF_AWK} -v defines="${MD_OPTIONS}" | \
-	${HOST_SH} ${MSG_XLAT_SH} -f sysinstmsgs.fmtcnt > ${.TARGET}
+	${TOOL_AWK} -f ${UNIF_AWK} -v defines="${MD_OPTIONS}" > ${.TARGET}
+.endfor
+
+.if !empty(LANGUAGES:Mru)
+catalog.ru.KOI8-R.src: catalog.ru.src
+	${_MKTARGET_CREATE}
+	${HOST_ICONV} -f UTF-8 -t KOI8-R < ${.ALLSRC} > ${.TARGET}.tmp
+	LC_ALL=C ${TOOL_SED} 's/ru_RU[.]UTF-8/ru_RU.KOI8-R/' ${.TARGET}.tmp > ${.TARGET}
+	rm -f ${.TARGET}.tmp
+_ENCODINGS+=	ru.KOI8-R
+.endif
+
+.for LANG in ${CATALOG_LANGUAGES} ${_ENCODINGS}
+sysinstmsgs.${LANG}: catalog.${LANG}.src sysinstmsgs.fmtcnt
+	${_MKTARGET_CREATE}
+	LC_ALL=C ${HOST_SH} ${MSG_XLAT_SH} -f sysinstmsgs.fmtcnt < ${.ALLSRC:[1]} > ${.TARGET}
 
 FILESBUILD_sysinstmsgs.${LANG}= yes
 FILES+=		sysinstmsgs.${LANG}
@@ -328,18 +364,22 @@ FILESDIR_sysinstmsgs.${LANG}=	${CATALOGDIR}
 .if defined(CRUNCHEDPROG)
 # crunchgen builds only depend and the program object. Install media
 # copy the translated catalogs from this object directory.
-${PROG}.ro: ${LANGUAGES:N${SYSINSTLANG}:S/^/sysinstmsgs./}
+${PROG}.ro: ${CATALOG_LANGUAGES:S/^/sysinstmsgs./} ${_ENCODINGS:S/^/sysinstmsgs./}
 .endif
 
 .PHONY:	check-lang
 check-lang:	msg.def msg_defs.h
+.if defined(LANG) && !empty(CATALOG_LANGUAGES:M${LANG}) || !empty(_ENCODINGS:M${LANG:U})
+check-lang: sysinstmsgs.${LANG}
+.endif
+check-lang:
 	${_MKTARGET_CREATE}
 	${TOOL_SED} "s/@@VERSION@@/${DISTRIBVER}/" msg.def | \
 	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${EMBER_BUILD_ID}/" | \
 	${TOOL_AWK} -f ${UNIF_AWK} -v defines="${MD_OPTIONS}" | \
-	${HOST_SH} ${MSG_XLAT_SH} -i > /tmp/sysinst.en
-	${HOST_SH} ${MSG_CMP_SH} msg_defs.h /tmp/sysinst.en sysinstmsgs.${LANG}
-	@rm /tmp/sysinst.en
+	LC_ALL=C ${HOST_SH} ${MSG_XLAT_SH} -i > sysinstmsgs.base.tmp
+	${HOST_SH} ${MSG_CMP_SH} msg_defs.h sysinstmsgs.base.tmp sysinstmsgs.${LANG}
+	@rm sysinstmsgs.base.tmp
 
 COPTS.util.c+=	${CC_WNO_STRINGOP_TRUNCATION}
 COPTS+=		-fcommon

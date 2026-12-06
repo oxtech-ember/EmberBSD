@@ -55,15 +55,16 @@ struct kb_types {
 	kbd_t		kb_encoding;
 	const char	*kb_enc_txt;
 	const char	*kb_name;
+	msg		kb_label;
 };
 
-/* Types and names of keyboards, maybe the names should be translated... */
+/* Keep the keyboard encoding independent of its visible label. */
 static const struct kb_types kb_types[] = {
 #define KB_sysinst(tag, tagf, value, cc, ccf, country) \
-	{tag | tagf, cc ccf, country},
+	{tag | tagf, cc ccf, country, MSG_w_##tag},
 KB_ENC_FUN(KB_sysinst)
-{KB_US | KB_COLEMAK, "us" ".colemak", "US-Colemak"},
-{KB_US | KB_DVORAK, "us" ".dvorak", "US-Dvorak"}
+{KB_US | KB_COLEMAK, "us" ".colemak", "US-Colemak", MSG_w_KB_US_COLEMAK},
+{KB_US | KB_DVORAK, "us" ".dvorak", "US-Dvorak", MSG_w_KB_US_DVORAK}
 };
 
 static int
@@ -112,7 +113,7 @@ get_kb_encoding(void)
 			if (kb_types[i].kb_encoding == KB_USER)
 				opt[0].opt_name = MSG_unchanged;
 			else {
-				opt[i].opt_name = kb_types[i].kb_name;
+				opt[i].opt_name = kb_types[i].kb_label;
 				if (strcmp(kb_types[i].kb_name, dflt) == 0)
 					kb_default = i;
 			}
@@ -122,8 +123,8 @@ get_kb_encoding(void)
 			const char *names[__arraycount(opt)] = { NULL };
 			for (i = 0; i < __arraycount(opt); i++)
 				names[i] = msg_string(opt[i].opt_name);
-			int choice = wizard_initial_choice("Language and keyboard: keyboard layout",
-			    names, __arraycount(opt), kb_default);
+			int choice = wizard_initial_choice(msg_string(MSG_w_keyboard_title),
+			    names, __arraycount(opt), kb_default, true);
 			if (choice >= 0) {
 				menudesc selected = { .cursel = choice };
 				set_kb_encoding(&selected, &fd);

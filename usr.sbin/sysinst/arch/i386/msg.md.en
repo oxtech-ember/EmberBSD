@@ -43,7 +43,7 @@ message md_may_remove_boot_medium
 }
 
 message Keyboard_type {Keyboard type}
-message kb_default {}
+message kb_default {us}
 
 message dobad144
 {Installing the bad block table ...
