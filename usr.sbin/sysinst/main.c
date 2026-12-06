@@ -398,7 +398,7 @@ set_language(menudesc *m, void *arg)
 
 	if (!activate_language(fnames[m->cursel])) {
 		(void)activate_language(default_catalog);
-		hit_enter_to_continue("The language could not be displayed.", NULL);
+		hit_enter_to_continue(msg_string(MSG_w_language_unavailable), NULL);
 	}
 	return 1;
 }
@@ -575,7 +575,7 @@ select_language(const char *msg_cat_path)
 		    (const char * const *)found.lang_msg, found.num_lang, 0, false);
 		if (lang >= 0 && !activate_language(found.fnames[lang])) {
 			(void)activate_language(default_catalog);
-			hit_enter_to_continue("The language could not be displayed.", NULL);
+			hit_enter_to_continue(msg_string(MSG_w_language_unavailable), NULL);
 		}
 		goto done;
 	}

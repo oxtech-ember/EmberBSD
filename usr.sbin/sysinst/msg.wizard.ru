@@ -155,3 +155,7 @@ message w_KB_TR {Турецкая (Q)}
 message w_KB_UA {Украинская}
 message w_KB_US_COLEMAK {Английская (США, Colemak)}
 message w_KB_US_DVORAK {Английская (США, Dvorak)}
+message w_filesystem_progress {Запись разделов и создание файловых систем}
+message w_set_checksum_failed {Не совпала контрольная сумма набора. Выберите источник этой сборки.}
+message w_bootcode_missing {Не найден загрузочный файл %s}
+message w_language_unavailable {Не удалось отобразить выбранный язык.}

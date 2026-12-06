@@ -155,3 +155,7 @@ message w_KB_TR {Turkish (Q-Layout)}
 message w_KB_UA {Ukrainian}
 message w_KB_US_COLEMAK {US-Colemak}
 message w_KB_US_DVORAK {US-Dvorak}
+message w_filesystem_progress {Writing partitions and creating filesystems}
+message w_set_checksum_failed {Set checksum failed. Choose a matching source.}
+message w_bootcode_missing {Can't find %s}
+message w_language_unavailable {The language could not be displayed.}

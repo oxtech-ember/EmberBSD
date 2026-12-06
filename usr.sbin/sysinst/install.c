@@ -227,7 +227,7 @@ do_install(void)
 write_plan:
 		if (wizard_active) {
 			wizard_installing = true;
-			wizard_progress("Writing partitions and creating filesystems");
+			wizard_progress(msg_string(MSG_w_filesystem_progress));
 		}
 		if ((!pm->no_part && !write_all_parts(&install)) ||
 		    make_filesystems(&install) ||

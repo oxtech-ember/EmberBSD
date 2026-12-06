@@ -1105,7 +1105,7 @@ extract_file_to(distinfo *dist, int update, const char *dest_dir,
 		tarstats.nfound++;
 	if (wizard_active && !wizard_verify_set(dist, path)) {
 		free(owd);
-		hit_enter_to_continue("Set checksum failed. Choose a matching source.", NULL);
+		hit_enter_to_continue(msg_string(MSG_w_set_checksum_failed), NULL);
 		return SET_RETRY;
 	}
 	/* cd to the target root. */

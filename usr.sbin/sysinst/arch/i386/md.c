@@ -685,7 +685,7 @@ md_check_mbr(struct disk_partitions *parts, mbr_info_t *mbri, bool quiet)
 		return 2;
 
 	/* This shouldn't happen since the files are in the floppy fs... */
-	msg_fmt_display("Can't find %s", "%s", bootcode);
+	msg_fmt_display(MSG_w_bootcode_missing, "%s", bootcode);
 	return ask_reedit(parts);
 }
 
