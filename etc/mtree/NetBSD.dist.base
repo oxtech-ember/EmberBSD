@@ -1347,6 +1347,7 @@
 ./usr/share/nls/pl
 ./usr/share/nls/pt_BR.ISO8859-1
 ./usr/share/nls/ru_RU.KOI8-R
+./usr/share/nls/ru_RU.UTF-8
 ./usr/share/nls/sk
 ./usr/share/nls/sv
 ./usr/share/nls/uk_UA.UTF-8

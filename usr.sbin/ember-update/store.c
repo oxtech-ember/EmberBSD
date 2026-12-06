@@ -2,6 +2,8 @@
 #include <sys/stat.h>
 #include <err.h>
 #include <errno.h>
+#include <locale.h>
+#include <nl_types.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -170,6 +172,14 @@ done:
 	return result;
 }
 
+static _Noreturn void
+catalog_error(int id, const char *message)
+{
+	(void)setlocale(LC_MESSAGES, "");
+	nl_catd catalog = catopen("ember-update", NL_CAT_LOCALE);
+	errx(1, "%s", catgets(catalog, NL_SETD, id, message));
+}
+
 int
 store_catalog(void)
 {
@@ -178,14 +188,14 @@ store_catalog(void)
 	struct eu_json *profile = read_record(PROFILE, false);
 	const struct eu_json *target = eu_get(profile, "target");
 	if (!eu_target_match(target, target))
-		errx(1, "invalid catalog target");
+		catalog_error(1, "invalid catalog target");
 	struct eu_json *cached = NULL, *index = NULL;
 	struct stat st;
 	if (lstat(CACHE, &st) == 0) {
 		trusted(CACHE, false);
 		cached = eu_json_file(CACHE, EU_MAX_CONTENT);
 		if (!cached)
-			errx(1, "invalid root-owned package catalog");
+			catalog_error(2, "invalid root-owned package catalog");
 	} else if (errno != ENOENT)
 		err(1, "%s", CACHE);
 	bool compatible = cached &&
@@ -207,9 +217,9 @@ store_catalog(void)
 		    (d.ref.issued < int_field(cached, "issued_at") ||
 		     (d.ref.issued == int_field(cached, "issued_at") &&
 		      !eu_equal(d.ref.sha, text_field(cached, "sha256")))))
-			errx(1, "package catalog predates the cached release");
+			catalog_error(3, "package catalog predates the cached release");
 		if (eu_package_index(&d, target, &list) < 0)
-			errx(1, "invalid or unavailable package catalog");
+			catalog_error(4, "invalid or unavailable package catalog");
 		struct eu_json *view = projection(&d, target, &list);
 		index = store_rows(view, "/usr/pkg", "/usr/pkg/pkgdb");
 		eu_json_free(view);
@@ -217,7 +227,7 @@ store_catalog(void)
 		eu_snapshot_free(&d);
 	}
 	if (!index)
-		errx(1, "cannot read installed catalog inventory");
+		catalog_error(5, "cannot read installed catalog inventory");
 	if (eu_emit(stdout, index) < 0 || putchar('\n') == EOF || fflush(stdout) < 0)
 		err(1, "catalog output");
 	eu_json_free(index);

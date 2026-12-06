@@ -5264,6 +5264,8 @@
 ./usr/share/nls/pt_BR.ISO8859-1/grep.cat	base-locale-pt		nls,bsdgrep
 ./usr/share/nls/ru_RU.KOI8-R			base-locale-ru
 ./usr/share/nls/ru_RU.KOI8-R/grep.cat		base-locale-ru		nls,bsdgrep
+./usr/share/nls/ru_RU.UTF-8			base-locale-ru
+./usr/share/nls/ru_RU.UTF-8/ember-update.cat	base-locale-ru		nls
 ./usr/share/nls/sk				base-locale-sk
 ./usr/share/nls/sk/libc.cat			base-locale-sk		nls
 ./usr/share/nls/sv				base-locale-sv

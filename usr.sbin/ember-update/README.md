@@ -39,6 +39,10 @@ The signed package index supplies package identities. The installed package's
 the configured package prefix. A package without such an entry remains a
 package or library in the catalog.
 
+`LC_MESSAGES` selects the language for catalog diagnostics on standard error.
+The base set includes Russian for `ru_RU.UTF-8`. Catalog JSON uses the same
+keys and action identifiers for all locales.
+
 A privileged package check saves a small root-owned projection in
 `/var/db/ember-update/catalog.json`. The catalog command reads it while its
 signed release is valid and projects current installed state from the pkgdb.
