@@ -180,30 +180,54 @@ void
 efi_cleanup_checked(struct efi_cleanup_result *out)
 {
 	EFI_STATUS status;
-	EFI_MEMORY_DESCRIPTOR *memmap;
-	UINTN nentries = 0, mapkey = 0, descsize = 0;
+	EFI_MEMORY_DESCRIPTOR *memmap = NULL;
+	UINTN mapkey = 0, descsize = 0;
+	UINTN mapsize, bufsize = 0;
 	UINT32 descver = 0;
 	struct efi_cleanup_result value;
 
 	memset(&value, 0, sizeof(value));
 
 	efi_cm5_pending("before memory map");
-	memmap = LibMemoryMap(&nentries, &mapkey, &descsize, &descver);
-	value.map_available = memmap != NULL;
-	if (memmap == NULL) {
+	/*
+	 * Firmware events can invalidate a map key.  Use the loader heap
+	 * and leave space for extra descriptors when we read the map again.
+	 */
+	for (int attempt = 0; attempt < 8; attempt++) {
+		mapsize = bufsize;
+		status = uefi_call_wrapper(BS->GetMemoryMap, 5, &mapsize,
+		    memmap, &mapkey, &descsize, &descver);
+		if (status == EFI_BUFFER_TOO_SMALL) {
+			if (descsize > ((UINTN)-1 - mapsize) / 8)
+				break;
+			if (memmap != NULL)
+				dealloc(memmap, bufsize);
+			bufsize = mapsize + 8 * descsize;
+			memmap = alloc(bufsize);
+			if (memmap == NULL)
+				break;
+			continue;
+		}
+		if (EFI_ERROR(status) || descsize < sizeof(*memmap) ||
+		    mapsize < descsize || mapsize % descsize != 0)
+			break;
+		value.map_available = true;
+		efi_cm5_trace("[CM5 EFI] calling ExitBootServices\r\n");
+		efi_cm5_pending("before EBS");
+		value.ebs_attempted = true;
+		status = uefi_call_wrapper(BS->ExitBootServices, 2, IH, mapkey);
+		value.ebs_status = status;
+		efi_cm5_trace("[CM5 EFI] ExitBootServices call returned\r\n");
+		efi_cm5_pending("after EBS");
+		if (status != EFI_INVALID_PARAMETER)
+			break;
+	}
+	if (!value.map_available) {
 		printf("WARNING: memory map unavailable before ExitBootServices\n");
 		goto done;
 	}
-
-	efi_cm5_trace("[CM5 EFI] calling ExitBootServices\r\n");
-	efi_cm5_pending("before EBS");
-	value.ebs_attempted = true;
-	status = uefi_call_wrapper(BS->ExitBootServices, 2, IH, mapkey);
-	value.ebs_status = status;
-	efi_cm5_trace("[CM5 EFI] ExitBootServices call returned\r\n");
-	efi_cm5_pending("after EBS");
-	if (EFI_ERROR(status)) {
-		printf("WARNING: ExitBootServices failed\n");
+	if (EFI_ERROR(value.ebs_status)) {
+		efi_cm5_trace("ExitBootServices failed\r\n");
 		goto done;
 	}
 
@@ -219,8 +243,8 @@ efi_cleanup_checked(struct efi_cleanup_result *out)
 
 #ifdef EFIBOOT_RUNTIME_ADDRESS
 	efi_cm5_trace("[CM5 EFI] SetVirtualAddressMap enter\r\n");
-	efi_fdt_set_virtual_address_map_checked(memmap, nentries, mapkey,
-	    descsize, descver, &value);
+	efi_fdt_set_virtual_address_map_checked(memmap, mapsize / descsize,
+	    mapkey, descsize, descver, &value);
 	efi_cm5_trace("[CM5 EFI] SetVirtualAddressMap returned\r\n");
 	efi_cm5_pending("after VA map");
 #endif
