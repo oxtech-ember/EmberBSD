@@ -942,7 +942,7 @@ static void
 efi_fdt_runtime_note(int error, struct efi_cleanup_result *result)
 {
 
-	if (result != NULL && result->runtime_fdt_error == 0 && error != 0)
+	if (result->runtime_fdt_error == 0 && error != 0)
 		result->runtime_fdt_error = error;
 }
 
@@ -951,11 +951,14 @@ efi_fdt_set_virtual_address_map_checked(EFI_MEMORY_DESCRIPTOR *memmap,
     UINTN nentries, UINTN mapkey, UINTN descsize, UINT32 descver,
     struct efi_cleanup_result *result)
 {
+	struct efi_cleanup_result local = { 0 };
 	EFI_MEMORY_DESCRIPTOR *md, *vmd, *vmemmap;
 	EFI_STATUS status;
 	int n, nrt;
 	void *fdt;
 
+	if (result == NULL)
+		result = &local;
 	fdt = efi_fdt_data();
 
 	vmemmap = alloc(nentries * descsize);
@@ -1019,15 +1022,19 @@ efi_fdt_set_virtual_address_map_checked(EFI_MEMORY_DESCRIPTOR *memmap,
 		++nrt;
 	}
 
-	if (result != NULL)
-		result->runtime_attempted = true;
+	result->runtime_attempted = true;
 	status = uefi_call_wrapper(RT->SetVirtualAddressMap, 4, nrt * descsize,
 	    descsize, descver, vmemmap);
-	if (result != NULL)
-		result->runtime_status = status;
-	if (EFI_ERROR(status)) {
-		printf("WARNING: SetVirtualAddressMap failed\n");
-		return;
+	result->runtime_status = status;
+
+	/* Advertise runtime regions only when the whole mapping is usable. */
+	if (EFI_ERROR(status) || result->runtime_fdt_error != 0) {
+		int chosen = fdt_path_offset(fdt, "/chosen");
+
+		fdt_delprop(fdt, chosen, "netbsd,uefi-runtime-code");
+		fdt_delprop(fdt, chosen, "netbsd,uefi-runtime-data");
+		fdt_delprop(fdt, chosen, "netbsd,uefi-runtime-mmio");
+		efi_cm5_trace("EFI runtime map unavailable\r\n");
 	}
 }
 

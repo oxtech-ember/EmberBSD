@@ -317,6 +317,17 @@ arm_fdt_efi_init(device_t dev)
 	if (of_getprop_uint64(chosen, "netbsd,uefi-system-table", &efi_system_table) != 0)
 		return;
 
+	/*
+	 * The runtime regions are passed only once the boot loader has
+	 * exited boot services and set the virtual address map; without
+	 * them the firmware's pointers are physical addresses nothing maps.
+	 */
+	if (!of_hasprop(chosen, "netbsd,uefi-runtime-code")) {
+		aprint_error_dev(dev,
+		    "EFI runtime services not set up by the boot loader\n");
+		return;
+	}
+
 	error = arm_efirt_init(efi_system_table);
 	if (error)
 		return;
