@@ -115,6 +115,9 @@ Preserve copyright, licenses, upstream identifiers, and imported revisions.
 Disclose AI assistance and the origin of adaptations.
 Do not copy GPL implementation into BSD source without a compatible license.
 
+### Regression tests
+
+This section is the one owner of the regression test rule; skills link here.
 For a logic or behavior repair, reproduce the failure before the fix.
 Add a causal regression test that checks the actual cause and passes after the fix.
 A trivial fix needs no regression test: step order, typos, paths, and similar mechanical corrections.
@@ -122,6 +125,8 @@ Such tests cost time and add no value.
 For a new feature, test its success, failure, and cleanup paths.
 For a port, test the build, boot integration, and the claimed device scenario.
 For prose-only changes, validate the documentation links and commands. Select build checks only for changed build inputs or behavior.
+
+### Build evidence
 
 Build from a clean commit. Record the [input key](https://github.com/oxtech-ember/EmberBSD-SDK/blob/main/docs/input-keys.md), commands, and artifact hashes.
 The key contains the Git tree hash, compiler key, configuration, ABI, and target.
@@ -131,13 +136,32 @@ Run relevant shared-path regressions on an existing configuration.
 Keep kernel, modules, firmware and userland compatible.
 Never accept leftover artifacts after a failed build.
 
-Use Cppcheck and Clang Static Analyzer for changed C/C++ sources and tests.
-Add GCC `-fanalyzer` only for code built with an explicit GCC platform profile.
-Use actual target headers and compiler settings.
-Run executable contracts with Valgrind on a supported platform.
-Record unavailable tools and use appropriate sanitizers or kernel diagnostics.
+### Source and memory analysis
+
+This section is the one owner of analysis rules; skills and procedures link here.
+Analyze C/C++ changes: the changed sources and tests, and the users of a changed shared header or ABI.
+
+- Run Cppcheck and Clang Static Analyzer with the actual target headers, macros, ABI, and compile options.
+  Prefer a compilation database. Check analyzer support in the selected compiler version.
+- Add GCC `-fanalyzer` only for code built with an explicit GCC platform profile.
+- For a port, compare the pinned upstream source with the patched source. Separate inherited findings from new ones.
+- Run Valgrind Memcheck on executable contracts when memory ownership, resources, or external input handling change.
+  Leaks and uninitialized values must fail the run.
+- Where Valgrind is unavailable, name the substitute sanitizers or kernel diagnostics and their scope.
+- Fix confirmed defects with a regression. Record the owner of each unresolved inherited finding.
+- Keep diagnostic categories enabled. Explain each narrowly targeted suppression.
+- Record tool versions, commands, scope, findings, and untested paths.
+
+Analysis supplements runtime and hardware acceptance; it does not replace them.
 Valgrind cannot directly validate a running kernel or device DMA.
 See [kernel validation](ember/development/kernel.md#validate-the-change) for these boundaries.
+
+Tool references: [Cppcheck](https://cppcheck.sourceforge.io/manual.html),
+[GCC analyzer](https://gcc.gnu.org/onlinedocs/gcc/Static-Analyzer-Options.html),
+[Clang analyzer](https://clang.llvm.org/docs/ClangStaticAnalyzer.html),
+and [Valgrind platforms](https://valgrind.org/info/platforms.html).
+
+### Evidence levels
 
 | Evidence | What it establishes |
 | --- | --- |
@@ -195,16 +219,7 @@ Use **EmberBSD Development** from [Ember-Agent-Skills](https://github.com/oxtech
 The plugin supplies task instructions. It does not supply a device runtime or credentials.
 Manual development does not require it; agent-assisted development should select its relevant skill.
 
-| Procedure step | Skill |
-| --- | --- |
-| Choose the owner and public instructions | `emberbsd-repository-guide` |
-| Add or qualify a board | `emberbsd-add-board` |
-| Prepare the selected toolchain and build a kernel | `emberbsd-build-kernel` |
-| Build a static base set | `emberbsd-build-static-base` |
-| Repair shared dependencies | `emberbsd-port-software` |
-| Build an application or example | `emberbsd-develop-app` |
-| Submit an authorized shared change | `emberbsd-contribute` |
-| Change the plugin itself | `emberbsd-maintain-skills` |
+Select the skill from the [skill table](https://github.com/oxtech-ember/Ember-Agent-Skills#ember-agent-skills).
 
 Follow [plugin installation and update instructions](https://github.com/oxtech-ember/Ember-Agent-Skills#use-in-your-development-environment).
 For Codex CLI with plugin support:
