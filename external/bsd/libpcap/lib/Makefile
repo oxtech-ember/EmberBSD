@@ -184,8 +184,10 @@ COPTS.pcap-rpcap.c+=	${CC_WNO_FORMAT_TRUNCATION}
 CWARNFLAGS.clang+=	-Wno-format-extra-args \
 			-Wno-unneeded-internal-declaration
 
-# libpcap 1.11 casts away const in gencode.c and pcap.c.
-CWARNFLAGS+=	-Wno-cast-qual
+# libpcap 1.11 casts away const in gencode.c (a qsort comparator) and
+# pcap.c (strtol-style endptr).
+COPTS.gencode.c+=	-Wno-cast-qual
+COPTS.pcap.c+=		-Wno-cast-qual
 
 grammar.y: grammar.y.in
 	${_MKTARGET_CREATE}
