@@ -23,12 +23,15 @@ sys/external/bsd/drm2/linux/linux_dma_buf.c
 sys/external/bsd/drm2/dist/drm/drm_prime.c
 sys/external/bsd/drm2/dist/drm/drm_gem.c
 sys/external/bsd/drm2/linux/linux_dma_fence_array.c
+sys/external/bsd/drm2/linux/linux_dma_fence_unwrap.c
+sys/external/bsd/drm2/include/linux/dma-fence-unwrap.h
 sys/external/bsd/drm2/include/linux/dma-fence-array.h
 sys/external/bsd/drm2/include/linux/dma-resv.h
 sys/external/bsd/drm2/include/linux/sync_file.h
 sys/external/bsd/drm2/linux/linux_dma_resv.c
 sys/external/bsd/drm2/linux/linux_sync_file.c
-sys/sys/dmabuf.h""".splitlines()
+sys/sys/dmabuf.h
+sys/sys/ioccom.h""".splitlines()
 
 with tempfile.TemporaryDirectory(prefix="ember-source-encoding-") as directory:
     root = Path(directory)

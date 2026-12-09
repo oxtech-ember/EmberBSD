@@ -37,12 +37,24 @@ def prepare_sync(root, base, work):
         bodies += function(source, name).replace("dma_resv_reserve_shared(",
                                                 "production_reserve_shared(")
     (work / "resv-bodies.h").write_text(bodies, encoding="utf-8")
+    source = (base / "linux/linux_dma_fence_unwrap.c").read_text(encoding="utf-8")
+    header = (base / "include/linux/dma-fence-unwrap.h").read_text(encoding="utf-8")
+    bodies = extract(header, r"^(struct dma_fence_unwrap \{.*?)^#endif")
+    bodies += "".join(function(source, name) for name in (
+        "unwrap_array", "dma_fence_unwrap_first", "dma_fence_unwrap_next",
+        "fence_order", "dma_fence_dedup_array", "__dma_fence_unwrap_merge"))
+    (work / "unwrap-bodies.h").write_text(bodies, encoding="utf-8")
     source = (base / "linux/linux_sync_file.c").read_text(encoding="utf-8")
-    bodies = "".join(function(source, name).replace("sync_file_create(",
-                                                 "production_sync_file_create(")
-                     for name in ("sync_file_create", "sync_file_close",
-                                  "sync_file_get_fence"))
+    bodies = function(source, "sync_file_create").replace(
+        "sync_file_create(", "production_sync_file_create(")
+    bodies += "".join(function(source, name) for name in (
+        "sync_file_close", "sync_file_get_fence", "sync_file_merge",
+        "sync_file_ioctl"))
     (work / "sync-file-bodies.h").write_text(bodies, encoding="utf-8")
+    dispatch = extract(source, r"\.fo_ioctl = (\w+),")
+    (work / "sync-file-dispatch.h").write_text(
+        "static int (*sync_ioctl)(struct file *, u_long, void *) = " +
+        dispatch + ";\n", encoding="utf-8")
     source = (base / "linux/linux_dma_buf.c").read_text(encoding="utf-8")
     bodies = extract(source, r"^struct dmabuf_fence_vector \{.*?(?=^struct dma_buf \*\ndma_buf_export\()")
     (work / "ioctl-bodies.h").write_text(bodies, encoding="utf-8")

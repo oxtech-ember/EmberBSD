@@ -1,5 +1,5 @@
 /*	$NetBSD: linux_sync_file.c,v 1.3 2024/04/28 15:35:39 riastradh Exp $	*/
-/* Origin: EmberBSD; AI-assisted native sync descriptor validation. */
+/* Origin: EmberBSD; AI-assisted native sync descriptor validation and merge. */
 
 /*-
  * Copyright (c) 2020 The NetBSD Foundation, Inc.
@@ -30,6 +30,7 @@
 #include <sys/cdefs.h>
 __KERNEL_RCSID(0, "$NetBSD: linux_sync_file.c,v 1.3 2024/04/28 15:35:39 riastradh Exp $");
 
+#include <sys/dmabuf.h>
 #include <sys/event.h>
 #include <sys/fcntl.h>
 #include <sys/file.h>
@@ -41,6 +42,7 @@ __KERNEL_RCSID(0, "$NetBSD: linux_sync_file.c,v 1.3 2024/04/28 15:35:39 riastrad
 #include <sys/queue.h>
 
 #include <linux/dma-fence.h>
+#include <linux/dma-fence-unwrap.h>
 #include <linux/sync_file.h>
 
 static const struct fileops sync_file_ops;
@@ -230,11 +232,64 @@ sync_file_get_fence(int fd)
 	return fence;
 }
 
+/*
+ * A new close-on-exec sync file whose fence signals when the fences of
+ * both files have signalled.
+ */
+static int
+sync_file_merge(struct sync_file *sf, struct sync_merge_data *data)
+{
+	struct dma_fence *other, *fence;
+	struct file *fp;
+	int fd, error;
+
+	if (data->flags != 0 || data->pad != 0)
+		return EINVAL;
+	other = sync_file_get_fence(data->fd2);
+	if (other == NULL)
+		return EINVAL;
+	error = fd_allocfile(&fp, &fd);
+	if (error)
+		goto out;
+	fence = dma_fence_unwrap_merge(sf->sf_fence, other);
+	if (fence == NULL) {
+		error = ENOMEM;
+		goto abort;
+	}
+	if (sync_file_create(fence, fp) == NULL) {
+		dma_fence_put(fence);
+		error = ENOMEM;
+		goto abort;
+	}
+	dma_fence_put(fence);
+	fd_set_exclose(curlwp, fd, true);
+	fd_affix(curproc, fp, fd);
+	data->fence = fd;
+	goto out;
+abort:
+	fd_abort(curproc, fp, fd);
+out:
+	dma_fence_put(other);
+	return error;
+}
+
+static int
+sync_file_ioctl(struct file *fp, u_long cmd, void *data)
+{
+
+	switch (cmd) {
+	case SYNC_IOC_MERGE:
+		return sync_file_merge(fp->f_data, data);
+	default:
+		return fbadop_ioctl(fp, cmd, data);
+	}
+}
+
 static const struct fileops sync_file_ops = {
 	.fo_name = "linux_sync_file",
 	.fo_read = fbadop_read,
 	.fo_write = fbadop_write,
-	.fo_ioctl = fbadop_ioctl,
+	.fo_ioctl = sync_file_ioctl,
 	.fo_fcntl = fnullop_fcntl,
 	.fo_poll = sync_file_poll,
 	.fo_stat = fbadop_stat,	/* XXX */

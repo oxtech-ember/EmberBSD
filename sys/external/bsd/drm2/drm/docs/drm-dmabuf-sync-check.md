@@ -46,3 +46,15 @@ It checks missing ioctl dispatch, absent CLOEXEC, poll timeout/error, accepted
 invalid flags or wrong identities, lost rights, descriptor leakage, fcntl
 failure, allocation failure and cleanup. Use DRM_CFLAGS for extra host flags.
 These causal controls are not a kernel or hardware acceptance test.
+
+## Sync file merge
+
+`SYNC_IOC_MERGE` from `sys/sys/dmabuf.h` on a sync file takes a second sync
+file in `fd2` and returns a new close-on-exec sync file in `fence`. Its fence
+signals after both fences: `dma_fence_unwrap_merge()` flattens fence arrays,
+keeps the later fence of each context, and returns a signalled stub when all
+fences have signalled. Nonzero `flags` or `pad` and a descriptor that is not
+a sync file give EINVAL. Mesa merges the fences of several GPU batches this
+way. `python3 ember/tools/drm-dmabuf-contract.py sync` runs the production
+merge with fixture fences, descriptors, and allocation failures. The 6.18
+layer's sync file in `drm618/drm618_sync_file.c` has no ioctl yet.

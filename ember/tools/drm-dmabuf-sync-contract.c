@@ -319,6 +319,41 @@ fd_putfile(int fd)
 	fd_refs[fd]--;
 	put_calls++;
 }
+/* Fixture doubles for the dma_fence_unwrap merge: no fence is a chain. */
+typedef int64_t ktime_t;
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+#define ktime_after(a, b) ((a) > (b))
+static struct dma_fence *
+dma_fence_chain_contained(struct dma_fence *f)
+{
+	return f;
+}
+static struct dma_fence *
+dma_fence_chain_walk(struct dma_fence *f)
+{
+	dma_fence_put(f);
+	return NULL;
+}
+static bool
+dma_fence_is_signaled(struct dma_fence *f)
+{
+	return fixture_status(f) != 0;
+}
+static ktime_t
+dma_fence_timestamp(struct dma_fence *f)
+{
+	(void)f;
+	return 0;
+}
+static struct dma_fence *
+dma_fence_allocate_private_stub(ktime_t t)
+{
+	(void)t;
+	return dma_fence_get(&stub->base);
+}
+#include "unwrap-bodies.h"
+static struct sync_file *sync_file_create(struct dma_fence *, struct file *);
+static int fbadop_ioctl(struct file *, u_long, void *);
 #include "sync-file-bodies.h"
 static struct sync_file *
 sync_file_create(struct dma_fence *f, struct file *fp)
@@ -333,6 +368,7 @@ fbadop_ioctl(struct file *fp, u_long cmd, void *data)
 	(void)data;
 	return ENOTTY;
 }
+#include "sync-file-dispatch.h"
 #include "ioctl-bodies.h"
 #include "ioctl-dispatch.h"
 static void
@@ -427,6 +463,90 @@ validate_access(struct file *fp)
 		}
 	fp->f_flag = FREAD | FWRITE;
 	CHECK(actual_ioctl(fp, 0, NULL) == fbadop_ioctl(fp, 0, NULL));
+}
+static int
+merge(int fd, struct sync_merge_data *md)
+{
+	return sync_ioctl(&fd_table[fd], SYNC_IOC_MERGE, md);
+}
+/* SYNC_IOC_MERGE returns a new file that waits for both fences. */
+static void
+check_merge(void)
+{
+	CHECK(sizeof(struct sync_merge_data) == 48 &&
+	      SYNC_IOC_MERGE == 0xc0303e03UL);
+	struct child *a = child_new(0), *b = child_new(-EIO);
+	a->base.context = 40;
+	b->base.context = 41;
+	int fa = make_sync(&a->base), fb = make_sync(&b->base);
+	unsigned files = file_count;
+	struct sync_merge_data md = {.fd2 = fb, .fence = -77};
+	CHECK(merge(fa, &md) == 0);
+	CHECK(md.fence >= 0 && fd_visible[md.fence] && fd_cloexec[md.fence]);
+	CHECK(file_count == files + 1 && !fd_refs[fa] && !fd_refs[fb]);
+	struct dma_fence *f = fd_fence(md.fence);
+	CHECK(dma_fence_is_array(f) && to_dma_fence_array(f)->num_fences == 2);
+	enable(f);
+	child_signal(a);
+	drain();
+	CHECK(fixture_status(f) == 0);
+	child_signal(b);
+	drain();
+	CHECK(fixture_status(f) == -EIO);
+	close_fd(md.fence);
+	/* Signalled inputs give a signalled fence. */
+	md.fence = -77;
+	CHECK(merge(fa, &md) == 0 && fd_fence(md.fence) == &stub->base);
+	close_fd(md.fence);
+	close_fd(fa);
+	close_fd(fb);
+	dma_fence_put(&a->base);
+	dma_fence_put(&b->base);
+	/* One context keeps its later fence; a file merges with itself. */
+	struct child *old = child_new(0), *newer = child_new(0);
+	old->base.context = newer->base.context = 50;
+	old->base.seqno = 3;
+	newer->base.seqno = 9;
+	fa = make_sync(&old->base);
+	fb = make_sync(&newer->base);
+	md = (struct sync_merge_data){.fd2 = fb, .fence = -77};
+	CHECK(merge(fa, &md) == 0 && fd_fence(md.fence) == &newer->base);
+	close_fd(md.fence);
+	md = (struct sync_merge_data){.fd2 = fa, .fence = -77};
+	CHECK(merge(fa, &md) == 0 && fd_fence(md.fence) == &old->base);
+	close_fd(md.fence);
+	/* Refusals and failures create no file and keep every reference. */
+	struct child *c = child_new(0);
+	c->base.context = 51;
+	int fc = make_sync(&c->base);
+	files = file_count;
+	for (unsigned mode = 0; mode < 7; mode++) {
+		int expected = mode < 3 ? EINVAL : (mode == 3 ? EMFILE : ENOMEM);
+		md = (struct sync_merge_data){.fd2 = mode == 0 ? -1 : fc,
+					      .fence = -77};
+		md.flags = mode == 1;
+		md.pad = mode == 2;
+		fail_fd = mode == 3;
+		fail_vector = mode == 4 ? vector_calls + 1 : 0;
+		allocation_failure = mode == 5;
+		fail_sync = mode == 6;
+		CHECK(merge(fa, &md) == expected && md.fence == -77);
+		drain(); /* A released fence array puts its fences later. */
+		CHECK(file_count == files && !fd_refs[fa] && !fd_refs[fc]);
+		CHECK(old->base.refs == 2 && c->base.refs == 2 &&
+		      newer->base.refs == 2);
+		fail_fd = false;
+		fail_vector = 0;
+		allocation_failure = false;
+		fail_sync = false;
+	}
+	CHECK(sync_ioctl(&fd_table[fa], 0, NULL) == fbadop_ioctl(NULL, 0, NULL));
+	close_fd(fa);
+	close_fd(fb);
+	close_fd(fc);
+	dma_fence_put(&old->base);
+	dma_fence_put(&newer->base);
+	dma_fence_put(&c->base);
 }
 int
 main(void)
@@ -636,6 +756,7 @@ main(void)
 	set_fences(&r, NULL, NULL);
 	dma_fence_put(&first->base);
 	dma_fence_put(&second->base);
+	check_merge();
 	resv_fini(&r);
 	dma_fence_put(&stub->base);
 	drain();
