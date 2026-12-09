@@ -184,11 +184,13 @@ Select the accepting repository and `main` base explicitly.
 Send an EmberBSD fork fix to the EmberBSD accepting repository.
 
 Maintainers can keep topic branches local until a PR, shared work, or server CI requires publication.
-Where protection permits direct integration, the same checks and independent review still apply.
+Where protection permits direct integration, the same checks and review rule still apply.
 Direct push permission does not waive acceptance, including for the project owner.
 Push only the intended branch. Never use force-push to overwrite someone else's work.
 
-A reviewer other than the implementer checks the complete diff, provenance, tests, and claims.
+Review is required when a change touches shared builds, ABI, key or data formats, release, security, or device writes.
+These changes can break other developers' builds or devices, so a reviewer other than the implementer checks the complete diff, provenance, tests, and claims.
+A text-only or documentation-only change needs no independent review. Its author checks the links, commands, and contradictions.
 Fix significant findings before integration and rerun the affected checks.
 If the final revision changes, state which evidence remains applicable and rerun checks it invalidates.
 CI must finish successfully for the proposed final head when CI is required.
@@ -241,8 +243,8 @@ For example:
 > Perform board writes and restarts only within the agreed device scope.
 
 The implementer's agent output is not an independent review.
-A separate reviewer must inspect the patch and evidence.
-An agent cannot approve its own missing hardware checks.
+When [review is required](#5-review-and-integrate), a separate reviewer inspects the patch and evidence.
+An agent cannot accept its own hardware checks.
 
 ## Upstream NetBSD
 
