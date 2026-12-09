@@ -40,6 +40,19 @@ __KERNEL_RCSID(0, "$NetBSD: uvm_pglist.c,v 1.93 2026/08/23 22:08:41 riastradh Ex
 #include <sys/param.h>
 #include <sys/systm.h>
 #include <sys/cpu.h>
+#include <sys/atomic.h>
+#include <sys/bitops.h>
+#include <sys/condvar.h>
+#include <sys/evcnt.h>
+#include <sys/kauth.h>
+#include <sys/kmem.h>
+#include <sys/kthread.h>
+#include <sys/mutex.h>
+#include <sys/resourcevar.h>
+#include <sys/sched.h>
+#include <sys/sdt.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
 
 #include <uvm/uvm.h>
 #include <uvm/uvm_pdpolicy.h>
@@ -60,6 +73,47 @@ u_long	uvm_pglistalloc_npages;
 #endif
 
 kmutex_t uvm_pglistalloc_contig_lock;
+
+/*
+ * Contiguous allocation statistics (vmstat -e, group "uvm contig"):
+ * how each request was satisfied, the pages the aggressive loop
+ * allocated while searching (a measure of the pressure it caused),
+ * and how long requests took, failed ones included, from draining the
+ * per-CPU free page caches to the answer, sleeps for memory included.
+ * Aggregates only, readable by anyone.
+ */
+#define	CONTIG_EVCNT_DEFINE(name, desc)					\
+static struct evcnt uvm_contig_ev_##name =				\
+    EVCNT_INITIALIZER(EVCNT_TYPE_MISC, NULL, "uvm contig", desc);	\
+EVCNT_ATTACH_STATIC(uvm_contig_ev_##name)
+
+CONTIG_EVCNT_DEFINE(requests, "requests");
+CONTIG_EVCNT_DEFINE(freerun, "free run found");
+CONTIG_EVCNT_DEFINE(aggrruns, "aggressive loop runs");
+CONTIG_EVCNT_DEFINE(aggressive, "aggressive loop succeeded");
+CONTIG_EVCNT_DEFINE(aggrpages, "aggressive loop pages taken");
+CONTIG_EVCNT_DEFINE(failed, "failed");
+CONTIG_EVCNT_DEFINE(lat1ms, "latency under 1 ms");
+CONTIG_EVCNT_DEFINE(lat10ms, "latency under 10 ms");
+CONTIG_EVCNT_DEFINE(lat100ms, "latency under 100 ms");
+CONTIG_EVCNT_DEFINE(lat1s, "latency under 1 s");
+CONTIG_EVCNT_DEFINE(latlong, "latency 1 s or more");
+
+/* Serialises the counters above but aggrruns and aggrpages (contig lock). */
+static kmutex_t uvm_contig_stat_lock;
+static kmutex_t uvm_frag_lock;		/* vm.fragmentation, below */
+static kcondvar_t uvm_frag_cv;		/* its work and results */
+static void uvm_contig_account(int, int, uint64_t);
+
+#define	CONTIG_FREERUN		1
+#define	CONTIG_AGGRESSIVE	2
+
+/* Arguments are a word wide: pages and microseconds fit everywhere. */
+SDT_PROBE_DEFINE4(sdt, uvm, contig, request,
+    "int"/*npages*/, "u_long"/*alignment in pages*/,
+    "u_long"/*boundary in pages*/, "int"/*waitok*/);
+SDT_PROBE_DEFINE3(sdt, uvm, contig, done,
+    "int"/*error*/, "int"/*path*/, "u_long"/*microseconds*/);
 
 /*
  * uvm_pglistalloc: allocate a list of pages
@@ -320,6 +374,7 @@ uvm_pglistalloc_contig_aggressive(int num, paddr_t low, paddr_t high,
 	bmask = ~(boundary - 1);
 	KASSERT(bmask <= amask);
 	mutex_enter(&uvm_pglistalloc_contig_lock);
+	uvm_contig_ev_aggrruns.ev_count++;
 	while (uvm_reclaimable()) {
 		ticket = uvm_wait_prepare();
 		pg = uvm_pagealloc(NULL, 0, NULL, 0);
@@ -327,6 +382,7 @@ uvm_pglistalloc_contig_aggressive(int num, paddr_t low, paddr_t high,
 			uvm_wait("pglac2", ticket);
 			continue;
 		}
+		uvm_contig_ev_aggrpages.ev_count++;	/* contig lock held */
 		pg->flags |= PG_PGLCA;
 		TAILQ_INSERT_HEAD(&tmp, pg, pageq.queue);
 
@@ -450,7 +506,7 @@ uvm_pglistalloc_contig_aggressive(int num, paddr_t low, paddr_t high,
 
 static int
 uvm_pglistalloc_contig(int num, paddr_t low, paddr_t high, paddr_t alignment,
-    paddr_t boundary, struct pglist *rlist, int waitok)
+    paddr_t boundary, struct pglist *rlist, int waitok, int *pathp)
 {
 	int fl;
 	int error;
@@ -490,6 +546,7 @@ uvm_pglistalloc_contig(int num, paddr_t low, paddr_t high, paddr_t alignment,
 				       (uintmax_t) VM_PAGE_TO_PHYS(TAILQ_LAST(rlist, pglist)));
 #endif
 				error = 0;
+				*pathp = CONTIG_FREERUN;
 				goto out;
 			}
 		}
@@ -505,6 +562,8 @@ out:
 		if (waitok) {
 			error = uvm_pglistalloc_contig_aggressive(num, low, high,
 			    alignment, boundary, rlist);
+			if (error == 0)
+				*pathp = CONTIG_AGGRESSIVE;
 		} else {
 			uvm_pglistfree(rlist);
 			uvm_kick_pdaemon();
@@ -713,19 +772,33 @@ uvm_pglistalloc(psize_t size, paddr_t low, paddr_t high, paddr_t alignment,
 	if (!uvm_physseg_valid_p(psi))
 		return EINVAL;
 
-	/*
-	 * Turn off the caching of free pages - we need everything to be on
-	 * the global freelists.
-	 */
-	uvm_pgflcache_pause();
+	if (nsegs < num || alignment != PAGE_SIZE || boundary != 0) {
+		struct timespec t0, t1;
+		uint64_t ns;
+		int path = 0;
 
-	if (nsegs < num || alignment != PAGE_SIZE || boundary != 0)
+		/* Timed from the drain of the per-CPU free page caches. */
+		SDT_PROBE4(sdt, uvm, contig, request, num, atop(alignment),
+		    atop(boundary), waitok);
+		nanouptime(&t0);
+		uvm_pgflcache_pause();
 		res = uvm_pglistalloc_contig(num, low, high, alignment,
-					     boundary, rlist, waitok);
-	else
+					     boundary, rlist, waitok, &path);
+		uvm_pgflcache_resume();
+		nanouptime(&t1);
+		timespecsub(&t1, &t0, &t1);
+		ns = (uint64_t)t1.tv_sec * 1000000000 + t1.tv_nsec;
+		SDT_PROBE3(sdt, uvm, contig, done, res, path, ns / 1000);
+		uvm_contig_account(res, path, ns);
+	} else {
+		/*
+		 * Turn off the caching of free pages - we need everything
+		 * to be on the global freelists.
+		 */
+		uvm_pgflcache_pause();
 		res = uvm_pglistalloc_simple(num, low, high, rlist, waitok);
-
-	uvm_pgflcache_resume();
+		uvm_pgflcache_resume();
+	}
 
 	return (res);
 }
@@ -756,4 +829,434 @@ uvm_pglistalloc_init(void)
 {
 
 	mutex_init(&uvm_pglistalloc_contig_lock, MUTEX_DEFAULT, IPL_NONE);
+	mutex_init(&uvm_contig_stat_lock, MUTEX_DEFAULT, IPL_NONE);
+	mutex_init(&uvm_frag_lock, MUTEX_DEFAULT, IPL_NONE);
+	cv_init(&uvm_frag_cv, "fragwalk");
+}
+
+static void
+uvm_contig_account(int error, int path, uint64_t ns)
+{
+
+	mutex_enter(&uvm_contig_stat_lock);
+	uvm_contig_ev_requests.ev_count++;
+	if (error != 0)
+		uvm_contig_ev_failed.ev_count++;
+	else if (path == CONTIG_FREERUN)
+		uvm_contig_ev_freerun.ev_count++;
+	else if (path == CONTIG_AGGRESSIVE)
+		uvm_contig_ev_aggressive.ev_count++;
+	if (ns < 1000000)
+		uvm_contig_ev_lat1ms.ev_count++;
+	else if (ns < 10000000)
+		uvm_contig_ev_lat10ms.ev_count++;
+	else if (ns < 100000000)
+		uvm_contig_ev_lat100ms.ev_count++;
+	else if (ns < 1000000000)
+		uvm_contig_ev_lat1s.ev_count++;
+	else
+		uvm_contig_ev_latlong.ev_count++;
+	mutex_exit(&uvm_contig_stat_lock);
+}
+
+/*
+ * vm.fragmentation: for each physical segment, the free-run histogram
+ * (struct uvm_fragstat).
+ *
+ * Walking every page costs time in proportion to memory, so reads never
+ * walk: they copy the last snapshot.  A kernel thread makes snapshots
+ * on demand -- when a read finds the last one older than
+ * vm.fragmentation.interval -- and paces itself to
+ * vm.fragmentation.budget percent of one CPU, sleeping after each chunk
+ * of pages in proportion to the CPU time the chunk took.  However
+ * often anyone reads, the walk costs at most that share; allocation and
+ * free pay nothing.  A reader with privilege does not get figures older
+ * than the interval: its read, like a write to
+ * vm.fragmentation.refresh, asks for one unpaced walk and waits for it.
+ * A walker asleep for its budget wakes for such a request.
+ *
+ * The pages' free flags are read without the free list lock: a
+ * snapshot, approximate while memory is being allocated, but every
+ * free page counted is in exactly one counted run.  The segments are
+ * walked without a lock: nothing unplugs physical memory at run time
+ * (UVM_HOTPLUG is enabled in no configuration).
+ */
+#define	UVM_FRAG_CHUNK	16384		/* pages between pacing points */
+
+static struct lwp *uvm_frag_lwp;
+static bool uvm_frag_starting;
+static bool uvm_frag_busy;		/* a walk is running */
+static u_int uvm_frag_urgent;		/* walk unpaced (atomic) */
+static uint64_t uvm_frag_gen;		/* snapshots made */
+static uint64_t uvm_frag_want;		/* snapshots asked for */
+static struct uvm_fragstat *uvm_frag_snap;
+static int uvm_frag_nsnap;		/* segments in the snapshot */
+static int uvm_frag_asnap;		/* uvm_frag_snap allocated for */
+static uint64_t uvm_frag_when;		/* uptime (ns) the walk ended */
+static int uvm_frag_interval = 1000;	/* ms; tunable */
+static int uvm_frag_budget = 1;		/* percent of a CPU; tunable */
+
+struct uvm_frag_pace {
+	u_int		budget;		/* percent; 100: unpaced */
+	uint64_t	rt0;		/* run time at the chunk's start */
+	uint64_t	debt;		/* ns still to sleep */
+};
+
+static uint64_t
+uvm_frag_now(void)
+{
+	struct timespec ts;
+
+	nanouptime(&ts);
+	return (uint64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
+/* The walker's own run time: time it waited for a CPU does not count. */
+static uint64_t
+uvm_frag_rtime(void)
+{
+	struct bintime bt = { 0, 0 };
+	struct timespec ts;
+
+	addrulwp(curlwp, &bt);
+	bintime2timespec(&bt, &ts);
+	return (uint64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
+/*
+ * Sleep off the chunk just walked, beyond the budget.  The sleep ends
+ * early, and the debt is dropped, when a walk is wanted at once.
+ */
+static void
+uvm_frag_pace(struct uvm_frag_pace *p)
+{
+	const uint64_t tick_ns = 1000000000 / hz;
+	const uint64_t rt = uvm_frag_rtime();
+	uint64_t t0, now;
+
+	if (atomic_load_relaxed(&uvm_frag_urgent))
+		p->budget = 100;
+	if (rt > p->rt0)
+		p->debt += (rt - p->rt0) * (100 - p->budget) / p->budget;
+	if (p->budget == 100)
+		p->debt = 0;
+	if (p->debt < tick_ns) {
+		preempt_point();
+		p->rt0 = uvm_frag_rtime();
+		return;
+	}
+
+	mutex_enter(&uvm_frag_lock);
+	t0 = uvm_frag_now();
+	while (p->debt >= tick_ns && !atomic_load_relaxed(&uvm_frag_urgent)) {
+		(void)cv_timedwait(&uvm_frag_cv, &uvm_frag_lock,
+		    (int)MIN(p->debt / tick_ns, INT_MAX));
+		now = uvm_frag_now();
+		p->debt -= MIN(p->debt, now - t0);
+		t0 = now;
+	}
+	mutex_exit(&uvm_frag_lock);
+	p->rt0 = uvm_frag_rtime();
+}
+
+static void
+uvm_fragstat_seg(uvm_physseg_t psi, struct uvm_fragstat *uf,
+    struct uvm_frag_pace *pace)
+{
+	paddr_t i, n;
+	uint64_t run;
+
+	memset(uf, 0, sizeof(*uf));
+	n = uvm_physseg_get_end(psi) - uvm_physseg_get_start(psi);
+	uf->uf_npages = n;
+	uf->uf_freelist = uvm_physseg_get_free_list(psi);
+	run = 0;
+	for (i = 0; i <= n; i++) {
+		const bool isfree = i < n &&
+		    (atomic_load_relaxed(&uvm_physseg_get_pg(psi, i)->flags) &
+		    PG_FREE) != 0;
+
+		if (isfree) {
+			run++;
+			uf->uf_nfree++;
+		} else if (run != 0) {
+			u_int k = MIN(ilog2(run), UVM_FRAG_ORDERS - 1);
+
+			uf->uf_runs[k]++;
+			uf->uf_maxrun = MAX(uf->uf_maxrun, run);
+			run = 0;
+		}
+		if ((i % UVM_FRAG_CHUNK) == UVM_FRAG_CHUNK - 1)
+			uvm_frag_pace(pace);
+	}
+}
+
+static int
+uvm_frag_nseg(void)
+{
+	uvm_physseg_t psi;
+	int n = 0;
+
+	for (psi = uvm_physseg_get_first(); uvm_physseg_valid_p(psi);
+	     psi = uvm_physseg_get_next(psi))
+		n++;
+	return n;
+}
+
+static void
+uvm_frag_thread(void *arg)
+{
+	struct uvm_fragstat *buf = NULL, *t;
+	struct uvm_frag_pace pace;
+	uvm_physseg_t psi;
+	int abuf = 0, nseg, i;
+
+	mutex_enter(&uvm_frag_lock);
+	for (;;) {
+		while (uvm_frag_want <= uvm_frag_gen)
+			cv_wait(&uvm_frag_cv, &uvm_frag_lock);
+		uvm_frag_busy = true;
+		pace.budget = atomic_swap_uint(&uvm_frag_urgent, 0) ? 100 :
+		    atomic_load_relaxed(&uvm_frag_budget);
+		mutex_exit(&uvm_frag_lock);
+
+		nseg = uvm_frag_nseg();
+		if (nseg > abuf) {
+			if (buf != NULL)
+				kmem_free(buf, abuf * sizeof(*buf));
+			buf = kmem_alloc(nseg * sizeof(*buf), KM_SLEEP);
+			abuf = nseg;
+		}
+		pace.rt0 = uvm_frag_rtime();
+		pace.debt = 0;
+		i = 0;
+		for (psi = uvm_physseg_get_first();
+		     uvm_physseg_valid_p(psi) && i < nseg;
+		     psi = uvm_physseg_get_next(psi))
+			uvm_fragstat_seg(psi, &buf[i++], &pace);
+
+		/* Publish: the walked buffer and the old one trade places. */
+		mutex_enter(&uvm_frag_lock);
+		t = uvm_frag_snap;
+		uvm_frag_snap = buf;
+		buf = t;
+		nseg = uvm_frag_asnap;
+		uvm_frag_asnap = abuf;
+		abuf = nseg;
+		uvm_frag_nsnap = i;
+		uvm_frag_when = uvm_frag_now();
+		uvm_frag_gen++;
+		uvm_frag_busy = false;
+		cv_broadcast(&uvm_frag_cv);
+	}
+}
+
+/* Start the walker if it is not running.  Called with uvm_frag_lock. */
+static int
+uvm_frag_start(void)
+{
+	struct lwp *l;
+	int error;
+
+	while (uvm_frag_lwp == NULL) {
+		if (uvm_frag_starting) {
+			cv_wait(&uvm_frag_cv, &uvm_frag_lock);
+			continue;
+		}
+		uvm_frag_starting = true;
+		mutex_exit(&uvm_frag_lock);
+		/* Time-sharing: even unpaced, user threads get the CPU. */
+		error = kthread_create(PRI_NONE, KTHREAD_MPSAFE | KTHREAD_TS,
+		    NULL, uvm_frag_thread, NULL, &l, "fragwalk");
+		mutex_enter(&uvm_frag_lock);
+		uvm_frag_starting = false;
+		cv_broadcast(&uvm_frag_cv);
+		if (error)
+			return error;
+		uvm_frag_lwp = l;
+	}
+	return 0;
+}
+
+/*
+ * Ask for a snapshot that starts after this call and wait for it; a
+ * running walk started before.  Called with uvm_frag_lock.
+ */
+static int
+uvm_frag_fresh(void)
+{
+	const uint64_t target = uvm_frag_gen + (uvm_frag_busy ? 2 : 1);
+	int error;
+
+	if (uvm_frag_want < target)
+		uvm_frag_want = target;
+	atomic_store_relaxed(&uvm_frag_urgent, 1);
+	cv_broadcast(&uvm_frag_cv);
+	while (uvm_frag_gen < target) {
+		error = cv_wait_sig(&uvm_frag_cv, &uvm_frag_lock);
+		if (error)
+			return error;
+	}
+	return 0;
+}
+
+static int
+sysctl_vm_fragmentation(SYSCTLFN_ARGS)
+{
+	struct uvm_fragstat *buf;
+	size_t need, have;
+	bool stale, priv;
+	int error;
+
+	if (newp != NULL)
+		return EPERM;
+	have = uvm_frag_nseg() * sizeof(*buf);
+	if (oldp == NULL) {
+		*oldlenp = have;
+		return 0;
+	}
+	priv = kauth_authorize_system(l->l_cred, KAUTH_SYSTEM_SYSCTL,
+	    KAUTH_REQ_SYSTEM_SYSCTL_PRVT, NULL, NULL, NULL) == 0;
+
+	/*
+	 * We may wait for a walk: not with the sysctl tree locked.
+	 * Allocate before taking our lock, so as not to hold up the
+	 * walker.
+	 */
+	sysctl_unlock();
+	buf = kmem_alloc(have, KM_SLEEP);
+	mutex_enter(&uvm_frag_lock);
+	error = uvm_frag_start();
+	if (error == 0) {
+		stale = uvm_frag_gen == 0 ||
+		    uvm_frag_now() - uvm_frag_when >=
+		    (uint64_t)atomic_load_relaxed(&uvm_frag_interval) *
+		    1000000;
+		if (uvm_frag_gen == 0 || (stale && priv)) {
+			/* The first, or one who may have it now: wait. */
+			error = uvm_frag_fresh();
+		} else if (stale && uvm_frag_want <= uvm_frag_gen) {
+			/* The others get the old one; a new one is coming. */
+			uvm_frag_want = uvm_frag_gen + 1;
+			cv_broadcast(&uvm_frag_cv);
+		}
+	}
+	if (error == 0) {
+		need = uvm_frag_nsnap * sizeof(*buf);
+		if (*oldlenp < need || have < need) {
+			/* Too small; or segments were added since we counted. */
+			*oldlenp = need;
+			error = ENOMEM;
+		} else
+			memcpy(buf, uvm_frag_snap, need);
+	}
+	mutex_exit(&uvm_frag_lock);
+
+	if (error == 0) {
+		error = sysctl_copyout(l, buf, oldp, need);
+		if (error == 0)
+			*oldlenp = need;
+	}
+	kmem_free(buf, have);
+	sysctl_relock();
+	return error;
+}
+
+static int
+sysctl_vm_fragmentation_age(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	int ms;
+
+	mutex_enter(&uvm_frag_lock);
+	ms = uvm_frag_gen == 0 ? -1 :
+	    (int)MIN((uvm_frag_now() - uvm_frag_when) / 1000000, INT_MAX);
+	mutex_exit(&uvm_frag_lock);
+	node.sysctl_data = &ms;
+	return sysctl_lookup(SYSCTLFN_CALL(&node));
+}
+
+static int
+sysctl_vm_fragmentation_refresh(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	int n = 0, error;
+
+	node.sysctl_data = &n;
+	error = sysctl_lookup(SYSCTLFN_CALL(&node));
+	if (error || newp == NULL)
+		return error;
+	if (n != 1)
+		return EINVAL;
+	sysctl_unlock();	/* not while we wait for the walk */
+	mutex_enter(&uvm_frag_lock);
+	error = uvm_frag_start();
+	if (error == 0)
+		error = uvm_frag_fresh();
+	mutex_exit(&uvm_frag_lock);
+	sysctl_relock();
+	return error;
+}
+
+static int
+sysctl_vm_fragmentation_tune(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	int t, error;
+
+	t = *(int *)rnode->sysctl_data;
+	node.sysctl_data = &t;
+	error = sysctl_lookup(SYSCTLFN_CALL(&node));
+	if (error || newp == NULL)
+		return error;
+	if (rnode->sysctl_data == &uvm_frag_budget ? t < 1 || t > 100 : t < 0)
+		return EINVAL;
+	atomic_store_relaxed((int *)rnode->sysctl_data, t);
+	return 0;
+}
+
+SYSCTL_SETUP(sysctl_vm_fragmentation_setup, "vm.fragmentation")
+{
+	const struct sysctlnode *rnode;
+
+	if (sysctl_createv(clog, 0, NULL, &rnode,
+	    CTLFLAG_PERMANENT,
+	    CTLTYPE_NODE, "fragmentation",
+	    SYSCTL_DESCR("Free physical memory by run length"),
+	    NULL, 0, NULL, 0,
+	    CTL_VM, CTL_CREATE, CTL_EOL) != 0)
+		return;
+	sysctl_createv(clog, 0, &rnode, NULL,
+	    CTLFLAG_PERMANENT,
+	    CTLTYPE_STRUCT, "stats",
+	    SYSCTL_DESCR("Free-run histogram of each physical segment "
+		"(struct uvm_fragstat), from the last walk"),
+	    sysctl_vm_fragmentation, 0, NULL, 0,
+	    CTL_CREATE, CTL_EOL);
+	sysctl_createv(clog, 0, &rnode, NULL,
+	    CTLFLAG_PERMANENT,
+	    CTLTYPE_INT, "age",
+	    SYSCTL_DESCR("Milliseconds since the last walk ended "
+		"(-1: none yet)"),
+	    sysctl_vm_fragmentation_age, 0, NULL, 0,
+	    CTL_CREATE, CTL_EOL);
+	sysctl_createv(clog, 0, &rnode, NULL,
+	    CTLFLAG_PERMANENT | CTLFLAG_READWRITE,
+	    CTLTYPE_INT, "interval",
+	    SYSCTL_DESCR("Age in milliseconds at which a read starts "
+		"a new walk"),
+	    sysctl_vm_fragmentation_tune, 0, &uvm_frag_interval, 0,
+	    CTL_CREATE, CTL_EOL);
+	sysctl_createv(clog, 0, &rnode, NULL,
+	    CTLFLAG_PERMANENT | CTLFLAG_READWRITE,
+	    CTLTYPE_INT, "budget",
+	    SYSCTL_DESCR("Percent of one CPU a walk may use (1-100)"),
+	    sysctl_vm_fragmentation_tune, 0, &uvm_frag_budget, 0,
+	    CTL_CREATE, CTL_EOL);
+	sysctl_createv(clog, 0, &rnode, NULL,
+	    CTLFLAG_PERMANENT | CTLFLAG_READWRITE,
+	    CTLTYPE_INT, "refresh",
+	    SYSCTL_DESCR("Write 1: walk now, unpaced, and wait for it"),
+	    sysctl_vm_fragmentation_refresh, 0, NULL, 0,
+	    CTL_CREATE, CTL_EOL);
 }

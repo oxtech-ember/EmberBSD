@@ -2670,6 +2670,11 @@ privilege may change the value.
 .It vm.execmin	int	yes
 .It vm.filemax	int	yes
 .It vm.filemin	int	yes
+.It vm.fragmentation.age	int	no
+.It vm.fragmentation.budget	int	yes
+.It vm.fragmentation.interval	int	yes
+.It vm.fragmentation.refresh	int	yes
+.It vm.fragmentation.stats	struct uvm_fragstat	no
 .It vm.loadavg	struct loadavg	no
 .It vm.maxslp	int	no
 .It vm.nkmempages	int	no
@@ -2712,6 +2717,39 @@ from other types of memory usage to store cached file data.
 .It Li vm.filemin ( Dv VM_FILEMIN )
 The percentage of physical memory which will be always be available for
 cached file data.
+.It Li vm.fragmentation
+Free physical memory by run length, as
+.Xr vmstat 1
+.Fl F
+prints it.
+Reads never walk memory: a kernel thread walks it when a read finds
+the last walk older than
+.Li vm.fragmentation.interval ,
+pacing itself to
+.Li vm.fragmentation.budget .
+Such a read returns the older figures at once, unless the reader has
+privilege: it then waits for an unpaced walk, and never gets figures
+older than the interval.
+.Bl -tag -width "interval"
+.It Li stats
+An array of
+.Vt struct uvm_fragstat ,
+one per physical memory segment, from the last walk.
+It holds no addresses and is readable by anyone.
+.It Li age
+Milliseconds since the last walk ended, or \-1 before the first.
+.It Li interval
+The age, in milliseconds, at which a read starts a new walk
+.Pq default 1000 .
+.It Li budget
+The percent of one CPU a walk may use
+.Pq 1 to 100, default 1 ;
+the walk sleeps after each chunk of pages in proportion to the CPU
+time the chunk took.
+.It Li refresh
+Writing 1, which needs privilege, starts an unpaced walk and returns
+when it is done.
+.El
 .It Li vm.loadavg ( Dv VM_LOADAVG )
 Return the load average history.
 The returned data consists of a

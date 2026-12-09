@@ -514,6 +514,24 @@ struct uvmexp_sysctl {
 	int64_t fltnoup;
 };
 
+/*
+ * vm.fragmentation.stats: the free pages of one physical memory
+ * segment, as a histogram of free-run lengths.  No addresses: readable
+ * by anyone.  From a paced walk that does not stop allocation, so a
+ * snapshot of a moving system (vm.fragmentation.age says how old).
+ */
+#define	UVM_FRAG_ORDERS	32
+struct uvm_fragstat {
+	uint64_t	uf_npages;	/* pages in the segment */
+	uint64_t	uf_nfree;	/* free pages */
+	uint64_t	uf_maxrun;	/* longest free run, in pages */
+	uint64_t	uf_runs[UVM_FRAG_ORDERS];
+					/* [k]: free runs of 2^k up to
+					 * 2^(k+1) - 1 pages */
+	uint32_t	uf_freelist;	/* the segment's free list */
+	uint32_t	uf_pad;
+};
+
 #ifdef _KERNEL
 /* we need this before including uvm_page.h on some platforms */
 extern struct uvmexp uvmexp;
