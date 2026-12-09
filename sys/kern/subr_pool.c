@@ -1740,7 +1740,8 @@ pool_reclaim(struct pool *pp)
 bool
 pool_drain(struct pool **ppp)
 {
-	bool reclaimed;
+	bool reclaimed = false;
+	pool_cache_t pc = NULL;
 	struct pool *pp;
 
 	KASSERT(!TAILQ_EMPTY(&pool_head));
@@ -1762,16 +1763,34 @@ pool_drain(struct pool **ppp)
 		 * one pool in the system being active.
 		 */
 	} while (pp == NULL || pp->pr_npages == 0);
+
+	/*
+	 * Cache destruction waits for pc_refcnt before freeing per-CPU
+	 * data.  The pool reference alone does not protect those data.
+	 * Skip a cache that has already left the list for destruction.
+	 */
+	if (atomic_load_relaxed(&pp->pr_cache) != NULL) {
+		TAILQ_FOREACH(pc, &pool_cache_head, pc_cachelist) {
+			if (&pc->pc_pool == pp)
+				break;
+		}
+		if (pc == NULL)
+			goto out;
+		pc->pc_refcnt++;
+	}
 	pp->pr_refcnt++;
 	mutex_exit(&pool_head_lock);
 
-	/* Drain the cache (if any) and pool.. */
+	/* Drain the cache (if any) and pool. */
 	reclaimed = pool_reclaim(pp);
 
 	/* Finally, unlock the pool. */
 	mutex_enter(&pool_head_lock);
 	pp->pr_refcnt--;
+	if (pc != NULL)
+		pc->pc_refcnt--;
 	cv_broadcast(&pool_busy);
+out:
 	mutex_exit(&pool_head_lock);
 
 	if (ppp != NULL)
