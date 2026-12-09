@@ -403,12 +403,96 @@ select_pkg(struct packages *packages, struct package *p, size_t depth)
 	return 0;
 }
 
+/*
+ * A v2 catalog lists every published package. Hide each exact withdrawn
+ * record of the signed withdrawal index and every package that reaches one
+ * through runtime edges; the remaining packages keep all their providers.
+ */
+int
+eu_available(struct packages *list, const struct eu_json *withdrawals)
+{
+	const struct eu_json *items = eu_get(withdrawals, "artifacts");
+	bool *gone, more = true;
+	size_t k = 0;
+	if (withdrawals &&
+	    (!eu_fields(withdrawals, "schema artifacts") ||
+	     !eu_equal(field(withdrawals, "schema"), "emberbsd.withdrawals.v1") ||
+	     items->type != EU_ARRAY))
+		return -1;
+	if (!(gone = calloc(list->count + 1, sizeof(*gone))))
+		return -1;
+	for (const struct eu_json *r = items ? items->child : NULL; r; r = r->next) {
+		if (!eu_fields(r, "id sha256") || !eu_slug(field(r, "id")) ||
+		    !eu_hash(field(r, "sha256"), 64)) {
+			free(gone);
+			return -1;
+		}
+		struct package *p = by_record(list, field(r, "id"));
+		if (p && eu_equal(p->artifact->sha, field(r, "sha256")))
+			gone[p - list->list] = true;
+	}
+	while (more) {
+		more = false;
+		for (size_t i = 0; i < list->count; i++)
+			for (const struct eu_json *dep = list->list[i].artifact->deps->child;
+			     !gone[i] && dep; dep = dep->next)
+				if (gone[by_record(list, dep->text) - list->list])
+					gone[i] = more = true;
+	}
+	for (size_t i = 0; i < list->count; i++) {
+		if (!gone[i]) {
+			list->list[k++] = list->list[i];
+			continue;
+		}
+		eu_json_free(list->list[i].conflicts);
+		free(list->list[i].base);
+	}
+	memset(list->list + k, 0, (list->count - k) * sizeof(*list->list));
+	list->count = k;
+	free(gone);
+	return 0;
+}
+
+/* The signed withdrawal index of the repository, or NULL in *out without one. */
+static int
+withdrawal_index(const struct delivery *d, const struct eu_json *target,
+		 const char *repository, struct eu_json **out)
+{
+	const struct artifact *w = NULL;
+	unsigned char *data = NULL;
+	char *want = NULL;
+	size_t n;
+	*out = NULL;
+	if (asprintf(&want, "%s/withdrawals.json", repository) < 0)
+		return -1;
+	for (size_t j = 0; j < d->release.count; j++) {
+		const struct artifact *a = &d->release.items[j];
+		if (eu_equal(a->kind, "package-index") && eu_equal(a->path, want) &&
+		    eu_target_match(a->target, target)) {
+			if (w) {
+				free(want);
+				return -1;
+			}
+			w = a;
+		}
+	}
+	free(want);
+	if (!w)
+		return 0;
+	if (eu_payload(d, w, NULL, &data, &n) < 0)
+		return -1;
+	*out = eu_json_parse(data, n);
+	free(data);
+	return *out ? 0 : -1;
+}
+
 int
 eu_package_index(const struct delivery *d, const struct eu_json *target,
 		 struct packages *list)
 {
 	const struct artifact *cat = NULL, *sum;
 	const struct eu_json *o, *items, *entry;
+	struct eu_json *withdrawals = NULL;
 	unsigned char *data = NULL;
 	char *text = NULL, *want = NULL;
 	size_t n, i = 0;
@@ -431,7 +515,7 @@ eu_package_index(const struct delivery *d, const struct eu_json *target,
 	free(data);
 	data = NULL;
 	if (!eu_fields(o, "schema repository summary packages sets") ||
-	    !eu_equal(field(o, "schema"), "emberbsd.packages.v1") ||
+	    !eu_equal(field(o, "schema"), "emberbsd.packages.v2") ||
 	    !eu_slug(field(o, "repository")) || eu_get(o, "sets")->type != EU_OBJECT)
 		goto done;
 	if (asprintf(&want, "%s/catalog.json", field(o, "repository")) < 0 ||
@@ -458,7 +542,10 @@ eu_package_index(const struct delivery *d, const struct eu_json *target,
 		const char *name = field(entry, "pkgname"),
 			   *root = field(entry, "root");
 		struct artifact *a = eu_artifact(&d->release, field(entry, "artifact"));
-		if (!eu_fields(entry, "root pkgname artifact") || !eu_pkgroot(root) ||
+		/* A source-built target archive also records its Ports reuse key. */
+		bool keyed = eu_fields(entry, "root pkgname artifact reuse_key");
+		if (!(keyed || eu_fields(entry, "root pkgname artifact")) ||
+		    (keyed && !eu_hash(field(entry, "reuse_key"), 64)) || !eu_pkgroot(root) ||
 		    !eu_pkgname(name) || !a || !eu_target_match(target, a->target) ||
 		    !eu_equal(a->kind, "target-package") || a->size <= 0)
 			goto done;
@@ -491,10 +578,13 @@ eu_package_index(const struct delivery *d, const struct eu_json *target,
 	if (!catalog_sets(list, eu_get(o, "sets")))
 		goto done;
 	if (eu_payload(d, sum, NULL, &data, &n) < 0 ||
-	    summary(list, data, n, &text) < 0 || check_summary(list, text) < 0)
+	    summary(list, data, n, &text) < 0 || check_summary(list, text) < 0 ||
+	    withdrawal_index(d, target, field(o, "repository"), &withdrawals) < 0 ||
+	    eu_available(list, withdrawals) < 0)
 		goto done;
 	ok = 0;
 done:
+	eu_json_free(withdrawals);
 	free(want);
 	free(data);
 	free(text);

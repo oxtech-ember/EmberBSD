@@ -18,6 +18,7 @@ db=$tmp/pkgdb
 prefix=$tmp/prefix
 apps=$prefix/share/applications
 mkdir -p "$db" "$apps" "$prefix/bin"
+"$tmp/store" withdraw - -
 "$tmp/store" plan "$db" wrong
 "$tmp/store" plan "$db" new
 for p in app-1.0 libdep-1.0; do

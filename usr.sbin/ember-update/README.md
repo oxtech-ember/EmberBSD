@@ -79,7 +79,10 @@ reads the authenticated catalog, its gzipped pkg_summary, and
 `/usr/pkg/pkgdb`. It chooses installed package names, follows their resolved
 edges, and downloads changed dependencies before their consumers. It checks
 pkg_summary membership, package file names and sizes against the signed
-release. The installer runs `/usr/sbin/pkg_add` with local verified archives,
+release. The catalog schema is `emberbsd.packages.v2`: it lists every
+published package. The device hides each exact record (artifact ID and
+SHA-256) of the repository's signed `withdrawals.json` and every package that
+reaches one through runtime edges; it refuses any other catalog schema. The installer runs `/usr/sbin/pkg_add` with local verified archives,
 the release signing anchor and the target package database.
 
 The device profile lives in `/etc/ember-update-profile.json`.

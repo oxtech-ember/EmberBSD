@@ -59,6 +59,59 @@ plan(const char *db, const char *expect)
 	eu_packages_free(&list);
 }
 
+/*
+ * A withdrawn exact record hides itself and every package that reaches it
+ * through runtime edges (here a two-link chain); a record with another
+ * SHA256 hides nothing.
+ */
+static void
+withdraw(void)
+{
+	const char *names[] = {"libdep-1.0", "app-1.0", "tool-1.0", "other-1.0"};
+	const char *roots[] = {"devel/libdep", "apps/app", "apps/tool", "misc/other"};
+	const char *ids[] = {"repo-libdep", "repo-app", "repo-tool", "repo-other"};
+	const char *deps[] = {"[]", "[\"repo-libdep\"]", "[\"repo-app\"]", "[]"};
+	const char *sha = "1111111111111111111111111111111111111111111111111111111111111111";
+	for (int round = 0; round < 3; round++) {
+		struct packages list = {0};
+		struct artifact artifacts[4] = {0};
+		list.list = calloc(4, sizeof(*list.list));
+		list.count = 4;
+		assert(list.list);
+		for (size_t i = 0; i < 4; i++) {
+			struct package *p = list.list + i;
+			p->name = names[i];
+			p->root = roots[i];
+			p->base = strndup(names[i], (size_t)(strchr(names[i], '-') - names[i]));
+			p->artifact = &artifacts[i];
+			p->conflicts = json("[]");
+			artifacts[i].id = ids[i];
+			artifacts[i].sha = sha;
+			artifacts[i].deps = json(deps[i]);
+		}
+		struct eu_json *index = round == 0 ? NULL : json(round == 1 ?
+		    "{\"schema\":\"emberbsd.withdrawals.v1\",\"artifacts\":[{\"id\":"
+		    "\"repo-libdep\",\"sha256\":\"1111111111111111111111111111111111"
+		    "111111111111111111111111111111\"}]}" :
+		    "{\"schema\":\"emberbsd.withdrawals.v1\",\"artifacts\":[{\"id\":"
+		    "\"repo-libdep\",\"sha256\":\"2222222222222222222222222222222222"
+		    "222222222222222222222222222222\"}]}");
+		assert(eu_available(&list, index) == 0);
+		if (round == 1)
+			assert(list.count == 1 && eu_equal(list.list[0].name, "other-1.0"));
+		else
+			assert(list.count == 4);
+		eu_json_free(index);
+		for (size_t i = 0; i < 4; i++)
+			eu_json_free((struct eu_json *)(uintptr_t)artifacts[i].deps);
+		eu_packages_free(&list);
+	}
+	struct packages empty = {0};
+	struct eu_json *bad = json("{\"schema\":\"emberbsd.withdrawals.v2\",\"artifacts\":[]}");
+	assert(eu_available(&empty, bad) < 0);
+	eu_json_free(bad);
+}
+
 static void
 browse(const char *prefix, const char *db)
 {
@@ -115,7 +168,9 @@ main(int argc, char **argv)
 	assert(!reboot_policy("install", false, "00:00-23:59", 0));
 	assert(reboot_policy("auto", false, "always", 0));
 	assert(!reboot_policy("auto", false, "ask", 0));
-	if (eu_equal(argv[1], "browse"))
+	if (eu_equal(argv[1], "withdraw"))
+		withdraw();
+	else if (eu_equal(argv[1], "browse"))
 		browse(argv[2], argv[3]);
 	else
 		plan(argv[2], argv[3]);
