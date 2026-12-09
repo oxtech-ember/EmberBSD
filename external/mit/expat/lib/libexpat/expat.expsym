@@ -6,6 +6,7 @@ XML_ExternalEntityParserCreate
 XML_FreeContentModel
 XML_GetBase
 XML_GetBuffer
+XML_GetBuffer64
 XML_GetCurrentByteCount
 XML_GetCurrentByteCount64
 XML_GetCurrentByteIndex
@@ -28,7 +29,9 @@ XML_MemFree
 XML_MemMalloc
 XML_MemRealloc
 XML_Parse
+XML_Parse64
 XML_ParseBuffer
+XML_ParseBuffer64
 XML_ParserCreate
 XML_ParserCreateNS
 XML_ParserCreate_MM
@@ -81,8 +84,12 @@ XML_SetXmlDeclHandler
 XML_StopParser
 XML_UseForeignDTD
 XML_UseParserAsHandlerArg
+XmlGetUtf16BigEndianEncoding
+XmlGetUtf16BigEndianEncodingNS
 XmlGetUtf16InternalEncoding
 XmlGetUtf16InternalEncodingNS
+XmlGetUtf16LittleEndianEncoding
+XmlGetUtf16LittleEndianEncodingNS
 XmlGetUtf8InternalEncoding
 XmlGetUtf8InternalEncodingNS
 XmlInitEncoding

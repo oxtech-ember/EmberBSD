@@ -119,7 +119,8 @@
 ./usr/libdata/debug/usr/lib/libexecinfo.so.0.0.debug		comp-sys-debug	debug,compatfile
 ./usr/libdata/debug/usr/lib/libexpat.so.2.5.debug		comp-obsolete	obsolete
 ./usr/libdata/debug/usr/lib/libexpat.so.2.7.debug		comp-obsolete	debug,compatfile,obsolete
-./usr/libdata/debug/usr/lib/libexpat.so.2.8.debug		comp-sys-debug	debug,compatfile
+./usr/libdata/debug/usr/lib/libexpat.so.2.8.debug		comp-obsolete	debug,compatfile,obsolete
+./usr/libdata/debug/usr/lib/libexpat.so.2.9.debug		comp-sys-debug	debug,compatfile
 ./usr/libdata/debug/usr/lib/libfetch.so.4.0.debug		comp-sys-debug	debug,compatfile
 ./usr/libdata/debug/usr/lib/libfido2.so.5.2.debug		comp-sys-debug	debug,compatfile
 ./usr/libdata/debug/usr/lib/libform.so.8.0.debug		comp-sys-debug	debug,compatfile
