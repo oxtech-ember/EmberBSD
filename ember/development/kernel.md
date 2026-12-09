@@ -191,6 +191,9 @@ An ACPI target needs the corresponding tables and attachment path instead of an 
 
 Use output directories outside the source export, specific to revision, configuration and toolchain.
 Record full source IDs, compiler versions/triplets, firmware IDs, exit status and output hashes.
+`build-kernel.sh` builds only from a Git checkout and writes its revision,
+`EmberBSD:COMMIT`, into `kern.buildinfo`; uncommitted changes of tracked
+files add `-modified`. A caller cannot set `BUILDINFO`.
 Use modules and headers from the same selected kernel build.
 Account for kernel/userland interfaces and each dependent consumer when an ABI changes.
 
@@ -224,7 +227,9 @@ it exercises the owning PRIME and DMA-BUF runners with UTF-8 source comments
 under an ASCII locale.
 The build orchestration regression is `sh ember/tests/build-kernel.sh`.
 Its controlled fixtures test routing, version refresh, failure cleanup and contract selection.
-The stale-`BUILDINFO` case keeps unrelated objects and another configuration.
+The new-commit case refreshes only the version object and keeps unrelated
+objects and another configuration; a caller `BUILDINFO` and a source without
+Git fail.
 These fixtures do not build a kernel or validate its embedded version string.
 Follow the selected subsystem's commands rather than rerunning unrelated full builds.
 

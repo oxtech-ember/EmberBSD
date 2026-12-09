@@ -223,13 +223,21 @@ rm -rf "$out/native-check-commands" "$out/native-build-tools"
 stage=$(mktemp -d "$out/.artifacts.XXXXXX")
 : > "$out/build.log"
 kernel_obj="$out/obj/kernels/$config"
+# The kernel records its source revision in kern.buildinfo. The builder reads
+# it from the Git checkout of this source tree; a caller cannot supply another.
+[ -z "${BUILDINFO+x}" ] ||
+    fail 'BUILDINFO is not an input: the kernel records the revision of its Git checkout'
+git_top=$(git -C "$src" rev-parse --show-toplevel 2>/dev/null) || git_top=
+[ "$git_top" = "$src" ] || fail 'build the kernel from a Git checkout of the OS source'
+revision=$(git -C "$src" rev-parse -q --verify 'HEAD^{commit}') ||
+    fail 'the OS source checkout has no commit'
+# Uncommitted changes of tracked files are part of the built source.
+git -C "$src" diff --quiet HEAD -- || revision="$revision-modified"
+buildinfo="EmberBSD:$revision"
 # MKREPRO removes host paths, user, host, build number and build time.
 # Use MKREPRO_TIMESTAMP if set. Else use the time of the source commit.
 repro_timestamp=${MKREPRO_TIMESTAMP:-}
 if [ -z "$repro_timestamp" ]; then
-    git_top=$(git -C "$src" rev-parse --show-toplevel) || git_top=
-    [ "$git_top" = "$src" ] ||
-        fail 'set MKREPRO_TIMESTAMP or build from a Git checkout'
     repro_timestamp=$(git -c log.showSignature=false -C "$src" log -1 --format=%ct HEAD) ||
         fail 'cannot read the source commit time; set MKREPRO_TIMESTAMP'
 fi
@@ -249,11 +257,10 @@ case ${EMBER_HOST_BFD_CONFIG:-} in
 esac
 set -- "$@" -V "EMBER_HOST_BFD_CONFIG=$EMBER_HOST_BFD_CONFIG"
 if [ -n "$zlib_source" ]; then set -- "$@" -V "EMBER_ZLIB_SOURCE=$zlib_source"; fi
-if [ -n "${BUILDINFO:-}" ]; then set -- "$@" -V "BUILDINFO=$BUILDINFO"; fi
+set -- "$@" -V "BUILDINFO=$buildinfo"
 # newvers.mk does not track BUILDINFO or MKREPRO_TIMESTAMP under -u. Remember
 # the values accepted by the previous successful kernel build and invalidate
 # only the version object when they change (or its outputs are missing).
-buildinfo=${BUILDINFO:-}
 version_record="$kernel_obj/.ember-version-inputs"
 # Objects of a build without this record can hold host paths, and make -u
 # does not rebuild objects for new flags. Remove the object directory one

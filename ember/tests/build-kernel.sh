@@ -630,9 +630,36 @@ check_contract_counts() {
         ! grep -q '^cix-contract ' "$TEST_LOG"
     fi
 }
+# The kernel records the revision of its Git checkout.
+git -C "$work/src" init -q
+commit_fixture() {
+    git -C "$work/src" add -A
+    git -C "$work/src" -c user.name=fixture -c user.email=fixture@example.invalid \
+        -c commit.gpgsign=false commit -q --allow-empty -m "$1"
+}
+commit_fixture fixture
 export TEST_OUT="$work/cross"
 sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
 grep -q '^build.sh .* -j10 ' "$TEST_LOG"
+grep -Fq -- "-V BUILDINFO=EmberBSD:$(git -C "$work/src" rev-parse HEAD) " "$TEST_LOG"
+test "$(cat "$TEST_OUT/netbsd-EMBER64")" = "EmberBSD:$(git -C "$work/src" rev-parse HEAD)"
+# A caller cannot replace the recorded revision.
+if BUILDINFO=EmberBSD:foreign sh "$work/src/ember/build-kernel.sh" "$work/foreign" > "$work/run.log" 2>&1; then
+    echo 'accepted a caller BUILDINFO' >&2; exit 1
+fi
+grep -q 'BUILDINFO is not an input' "$work/run.log"
+if BUILDINFO= sh "$work/src/ember/build-kernel.sh" "$work/foreign" > "$work/run.log" 2>&1; then
+    echo 'accepted an empty caller BUILDINFO' >&2; exit 1
+fi
+test ! -e "$work/foreign/netbsd-EMBER64"
+# A source tree without its Git checkout has no recorded revision.
+cp -R "$work/src" "$work/no-git"
+rm -rf "$work/no-git/.git"
+if sh "$work/no-git/ember/build-kernel.sh" "$work/no-git-out" > "$work/run.log" 2>&1; then
+    echo 'accepted a kernel source without a Git checkout' >&2; exit 1
+fi
+grep -q 'build the kernel from a Git checkout of the OS source' "$work/run.log"
+rm -rf "$work/no-git"
 test -s "$TEST_OUT/netbsd-EMBER64"
 test -s "$TEST_OUT/rpi5button.kmod"
 test -s "$TEST_OUT/bcmexpgpio.kmod"
@@ -717,7 +744,8 @@ if "$TEST_SHELL" "$work/src/ember/build-kernel.sh" "$work/clash" "$work/trials/E
 fi
 grep -q 'has the name of the OS configuration EMBER64' "$work/run.log"
 export TEST_OUT="$work/cross"
-# Reuse all objects, but the selected kernel must embed the new build identity.
+# Reuse all objects, but the selected kernel must embed the new source revision.
+commit_fixture next
 printf 'old-source-id\n' > "$TEST_OUT/obj/kernels/EMBER64/vers.c"
 printf 'old-object-id\n' > "$TEST_OUT/obj/kernels/EMBER64/vers.o"
 printf 'keep-object\n' > "$TEST_OUT/obj/kernels/EMBER64/keep.o"
@@ -725,13 +753,14 @@ mkdir -p "$TEST_OUT/obj/kernels/OTHER"
 printf 'other-source-id\n' > "$TEST_OUT/obj/kernels/OTHER/vers.c"
 printf 'other-object-id\n' > "$TEST_OUT/obj/kernels/OTHER/vers.o"
 : > "$TEST_LOG"
-BUILDINFO=new-source-id sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
-if [ "$(cat "$TEST_OUT/netbsd-EMBER64")" != new-source-id ]; then
+sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
+new_id="EmberBSD:$(git -C "$work/src" rev-parse HEAD)"
+if [ "$(cat "$TEST_OUT/netbsd-EMBER64")" != "$new_id" ]; then
     echo 'stale kernel BUILDINFO survived the incremental rebuild' >&2
     exit 1
 fi
-test "$(cat "$TEST_OUT/obj/kernels/EMBER64/vers.c")" = new-source-id
-test "$(cat "$TEST_OUT/obj/kernels/EMBER64/vers.o")" = new-source-id
+test "$(cat "$TEST_OUT/obj/kernels/EMBER64/vers.c")" = "$new_id"
+test "$(cat "$TEST_OUT/obj/kernels/EMBER64/vers.o")" = "$new_id"
 test "$(cat "$TEST_OUT/obj/kernels/EMBER64/keep.o")" = keep-object
 test "$(cat "$TEST_OUT/obj/kernels/OTHER/vers.c")" = other-source-id
 test "$(cat "$TEST_OUT/obj/kernels/OTHER/vers.o")" = other-object-id
@@ -742,7 +771,7 @@ grep -q 'PowerVR metadata query contract pending:' "$TEST_OUT/contracts.log"
 # A new source timestamp regenerates only the version object.
 : > "$TEST_LOG"
 printf 'old-object-id\n' > "$TEST_OUT/obj/kernels/EMBER64/vers.o"
-MKREPRO_TIMESTAMP=1700000001 BUILDINFO=new-source-id sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
+MKREPRO_TIMESTAMP=1700000001 sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
 if [ "$(cat "$TEST_OUT/obj/kernels/EMBER64/vers.o")" = old-object-id ]; then
     echo 'stale kernel timestamp survived the incremental rebuild' >&2
     exit 1
@@ -753,7 +782,7 @@ grep -Fq -- "-V MKREPRO_TIMESTAMP=1700000001" "$TEST_LOG"
 rm "$TEST_OUT/obj/kernels/EMBER64/.ember-version-inputs"
 printf 'legacy-object\n' > "$TEST_OUT/obj/kernels/EMBER64/legacy.o"
 : > "$TEST_LOG"
-MKREPRO_TIMESTAMP=1700000001 BUILDINFO=new-source-id sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
+MKREPRO_TIMESTAMP=1700000001 sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
 test ! -e "$TEST_OUT/obj/kernels/EMBER64/legacy.o"
 # A failed build after the cleanup does not remove the objects again.
 rm "$TEST_OUT/obj/kernels/EMBER64/.ember-version-inputs"
@@ -763,13 +792,15 @@ if EMBER_HOST_BFD_CONFIG=relative MKREPRO_TIMESTAMP=1700000001 sh "$work/src/emb
 fi
 test -f "$TEST_OUT/obj/kernels/EMBER64/survivor.o"
 : > "$TEST_LOG"
-MKREPRO_TIMESTAMP=1700000001 BUILDINFO=new-source-id sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
+MKREPRO_TIMESTAMP=1700000001 sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
 test -f "$TEST_OUT/obj/kernels/EMBER64/.ember-version-inputs"
-# Without a selected timestamp, a non-Git source tree cannot be reproducible.
-if (unset MKREPRO_TIMESTAMP; exec sh "$work/src/ember/build-kernel.sh" "$work/no-timestamp") > "$work/run.log" 2>&1; then
-    echo 'accepted a kernel build without a reproducible timestamp' >&2; exit 1
-fi
-grep -q 'set MKREPRO_TIMESTAMP or build from a Git checkout' "$work/run.log"
+# Uncommitted changes of tracked files are part of the recorded revision.
+printf '# local change\n' >> "$work/src/sys/arch/evbarm/conf/EMBER64"
+: > "$TEST_LOG"
+(unset MKREPRO_TIMESTAMP; exec sh "$work/src/ember/build-kernel.sh" "$TEST_OUT") > "$work/run.log" 2>&1
+grep -Fq -- "-V BUILDINFO=$new_id-modified " "$TEST_LOG"
+grep -Fq -- "-V MKREPRO_TIMESTAMP=$(git -C "$work/src" log -1 --format=%ct HEAD) " "$TEST_LOG"
+git -C "$work/src" checkout -q -- sys/arch/evbarm/conf/EMBER64
 check_contract_counts 24
 # A selected zlib source reaches build.sh as make data.
 : > "$TEST_LOG"
