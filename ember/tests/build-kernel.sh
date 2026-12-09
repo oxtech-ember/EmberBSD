@@ -169,6 +169,16 @@ if [ "${FAIL_AT:-}" = "${0##*/}" ]; then
 fi
 SH
 done
+# The CIX VPU contracts run only on NetBSD and receive the source root.
+for contract in cixvpu-queue cixvpu-m2m-format cixvpu-m2m-stream; do
+    cat > "$work/src/ember/tools/$contract-contract.sh" <<'SH'
+#!/bin/sh
+set -eu
+echo "cix-contract ${0##*/} $*" >> "$TEST_LOG"
+test "$#" -eq 1
+test -d "$1/ember"
+SH
+done
 ruby_without_source='bcm2712-v3d-prime simplefb drm-hotplug bcm2712-v3d-bo-stats'
 ruby_with_source='drm-gem-fb bcmv3d-resv bcmv3d-read bcmv3d-vblank
 bcmv3d-vblank-native bcmv3d-flip bcmv3d-scanout bcmv3d-job-resv
@@ -609,11 +619,16 @@ check_contract_counts() {
     grep -q '^contract .*/a733-boot-modes-contract.py ' "$TEST_LOG"
     grep -q "^contract .*/ember/tools/shared-sources.py check-kernel .*/ember/shared-sources.json [A-Z0-9_]* EMBER_LLVM_SOURCE\$" "$TEST_LOG"
     ! grep '^contract ' "$TEST_LOG" | grep -v -e '/a733-boot-modes-contract.py ' -e '/shared-sources.py check-kernel ' | grep -q .
-    ! grep -Eq '^(a733|gpu|ruby|network|device)-contract ' "$TEST_LOG"
+    ! grep -Eq '^(a733|gpu|ruby|network|device|cix)-contract ' "$TEST_LOG"
     : > "$TEST_LOG"
     TEST_HOST=${2:-Darwin} sh "$work/src/ember/check-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
     grep -q '^native-check clang sh ' "$TEST_LOG"
     count_contracts "$1"
+    if [ "${2:-Darwin}" = NetBSD ]; then
+        test "$(grep -c '^cix-contract ' "$TEST_LOG")" -eq 3
+    else
+        ! grep -q '^cix-contract ' "$TEST_LOG"
+    fi
 }
 export TEST_OUT="$work/cross"
 sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
