@@ -901,6 +901,23 @@ ieee80211_assoc_event_snapshot(struct ieee80211com *ic,
 	return true;
 }
 
+/*
+ * Origin: EmberBSD (AI-assisted).  Report the departure of ni and release
+ * its per-association state.  ieee80211_sta_join() uses this part alone: the
+ * native SAE configuration of the join in progress must survive it.
+ */
+static void
+ieee80211_bss_leave(struct ieee80211com *ic, struct ieee80211_node *ni)
+{
+	struct ieee80211_assoc_event event;
+	bool bss = ni == ic->ic_bss;
+	bool tagged = bss && ieee80211_assoc_event_snapshot(ic, ni, &event);
+
+	ieee80211_wme_reset(ni);
+	ic->ic_node_cleanup(ni);
+	ieee80211_notify_node_leave(ic, ni, bss, tagged ? &event : NULL);
+}
+
 int
 ieee80211_sta_join(struct ieee80211com *ic, struct ieee80211_node *selbs)
 {
@@ -950,7 +967,7 @@ ieee80211_sta_join(struct ieee80211com *ic, struct ieee80211_node *selbs)
 	    ic->ic_state == IEEE80211_S_RUN && obss != NULL &&
 	    (obss->ni_esslen != selbs->ni_esslen ||
 	    memcmp(obss->ni_essid, selbs->ni_essid, selbs->ni_esslen) != 0))
-		ieee80211_sta_leave(ic, obss);
+		ieee80211_bss_leave(ic, obss);
 	ic->ic_bss = selbs;		/* NB: caller assumed to bump refcnt */
 	if (obss != NULL) {
 		copy_bss(selbs, obss);
@@ -980,14 +997,9 @@ ieee80211_sta_join(struct ieee80211com *ic, struct ieee80211_node *selbs)
 void
 ieee80211_sta_leave(struct ieee80211com *ic, struct ieee80211_node *ni)
 {
-	struct ieee80211_assoc_event event;
-	bool bss = ni == ic->ic_bss;
-	bool tagged = bss && ieee80211_assoc_event_snapshot(ic, ni, &event);
 
 	ieee80211_sae_leave(ic);
-	ieee80211_wme_reset(ni);
-	ic->ic_node_cleanup(ni);
-	ieee80211_notify_node_leave(ic, ni, bss, tagged ? &event : NULL);
+	ieee80211_bss_leave(ic, ni);
 }
 
 int

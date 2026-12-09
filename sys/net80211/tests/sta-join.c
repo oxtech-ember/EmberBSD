@@ -7,11 +7,19 @@
  * leave the old BSS while it is still ic_bss, so that its leave lowers the
  * link; a join to another access point of the same SSID keeps the link.
  */
-#include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+/* Checks always run: several of them call the production code. */
+#define CHECK(e) do { \
+	if (!(e)) { \
+		fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #e); \
+		abort(); \
+	} \
+} while (0)
 
 enum ieee80211_state {
 	IEEE80211_S_INIT, IEEE80211_S_SCAN, IEEE80211_S_AUTH,
@@ -50,6 +58,7 @@ struct ieee80211com {
 
 static bool sae_active;
 static int sends, send_type, send_arg, leaves, current_leaves, new_states;
+static int sae_leaves;
 static struct ieee80211_node *send_node, *left;
 
 static bool
@@ -72,14 +81,26 @@ send_mgmt(struct ieee80211com *ic, struct ieee80211_node *ni, int type,
 }
 #define IEEE80211_SEND_MGMT(ic, ni, type, arg) send_mgmt(ic, ni, type, arg)
 
-/* ieee80211_notify_node_leave() lowers the link only for the current BSS. */
+/*
+ * ieee80211_bss_leave() reports the departure; ieee80211_notify_node_leave()
+ * lowers the link only for the current BSS.  ieee80211_sta_leave() also ends
+ * the native SAE configuration, which a join must not do: the supplicant
+ * configured SAE for the new BSS before the join.
+ */
 static void
-ieee80211_sta_leave(struct ieee80211com *ic, struct ieee80211_node *ni)
+ieee80211_bss_leave(struct ieee80211com *ic, struct ieee80211_node *ni)
 {
 	leaves++;
 	left = ni;
 	if (ni == ic->ic_bss)
 		current_leaves++;
+}
+
+static void
+ieee80211_sta_leave(struct ieee80211com *ic, struct ieee80211_node *ni)
+{
+	sae_leaves++;
+	ieee80211_bss_leave(ic, ni);
 }
 
 static void ieee80211_fix_rate(struct ieee80211_node *ni, int f) { }
@@ -94,7 +115,7 @@ static int
 ieee80211_new_state(struct ieee80211com *ic, enum ieee80211_state nstate,
     int arg)
 {
-	assert(arg == -1);
+	CHECK(arg == -1);
 	new_states++;
 	ic->ic_state = nstate;
 	return 0;
@@ -131,7 +152,7 @@ auth_state(struct ieee80211com *ic, enum ieee80211_state ostate, int arg)
 static void
 reset(void)
 {
-	sends = send_type = send_arg = leaves = current_leaves = 0;
+	sends = send_type = send_arg = leaves = current_leaves = sae_leaves = 0;
 	new_states = 0;
 	send_node = left = NULL;
 }
@@ -155,8 +176,8 @@ join(struct ieee80211com *ic, enum ieee80211_state from,
 	reset();
 	ic->ic_state = from;
 	ic->ic_bss = old;
-	assert(ieee80211_sta_join(ic, to) == 1);
-	assert(ic->ic_bss == to && ic->ic_state == IEEE80211_S_AUTH &&
+	CHECK(ieee80211_sta_join(ic, to) == 1);
+	CHECK(ic->ic_bss == to && ic->ic_state == IEEE80211_S_AUTH &&
 	    new_states == 1);
 }
 
@@ -177,30 +198,30 @@ main(void)
 	/* A join authenticates with the selected BSS from every state. */
 	for (i = 0; i < sizeof(from) / sizeof(from[0]); i++) {
 		reset();
-		assert(auth_state(&ic, from[i], -1) == 0);
-		assert(sends == 1 && send_node == &bss &&
+		CHECK(auth_state(&ic, from[i], -1) == 0);
+		CHECK(sends == 1 && send_node == &bss &&
 		    send_type == IEEE80211_FC0_SUBTYPE_AUTH && send_arg == 1);
-		assert(ic.ic_state == IEEE80211_S_AUTH && leaves == 0);
+		CHECK(ic.ic_state == IEEE80211_S_AUTH && leaves == 0);
 	}
 
 	/* The native SAE owner sends its own first frame. */
 	sae_active = true;
 	reset();
-	assert(auth_state(&ic, IEEE80211_S_RUN, -1) == 0 && sends == 0);
+	CHECK(auth_state(&ic, IEEE80211_S_RUN, -1) == 0 && sends == 0);
 	sae_active = false;
 
 	/* Received frames keep their existing handling. */
 	reset();
-	assert(auth_state(&ic, IEEE80211_S_RUN,
+	CHECK(auth_state(&ic, IEEE80211_S_RUN,
 	    IEEE80211_FC0_SUBTYPE_AUTH) == 0);
-	assert(sends == 1 && send_arg == 2 && ic.ic_state == IEEE80211_S_RUN);
+	CHECK(sends == 1 && send_arg == 2 && ic.ic_state == IEEE80211_S_RUN);
 	reset();
-	assert(auth_state(&ic, IEEE80211_S_ASSOC,
+	CHECK(auth_state(&ic, IEEE80211_S_ASSOC,
 	    IEEE80211_FC0_SUBTYPE_DEAUTH) == 0 && sends == 0);
 	reset();
-	assert(auth_state(&ic, IEEE80211_S_RUN,
+	CHECK(auth_state(&ic, IEEE80211_S_RUN,
 	    IEEE80211_FC0_SUBTYPE_DEAUTH) == 0);
-	assert(sends == 0 && leaves == 1 &&
+	CHECK(sends == 0 && leaves == 1 &&
 	    (ic.ic_flags_ext & IEEE80211_FEXT_STA_LEFT) != 0);
 
 	/* Another SSID from RUN: leave the old BSS while it is current. */
@@ -211,19 +232,21 @@ main(void)
 	node(&phone, 12, "phone", &chan);
 	node(&prefix, 13, "hom", &chan);
 	join(&ic, IEEE80211_S_RUN, &home, &phone);
-	assert(leaves == 1 && current_leaves == 1 && left == &home);
+	CHECK(leaves == 1 && current_leaves == 1 && left == &home &&
+	    sae_leaves == 0);
 	join(&ic, IEEE80211_S_RUN, &home, &prefix);
-	assert(leaves == 1 && current_leaves == 1 && left == &home);
+	CHECK(leaves == 1 && current_leaves == 1 && left == &home &&
+	    sae_leaves == 0);
 	/* Another access point of the same SSID keeps the link. */
 	join(&ic, IEEE80211_S_RUN, &home, &home2);
-	assert(leaves == 0);
+	CHECK(leaves == 0);
 	/* Without an association there is nothing to leave. */
 	join(&ic, IEEE80211_S_AUTH, &home, &phone);
-	assert(leaves == 0);
+	CHECK(leaves == 0);
 	join(&ic, IEEE80211_S_ASSOC, &home, &phone);
-	assert(leaves == 0);
+	CHECK(leaves == 0);
 	join(&ic, IEEE80211_S_SCAN, NULL, &phone);
-	assert(leaves == 0);
+	CHECK(leaves == 0);
 
 	puts("PASS: a station join sends AUTH from every state and leaves "
 	    "another network");

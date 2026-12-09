@@ -220,6 +220,8 @@ owner sends its own first frame instead.
 A join from RUN to another SSID first leaves the old BSS while it is still
 `ic_bss`. Its leave reports the old epoch's DISASSOC and lowers the link, and
 the new association raises it again, so dhcpcd drops the old network's lease.
+The join leaves without ending the native SAE configuration (`ieee80211_sae_leave()`):
+the supplicant configured SAE for the new BSS before the join, and AUTH needs it.
 A join to another access point of the same SSID keeps the link and the lease.
 `tests/sta-join.py` checks these rules.
 
