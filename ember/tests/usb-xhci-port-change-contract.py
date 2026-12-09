@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
-"""Check that the xHCI root hub can clear each port change bit it reports.
+"""Check the xHCI root hub PORTSC writes for port changes and port enable.
 
 Origin: EmberBSD (AI-assisted).  An xHCI port sends no new Port Status Change
 Event while one PORTSC change bit stays set.  Thus each change bit that
 UR_GET_STATUS reports must have a Clear Port Feature request that writes the
-same PORTSC bit.  This is a source contract, not a hardware test.
+same PORTSC bit.  PED is RW1C: Clear Port Feature PORT_ENABLE writes PED=1 to
+disable the port, and Set Port Feature PORT_ENABLE is refused, because only
+the controller enables a port.  This is a source contract, not a hardware test.
 """
 from pathlib import Path
 import re
@@ -50,7 +52,19 @@ def main():
                 "xhci_op_write_4(sc, port, v | %s)" % bit,
                 "%s does not clear %s (%s)"
                 % (feature, bit, case.group(2).strip()))
-    print("usb-xhci-port-change-contract: %d change bits ok" % len(reported))
+    enable = re.search(r"case UHF_PORT_ENABLE:\s*\n\s*(.*?);", clear)
+    require(enable is not None and enable.group(1).strip() ==
+            "xhci_op_write_4(sc, port, v | XHCI_PS_PED)",
+            "Clear PORT_ENABLE does not write PED=1")
+    start = source.index("case C(UR_SET_FEATURE, UT_WRITE_CLASS_OTHER):")
+    end = source.index("case C(UR_CLEAR_TT_BUFFER, UT_WRITE_CLASS_OTHER):",
+                       start)
+    setf = source[start:end]
+    enable = re.search(r"case UHF_PORT_ENABLE:\s*\n\s*(.*?);", setf)
+    require(enable is not None and enable.group(1).strip() == "return -1",
+            "Set PORT_ENABLE is not refused")
+    print("usb-xhci-port-change-contract: %d change bits and port enable ok"
+          % len(reported))
 
 
 if __name__ == "__main__":

@@ -190,7 +190,7 @@
 /* 5.4.8 XHCI port status registers */
 #define	XHCI_PORTSC(n)		(0x3f0 + (0x10 * (n)))	/* XHCI port status */
 #define	 XHCI_PS_CCS		__BIT(0)	/* RO - current connect status */
-#define	 XHCI_PS_PED		__BIT(1)	/* RW - port enabled / disabled */
+#define	 XHCI_PS_PED		__BIT(1)	/* RW1C - port enabled / disabled */
 #define	 XHCI_PS_OCA		__BIT(3)	/* RO - over current active */
 #define	 XHCI_PS_PR		__BIT(4)	/* RW - port reset */
 #define	 XHCI_PS_PLS_MASK	__BITS(8, 5)	/* RW - port link state */

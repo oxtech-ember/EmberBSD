@@ -4329,8 +4329,12 @@ xhci_roothub_ctrl_locked(struct usbd_bus *bus, usb_device_request_t *req,
 		DPRINTFN(4, "portsc=0x%08jx", v, 0, 0, 0);
 		v &= ~XHCI_PS_CLEAR;
 		switch (value) {
+		/*
+		 * Origin: EmberBSD (AI-assisted).  PED is RW1C: writing 1
+		 * disables the port, writing 0 does nothing.
+		 */
 		case UHF_PORT_ENABLE:
-			xhci_op_write_4(sc, port, v & ~XHCI_PS_PED);
+			xhci_op_write_4(sc, port, v | XHCI_PS_PED);
 			break;
 		case UHF_PORT_SUSPEND:
 			return -1;
@@ -4474,9 +4478,12 @@ xhci_roothub_ctrl_locked(struct usbd_bus *bus, usb_device_request_t *req,
 		DPRINTFN(4, "index %jd cp %jd portsc=0x%08jx", index, cp, v, 0);
 		v &= ~XHCI_PS_CLEAR;
 		switch (value) {
+		/*
+		 * Origin: EmberBSD (AI-assisted).  Only the controller enables
+		 * a port, after a reset; a PED write of 1 would disable it.
+		 */
 		case UHF_PORT_ENABLE:
-			xhci_op_write_4(sc, port, v | XHCI_PS_PED);
-			break;
+			return -1;
 		case UHF_PORT_SUSPEND:
 			/* XXX suspend */
 			break;
