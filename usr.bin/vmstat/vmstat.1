@@ -53,7 +53,7 @@
 .\"
 .\"	@(#)vmstat.8	8.1 (Berkeley) 6/6/93
 .\"
-.Dd February 1, 2022
+.Dd December 8, 2026
 .Dt VMSTAT 1
 .Os
 .Sh NAME
@@ -61,7 +61,7 @@
 .Nd report virtual memory statistics
 .Sh SYNOPSIS
 .Nm
-.Op Fl CefHiLlmstUvW
+.Op Fl CeFfHiLlmstUvW
 .Op Fl c Ar count
 .Op Fl h Ar hashname
 .Op Fl M Ar core
@@ -99,6 +99,20 @@ If no
 interval is specified, the default is 1 second.
 .It Fl e
 Report the values of system event counters.
+.It Fl F
+Report free physical memory as a histogram of free-run lengths, for
+each physical memory segment
+.Pq the Va vm.fragmentation.stats No sysctl :
+the segment's free list, its pages, its free pages, the longest run of
+free pages, and how many free runs there are of each length, in powers
+of two.
+Contiguous allocations, such as buffers for devices without an IOMMU,
+need runs at least as long as the allocation.
+The figures come from the kernel's last walk of memory, taken while
+memory is being allocated; the header says how old they are.
+See
+.Xr sysctl 7
+for how often the kernel walks.
 .It Fl f
 Report fork statistics.
 .It Fl H

@@ -120,6 +120,7 @@ __RCSID("$NetBSD: vmstat.c,v 1.265 2026/03/22 11:25:12 yamt Exp $");
 #include <errno.h>
 #include <fcntl.h>
 #include <kvm.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <nlist.h>
 #undef n_hash
@@ -271,6 +272,7 @@ kvm_t *kd;
 #define	HASHLIST	0x200
 #define	VMTOTAL		0x400
 #define	POOLCACHESTAT	0x800
+#define	FRAGSTAT	0x1000
 
 /*
  * Print single word.  `ovflow' is number of characters didn't fit
@@ -293,6 +295,7 @@ void	cpucounters(struct cpu_counter *);
 void	deref_kptr(const void *, void *, size_t, const char *);
 void	drvstats(int *);
 void	doevcnt(int verbose, int type);
+void	dofrag(void);
 void	dohashstat(int, int, const char *);
 void	dohashstat_sysctl(int, int, const char *);
 void	dointr(int verbose);
@@ -346,7 +349,7 @@ main(int argc, char *argv[])
 	reps = todo = verbose = wide = 0;
 	interval.tv_sec = 0;
 	interval.tv_nsec = 0;
-	while ((c = getopt(argc, argv, "Cc:efh:HilLM:mN:n:stu:UvWw:")) != -1) {
+	while ((c = getopt(argc, argv, "Cc:eFfh:HilLM:mN:n:stu:UvWw:")) != -1) {
 		switch (c) {
 		case 'c':
 			reps = atoi(optarg);
@@ -356,6 +359,9 @@ main(int argc, char *argv[])
 			break;
 		case 'e':
 			todo |= EVCNTSTAT;
+			break;
+		case 'F':
+			todo |= FRAGSTAT;
 			break;
 		case 'f':
 			todo |= FORKSTAT;
@@ -498,6 +504,10 @@ main(int argc, char *argv[])
 			}
 			if (todo & EVCNTSTAT) {
 				doevcnt(verbose, EVCNT_TYPE_ANY);
+				(void)putchar('\n');
+			}
+			if (todo & FRAGSTAT) {
+				dofrag();
 				(void)putchar('\n');
 			}
 			if (todo & (HASHLIST|HASHSTAT)) {
@@ -1286,6 +1296,61 @@ dointr(int verbose)
 	}
 
 	doevcnt(verbose, EVCNT_TYPE_INTR);
+}
+
+/*
+ * Free memory by physical segment, as a histogram of free-run lengths
+ * (vm.fragmentation): how much of it can serve contiguous allocations.
+ */
+void
+dofrag(void)
+{
+	struct uvm_fragstat *uf;
+	int age;
+	size_t len, i;
+	int k, maxk;
+
+	if (memf != NULL)
+		errx(1, "-F needs the running kernel");
+	if (sysctlbyname("vm.fragmentation.stats", NULL, &len, NULL, 0) == -1)
+		err(1, "vm.fragmentation.stats");
+	if ((uf = malloc(len)) == NULL)
+		err(1, "malloc");
+	if (sysctlbyname("vm.fragmentation.stats", uf, &len, NULL, 0) == -1)
+		err(1, "vm.fragmentation.stats");
+	len /= sizeof(*uf);
+	i = sizeof(age);
+	if (sysctlbyname("vm.fragmentation.age", &age, &i, NULL, 0) == -1)
+		age = -1;
+
+	maxk = 0;
+	for (i = 0; i < len; i++)
+		for (k = 0; k < UVM_FRAG_ORDERS; k++)
+			if (uf[i].uf_runs[k] != 0 && k > maxk)
+				maxk = k;
+
+	(void)printf("free runs by length in pages (page size %ld), "
+	    "%d ms old\n", sysconf(_SC_PAGESIZE), age);
+	(void)printf("%3s %2s %9s %9s %9s", "seg", "fl", "pages", "free",
+	    "longest");
+	for (k = 0; k <= maxk; k++) {
+		char hdr[24];
+
+		(void)snprintf(hdr, sizeof(hdr), "%s%llu",
+		    k == UVM_FRAG_ORDERS - 1 ? ">=" : "",
+		    1ULL << k);
+		(void)printf(" %7s", hdr);
+	}
+	(void)putchar('\n');
+	for (i = 0; i < len; i++) {
+		(void)printf("%3zu %2u %9" PRIu64 " %9" PRIu64 " %9" PRIu64,
+		    i, uf[i].uf_freelist, uf[i].uf_npages, uf[i].uf_nfree,
+		    uf[i].uf_maxrun);
+		for (k = 0; k <= maxk; k++)
+			(void)printf(" %7" PRIu64, uf[i].uf_runs[k]);
+		(void)putchar('\n');
+	}
+	free(uf);
 }
 
 void
@@ -2458,7 +2523,7 @@ usage(void)
 {
 
 	(void)fprintf(stderr,
-	    "usage: %s [-CefHiLlmstUvW] [-c count] [-h hashname]\n"
+	    "usage: %s [-CeFfHiLlmstUvW] [-c count] [-h hashname]\n"
 	    "\t\t[-M core] [-N system] [-n diskcount] [-u histname]\n"
 	    "[-w wait] [disks]\n",
 	    getprogname());
