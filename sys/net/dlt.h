@@ -1689,7 +1689,15 @@
  *
  * Requested by Edem Khadiev <edem.khadiev@dsr-corporation.com>
  */
-#define DLT_DECT_NR_TAP		304	/* reserved; not in the stable matching range */
+#define DLT_DECT_NR_TAP		304
+
+/*
+ * Event Tracing for Windows messages v2
+ * Specification at https://www.tcpdump.org/linktypes/LINKTYPE_ETW2.html
+ *
+ * Requested by Gabriel Potter.
+ */
+#define DLT_ETW2		305
 
 /*
  * In case the code that includes this file (directly or indirectly)
@@ -1701,7 +1709,7 @@
 #ifdef DLT_HIGH_MATCHING_MAX
 #undef DLT_HIGH_MATCHING_MAX
 #endif
-#define DLT_HIGH_MATCHING_MAX	303	/* highest value in the stable matching range */
+#define DLT_HIGH_MATCHING_MAX	305	/* highest value in the stable matching range */
 
 /*
  * DLT and savefile link type values are split into a class and

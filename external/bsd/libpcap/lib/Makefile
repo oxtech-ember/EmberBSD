@@ -184,6 +184,9 @@ COPTS.pcap-rpcap.c+=	${CC_WNO_FORMAT_TRUNCATION}
 CWARNFLAGS.clang+=	-Wno-format-extra-args \
 			-Wno-unneeded-internal-declaration
 
+# libpcap 1.11 casts away const in gencode.c and pcap.c.
+CWARNFLAGS+=	-Wno-cast-qual
+
 grammar.y: grammar.y.in
 	${_MKTARGET_CREATE}
 	${TOOL_SED} -e 's/@REENTRANT_PARSER@/%pure-parser/g' < ${.ALLSRC} > ${.TARGET}

@@ -23,10 +23,9 @@ def macros(header):
 native = root / 'sys/net/dlt.h'
 stable = a.source / 'pcap/dlt.h'
 x, y = macros(native), macros(stable)
-assert x['DLT_HIGH_MATCHING_MAX'] == y['DLT_HIGH_MATCHING_MAX'] == '303'
-assert x['DLT_DECT_NR_TAP'] == '304'
+assert x['DLT_HIGH_MATCHING_MAX'] == y['DLT_HIGH_MATCHING_MAX'] == '305'
 common = x.keys() & y.keys()
 assert common and all(x[k] == y[k] for k in common)
-program = '#include <net/dlt.h>\n_Static_assert(DLT_HIGH_MATCHING_MAX == 303, "stable range");\n_Static_assert(DLT_DECT_NR_TAP == 304, "reserved ID");\n'
+program = '#include <net/dlt.h>\n_Static_assert(DLT_HIGH_MATCHING_MAX == 305, "stable range");\n_Static_assert(DLT_ETW2 == 305, "last stable ID");\n'
 subprocess.run([*base, '-fsyntax-only', '-x', 'c', '-'], input=program, text=True, check=True)
 print(f'DLT stable range and {len(common)} shared definitions: PASS')
