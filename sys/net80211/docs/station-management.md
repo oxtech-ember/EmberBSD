@@ -215,7 +215,13 @@ INIT, SCAN or RUN, or a new `ieee80211_sta_join()`, clears it.
 `ieee80211_newstate()` then sends AUTH sequence 1 to the selected BSS from
 every state, including RUN, AUTH and ASSOC, so an MLME ASSOC to another
 access point from RUN reaches RUN instead of waiting in AUTH. The native SAE
-owner sends its own first frame instead. `tests/sta-join.py` checks this rule.
+owner sends its own first frame instead.
+
+A join from RUN to another SSID first leaves the old BSS while it is still
+`ic_bss`. Its leave reports the old epoch's DISASSOC and lowers the link, and
+the new association raises it again, so dhcpcd drops the old network's lease.
+A join to another access point of the same SSID keeps the link and the lease.
+`tests/sta-join.py` checks these rules.
 
 ## Station signal
 

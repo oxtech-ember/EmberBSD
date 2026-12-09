@@ -939,6 +939,18 @@ ieee80211_sta_join(struct ieee80211com *ic, struct ieee80211_node *selbs)
 	 * Committed to selbs, setup state.
 	 */
 	obss = ic->ic_bss;
+	/*
+	 * Origin: EmberBSD (AI-assisted).  A station in RUN that joins
+	 * another network leaves the old BSS while it is still current,
+	 * so the link goes down and consumers such as dhcpcd configure the
+	 * new network.  A move between access points of one network keeps
+	 * the link.
+	 */
+	if (ic->ic_opmode == IEEE80211_M_STA &&
+	    ic->ic_state == IEEE80211_S_RUN && obss != NULL &&
+	    (obss->ni_esslen != selbs->ni_esslen ||
+	    memcmp(obss->ni_essid, selbs->ni_essid, selbs->ni_esslen) != 0))
+		ieee80211_sta_leave(ic, obss);
 	ic->ic_bss = selbs;		/* NB: caller assumed to bump refcnt */
 	if (obss != NULL) {
 		copy_bss(selbs, obss);
