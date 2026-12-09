@@ -36,3 +36,7 @@ fi
 # behavior, alongside the connected-scan state fixture above.
 python3 "$src/sys/net80211/tests/sta-action.py" --cc "${CC:-cc}" \
     --cflags="${STA_TEST_CFLAGS:-${CFLAGS:-}}"
+
+# Run the production station join rules: a join authenticates from every state.
+python3 "$src/sys/net80211/tests/sta-join.py" --cc "${CC:-cc}" \
+    --cflags="${STA_TEST_CFLAGS:-${CFLAGS:-}}"

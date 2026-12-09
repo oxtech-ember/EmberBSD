@@ -1174,6 +1174,15 @@ ieee80211_newstate(struct ieee80211com *ic, enum ieee80211_state nstate, int arg
 	case IEEE80211_S_AUTH:
 		if (ieee80211_sae_active(ic))
 			break; /* START was emitted by the native SAE owner. */
+		/*
+		 * Origin: EmberBSD (AI-assisted).  ieee80211_sta_join() has
+		 * selected ic_bss; authenticate with it from every state.
+		 */
+		if (arg == -1) {
+			IEEE80211_SEND_MGMT(ic, ni,
+			    IEEE80211_FC0_SUBTYPE_AUTH, 1);
+			break;
+		}
 		switch (ostate) {
 		case IEEE80211_S_INIT:
 		case IEEE80211_S_SCAN:

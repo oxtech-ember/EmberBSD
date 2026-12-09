@@ -209,6 +209,14 @@ deauthentication or disassociation frames keep the flag. A transition to
 INIT, SCAN or RUN, or a new `ieee80211_sta_join()`, clears it.
 `tests/scan-setup-contract.c` and `tests/sta-left.py` check these cases.
 
+## Station join
+
+`ieee80211_sta_join()` selects `ic_bss` and enters AUTH with `arg -1`.
+`ieee80211_newstate()` then sends AUTH sequence 1 to the selected BSS from
+every state, including RUN, AUTH and ASSOC, so an MLME ASSOC to another
+access point from RUN reaches RUN instead of waiting in AUTH. The native SAE
+owner sends its own first frame instead. `tests/sta-join.py` checks this rule.
+
 ## Station signal
 
 A STA GET request may set `IEEE80211_STA_SIGNAL` in `flags`. The kernel
