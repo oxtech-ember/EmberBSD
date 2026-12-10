@@ -63,7 +63,9 @@ void load_hardware(struct hardware *);
 void slot_status(struct slots *);
 bool reconcile(const struct slots *, const struct hardware *, bool);
 void prepare(const struct slots *, const char *, const char *, bool, int64_t, bool,
-	     const struct request *);
+	     const struct request *, const char *);
+bool os_check_due(const char *, const char *, time_t);
+void os_checked(const char *, const char *, time_t);
 void release_cycle(const struct slots *, const struct hardware *, const struct policy *,
-		   bool, bool, const struct request *);
+		   bool, bool, bool, const struct request *);
 #endif

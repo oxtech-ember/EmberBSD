@@ -60,7 +60,10 @@ Set
 .Va ember_update=YES
 in
 .Pa /etc/rc.conf
-to check at boot and hourly.
+to check for packages at boot and hourly, and for OS updates on the first
+eligible pass and 24 hours after each successful automatic OS check.
+An armed trial defers new checks until confirmation or rollback.
+The automatic OS interval does not apply to manual checks and installs.
 A new image sets
 .Va certctl_init=YES
 to initialize the system TLS trust store on first boot.

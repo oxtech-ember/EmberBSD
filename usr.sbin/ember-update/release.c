@@ -193,7 +193,7 @@ stage(const struct delivery *d, const struct artifact *head, const unsigned char
 void
 release_cycle(const struct slots *s, const struct hardware *h,
 	      const struct policy *policy, bool apply, bool reboot,
-	      const struct request *request)
+	      bool automatic, const struct request *request)
 {
 	struct delivery d;
 	struct os_update os = {0};
@@ -204,6 +204,12 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	size_t n = 0;
 	char id[256];
 	struct stat st;
+	bool check_os = !request && !h->single && policy->os && !h->custom &&
+	    (!automatic || os_check_due(policy->channel, h->name, time(NULL)));
+	if (automatic && !check_os && !policy->packages) {
+		report("idle", NULL);
+		return;
+	}
 	if (apply && lstat(INCOMING, &st) == 0)
 		clean_stage();
 	trusted(ANCHOR, false);
@@ -214,7 +220,7 @@ release_cycle(const struct slots *s, const struct hardware *h,
 		fail(error);
 	channel_floor(&d);
 	checkpoint();
-	if (!request && !h->single && policy->os && !h->custom) {
+	if (check_os) {
 		if (snprintf(id, sizeof(id), "os-update-%s", h->name) >=
 		    (int)sizeof(id))
 			fail("invalid OS profile name");
@@ -253,6 +259,9 @@ release_cycle(const struct slots *s, const struct hardware *h,
 				head = NULL;
 		}
 	}
+	/* The signed channel and any applicable descriptor have been checked. */
+	if (automatic && check_os && !head)
+		os_checked(policy->channel, h->name, time(NULL));
 	/* A workstation boots and confirms its OS before changing store applications. */
 	if (request || (policy->packages && !(head && eu_get(h->profile, "shared_data")))) {
 		bool has_catalog = false;
@@ -309,6 +318,8 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	if (bad && eu_equal(text_field(bad, "sha256"), digest)) {
 		if (request)
 			fail("this application plan already failed its boot trial");
+		if (automatic && head)
+			os_checked(policy->channel, h->name, time(NULL));
 		report("idle", NULL);
 		eu_json_free(bad);
 		clean_stage();
@@ -347,7 +358,7 @@ release_cycle(const struct slots *s, const struct hardware *h,
 				     "prepared plan");
 		}
 		prepare(s, INCOMING, digest, false, head ? os.generation : 0, reboot,
-			request ? &exact : NULL);
+			request ? &exact : NULL, automatic && head ? policy->channel : NULL);
 	}
 	clean_stage();
 done:

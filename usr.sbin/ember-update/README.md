@@ -9,9 +9,20 @@ the HTTPS CA certificates before the first check. Update images set
 ## Service and commands
 
 `/etc/rc.d/ember_update` starts the service after LOGIN and networking. Set
-`ember_update=YES` in `/etc/rc.conf`. The service checks at startup and then
-hourly. It retries failures after 30 seconds and increases the delay to 30
-minutes. An armed trial checks the reboot window once per minute.
+`ember_update=YES` in `/etc/rc.conf`. The service checks for package updates
+at startup and then hourly. It checks for OS updates on the first eligible
+pass and again after 24 hours. A successful automatic OS check starts a new
+interval. When the check selects an OS candidate, the service saves the time
+on the current root after it records the armed trial. This keeps preparation
+failures eligible for retry. The candidate may check earlier after
+confirmation because the installer copies the root before the trial is
+armed. The saved time survives a service restart and a reboot into the
+same root. A different
+channel or device profile, or a clock correction that puts the saved time in
+the future, makes the OS check due on the next pass. A failed network or
+signature check retries after 30 seconds. The delay increases to 30 minutes.
+An armed trial reserves the updater and checks the reboot window once per
+minute. Update checks resume after confirmation or rollback.
 The defaults are `ember_update_channel=current`, `ember_update_packages=YES`,
 `ember_update_os=YES`, and `ember_update_reboot=ask`.
 Use `always` or a local interval such as `23:00-03:00` for automatic restarts.
@@ -23,8 +34,9 @@ If a channel is not yet valid, check the system clock and NTP synchronization.
 If the channel has expired and the clock is correct, the publisher must refresh it.
 
 Run `ember-update check` to refresh available updates. Run `ember-update apply`
-to prepare the selected packages and OS sets. On a two-slot device the
-default policy leaves the new slot ready for the next restart.
+to prepare the selected packages and OS sets. These commands use the
+configured update policy without the automatic OS interval. On a two-slot
+device the default policy leaves the new slot ready for the next restart.
 `ember-update apply --reboot` allows an immediate restart.
 `ember-update status` and `ember-update history` read local state without
 network access. Both commands work for ordinary users.

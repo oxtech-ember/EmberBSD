@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "control.h"
 
 #define HASH "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -22,7 +23,8 @@ static const char *installed =
     "{\"schema\":\"" PLAN
     "\",\"os_generation\":5,\"profile\":\"board\",\"target\":" TARGET
     ",\"os_commit\":\"" COMMIT "\",\"os_update_sha256\":\"" HASH "\"}";
-static char *confirmation, *recorded;
+static char *confirmation, *recorded, *schedule;
+static bool fail_install, fail_attempt, scheduled_reboot;
 static int healthy = 1, confirms, cancels, restarts, checks, failed, arms;
 static jmp_buf on_error;
 struct eu_json *ui;
@@ -119,6 +121,8 @@ read_record(const char *path, bool optional)
 {
 	if (!strcmp(path, ATTEMPT))
 		return attempt ? json(attempt) : NULL;
+	if (!strcmp(path, DATABASE "/os-schedule.json"))
+		return schedule ? json(schedule) : NULL;
 	if (!strcmp(path, INSTALLED))
 		return json(installed);
 	if (!strcmp(path, PROFILE))
@@ -141,10 +145,18 @@ mock_save(const char *path, const struct eu_json *j, unsigned mode)
 		free(confirmation);
 		confirmation = emit(j);
 	} else if (!strcmp(path, ATTEMPT)) {
+		if (fail_attempt)
+			return -1;
 		char *tmp = emit(j);
 		free(recorded);
 		recorded = tmp;
 		attempt = recorded;
+	} else if (!strcmp(path, DATABASE "/os-schedule.json")) {
+		struct eu_json *saved = json(attempt);
+		assert(eu_equal(text_field(saved, "phase"), "armed"));
+		eu_json_free(saved);
+		free(schedule);
+		schedule = emit(j);
 	}
 	return 0;
 }
@@ -153,11 +165,13 @@ mock_run(const char *const args[], char **output, size_t limit)
 {
 	(void)limit;
 	if (!strcmp(args[0], "/sbin/shutdown")) {
+		if (scheduled_reboot)
+			assert(schedule);
 		restarts++;
 		return 0;
 	}
 	if (!strcmp(args[0], INSTALL))
-		return 0;
+		return fail_install ? -1 : 0;
 	assert(!strcmp(args[0], BOOT));
 	if (!strcmp(args[1], "status")) {
 		*output = strdup(status);
@@ -245,5 +259,32 @@ main(void)
 		assert(0);
 	}
 	assert(failed == 3 && arms == 0 && restarts == 1);
+
+	/* A failed installer or receipt write must not consume the OS interval. */
+	attempt = NULL;
+	status = unarmed;
+	after = armed;
+	slot_status(&s);
+	fail_install = true;
+	if (!setjmp(on_error)) {
+		prepare(&s, INCOMING, HASH, false, 6, true, NULL, "current");
+		assert(0);
+	}
+	assert(failed == 4 && os_check_due("current", "board", time(NULL)));
+	assert(!attempt && arms == 0 && restarts == 1);
+	fail_install = false;
+	fail_attempt = true;
+	if (!setjmp(on_error)) {
+		prepare(&s, INCOMING, HASH, false, 6, true, NULL, "current");
+		assert(0);
+	}
+	assert(failed == 5 && os_check_due("current", "board", time(NULL)));
+	assert(!attempt && arms == 0 && restarts == 1);
+	fail_attempt = false;
+	scheduled_reboot = true;
+	prepare(&s, INCOMING, HASH, false, 6, true, NULL, "current");
+	assert(!os_check_due("current", "board", time(NULL)));
+	assert(arms == 1 && restarts == 2);
+	free(schedule);
 	return 0;
 }

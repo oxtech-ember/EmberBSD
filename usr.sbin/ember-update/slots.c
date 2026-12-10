@@ -259,7 +259,8 @@ reconcile(const struct slots *s, const struct hardware *h, bool reboot)
 
 void
 prepare(const struct slots *s, const char *dir, const char *expected, bool local,
-	int64_t generation, bool reboot, const struct request *request)
+	int64_t generation, bool reboot, const struct request *request,
+	const char *os_channel)
 {
 	const char *other = *s->running == 'A' ? "B" : "A";
 	struct eu_json *profile = read_record(PROFILE, false);
@@ -310,6 +311,8 @@ prepare(const struct slots *s, const char *dir, const char *expected, bool local
 	eu_put(a, "phase", eu_text("armed"));
 	if (eu_save(ATTEMPT, a, 0600) < 0)
 		fail("cannot record armed slot");
+	if (os_channel)
+		os_checked(os_channel, text_field(a, "profile"), time(NULL));
 	eu_json_free(a);
 	eu_put(ui, "attempt", identity(other, result.digest));
 	history("prepared", other);

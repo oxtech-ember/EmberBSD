@@ -86,6 +86,7 @@ cycle(const char *op, const char *directory, bool immediate,
 	else
 		memset(&s, 0, sizeof(s));
 	bool mutate = strcmp(op, "check") != 0, boot = eu_equal(op, "boot");
+	bool automatic = eu_equal(op, "auto");
 	bool reboot = reboot_policy(op, immediate, policy.window, time(NULL));
 	if (!mutate && (!eu_equal(s.running, s.confirmed) || s.next[0])) {
 		/* A check can publish slot state without changing a boot marker. */
@@ -95,12 +96,12 @@ cycle(const char *op, const char *directory, bool immediate,
 		if (directory)
 			fail("local kernel installation requires boot slots");
 		if (!boot)
-			release_cycle(&s, &hw, &policy, mutate, false, request);
+			release_cycle(&s, &hw, &policy, mutate, false, automatic, request);
 	} else if (!mutate || !reconcile(&s, &hw, reboot)) {
 		if (directory)
-			prepare(&s, directory, NULL, true, 0, reboot, NULL);
+			prepare(&s, directory, NULL, true, 0, reboot, NULL, NULL);
 		else if (!boot)
-			release_cycle(&s, &hw, &policy, mutate, reboot, request);
+			release_cycle(&s, &hw, &policy, mutate, reboot, automatic, request);
 	} else if (request) {
 		struct eu_json *a = read_record(ATTEMPT, true);
 		if (!eu_equal(text_field(ui, "status"), "ready") ||
