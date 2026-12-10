@@ -55,10 +55,15 @@ fi
 
 # Print literal snapshot paths in traversal order. Keep empty mount points.
 if [ "$1" = snapshot-paths ]; then
-	[ "$#" -eq 2 ] || exit 2
+	case "$#:${3-}" in 2:|3:shared) ;; *) exit 2 ;; esac
 	cd "$2"
+	if [ "${3-}" = shared ]; then
+		set -- -path './data/?*' -o -path './usr/pkg/?*' -o -path './home/?*' -o
+	else
+		set --
+	fi
 	export LC_ALL=C
-	exec find -sx . \( \
+	exec find -sx . \( "$@" \
 	    -path './boot/?*' -o -path './tmp/?*' -o -path './proc/?*' -o \
 	    -path './dev/pts/?*' -o -path './var/tmp/?*' -o -path './var/run/?*' -o \
 	    -path './var/cache/?*' -o -path './var/shm/?*' -o \
@@ -67,17 +72,60 @@ if [ "$1" = snapshot-paths ]; then
 	    -path './var/db/emberbsd-sdk/client.lock' \) -prune -o -print0
 fi
 
-[ "$#" -eq 6 ] || exit 2
+case "$#:${7-}" in 6:|7:shared) ;; *) exit 2 ;; esac
+layout=${7-}
 case "$3:$4" in packages:prepare|full:prepare|full:prepare-kernel) ;; *) exit 2 ;; esac
 case "$5" in A|B) ;; *) exit 2 ;; esac
 work=$1
 device=$2
 method=$3
-shift 3
+set -- "$4" "$5" "$6"
 root=$work/root
 snap=$work/snapshot
 fst=
 writer=
+format=1
+backing=$work/backing
+ffs_format()
+{
+	superblock=$(dumpfs -s "$1") || return 1
+	case "$(printf '%s\n' "$superblock" | awk '$1 == "format" { print $2 }')" in
+	FFSv1) echo 1 ;;
+	FFSv2) echo 2 ;;
+	FFSv2ea) echo 2ea ;;
+	*) return 1 ;;
+	esac
+}
+if [ "$layout" = shared ]; then
+	active=$(df -PM -t ffs / | awk '
+	    NR == 2 && NF == 6 && $6 == "/" && $1 ~ /^\/dev\/dk[0-9]+$/ { device=$1 }
+	    END { if (NR != 2 || !device) exit 1; print device }') ||
+	    { echo 'Expected active FFS root on a canonical wedge' >&2; exit 1; }
+	active_raw=/dev/r${active##*/}
+	[ "$active" != "$device" ] && [ -b "$active" ] && [ ! -L "$active" ] &&
+	    [ -c "$active_raw" ] && [ ! -L "$active_raw" ] ||
+	    { echo 'Invalid active root wedge' >&2; exit 1; }
+	wedge=$(dkctl "$active_raw" getwedgeinfo)
+	printf '%s\n' "$wedge" | awk -v dev="${active##*/}:" '
+	    $1 == dev && $NF == "ffs" { found++ }
+	    END { exit !(found == 1) }' ||
+	    { echo 'Active root wedge is not FFS' >&2; exit 1; }
+	format=$(ffs_format "$active_raw") ||
+	    { echo 'Unknown active root FFS format' >&2; exit 1; }
+	if [ "$format" = 2ea ]; then
+		# External backing preserves the on-disk FFSv2ea superblock.
+		data=$(df -PM -t ffs /data | awk '
+		    NR == 2 && NF == 6 && $6 == "/data" && $1 ~ /^\/dev\/dk[0-9]+$/ { device=$1 }
+		    END { if (NR != 2 || !device) exit 1; print device }') ||
+		    { echo 'Expected shared FFS on /data' >&2; exit 1; }
+		[ "$data" != "$active" ] && [ "$data" != "$device" ] &&
+		    [ ! -L /data ] && [ "$(stat -f %u /data)" = 0 ] &&
+		    [ "$((0$(stat -f %Lp /data) & 022))" = 0 ] &&
+		    [ "$(stat -f %d /data)" != "$(stat -f %d /)" ] ||
+		    { echo 'Invalid external FFS snapshot backing' >&2; exit 1; }
+		backing=/data
+	fi
+fi
 remove_mountpoint()
 {
 	# A signal can arrive after mount succeeds and before the shell resumes.
@@ -117,14 +165,27 @@ trap finish EXIT
 trap 'exit 1' HUP INT TERM
 fstdev=$(fssconfig -l | awk '/^fss[0-9]+: not in use$/ { sub(/:$/, "", $1); print $1; exit }')
 [ -n "$fstdev" ] || { echo 'No free FFS snapshot device' >&2; exit 1; }
-change_snapshot -x "$fstdev" / "$work/backing"
+change_snapshot -x "$fstdev" / "$backing"
+if [ "$layout" = shared ]; then
+	snapshot_format=$(ffs_format "/dev/r$fst") && [ "$snapshot_format" = "$format" ] ||
+	    { echo 'Active root and FFS snapshot formats differ' >&2; exit 1; }
+fi
 mount -r -t ffs "/dev/$fst" "$snap"
 copy_tree()
 {
-	(cd "$snap" && exec tar --one-file-system -cpf - --null --no-recursion -T "$1") >"$work/tree" &
+	paths=$1
+	set --
+	if [ "$layout" = shared ]; then
+		set -- --acls --xattrs --fflags
+	fi
+	(
+		cd "$snap"
+		if [ "$layout" = shared ]; then set -- "$@" --format=pax; fi
+		exec tar "$@" --one-file-system -cpf - --null --no-recursion -T "$paths"
+	) >"$work/tree" &
 	writer=$!
 	ok=0
-	if ! tar -xpf "$work/tree" -C "$root"; then
+	if ! tar "$@" -xpf "$work/tree" -C "$root"; then
 		ok=1
 		kill "$writer" 2>/dev/null || :
 	fi
@@ -133,11 +194,17 @@ copy_tree()
 	return "$ok"
 }
 
-"$0" snapshot-paths "$snap" >"$work/paths"
+if [ "$layout" = shared ]; then
+	"$0" snapshot-paths "$snap" shared >"$work/paths"
+else
+	"$0" snapshot-paths "$snap" >"$work/paths"
+fi
 mkfifo "$work/tree"
 raw=/dev/r${device##*/}
 copied=
-if [ "$method" = packages ] && fsck_ffs -n "$raw" &&
+if [ "$method" = packages ] &&
+    { [ "$layout" != shared ] || [ "$(ffs_format "$raw")" = "$format" ]; } &&
+    fsck_ffs -n "$raw" &&
     mount -t ffs -o async,noatime "$device" "$root"; then
 	if /usr/libexec/ember-install-slot delta "$2" "$work" <"$work/paths" >"$work/changed"; then
 		if copy_tree "$work/changed"; then copied=yes; fi
@@ -151,7 +218,7 @@ if [ "$method" = packages ] && fsck_ffs -n "$raw" &&
 	fi
 fi
 if [ -z "$copied" ]; then
-	newfs -O 1 "$raw"
+	newfs -O "$format" "$raw"
 	mount -t ffs -o async,noatime "$device" "$root"
 	copy_tree "$work/paths"
 fi

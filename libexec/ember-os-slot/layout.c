@@ -155,6 +155,95 @@ wedge(const char *path, struct dkwedge_info *w)
 }
 
 static void
+shared_directory(const char *path, int optional)
+{
+	struct stat st;
+
+	if (lstat(path, &st) == -1) {
+		if (optional && errno == ENOENT)
+			return;
+		err(1, "%s", path);
+	}
+	if (!S_ISDIR(st.st_mode) || st.st_uid != 0 || (st.st_mode & 022))
+		errx(1, "unsafe shared data directory: %s", path);
+}
+
+const char *
+slot_shared_data(const struct eu_json *profile)
+{
+	const char *paths[] = { "/", "/data", "/usr/pkg", "/home" };
+	const char *types[] = { "ffs", "ffs", "null", "null" };
+	const struct statvfs *matches[__arraycount(paths)] = { NULL };
+	const char *pkg = "/data/pkg", *alt = "/data/pkg.alt";
+	const char *label, *active;
+	const struct eu_json *roots;
+	struct dkwedge_info root, data;
+	struct statvfs *mounts;
+	int n, i;
+	size_t j;
+
+	if (eu_get(profile, "shared_data") == NULL)
+		return NULL;
+	label = field(profile, "shared_data");
+	roots = eu_get(profile, "roots");
+	if (roots != NULL && (!strcmp(label, field(roots, "A")) ||
+	    !strcmp(label, field(roots, "B"))))
+		errx(1, "shared data label must be separate from both roots");
+
+	n = getmntinfo(&mounts, MNT_NOWAIT);
+	if (n <= 0)
+		err(1, "mount table");
+	for (i = 0; i < n; i++) {
+		const char *path = mounts[i].f_mntonname;
+
+		for (j = 0; j < __arraycount(paths); j++) {
+			if (strcmp(path, paths[j]))
+				continue;
+			if (matches[j] != NULL || strcmp(mounts[i].f_fstypename,
+			    types[j]))
+				errx(1, "ambiguous or wrong file system at %s", path);
+			matches[j] = &mounts[i];
+		}
+		if (!strcmp(path, pkg) || !strcmp(path, alt) ||
+		    !strcmp(path, "/data/home") ||
+		    !strncmp(path, "/data/pkg/", sizeof("/data/pkg/") - 1) ||
+		    !strncmp(path, "/data/pkg.alt/", sizeof("/data/pkg.alt/") - 1) ||
+		    !strncmp(path, "/usr/pkg/", sizeof("/usr/pkg/") - 1))
+			errx(1, "unexpected mount in shared data layout: %s", path);
+	}
+	for (j = 0; j < __arraycount(paths); j++) {
+		if (matches[j] == NULL)
+			errx(1, "missing shared data mount: %s", paths[j]);
+	}
+
+	wedge(matches[0]->f_mntfromname, &root);
+	wedge(matches[1]->f_mntfromname, &data);
+	if (strcmp((char *)data.dkw_wname, label) ||
+	    strcmp(data.dkw_ptype, DKW_PTYPE_FFS) ||
+	    strcmp(data.dkw_parent, root.dkw_parent) ||
+	    !strcmp(data.dkw_devname, root.dkw_devname))
+		errx(1, "/data must be the configured FFS wedge on the root disk");
+	if (strcmp(matches[3]->f_mntfromname, "/data/home"))
+		errx(1, "/home must be mounted from /data/home");
+	if (!strcmp(matches[2]->f_mntfromname, pkg))
+		active = pkg;
+	else if (!strcmp(matches[2]->f_mntfromname, alt))
+		active = alt;
+	else
+		errx(1, "/usr/pkg must be mounted from /data/pkg or /data/pkg.alt");
+
+	shared_directory("/", 0);
+	shared_directory("/data", 0);
+	shared_directory(pkg, active != pkg);
+	shared_directory(alt, active != alt);
+	shared_directory("/data/home", 0);
+	shared_directory("/usr", 0);
+	shared_directory("/usr/pkg", 0);
+	shared_directory("/home", 0);
+	return active;
+}
+
+static void
 devices(struct slot *s)
 {
 	struct dkwedge_info root, esp, all[128], *w;
@@ -282,6 +371,7 @@ slot_layout(struct slot *s)
 	    !strcmp(s->label[1], s->esp))
 		errx(1, "duplicate profile labels");
 	devices(s);
+	(void)slot_shared_data(s->profile);
 	s->markers = s->efi ? "/boot/EFI/EmberBSD" : "/boot";
 	running[0] = 'A' + s->running;
 	running[1] = 0;

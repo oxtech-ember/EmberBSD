@@ -89,10 +89,58 @@ The device profile lives in `/etc/ember-update-profile.json`.
 Kernel installation tools can run `ember-update kernel-mode` as an ordinary
 user to read its installation mode, `single` or `slots`. A missing or unknown
 profile returns an error. The query reads local profile data only.
-For `storage=ffs`, the client stages OS and package changes on the inactive
-root in one transaction. For `storage=single` and `adapter=none`, the client
+For an embedded `storage=ffs` profile, the client stages OS and package
+changes on the inactive root in one transaction. For `storage=single` and `adapter=none`, the client
 updates packages on the live root. Each completed registration remains in
 that package database. A retry selects changes from the current inventory.
+
+## Workstation storage
+
+A workstation profile can set `shared_data` to the GPT label of its data
+wedge. The hardware architecture does not select this policy. Use two
+system roots sized for the base, kernel, download stage and expected growth.
+Use a separate FFSv2ea data wedge on the same disk for applications and home
+directories. Create the data file system and prepare both roots from a
+recovery system. Keep a verified backup on separate media. Install real
+mount directories in each root. Use the data label in the device profile,
+for example `"shared_data": "workstation-data"`. Put these entries in each
+root's fstab after its root entry.
+
+```
+NAME=workstation-data /data ffs rw 1 2
+/data/pkg /usr/pkg null rw 0 0
+/data/home /home null rw 0 0
+```
+
+Mount the data wedge before the null mounts at startup. Prepend
+`/data` to the existing `critical_filesystems_local` setting in rc.conf.
+Restore `/usr/pkg`, including `pkgdb`, as `pkg` on the data wedge. Restore
+`/home` as `home` there. Compare file contents, ownership, modes,
+attributes and hard links with the backup before starting either system.
+The top-level source directories must belong to root and must prohibit
+writes by other users. Reserve `/data/pkg.alt` and
+`/data/.ember-package-state` for the installer.
+
+A workstation can use `storage=single` and `adapter=none` during migration.
+The installer checks the shared mounts before it changes packages in place.
+Enable A/B trials only after the boot adapter and reset provider qualify.
+The following transaction rules apply to a workstation with A/B enabled.
+
+An available OS generation is prepared separately from Store updates. Its
+candidate keeps the current package tree. The root copy excludes the three
+data mount points' contents. Applications stay installed across an OS-only
+update. The existing signed target checks and the board's health command
+still apply. The health command should start a representative application
+before it confirms a new base.
+
+When a package changes, the installer prepares another package tree on the
+data wedge and installs the verified archives and their registrations into
+that tree. Plan free space for the existing and candidate package trees.
+The candidate root selects the prepared tree at the next trial boot. A
+failed trial returns to the previous root and its package tree. Both roots
+access the same home directories. Applications must preserve a compatible
+user-data format or provide their own reversible migration. A root and data
+wedge on one disk still require an independent backup.
 
 ## Installer interfaces
 
@@ -245,6 +293,12 @@ Run `./cleanup.sh ../stage-ffs` from that test directory to check interruption d
 Build the `delta.c` test driver with the installer's `delta.c`, `equal.c`, and target headers.
 On NetBSD, run `./delta.sh DRIVER FFS_DIRECTORY` as root from the same directory.
 It checks a reused file, changed content, hard links, metadata, stale entries and fallback.
+Use `shared-ffs.sh` and `shared-packages.sh` in the disposable amd64 QEMU
+guest described in the test headers. They verify the shared mount points,
+FFSv2ea attributes, package signatures and the active tree after a failed
+package preparation. The tests write to the guest disk.
+Run `libexec/ember-os-slot/tests/shared.sh` on NetBSD to check the mounted
+device and directory validation with a test mount table.
 
 On NetBSD, run `tests/handoff.sh CLIENT INPUT PROFILE RC_SCRIPT` as root for
 the offline transition test. Use the artifacts listed in the test header.

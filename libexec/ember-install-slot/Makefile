@@ -9,7 +9,8 @@ SLOTDIR=${.CURDIR}/../ember-os-slot
 .PATH: ${SLOTDIR}
 CPPFLAGS+= -I${SLOTDIR}
 .include "${NETBSDSRCDIR}/common/lib/libemberupdate/Makefile.inc"
-SCRIPTS= stage-ffs
+SCRIPTS= stage-ffs stage-packages
+SCRIPTSNAME_stage-packages=ember-stage-packages
 SCRIPTSNAME_stage-ffs=ember-stage-ffs
 SCRIPTSDIR=/usr/libexec
 LDADD+=	-lutil

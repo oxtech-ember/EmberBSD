@@ -253,7 +253,8 @@ release_cycle(const struct slots *s, const struct hardware *h,
 				head = NULL;
 		}
 	}
-	if (policy->packages || request) {
+	/* A workstation boots and confirms its OS before changing store applications. */
+	if (request || (policy->packages && !(head && eu_get(h->profile, "shared_data")))) {
 		bool has_catalog = false;
 		for (size_t i = 0; i < d.release.count; i++) {
 			const struct artifact *a = d.release.items + i;

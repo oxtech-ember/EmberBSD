@@ -1,0 +1,340 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# The caller holds the slot lock and has verified the package plan.
+set -eu
+set -o pipefail
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+LC_ALL=C
+export PATH LC_ALL
+umask 077
+
+fail()
+{
+	echo "stage-packages: $*" >&2
+	exit 1
+}
+
+[ "$#" -eq 5 ] || fail 'expected CURRENT ROOT ACTION SLOT INPUT'
+[ "$(id -u)" -eq 0 ] || fail 'requires root'
+current=$1 root=$2 action=$3 slot=$4 input=$5
+case "$current" in
+/data/pkg) alternate=/data/pkg.alt ;;
+/data/pkg.alt) alternate=/data/pkg ;;
+*) fail 'invalid current package directory' ;;
+esac
+case "$root" in /var/run/ember-slot.????????/root) ;; *) fail 'invalid work root' ;; esac
+case "$action:$slot" in
+prepare:A|prepare:B|prepare-kernel:A|prepare-kernel:B) ;;
+*) fail 'invalid preparation or slot' ;;
+esac
+
+work=${root%/root}
+point=$root/usr/pkg
+state=/data/.ember-package-state
+pending=$state/pending
+current_mark=$state/${current##*/}.owner
+alternate_mark=$state/${alternate##*/}.owner
+snapshot=$work/package-snapshot
+installer=/usr/libexec/ember-install-slot
+fst=
+snapshot_requested=
+package_mount_requested=
+scratch_owned=
+
+protected_dir()
+{
+	[ -d "$1" ] && [ ! -L "$1" ] && [ "$(realpath "$1")" = "$1" ] &&
+	    [ "$(stat -f %u "$1")" -eq 0 ] &&
+	    [ "$(( 0$(stat -f %Lp "$1") & 022 ))" -eq 0 ]
+}
+
+identity()
+{
+	printf '%s:%s\n' "$volume_id" "$(stat -f '%i:%v' "$1")"
+}
+
+exists()
+{
+	[ -e "$1" ] || [ -L "$1" ]
+}
+
+check_marker()
+{
+	[ -f "$1" ] && [ ! -L "$1" ] &&
+	    [ "$(stat -f '%u:%Lp:%l' "$1")" = 0:600:1 ]
+}
+
+sync_paths()
+{
+	for path do
+		"$installer" sync-file "$path" || return 1
+	done
+}
+
+mark()
+{
+	if exists "$1"; then
+		check_marker "$1" || fail "invalid ownership marker $1"
+	fi
+	temporary=$state/owner.next
+	if exists "$temporary"; then
+		check_marker "$temporary" || fail 'invalid pending ownership marker'
+		rm "$temporary"
+	fi
+	(set -C; identity "$2" >"$temporary")
+	sync_paths "$temporary"
+	mv -f "$temporary" "$1"
+	sync_paths "$state"
+}
+
+check_mounts()
+{
+	"$installer" package-mounts "$current" "$point"
+}
+
+require_owned()
+{
+	protected_dir "$1" && check_marker "$2" &&
+	    [ "$(stat -f %d "$1")" = "$data_devno" ] &&
+	    [ "$(identity "$1")" = "$(cat "$2")" ] ||
+	    fail "cannot establish ownership of $1"
+}
+
+mounted_from()
+{
+	"$installer" mounted-from "$1" "$2" "$3"
+}
+
+unmount_owned()
+{
+	if mounted_from "$1" "$2" "$3"; then
+		umount "$1"
+	else
+		[ "$?" -eq 3 ]
+	fi
+}
+
+remove_package_tree()
+{
+	[ "$1" = "$pending" ] || fail 'invalid removal path'
+	protected_dir "$1" && [ "$(stat -f %d "$1")" = "$data_devno" ] ||
+	    fail "invalid removal root $1"
+	check_mounts >/dev/null || fail 'package mounts changed before removal'
+
+	# Count links inside this tree before changing any flags. Removing an
+	# external link can be safe, but changing its inode can affect /home
+	# or the live package tree.
+	find -x "$1" ! -type d -links +1 -exec stat -f '%d:%i %l' {} + >"$work/pkg-reclaim-links"
+	awk '
+	    { occurrences[$1]++; links[$1]=$2 }
+	    END { for (inode in occurrences) if (occurrences[inode]!=links[inode]) print inode }
+	' "$work/pkg-reclaim-links" >"$work/pkg-reclaim-external"
+	find -x "$1" -exec sh -ec '
+	    device=$1 external=$2
+	    shift 2
+	    for path do
+		inode=$(stat -f "%d:%i" "$path")
+		[ "${inode%%:*}" = "$device" ] || exit 1
+		if grep -Fxq -- "$inode" "$external"; then
+			continue
+		else
+			[ "$?" -eq 1 ] || exit 1
+		fi
+		[ "$(stat -f %f "$path")" = 0 ] || chflags -h 0 "$path"
+	    done
+	' stage-package-flags "$data_devno" "$work/pkg-reclaim-external" {} + ||
+	    fail "cannot clear flags on the owned portion of $1"
+	check_mounts >/dev/null || fail 'package mounts changed before removal'
+	rm -rfx "$1" || fail "cannot remove owned tree $1 with flags intact on external links"
+	sync_paths "$state"
+	rm -f "$work/pkg-reclaim-links" "$work/pkg-reclaim-external"
+}
+
+change_snapshot()
+{
+	# Defer a stop request until the kernel operation and ownership record
+	# agree. An unallocated fss device belongs to nobody.
+	interrupted=
+	trap 'interrupted=yes' HUP INT TERM
+	if (trap '' HUP INT TERM; fssconfig "$@"); then
+		case "$1" in -x) fst=$2 ;; -u) fst= ;; esac
+	else
+		trap 'exit 1' HUP INT TERM
+		return 1
+	fi
+	trap 'exit 1' HUP INT TERM
+	[ -z "$interrupted" ]
+}
+
+take_snapshot()
+{
+	device=$(fssconfig -l | awk '/^fss[0-9]+: not in use$/ { sub(/:$/, "", $1); print $1; exit }')
+	[ -n "$device" ] || fail 'no free FFS snapshot device'
+	change_snapshot -x "$device" /data "$state"
+}
+
+finish()
+{
+	status=$?
+	trap - EXIT
+	trap '' HUP INT TERM
+	if [ -n "$package_mount_requested" ]; then
+		unmount_owned "$point" "$alternate" null ||
+		    fail "cannot remove package mount $point"
+	fi
+	if [ -n "$snapshot_requested" ]; then
+		unmount_owned "$snapshot" "/dev/$fst" ffs ||
+		    fail "cannot remove snapshot mount $snapshot"
+	fi
+	if [ -n "$fst" ]; then fssconfig -u "$fst" || exit 1; fi
+	if [ -n "$scratch_owned" ]; then
+		rmdir "$snapshot" || exit 1
+		rm -f "$work/pkg-mtree.before" "$work/pkg-mtree.after" \
+		    "$work/pkg-restore.log" "$work/pkg-links" "$work/pkg-special"
+		# The outer FFS stage owns the work directory, including any
+		# recovery files left by an interrupted restore.
+		rmdir "$work/pkg-restore-tmp" 2>/dev/null || :
+	fi
+	exit "$status"
+}
+
+protected_dir "$work" && protected_dir "$root" && protected_dir "$root/usr" &&
+    protected_dir "$point" && protected_dir /data && protected_dir "$current" ||
+    fail 'unexpected directory owner, permissions, or symlink'
+data_device=$(check_mounts) || fail 'unexpected /data or package mounts'
+superblock=$(dumpfs -s "/dev/r${data_device##*/}") ||
+    fail 'cannot read the package volume superblock'
+volume_id=$(printf '%s\n' "$superblock" | awk '
+    $1=="format" && $2=="FFSv2ea" { ea++ }
+    $1=="superblock" && $2=="location" && $4=="id" && $5=="[" && $8=="]" &&
+        $6~/^[0-9a-f]+$/ && $7~/^[0-9a-f]+$/ && ($6!="0" || $7!="0") {
+        id=$6 "." $7; ids++
+    }
+    END { if (ea!=1 || ids!=1) exit 1; print id }') ||
+    fail 'package volume must use FFSv2ea with a persistent filesystem ID'
+data_devno=$(stat -f %d /data)
+[ "$(stat -f %d "$current")" = "$data_devno" ] ||
+    fail 'current directory must reside on /data'
+if ! exists "$state"; then
+	mkdir "$state"
+	sync_paths "$state" /data
+fi
+protected_dir "$state" && [ "$(stat -f %Lp "$state")" = 700 ] &&
+    [ "$(stat -f %d "$state")" = "$data_devno" ] ||
+    fail 'invalid package ownership directory'
+
+# Recover a stop between mkdir and the first durable publication. An
+# unformatted directory containing any other data cannot be adopted.
+if ! exists "$state/format"; then
+	case "$(ls -A "$state")" in
+	"") ;;
+	format.next)
+		check_marker "$state/format.next" || fail 'invalid format staging file'
+		rm "$state/format.next"
+		;;
+	*) fail 'unformatted package ownership directory is not empty' ;;
+	esac
+	(set -C; printf '%s\n' 'ember-package-state-v1' >"$state/format.next")
+	sync_paths "$state/format.next"
+	mv "$state/format.next" "$state/format"
+	sync_paths "$state" /data
+fi
+check_marker "$state/format" &&
+    [ "$(cat "$state/format")" = ember-package-state-v1 ] ||
+    fail 'invalid package ownership format'
+if exists "$current_mark"; then
+	require_owned "$current" "$current_mark"
+else
+	# The initially mounted tree is owned by the installed profile. Record
+	# it now so it can be recognized when the other slot becomes current.
+	mark "$current_mark" "$current"
+fi
+
+if exists "$alternate"; then require_owned "$alternate" "$alternate_mark"; fi
+if exists "$pending"; then
+	protected_dir "$pending" || fail 'unexpected staging directory'
+	# This name is exclusively reserved under the private ownership
+	# directory. A power cut may leave a partial restore here.
+	remove_package_tree "$pending"
+fi
+
+# Reclaim only the owned alternate. The live tree and its package database
+# stay mounted throughout. Rechecking also catches a mount added after entry.
+check_mounts >/dev/null || fail 'the package mounts changed during staging'
+if exists "$alternate"; then
+	require_owned "$alternate" "$alternate_mark"
+	mv "$alternate" "$pending"
+	require_owned "$pending" "$alternate_mark"
+	sync_paths /data "$state"
+	remove_package_tree "$pending"
+fi
+mkdir "$snapshot"
+scratch_owned=yes
+trap finish EXIT
+trap 'exit 1' HUP INT TERM
+mkdir "$work/pkg-restore-tmp"
+# An internal, unlinked FFS snapshot charges its copy-on-write blocks to
+# /data. It is taken after reclaiming the alternate so that deleted package
+# contents do not remain pinned while the new tree is written.
+take_snapshot
+snapshot_requested=yes
+mount -r -t ffs "/dev/$fst" "$snapshot"
+
+name=${current##*/}
+source=$snapshot/$name
+protected_dir "$source" || fail 'package snapshot lacks the expected tree'
+find -x "$source" -type s -print >"$work/pkg-special" ||
+    fail 'cannot scan package snapshot for sockets'
+[ ! -s "$work/pkg-special" ] || fail 'package tree contains sockets'
+find -x "$source" ! -type d -links +1 -exec stat -f '%i %l' {} + >"$work/pkg-links"
+awk '
+    { occurrences[$1]++; links[$1]=$2 }
+    END { for (inode in occurrences) if (occurrences[inode]!=links[inode]) exit 1 }
+' "$work/pkg-links" || fail 'package tree has a hard link outside the tree'
+
+mkdir "$pending"
+if ! { dump -0a -f - "$source" | (
+	cd "$pending" || exit 1
+	export TMPDIR=$work/pkg-restore-tmp
+	restore -xv -f - "./$name" && cat >/dev/null
+    ); } >"$work/pkg-restore.log" 2>&1; then
+	tail -30 "$work/pkg-restore.log" >&2
+	fail 'cannot recover package tree from snapshot'
+fi
+if grep -Eiq '\(unable to set\)|warning:|cannot (create|restore|extract)' "$work/pkg-restore.log"; then
+	tail -30 "$work/pkg-restore.log" >&2
+	fail 'restore reported a metadata or extraction error'
+fi
+
+keys=type,uid,gid,mode,flags,link,nlink,sha256digest
+mtree -cnx -k "$keys" -p "$source" >"$work/pkg-mtree.before"
+mtree -cnx -k "$keys" -p "$pending/$name" >"$work/pkg-mtree.after"
+cmp -s "$work/pkg-mtree.before" "$work/pkg-mtree.after" ||
+    fail 'copied package tree differs from snapshot'
+umount "$snapshot"
+snapshot_requested=
+change_snapshot -u "$fst"
+sync_paths "$pending" "$state"
+
+# Persist the exact directory identity before publishing the fixed name.
+# After a crash a pending tree can be discarded and an already published
+# alternate can still be recognized.
+mark "$alternate_mark" "$pending/$name"
+mv "$pending/$name" "$alternate"
+sync_paths "$pending" /data
+rmdir "$pending"
+sync_paths "$state"
+
+package_mount_requested=yes
+mount -t null "$alternate" "$point"
+mounted_from "$point" "$alternate" null || fail 'wrong prepared package mount'
+"$installer" populate-packages "$root" "$action" "$slot" "$input"
+unmount_owned "$point" "$alternate" null
+package_mount_requested=
+
+# FFS suspends writers and waits for VFS_SYNC before taking the snapshot.
+# Release it without mounting it after the whole shared filesystem is synced.
+take_snapshot
+change_snapshot -u "$fst"
+# VFS_SYNC waits for kernel writes. Flush the disk's own cache as well.
+dkctl "${data_device##*/}" synccache force

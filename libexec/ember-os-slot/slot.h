@@ -14,6 +14,8 @@ struct slot {
 };
 
 struct eu_json *slot_profile(void);
+/* Return the active package tree, or NULL if shared data is disabled. */
+const char *slot_shared_data(const struct eu_json *);
 void slot_layout(struct slot *);
 void slot_begin_prepare(const struct slot *, int);
 void slot_inactive(struct slot *, int);

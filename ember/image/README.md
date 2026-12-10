@@ -15,6 +15,8 @@ The producer preserves explicit service choices and enables TLS initialization a
 Keep the free space and inodes needed by the package set.
 Use `ember-update status` and `ember-update history` after boot.
 For FFS slots, the [common two-slot image procedure](../tools/docs/automatic-system-update.md) sets the policy and profile together.
+The embedded `mkimage` procedure accepts A/B profiles with an ESP and two
+system roots. It rejects the `shared_data` profile field during preflight.
 [Base client and rc settings](../../usr.sbin/ember-update/README.md)
 
 ## Development toolchain image

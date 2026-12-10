@@ -59,6 +59,7 @@ def validate(description, board, adapter, sets=None):
     p = description['slots']
     check(description['image'] == board, 'release profile does not match the image board')
     check(p['adapter'] == adapter and p['storage'] == 'ffs', 'profile differs from the boot adapter')
+    check('shared_data' not in p, 'the embedded image builder does not support shared_data')
     check(set(p['roots']) == {'A', 'B'}, 'two named root slots required')
     labels = [p['roots']['A'], p['roots']['B'], p['esp']]
     for label in labels:

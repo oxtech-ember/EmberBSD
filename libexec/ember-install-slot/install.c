@@ -567,15 +567,33 @@ packages(const struct input *in, const char *root)
 	clean_packages();
 }
 
+/* Preserve unmodified fstab options, comments and spacing. */
+struct mount_row {
+	const char *where, *type, *from, *next;
+	unsigned int count;
+};
+
 static void
-fstab(const struct slot *s, const char *root, int dest)
+fstab(const struct slot *s, const char *root, int dest, const char *pkg, const char *next)
 {
-	char path[MAXPATHLEN], temp[MAXPATHLEN], *line = NULL, *p, *start;
-	const char *old = s->label[s->running];
-	size_t cap = 0;
-	int fd, rows = 0;
+	char path[MAXPATHLEN], temp[MAXPATHLEN], oldroot[MAXPATHLEN], newroot[MAXPATHLEN];
+	char data[MAXPATHLEN], *line = NULL;
+	size_t cap = 0, nrows = pkg ? 4 : 1;
 	FILE *in, *out;
 	struct stat st;
+	int fd;
+
+	if (snprintf(oldroot, sizeof(oldroot), "NAME=%s", s->label[s->running]) >= (int)sizeof(oldroot) ||
+	    snprintf(newroot, sizeof(newroot), "NAME=%s", s->label[dest]) >= (int)sizeof(newroot))
+		errx(1, "root label too long");
+	if (pkg && snprintf(data, sizeof(data), "NAME=%s", field(s->profile, "shared_data")) >=
+	    (int)sizeof(data))
+		errx(1, "data label too long");
+	struct mount_row rows[] = {
+		{ "/", "ffs", oldroot, newroot, 0 }, { "/data", "ffs", data, data, 0 },
+		{ "/usr/pkg", "null", pkg, next, 0 }, { "/home", "null", "/data/home", "/data/home", 0 }
+	};
+
 	check_parents(root, "etc/fstab");
 	slot_path(path, sizeof(path), root, "etc/fstab");
 	slot_path(temp, sizeof(temp), root, "etc/.fstab.XXXXXXXX");
@@ -583,35 +601,118 @@ fstab(const struct slot *s, const char *root, int dest)
 	    (fd = mkstemp(temp)) < 0 || !(out = fdopen(fd, "w")))
 		err(1, "fstab");
 	while (getline(&line, &cap, in) >= 0) {
-		p = line + strspn(line, " \t");
-		start = p;
-		if (!strncmp(p, "NAME=", 5) && !strncmp(p + 5, old, strlen(old)) &&
-		    strchr(" \t", p[5 + strlen(old)]) != NULL && p[5 + strlen(old)] != 0) {
-			p += 5 + strlen(old);
-			const char *mount = p + strspn(p, " \t");
-			if (*mount == '/' && strspn(mount + 1, " \t") > 0) {
-				const char *type = mount + 1 + strspn(mount + 1, " \t");
-				if (!strncmp(type, "ffs", 3) && strspn(type + 3, " \t") > 0) {
-					if (fprintf(out, "%.*sNAME=%s%s", (int)(start - line), line,
-						s->label[dest], p) < 0)
-						err(1, "fstab");
-					rows++;
-					continue;
-				}
-			}
-		}
-		if (fputs(line, out) == EOF)
+		char *start = line + strspn(line, " \t"), *save;
+		char *copy = strdup(start);
+		if (!copy)
 			err(1, "fstab");
+		char *src = strtok_r(copy, " \t\r\n", &save);
+		char *point = strtok_r(NULL, " \t\r\n", &save);
+		char *type = strtok_r(NULL, " \t\r\n", &save);
+		const char *replacement = NULL;
+		for (size_t i = 0; src && *src != '#' && point && i < nrows; i++) {
+			struct mount_row *row = &rows[i];
+			if (strcmp(point, row->where))
+				continue;
+			if (!type || strcmp(type, row->type) || strcmp(src, row->from) ||
+			    ++row->count != 1 || (i > 1 && !rows[1].count))
+				errx(1, "unexpected fstab entry for %s", point);
+			replacement = row->next;
+			break;
+		}
+		if (replacement) {
+			if (fprintf(out, "%.*s%s%s", (int)(start - line), line, replacement,
+			    start + strlen(src)) < 0)
+				err(1, "fstab");
+		} else if (fputs(line, out) == EOF)
+			err(1, "fstab");
+		free(copy);
 	}
-	if (rows != 1 || ferror(in) || fclose(in) || fflush(out) ||
-	    fchown(fd, st.st_uid, st.st_gid) || fchmod(fd, st.st_mode & 07777) || fsync(fd) ||
-	    fclose(out) || rename(temp, path))
-		errx(1, "cannot install one named FFS root in fstab");
+	for (size_t i = 0; i < nrows; i++)
+		if (rows[i].count != 1)
+			errx(1, "missing fstab entry for %s", rows[i].where);
+	if (ferror(in) || fclose(in) || fflush(out) || fchown(fd, st.st_uid, st.st_gid) ||
+	    fchmod(fd, st.st_mode & 07777) || fsync(fd) || fclose(out) || rename(temp, path))
+		err(1, "install fstab");
 	free(line);
 }
 
+static bool
+at_or_below(const char *path, const char *directory)
+{
+	size_t n = strlen(directory);
+	return !strncmp(path, directory, n) && (path[n] == 0 || path[n] == '/');
+}
+
+/* Report the device only while both application trees are safe to stage. */
 static void
-check_mount(const struct slot *s, int dest, const char *root)
+package_mounts(const char *current, const char *point)
+{
+	struct eu_json *profile = slot_profile();
+	const char *active = slot_shared_data(profile);
+	const char *state = "/data/.ember-package-state";
+	struct statvfs *all;
+	const char *dev = NULL;
+
+	if (!active || strcmp(active, current))
+		errx(1, "incorrect active package tree");
+	int count = getmntinfo(&all, MNT_NOWAIT);
+	if (count <= 0)
+		err(1, "mount table");
+	for (int i = 0; i < count; i++) {
+		const char *to = all[i].f_mntonname, *from = all[i].f_mntfromname;
+		if (!strcmp(to, "/data"))
+			dev = from;
+		if (at_or_below(to, point) || at_or_below(to, state) ||
+		    at_or_below(from, state) || !strcmp(from, "/data") ||
+		    ((at_or_below(from, "/data/pkg") || at_or_below(from, "/data/pkg.alt")) &&
+		    (strcmp(to, "/usr/pkg") || strcmp(from, active))))
+			errx(1, "unexpected mount at %s", to);
+	}
+	if (!dev)
+		errx(1, "missing data device");
+	puts(dev);
+	eu_json_free(profile);
+}
+
+/* Distinguish a missing mount from an occupied mount point during cleanup. */
+static int
+mounted_from(const char *point, const char *source, const char *type)
+{
+	struct statvfs *all;
+	bool found = false;
+	int count = getmntinfo(&all, MNT_NOWAIT);
+	if (count <= 0)
+		err(1, "mount table");
+	for (int i = 0; i < count; i++) {
+		if (strcmp(all[i].f_mntonname, point))
+			continue;
+		if (found || strcmp(all[i].f_mntfromname, source) ||
+		    strcmp(all[i].f_fstypename, type))
+			return 1;
+		found = true;
+	}
+	return found ? 0 : 3;
+}
+
+/* Persist a state marker or its parent before the next rename. */
+static void
+sync_metadata(const char *path)
+{
+	char canonical[MAXPATHLEN];
+	struct stat st;
+	int fd;
+
+	if (!realpath(path, canonical) || strcmp(canonical, path) ||
+	    (strcmp(path, "/data") && !at_or_below(path, "/data/.ember-package-state")))
+		errx(1, "invalid metadata path");
+	fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0 || fstat(fd, &st) || (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode)) ||
+	    fsync(fd) || close(fd))
+		err(1, "sync %s", path);
+}
+
+static void
+check_mount(const struct slot *s, int dest, const char *root, const char *pkg)
 {
 	struct statvfs mount, *all;
 	size_t n = strlen(root);
@@ -622,29 +723,63 @@ check_mount(const struct slot *s, int dest, const char *root)
 	int count = getmntinfo(&all, MNT_NOWAIT);
 	if (count <= 0)
 		err(1, "mount table");
-	for (int i = 0; i < count; i++)
-		if (!strncmp(all[i].f_mntonname, root, n) && all[i].f_mntonname[n] == '/')
-			errx(1, "nested mount in inactive root");
+	unsigned int found = 0;
+	for (int i = 0; i < count; i++) {
+		const char *point = all[i].f_mntonname;
+		if (strncmp(point, root, n) || point[n] != '/')
+			continue;
+		if (!pkg || strcmp(point + n, "/usr/pkg") || strcmp(all[i].f_fstypename, "null") ||
+		    strcmp(all[i].f_mntfromname, pkg) || ++found != 1)
+			errx(1, "unexpected nested mount in inactive root");
+	}
+	if (pkg && !found)
+		errx(1, "candidate package mount missing");
 	if (s->good != s->running || s->back != s->running || s->next >= 0 || s->prepared >= 0)
 		errx(1, "the inactive slot must be disarmed before installation");
 }
 
 static void
-populate(const struct slot *s, int dest, const struct input *in, const char *root)
+populate(const struct slot *s, int dest, const struct input *in, const char *root, bool pkg_only)
 {
 	char work[MAXPATHLEN], path[MAXPATHLEN], sha[65];
-	check_mount(s, dest, root);
+	const char *pkg = slot_shared_data(s->profile);
+	const char *next = pkg;
+	if (pkg && in->packages)
+		next = strcmp(pkg, "/data/pkg") == 0 ? "/data/pkg.alt" : "/data/pkg";
+	char canonical[MAXPATHLEN];
+	const char *tail;
+	struct stat parent;
+	if (!realpath(root, canonical) || strcmp(canonical, root) ||
+	    strncmp(root, "/var/run/ember-slot.", sizeof("/var/run/ember-slot.") - 1) ||
+	    (tail = strchr(root + sizeof("/var/run/ember-slot.") - 1, '/')) == NULL ||
+	    strcmp(tail, "/root"))
+		errx(1, "expected private stage root");
+	if (pkg_only && (!pkg || !in->packages || in->os || in->local))
+		errx(1, "expected a separate shared-volume package plan");
+	check_mount(s, dest, root, pkg_only ? next : NULL);
 	strlcpy(work, root, sizeof(work));
 	char *slash = strrchr(work, '/');
 	if (!slash || strcmp(slash, "/root"))
 		errx(1, "expected private work directory");
 	*slash = 0;
+	if (lstat(work, &parent) || !S_ISDIR(parent.st_mode) || parent.st_uid || (parent.st_mode & 077))
+		errx(1, "untrusted stage directory");
+	if (pkg_only) {
+		packages(in, root);
+		return;
+	}
 	install_mkdirs(root, DB);
 	if (in->os)
 		update_sets(in, root, work);
 	boot_files(s, in, root, dest, work);
-	fstab(s, root, dest);
-	packages(in, root);
+	if (pkg && in->os && in->packages)
+		errx(1, "this profile needs separate OS and application plans");
+	if (pkg && in->packages)
+		run("/usr/libexec/ember-stage-packages", pkg, root, "prepare",
+		    dest ? "B" : "A", in->dir, (const char *)NULL);
+	else
+		packages(in, root);
+	fstab(s, root, dest, pkg, next);
 	if (in->local) {
 		hash_file(root, "netbsd", sha);
 		slot_path(path, sizeof(path), root, DB "/local-kernel.json");
@@ -669,6 +804,16 @@ main(int argc, char **argv)
 	char work[] = "/var/run/ember-slot.XXXXXXXX";
 	char dir[MAXPATHLEN];
 	int dest, pos;
+	if (argc == 3 && !strcmp(argv[1], "sync-file") && geteuid() == 0) {
+		sync_metadata(argv[2]);
+		return 0;
+	}
+	if (argc == 4 && !strcmp(argv[1], "package-mounts") && geteuid() == 0) {
+		package_mounts(argv[2], argv[3]);
+		return 0;
+	}
+	if (argc == 5 && !strcmp(argv[1], "mounted-from") && geteuid() == 0)
+		return mounted_from(argv[2], argv[3], argv[4]);
 	if (argc == 4 && !strcmp(argv[1], "delta")) {
 		char target[MAXPATHLEN], snap[MAXPATHLEN];
 		struct statvfs m;
@@ -681,7 +826,7 @@ main(int argc, char **argv)
 		slot_layout(&s);
 		slot_path(target, sizeof(target), dir, "root");
 		slot_path(snap, sizeof(snap), dir, "snapshot");
-		check_mount(&s, slot_id(argv[2]), target);
+		check_mount(&s, slot_id(argv[2]), target, NULL);
 		if (statvfs(snap, &m) || strcmp(m.f_mntonname, snap) ||
 		    strcmp(m.f_fstypename, "ffs") || !(m.f_flag & ST_RDONLY) ||
 		    strncmp(m.f_mntfromname, "/dev/fss", sizeof("/dev/fss") - 1) ||
@@ -699,6 +844,7 @@ main(int argc, char **argv)
 		s.profile = slot_profile();
 		if (eu_profile_adapter(s.profile) != EU_ADAPTER_SINGLE)
 			errx(1, "live package update requires a single-root profile");
+		(void)slot_shared_data(s.profile);
 		load_input(&in, &s, "prepare", argv[2]);
 		const struct eu_json *gen = eu_get(in.plan, "os_generation"),
 				     *commit = eu_get(in.plan, "os_commit");
@@ -708,7 +854,8 @@ main(int argc, char **argv)
 		packages(&in, "/");
 		return 0;
 	}
-	bool mounted = argc == 6 && !strcmp(argv[1], "populate");
+	bool pkg_only = argc == 6 && !strcmp(argv[1], "populate-packages");
+	bool mounted = argc == 6 && (!strcmp(argv[1], "populate") || pkg_only);
 	if (geteuid() != 0 || (!mounted && argc != 4))
 		errx(1, "usage: ember-install-slot packages DIRECTORY | prepare|prepare-kernel A|B DIRECTORY");
 	pos = mounted ? 3 : 1;
@@ -720,16 +867,18 @@ main(int argc, char **argv)
 	slot_layout(&s);
 	load_input(&in, &s, argv[pos], dir);
 	if (mounted) {
-		populate(&s, dest, &in, argv[2]);
+		populate(&s, dest, &in, argv[2], pkg_only);
 		return 0;
 	}
+	if (eu_get(s.profile, "shared_data") && in.os && in.packages)
+		errx(1, "this profile needs separate OS and application plans");
 	slot_inactive(&s, dest);
 	if (!mkdtemp(work))
 		err(1, "create slot work directory");
 	slot_begin_prepare(&s, dest);
 	run("/usr/libexec/ember-stage-ffs", work, s.device[dest],
 	    !in.os && !in.local ? "packages" : "full", argv[pos], argv[pos + 1], dir,
-	    NULL);
+	    eu_get(s.profile, "shared_data") ? "shared" : (const char *)NULL, (const char *)NULL);
 	slot_receipt(&s, dest, in.digest);
 	return 0;
 }
