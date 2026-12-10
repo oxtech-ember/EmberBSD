@@ -91,11 +91,13 @@ reads the authenticated catalog, its gzipped pkg_summary, and
 `/usr/pkg/pkgdb`. It chooses installed package names, follows their resolved
 edges, and downloads changed dependencies before their consumers. It checks
 pkg_summary membership, package file names and sizes against the signed
-release. The catalog schema is `emberbsd.packages.v2`: it lists every
-published package. The device hides each exact record (artifact ID and
-SHA-256) of the repository's signed `withdrawals.json` and every package that
-reaches one through runtime edges; it refuses any other catalog schema. The installer runs `/usr/sbin/pkg_add` with local verified archives,
-the release signing anchor and the target package database.
+release. The client accepts two catalog schemas. The publisher selects the
+active packages in `emberbsd.packages.v1`. The `emberbsd.packages.v2` catalog
+lists every published package. For both schemas, the client uses only
+catalog members and hides each exact record (artifact ID and SHA-256) in the
+repository's signed `withdrawals.json` and every package that reaches one
+through runtime edges. The installer runs `/usr/sbin/pkg_add` with local
+verified archives, the release signing anchor and the target package database.
 
 The device profile lives in `/etc/ember-update-profile.json`.
 Kernel installation tools can run `ember-update kernel-mode` as an ordinary
@@ -135,11 +137,9 @@ writes by other users. Reserve `/data/pkg.alt` and
 
 A workstation can use `storage=single` and `adapter=none` during migration.
 The installer checks the shared mounts before it changes packages in place.
-Keep the release's Store client with its signed catalog schema during a
-storage migration. A device on a v1 channel can use its existing client
-with the shared-volume package installer in single-root mode. Switch the
-client and channel to v2 together. Verify `ember-update check` and run
-`ember-update catalog` as an ordinary user after deployment.
+The Store client can read signed v1 and v2 catalogs during the storage
+migration. Verify `ember-update check` and run `ember-update catalog` as an
+ordinary user after deployment.
 Enable A/B trials only after the boot adapter and reset provider qualify.
 The following transaction rules apply to a workstation with A/B enabled.
 
@@ -302,6 +302,11 @@ Run `tests/slots.sh` from this directory to exercise the boot state machine.
 Run `tests/signed.sh ROOT.pem current.p7m release.p7m` with real published
 envelopes and a separate local copy of the release anchor. The test checks
 both signatures, the hash binding, time limits, and altered envelopes.
+Run `tests/catalog.sh ROOT.pem SNAPSHOT` with an archived v1 amd64
+snapshot. Keep the two envelopes at the snapshot root and the catalog,
+summary and withdrawals in `netbsd-amd64/`. The test uses the normal
+verifier with local transport and checks both schema decoders,
+withdrawals and dependency filtering.
 Run `tests/store.sh` for package selection, manual promotion and installed
 desktop binding. Set `CC`, `CPPFLAGS`, and `LDFLAGS` to select the host SDK.
 

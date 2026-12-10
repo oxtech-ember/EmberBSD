@@ -404,9 +404,9 @@ select_pkg(struct packages *packages, struct package *p, size_t depth)
 }
 
 /*
- * A v2 catalog lists every published package. Hide each exact withdrawn
- * record of the signed withdrawal index and every package that reaches one
- * through runtime edges; the remaining packages keep all their providers.
+ * Hide each exact record in the signed withdrawal index and every package
+ * that reaches one through runtime edges. A v1 catalog can already omit
+ * those records. Only packages in the catalog can enter the result.
  */
 int
 eu_available(struct packages *list, const struct eu_json *withdrawals)
@@ -514,8 +514,10 @@ eu_package_index(const struct delivery *d, const struct eu_json *target,
 	o = list->catalog = eu_json_parse(data, n);
 	free(data);
 	data = NULL;
+	const char *schema = field(o, "schema");
 	if (!eu_fields(o, "schema repository summary packages sets") ||
-	    !eu_equal(field(o, "schema"), "emberbsd.packages.v2") ||
+	    (!eu_equal(schema, "emberbsd.packages.v1") &&
+	     !eu_equal(schema, "emberbsd.packages.v2")) ||
 	    !eu_slug(field(o, "repository")) || eu_get(o, "sets")->type != EU_OBJECT)
 		goto done;
 	if (asprintf(&want, "%s/catalog.json", field(o, "repository")) < 0 ||
