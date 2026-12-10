@@ -58,6 +58,7 @@ struct workqueue_struct {
 	kcondvar_t		wq_cv;
 	struct dwork_head	wq_delayed; /* delayed work scheduled */
 	struct work_head	wq_rcu;	    /* RCU work scheduled */
+	struct work_head	wq_rcu_cancel; /* cancelled, callback pending */
 	struct work_head	wq_queue;   /* work to run */
 	struct work_head	wq_dqueue;  /* delayed work to run now */
 	struct work_struct	*wq_current_work;
@@ -304,6 +305,7 @@ alloc_workqueue(const char *name, int flags, unsigned max_active)
 	cv_init(&wq->wq_cv, name);
 	TAILQ_INIT(&wq->wq_delayed);
 	TAILQ_INIT(&wq->wq_rcu);
+	TAILQ_INIT(&wq->wq_rcu_cancel);
 	TAILQ_INIT(&wq->wq_queue);
 	TAILQ_INIT(&wq->wq_dqueue);
 	wq->wq_current_work = NULL;
@@ -327,6 +329,7 @@ alloc_workqueue(const char *name, int flags, unsigned max_active)
 fail0:	KASSERT(TAILQ_EMPTY(&wq->wq_dqueue));
 	KASSERT(TAILQ_EMPTY(&wq->wq_queue));
 	KASSERT(TAILQ_EMPTY(&wq->wq_rcu));
+	KASSERT(TAILQ_EMPTY(&wq->wq_rcu_cancel));
 	KASSERT(TAILQ_EMPTY(&wq->wq_delayed));
 	cv_destroy(&wq->wq_cv);
 	mutex_destroy(&wq->wq_lock);
@@ -396,7 +399,7 @@ destroy_workqueue(struct workqueue_struct *wq)
 
 	/* Wait for all scheduled RCU work to complete.  */
 	mutex_enter(&wq->wq_lock);
-	while (!TAILQ_EMPTY(&wq->wq_rcu))
+	while (!TAILQ_EMPTY(&wq->wq_rcu) || !TAILQ_EMPTY(&wq->wq_rcu_cancel))
 		cv_wait(&wq->wq_cv, &wq->wq_lock);
 	mutex_exit(&wq->wq_lock);
 
@@ -432,6 +435,7 @@ destroy_workqueue(struct workqueue_struct *wq)
 	KASSERT(TAILQ_EMPTY(&wq->wq_dqueue));
 	KASSERT(TAILQ_EMPTY(&wq->wq_queue));
 	KASSERT(TAILQ_EMPTY(&wq->wq_rcu));
+	KASSERT(TAILQ_EMPTY(&wq->wq_rcu_cancel));
 	KASSERT(TAILQ_EMPTY(&wq->wq_delayed));
 	cv_destroy(&wq->wq_cv);
 	mutex_destroy(&wq->wq_lock);
@@ -821,6 +825,19 @@ queue_work(struct workqueue_struct *wq, struct work_struct *work)
 	return newly_queued;
 }
 
+/* The caller holds wq_lock.  Most queues have no outstanding RCU work. */
+static bool
+work_on_list(struct work_head *head, struct work_struct *work)
+{
+	struct work_struct *w;
+
+	TAILQ_FOREACH(w, head, work_entry) {
+		if (w == work)
+			return true;
+	}
+	return false;
+}
+
 /*
  * cancel_work(work)
  *
@@ -848,7 +865,9 @@ cancel_work(struct work_struct *work)
 		cancelled_p = false;
 	} else {
 		/* Check whether it's on the queue.  */
-		if (work_claimed(work, wq)) {
+		if (work_claimed(work, wq) &&
+		    !work_on_list(&wq->wq_rcu, work) &&
+		    !work_on_list(&wq->wq_rcu_cancel, work)) {
 			/*
 			 * It is still on the queue.  Take it off the
 			 * queue and report successful cancellation.
@@ -897,8 +916,20 @@ cancel_work_sync(struct work_struct *work)
 		 */
 		cancelled_p = false;
 	} else {
-		/* Check whether it's on the queue.  */
-		if (work_claimed(work, wq)) {
+		/*
+		 * call_rcu cannot be withdrawn.  Keep the work claimed
+		 * until the callback drops it and wakes all cancellers.
+		 */
+		if (work_on_list(&wq->wq_rcu, work)) {
+			TAILQ_REMOVE(&wq->wq_rcu, work, work_entry);
+			TAILQ_INSERT_TAIL(&wq->wq_rcu_cancel, work, work_entry);
+			cancelled_p = true;
+		}
+		if (work_on_list(&wq->wq_rcu_cancel, work)) {
+			do {
+				cv_wait(&wq->wq_cv, &wq->wq_lock);
+			} while (work_on_list(&wq->wq_rcu_cancel, work));
+		} else if (work_claimed(work, wq)) {
 			/*
 			 * It is still on the queue.  Take it off the
 			 * queue and report successful cancellation.
@@ -1750,10 +1781,16 @@ queue_rcu_work_cb(struct rcu_head *r)
 	KASSERT(work_pending(&rw->work));
 	KASSERT(work_queue(&rw->work) == wq);
 	destroy_rcu_head(&rw->rw_rcu);
-	TAILQ_REMOVE(&wq->wq_rcu, &rw->work, work_entry);
-	TAILQ_INSERT_TAIL(&wq->wq_queue, &rw->work, work_entry);
+	if (work_on_list(&wq->wq_rcu_cancel, &rw->work)) {
+		TAILQ_REMOVE(&wq->wq_rcu_cancel, &rw->work, work_entry);
+		SDT_PROBE2(sdt, linux, work, cancel,  &rw->work, wq);
+		release_work(&rw->work, wq);
+	} else {
+		TAILQ_REMOVE(&wq->wq_rcu, &rw->work, work_entry);
+		TAILQ_INSERT_TAIL(&wq->wq_queue, &rw->work, work_entry);
+		SDT_PROBE2(sdt, linux, work, queue,  &rw->work, wq);
+	}
 	cv_broadcast(&wq->wq_cv);
-	SDT_PROBE2(sdt, linux, work, queue,  &rw->work, wq);
 	mutex_exit(&wq->wq_lock);
 }
 
