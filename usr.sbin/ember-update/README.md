@@ -123,6 +123,11 @@ writes by other users. Reserve `/data/pkg.alt` and
 
 A workstation can use `storage=single` and `adapter=none` during migration.
 The installer checks the shared mounts before it changes packages in place.
+Keep the release's Store client with its signed catalog schema during a
+storage migration. A device on a v1 channel can use its existing client
+with the shared-volume package installer in single-root mode. Switch the
+client and channel to v2 together. Verify `ember-update check` and run
+`ember-update catalog` as an ordinary user after deployment.
 Enable A/B trials only after the boot adapter and reset provider qualify.
 The following transaction rules apply to a workstation with A/B enabled.
 
