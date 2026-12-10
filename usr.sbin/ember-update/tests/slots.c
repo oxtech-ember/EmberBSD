@@ -24,7 +24,7 @@ static const char *installed =
     "\",\"os_generation\":5,\"profile\":\"board\",\"target\":" TARGET
     ",\"os_commit\":\"" COMMIT "\",\"os_update_sha256\":\"" HASH "\"}";
 static char *confirmation, *recorded, *schedule;
-static bool fail_install, fail_attempt, scheduled_reboot;
+static bool fail_install, fail_attempt, fail_confirmation, scheduled_reboot;
 static int healthy = 1, confirms, cancels, restarts, checks, failed, arms;
 static jmp_buf on_error;
 struct eu_json *ui;
@@ -105,7 +105,7 @@ mock_stat(const char *s, struct stat *st)
 int
 mock_unlink(const char *s)
 {
-	assert(strstr(s, "ember-update-confirm"));
+	assert(strstr(s, "/confirm.json"));
 	free(confirmation);
 	confirmation = NULL;
 	return 0;
@@ -132,7 +132,7 @@ read_record(const char *path, bool optional)
 		eu_put(j, "id", eu_text(boot));
 		return j;
 	}
-	if (strstr(path, "ember-update-confirm"))
+	if (strstr(path, "/confirm.json"))
 		return confirmation ? json(confirmation) : NULL;
 	assert(optional);
 	return NULL;
@@ -141,7 +141,7 @@ int
 mock_save(const char *path, const struct eu_json *j, unsigned mode)
 {
 	assert(mode == 0600);
-	if (strstr(path, "ember-update-confirm")) {
+	if (strstr(path, "/confirm.json")) {
 		free(confirmation);
 		confirmation = emit(j);
 	} else if (!strcmp(path, ATTEMPT)) {
@@ -177,9 +177,14 @@ mock_run(const char *const args[], char **output, size_t limit)
 		*output = strdup(status);
 		return 0;
 	}
-	if (!strcmp(args[1], "confirm"))
+	if (!strcmp(args[1], "confirm")) {
+		assert(confirmation && !strcmp(args[2], "B"));
 		confirms++;
-	else if (!strcmp(args[1], "cancel"))
+		if (fail_confirmation) {
+			status = after;
+			return -1;
+		}
+	} else if (!strcmp(args[1], "cancel"))
 		cancels++;
 	else if (!strcmp(args[1], "arm"))
 		arms++;
@@ -193,6 +198,9 @@ static const char trial[] =
     "\"slot\":\"B\",\"sha256\":\"" HASH "\"}}";
 static const char confirmed[] =
     "{\"running\":\"B\",\"confirmed\":\"B\",\"next\":null,\"trial\":true,\"prepared\":{"
+    "\"slot\":\"B\",\"sha256\":\"" HASH "\"}}";
+static const char restarted[] =
+    "{\"running\":\"B\",\"confirmed\":\"B\",\"next\":null,\"trial\":false,\"prepared\":{"
     "\"slot\":\"B\",\"sha256\":\"" HASH "\"}}";
 static const char armed[] =
     "{\"running\":\"A\",\"confirmed\":\"A\",\"next\":\"B\",\"trial\":false,"
@@ -235,6 +243,30 @@ main(void)
 	confirmation = strdup("{\"slot\":\"B\",\"sha256\":\"" HASH "\"}");
 	assert(reconcile(&s, &hw, false));
 	assert(confirms == 2 && !confirmation);
+	/* The adapter committed osgood and lost power before osback. */
+	status = trial;
+	after = confirmed;
+	slot_status(&s);
+	fail_confirmation = true;
+	if (!setjmp(on_error)) {
+		reconcile(&s, &hw, false);
+		assert(0);
+	}
+	assert(confirms == 3 && confirmation);
+	fail_confirmation = false;
+	status = after = restarted;
+	slot_status(&s);
+	/* A different installed receipt cannot finish the saved commit. */
+	hash = BAD;
+	if (!setjmp(on_error)) {
+		reconcile(&s, &hw, false);
+		assert(0);
+	}
+	assert(confirms == 3 && confirmation);
+	hash = HASH;
+	assert(!s.trial && reconcile(&s, &hw, false));
+	assert(confirms == 4 && !confirmation);
+	assert(!reconcile(&s, &hw, false) && confirms == 4);
 	status = armed;
 	after = unarmed;
 	slot_status(&s);
@@ -258,7 +290,7 @@ main(void)
 		reconcile(&s, &hw, true);
 		assert(0);
 	}
-	assert(failed == 3 && arms == 0 && restarts == 1);
+	assert(failed == 5 && arms == 0 && restarts == 1);
 
 	/* A failed installer or receipt write must not consume the OS interval. */
 	attempt = NULL;
@@ -270,7 +302,7 @@ main(void)
 		prepare(&s, INCOMING, HASH, false, 6, true, NULL, "current");
 		assert(0);
 	}
-	assert(failed == 4 && os_check_due("current", "board", time(NULL)));
+	assert(failed == 6 && os_check_due("current", "board", time(NULL)));
 	assert(!attempt && arms == 0 && restarts == 1);
 	fail_install = false;
 	fail_attempt = true;
@@ -278,7 +310,7 @@ main(void)
 		prepare(&s, INCOMING, HASH, false, 6, true, NULL, "current");
 		assert(0);
 	}
-	assert(failed == 5 && os_check_due("current", "board", time(NULL)));
+	assert(failed == 7 && os_check_due("current", "board", time(NULL)));
 	assert(!attempt && arms == 0 && restarts == 1);
 	fail_attempt = false;
 	scheduled_reboot = true;

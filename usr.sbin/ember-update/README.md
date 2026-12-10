@@ -203,6 +203,11 @@ All attempts share one 30-second monotonic deadline. A signal or any other
 exit status fails the check. The controller stops remaining probe children
 after each attempt, on timeout and on service stop. A failed trial stays
 unconfirmed and the watchdog returns control to the last confirmed slot.
+After the health check, the client records the verified slot and plan digest
+in the running root. The boot adapter writes, flushes and checks both
+confirmation markers before it disarms the watchdog. If power fails between
+these writes, the next boot checks the installed plan and health again
+before it repairs the remaining marker.
 A previous boot's unconsumed
 request is cancelled before another restart. Failed OS generations stay
 below the installation floor. Service stop permits the current storage

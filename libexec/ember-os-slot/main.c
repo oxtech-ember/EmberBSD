@@ -2,20 +2,22 @@
 #include <sys/types.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
-#include <sys/reboot.h>
+#include <sys/stat.h>
 #include <sys/wdog.h>
 
 #include <err.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <sha2.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include "slot.h"
+
+#define CONFIRMATION "/var/db/ember-update/confirm.json"
 
 static const char *
 name(int i)
@@ -23,51 +25,66 @@ name(int i)
 	return i < 0 ? "null" : (i == 0 ? "\"A\"" : "\"B\"");
 }
 
+/* ember-update writes this record after verifying the plan and health. */
+static void
+check_confirmation(const struct slot *s, int dest)
+{
+	struct stat st;
+	struct eu_json *record;
+	const char *saved_slot, *saved_hash;
+	char slot[2] = { 'A' + dest, 0 };
+
+	if (lstat(CONFIRMATION, &st) < 0 || !S_ISREG(st.st_mode) ||
+	    st.st_uid != 0 || (st.st_mode & 022))
+		errx(1, "missing verified confirmation record");
+	record = eu_json_file(CONFIRMATION, 4096);
+	saved_slot = eu_string(eu_get(record, "slot"));
+	saved_hash = eu_string(eu_get(record, "sha256"));
+	if (!saved_slot || !saved_hash || strcmp(slot, saved_slot) ||
+	    strcmp(s->digest, saved_hash))
+		errx(1, "confirmation record differs from the prepared slot");
+	eu_json_free(record);
+}
+
 static void
 confirm(struct slot *s, int dest)
 {
-	struct wdog_mode saved, mode;
+	struct wdog_mode mode;
 	char sha[SHA256_DIGEST_STRING_LENGTH];
-	int fd, status;
-	pid_t pid;
+	int fd = -1;
+	bool armed = false;
 
-	if (!s->trial || s->next >= 0 || s->running != dest || s->prepared != dest ||
+	if (s->next >= 0 || s->running != dest || s->prepared != dest ||
+	    (!s->trial && s->good != dest) ||
 	    SHA256_File("/var/db/ember-update/installed.json", sha) == NULL ||
 	    strcmp(sha, s->digest))
-		errx(1, "expected the prepared and consumed trial");
-	if (s->good == dest) {
-		/* Retry a failed secondary marker write after the commit. */
-		slot_marker(s, "osback.dat", dest);
-		return;
+		errx(1, "expected the prepared slot on the selected root");
+	check_confirmation(s, dest);
+
+	if (s->trial) {
+		fd = open("/dev/watchdog", O_RDWR | O_CLOEXEC);
+		if (fd < 0)
+			err(1, "open trial watchdog");
+		if (ioctl(fd, WDOGIOC_WHICH, &mode) == 0) {
+			if (strcmp(mode.wm_name, field(s->profile, "watchdog")) ||
+			    (mode.wm_mode & WDOG_MODE_MASK) != WDOG_MODE_ETICKLE)
+				errx(1, "trial watchdog is unavailable");
+			armed = true;
+		} else if (errno != ESRCH || s->good != dest || s->back != dest) {
+			errx(1, "trial watchdog is unavailable");
+		}
 	}
-	fd = open("/dev/watchdog", O_RDWR | O_CLOEXEC);
-	if (fd < 0 || ioctl(fd, WDOGIOC_WHICH, &saved) < 0 ||
-	    strcmp(saved.wm_name, field(s->profile, "watchdog")) ||
-	    (saved.wm_mode & WDOG_MODE_MASK) != WDOG_MODE_ETICKLE)
-		errx(1, "trial watchdog is unavailable");
-	mode = saved;
-	mode.wm_mode = WDOG_MODE_DISARMED;
-	/* The parent can restore the original timer if committing the first marker fails. */
-	pid = fork();
-	if (pid < 0)
-		err(1, "fork");
-	if (pid == 0) {
+
+	/* Synchronize both records again if an earlier write failed mid-commit. */
+	slot_marker(s, "osgood.dat", dest);
+	slot_marker(s, "osback.dat", dest);
+	if (armed) {
+		mode.wm_mode = WDOG_MODE_DISARMED;
 		if (ioctl(fd, WDOGIOC_SMODE, &mode) < 0)
 			err(1, "disarm trial watchdog");
-		slot_marker(s, "osgood.dat", dest);
-		_exit(0);
 	}
-	while (waitpid(pid, &status, 0) < 0)
-		if (errno != EINTR)
-			err(1, "waitpid");
-	if (!WIFEXITED(status) || WEXITSTATUS(status)) {
-		(void)ioctl(fd, WDOGIOC_SMODE, &saved);
-		sync();
-		reboot(RB_AUTOBOOT, NULL);
-		err(1, "restart after confirmation failure");
-	}
-	close(fd);
-	slot_marker(s, "osback.dat", dest);
+	if (fd >= 0)
+		close(fd);
 }
 
 int

@@ -11,6 +11,8 @@
 #include "control.h"
 #include "verify.h"
 
+#define CONFIRMATION DATABASE "/confirm.json"
+
 static bool
 slot(const char *s)
 {
@@ -144,9 +146,9 @@ confirm(const struct slots *s, const struct hardware *h)
 	eu_json_free(i);
 	report("trial", NULL);
 	trial_health();
-	/* T stays in /chosen or EFI until restart. Record only an unfinished commit. */
+	/* Keep the verified identity on this root until both markers are durable. */
 	struct eu_json *pending = identity(s->running, s->digest);
-	if (eu_save("/var/run/ember-update-confirm.json", pending, 0600) < 0)
+	if (eu_save(CONFIRMATION, pending, 0600) < 0)
 		fail("cannot record trial confirmation");
 	eu_json_free(pending);
 	boot_command("confirm", s->running);
@@ -157,7 +159,7 @@ confirm(const struct slots *s, const struct hardware *h)
 		fail("boot loader did not confirm the running trial");
 	eu_put(ui, "attempt", eu_new(EU_NULL));
 	eu_put(ui, "reboot_required", eu_bool(false));
-	if (unlink("/var/run/ember-update-confirm.json") < 0 && errno != ENOENT)
+	if (unlink(CONFIRMATION) < 0 && errno != ENOENT)
 		fail("cannot clear trial confirmation");
 	struct eu_json *available = eu_new(EU_OBJECT);
 	eu_put(available, "os_generation", eu_new(EU_NULL));
@@ -171,8 +173,8 @@ bool
 reconcile(const struct slots *s, const struct hardware *h, bool reboot)
 {
 	struct eu_json *unfinished =
-	    read_record("/var/run/ember-update-confirm.json", true);
-	bool retry = unfinished && s->trial && !s->next[0] &&
+	    read_record(CONFIRMATION, true);
+	bool retry = unfinished && !s->next[0] &&
 		     eu_equal(s->prepared, s->running) &&
 		     eu_equal(text_field(unfinished, "slot"), s->running) &&
 		     eu_equal(text_field(unfinished, "sha256"), s->digest);
