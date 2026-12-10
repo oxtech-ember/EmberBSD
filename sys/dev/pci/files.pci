@@ -772,9 +772,14 @@ attach	viaenv at pci
 file	dev/pci/viaenv.c		viaenv
 
 # Intel PIIX4 power management controller
-device	piixpm: i2cbus, acpipmtimer
+define	amdfchwdtbus {}
+device	piixpm: i2cbus, acpipmtimer, amdfchwdtbus
 attach	piixpm at pci
 file	dev/pci/piixpm.c		piixpm
+
+device	amdfchwdt: sysmon_wdog
+attach	amdfchwdt at amdfchwdtbus
+file	dev/pci/amdfchwdt.c		amdfchwdt
 
 # AMD 768MPX power management controller
 defflag	opt_amdpm.h			AMDPM_RND_COUNTERS

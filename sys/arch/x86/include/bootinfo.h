@@ -44,16 +44,26 @@
 #define BTINFO_EFI		14
 #define BTINFO_EFIMEMMAP	15
 #define BTINFO_PREKERN		16
+#define BTINFO_EMBER_TRIAL_WDOG	17
+#define BTINFO_EMBER_WDOG_FCH	1
 
 #define BTINFO_STR "bootpath", "rootdevice", "bootdisk", "netif", \
     "console", "biosgeom", "symtab", "memmap", "bootwedge", "modulelist", \
-    "framebuffer", "userconfcommands", "efi", "efimemmap", "prekern",
+    "framebuffer", "userconfcommands", "efi", "efimemmap", "prekern", \
+    "embertrialwdog",
 
 #ifndef _LOCORE
 
 struct btinfo_common {
 	int len;
 	int type;
+};
+
+/* Present only when the loader armed the trial timer after ExitBootServices. */
+struct btinfo_ember_trial_wdog {
+	struct btinfo_common common;
+	uint32_t version;
+	uint32_t provider;
 };
 
 struct btinfo_bootpath {

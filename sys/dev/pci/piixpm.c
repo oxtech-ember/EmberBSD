@@ -39,6 +39,7 @@ __KERNEL_RCSID(0, "$NetBSD: piixpm.c,v 1.73 2025/02/24 21:31:32 jmcneill Exp $")
 #include <dev/pci/pcivar.h>
 
 #include <dev/pci/piixpmreg.h>
+#include <dev/pci/amdfchwdtvar.h>
 
 #include <dev/i2c/i2cvar.h>
 
@@ -465,6 +466,21 @@ piixpm_sb800_init(struct piixpm_softc *sc)
 		return EBUSY;
 	}
 	sc->sc_sb800_bh = sbh;
+
+	/* The watchdog and SMBus share the PM mapping. */
+	if (PIIXPM_IS_KERNCZ(sc) && sc->sc_rev == 0x61) {
+		int bus, dev, fun;
+
+		pci_decompose_tag(sc->sc_pc, sc->sc_pcitag, &bus, &dev, &fun);
+		if (bus == 0 && dev == 20 && fun == 0) {
+			struct amdfchwdt_attach_args awa = {
+				.awa_memt = sbt,
+				.awa_pm = sbh,
+			};
+			config_found(sc->sc_dev, &awa, NULL,
+			    CFARGS(.iattr = "amdfchwdtbus"));
+		}
+	}
 	if (PIIXPM_IS_FCHGRP(sc)) {
 		lo = piixpm_sb800_pmread(sc, AMDFCH41_PM_DECODE_EN0);
 		enabled = lo & AMDFCH41_SMBUS_EN;

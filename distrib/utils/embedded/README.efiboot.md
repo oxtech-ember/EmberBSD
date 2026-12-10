@@ -38,6 +38,16 @@ startup interval. A missing capability prevents the installed client from
 preparing and arming a new root. A VM can use the isolated firmware test
 below to exercise one-shot selection.
 
+On x86-64, the `amd-fch` provider supports the AMD Family 17h Model 18h B1
+FCH with KERNCZ SMBus revision 0x61. Select `amdfchwdt0` as the kernel
+watchdog. The loader checks the PCI memory windows, firmware memory map,
+watchdog clock and register decoding before it advertises this provider.
+It arms a 60-second hardware reset after leaving EFI boot services. It
+passes a typed boot record to the kernel only for an armed trial. The
+kernel checks the running counter before it starts bounded tickling.
+The profile requires the watchdog driver in its boot kernel. On confirmed
+boots, the loader restores the original decoder setting after discovery.
+
 Only a qualification loader built with `EFIBOOT_SLOT_TEST=yes` recognizes
 test markers. Build it in a separate object directory. A test ESP can contain `EFI/EmberBSD/manual-test` with exactly
 one byte, `1`. The test must have no `osplan.dat`. This permits explicit

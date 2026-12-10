@@ -563,6 +563,7 @@ iic*	at nfsmb?
 # Intel PIIX4 power management controllers
 piixpm* at pci? dev ? function ?	# PIIX4 compatible PM controller
 iic*	at piixpm?			# SMBus on PIIX4
+amdfchwdt* at amdfchwdtbus?		# AMD Family 17h B1 watchdog
 
 # Intel ICH SMBus controller
 ichsmb* at pci? dev ? function ?

@@ -30,6 +30,9 @@
 
 #include "bootinfo.h"
 #include "devopen.h"
+#ifdef EFIBOOT_TRIAL_RESET
+#include <stand/efiboot/efislot.h>
+#endif
 
 EFI_HANDLE IH;
 EFI_DEVICE_PATH *efi_bootdp;
@@ -134,6 +137,21 @@ efi_cleanup(void)
 			panic("ExitBootServices failed");
 	}
 	efi_cleanuped = true;
+#ifdef EFIBOOT_TRIAL_RESET
+	if (efi_slot_watchdog_trial()) {
+		static struct btinfo_ember_trial_wdog wdog = {
+			.version = 1, .provider = BTINFO_EMBER_WDOG_FCH,
+		};
+
+		if (!efi_md_trial_reset_arm() || bootinfo == NULL) {
+			uefi_call_wrapper(RT->ResetSystem, 4, EfiResetCold,
+			    EFI_DEVICE_ERROR, 0, NULL);
+			for (;;)
+				;
+		}
+		BI_ADD(&wdog, BTINFO_EMBER_TRIAL_WDOG, sizeof(wdog));
+	}
+#endif
 
 	efi_memory_compact_map(desc, &NoEntries, DescriptorSize);
 	allocsz = sizeof(struct btinfo_efimemmap) - 1

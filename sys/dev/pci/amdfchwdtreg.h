@@ -1,0 +1,33 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Origin: EmberBSD contributors (AI-assisted). */
+
+#ifndef _DEV_PCI_AMDFCHWDTREG_H_
+#define _DEV_PCI_AMDFCHWDTREG_H_
+
+/* AMD Family 17h Model 18h B1, AMD publication 55570-B1-PUB. */
+#define AMDFCH_WDT_CPUID		0x810f81
+#define AMDFCH_WDT_PERIOD		60
+
+#define AMDFCH_WDT_PM_BASE		0xfed80300
+#define AMDFCH_WDT_PM_DECODE		0x00
+#define AMDFCH_WDT_PM_CONFIG		0x03
+#define AMDFCH_WDT_PM_ISA		0x04
+#define AMDFCH_WDT_DECODE_ENABLE	0x80
+#define AMDFCH_WDT_CONFIG_MASK		0x0f
+#define AMDFCH_WDT_CONFIG_1S		0x03
+#define AMDFCH_WDT_ISA_MMIO		0x02
+
+#define AMDFCH_WDT_FIXED_BASE		0xfeb00000
+#define AMDFCH_WDT_ACPI_BASE		0xfed80b00
+#define AMDFCH_WDT_FIXED_SIZE		0x10
+#define AMDFCH_WDT_SIZE			0x08
+#define AMDFCH_WDT_CONTROL		0x00
+#define AMDFCH_WDT_COUNT		0x04
+#define AMDFCH_WDT_RUN			0x01
+#define AMDFCH_WDT_FIRED		0x02
+#define AMDFCH_WDT_POWEROFF		0x04
+#define AMDFCH_WDT_DISABLED		0x08
+#define AMDFCH_WDT_TRIGGER		0x80
+#define AMDFCH_WDT_COUNT_MASK		0xffff
+
+#endif /* _DEV_PCI_AMDFCHWDTREG_H_ */
