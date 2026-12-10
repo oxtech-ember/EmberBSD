@@ -17,11 +17,11 @@ CPPFLAGS+= -I${.OBJDIR}
 	    -e 's,3PCAP,3,g' < ${.ALLSRC} > ${.TARGET}
 
 
-# Search first in the kernel for bpf_filter.c
-.PATH:	${NETBSDSRCDIR}/sys/net
+# Use the shared libpcap filter with the matching internal interface.
 .PATH:	${SRCDIR}
 
 LIB=	pcap
+VERSION_MAP=	pcap.map
 MAN3= \
 pcap_activate.3pcap \
 pcap_breakloop.3pcap \

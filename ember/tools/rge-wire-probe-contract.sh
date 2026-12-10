@@ -18,8 +18,7 @@ pieces << h[/^#define BPF_CLASS.*?(?=^\/\*\n \* Auxiliary data)/m]
 pieces << h[/^typedef struct bpf_args \{.*?^\} bpf_args_t;/m]
 pieces << h.lines.grep(/^#define\s+BPF_MEMWORDS\b/).join
 f = File.read(src + '/sys/net/bpf_filter.c')
-body = f[/^__strong_alias\(pcapint_filter, bpf_filter\).*?(?=^\/\*\n \* Return true)/m] || abort('missing native interpreter')
-body = body.sub(/^__strong_alias.*\n/, '')
+body = f[/^#else\n(u_int\nbpf_filter\(.*?(?=^\/\*\n \* Return true))/m, 1] || abort('missing native interpreter')
 File.write(work + '/wire-filter.inc', f[0...f.index('#include')] +
   "#define EXTRACT_SHORT(p) (((uint32_t)(p)[0] << 8) | (p)[1])\n" +
   "#define EXTRACT_LONG(p) (((uint32_t)(p)[0] << 24) | ((uint32_t)(p)[1] << 16) | ((uint32_t)(p)[2] << 8) | (p)[3])\n" +

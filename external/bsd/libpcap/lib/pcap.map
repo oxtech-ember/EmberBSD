@@ -1,0 +1,9 @@
+/* Preserve the libpcap.so.13 export list when using the common filter. */
+{
+local:
+	_end;
+	_fini;
+	_init;
+	pcapint_filter_with_aux_data;
+	pcapint_valid_insn;
+};

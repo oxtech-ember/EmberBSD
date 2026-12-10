@@ -5,5 +5,8 @@
 TESTSDIR=	${TESTSBASE}/usr.sbin/tcpdump
 
 TESTS_SH=	t_tcpdump
+TESTS_C+=	t_pcap_filter
+LDADD.t_pcap_filter+=	-lpcap
+DPADD.t_pcap_filter+=	${LIBPCAP}
 
 .include <bsd.test.mk>
