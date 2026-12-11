@@ -186,6 +186,8 @@ The controller writes a root-owned directory with these files:
 
 `/usr/libexec/ember-install-slot prepare SLOT DIR` writes the inactive slot.
 For a package-only plan, the installer takes a read-only snapshot of the running FFS root.
+The installer mounts the snapshot with `nodev`. It copies device nodes and their
+metadata without opening live devices while it reads extended attributes.
 It compares the inactive root with that snapshot and reuses matching regular files.
 It removes stale entries and transfers changes, including local settings and the package database.
 This reduces card writes. The comparison still reads file contents.

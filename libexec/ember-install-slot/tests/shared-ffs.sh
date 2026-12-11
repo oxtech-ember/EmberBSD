@@ -50,6 +50,7 @@ printf '%s\n' 'Copied from root A by stage-ffs' >/etc/stage-ffs-shared-proof
 setextattr -q user stage-proof retained /etc/stage-ffs-shared-proof
 test "$(getextattr -q user stage-proof /etc/stage-ffs-shared-proof)" = retained
 proof=$(mktemp -d /var/tmp/shared-ffs-test.XXXXXXXX)
+export proof
 mtree -cnx -k type,uid,gid,mode,flags,link,nlink,sha256digest -p /data >"$proof/data.before"
 
 # The real public prepare path keeps its hardware reset guard. An independent
@@ -72,6 +73,14 @@ cat >"$installer" <<'CALLBACK'
 set -eu
 case "$1" in
     delta)
+        # A snapshot must expose the node without opening the live device.
+        test -c "$3/snapshot/dev/null"
+        cat /dev/null >/dev/null
+        if cat "$3/snapshot/dev/null" >/dev/null 2>&1; then
+            echo 'The snapshot permits device access' >&2
+            exit 1
+        fi
+        touch "$proof/nodev"
         echo AB_STAGE_FFS_DELTA_FALLBACK
         exit 3 ;;
     populate)
@@ -93,6 +102,10 @@ extattrs=0
 for method in full packages; do
     work=$(mktemp -d /var/run/ember-slot.XXXXXXXX)
     /usr/libexec/ember-stage-ffs "$work" "/dev/$b" "$method" prepare B "$proof" shared
+    if [ "$method" = packages ]; then
+        test -f "$proof/nodev"
+        echo AB_STAGE_FFS_NODEV_PASS
+    fi
     test ! -e "$work"
     fss=$(fssconfig -l)
     printf '%s\n' "$fss" | awk '$0 !~ /^fss[0-9]+: not in use$/ {exit 1}'
@@ -106,6 +119,8 @@ for method in full packages; do
         test -z "$(ls -A "$check/$point")"
     done
     cmp /etc/stage-ffs-shared-proof "$check/etc/stage-ffs-shared-proof"
+    test -c "$check/dev/null"
+    test "$(stat -f '%r:%p:%u:%g' "$check/dev/null")" = "$(stat -f '%r:%p:%u:%g' /dev/null)"
     if [ "$(getextattr -q user stage-proof "$check/etc/stage-ffs-shared-proof")" = retained ]; then
         printf 'AB_STAGE_FFS_EXTATTR_PASS %s\n' "$method"
     else

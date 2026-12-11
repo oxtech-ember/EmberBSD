@@ -170,7 +170,8 @@ if [ "$layout" = shared ]; then
 	snapshot_format=$(ffs_format "/dev/r$fst") && [ "$snapshot_format" = "$format" ] ||
 	    { echo 'Active root and FFS snapshot formats differ' >&2; exit 1; }
 fi
-mount -r -t ffs "/dev/$fst" "$snap"
+# tar can open device nodes when it reads extended attributes.
+mount -r -t ffs -o nodev "/dev/$fst" "$snap"
 copy_tree()
 {
 	paths=$1
