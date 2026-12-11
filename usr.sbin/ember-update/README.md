@@ -9,17 +9,25 @@ the HTTPS CA certificates before the first check. Update images set
 ## Service and commands
 
 `/etc/rc.d/ember_update` starts the service after LOGIN and networking. Set
-`ember_update=YES` in `/etc/rc.conf`. The service checks for package updates
-at startup and then hourly. It checks for OS updates on the first eligible
-pass and again after 24 hours. A successful automatic OS check starts a new
-interval. When the check selects an OS candidate, the service saves the time
+`ember_update=YES` in `/etc/rc.conf`. The service checks for OS updates on
+the first eligible pass and again after 24 hours. By default it checks for
+packages at startup and then hourly (`ember_update_packages_interval=hourly`).
+Set `ember_update_packages_interval=daily` to give packages a separate
+24-hour interval. Each interval starts after a successful automatic check.
+On a workstation with shared data and daily package checks, the OS takes
+the first pass if both checks are due. The Store waits for the next eligible
+pass, normally an hour later. A pending trial defers both checks.
+
+The service saves the daily package check time in
+`/data/.ember-packages-schedule.json` on a workstation so both slots use it.
+Other profiles use `/var/db/ember-update/packages-schedule.json` on each root.
+When the check selects an OS candidate, the service saves the OS check time
 on the current root after it records the armed trial. This keeps preparation
 failures eligible for retry. The candidate may check earlier after
 confirmation because the installer copies the root before the trial is
 armed. The saved time survives a service restart and a reboot into the
-same root. A different
-channel or device profile, or a clock correction that puts the saved time in
-the future, makes the OS check due on the next pass. A failed network or
+same root. A different channel or device profile, or a clock correction
+that puts a saved time in the future, makes that check due again. A failed network or
 signature check retries after 30 seconds. The delay increases to 30 minutes.
 An armed trial reserves the updater and checks the reboot window once per
 minute. Update checks resume after confirmation or rollback.
@@ -35,7 +43,9 @@ If the channel has expired and the clock is correct, the publisher must refresh 
 
 Run `ember-update check` to refresh available updates. Run `ember-update apply`
 to prepare the selected packages and OS sets. These commands use the
-configured update policy without the automatic OS interval. On a two-slot
+configured update policy without waiting for or resetting the automatic intervals.
+The client takes one exclusive lock for checks, preparation and installation.
+A concurrent request fails with `update operation is active`. On a two-slot
 device the default policy leaves the new slot ready for the next restart.
 `ember-update apply --reboot` allows an immediate restart.
 `ember-update status` and `ember-update history` read local state without

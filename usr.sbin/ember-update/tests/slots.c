@@ -302,7 +302,7 @@ main(void)
 		prepare(&s, INCOMING, HASH, false, 6, true, NULL, "current");
 		assert(0);
 	}
-	assert(failed == 6 && os_check_due("current", "board", time(NULL)));
+	assert(failed == 6 && daily_due(OS_SCHEDULE, "current", "board", time(NULL)));
 	assert(!attempt && arms == 0 && restarts == 1);
 	fail_install = false;
 	fail_attempt = true;
@@ -310,12 +310,12 @@ main(void)
 		prepare(&s, INCOMING, HASH, false, 6, true, NULL, "current");
 		assert(0);
 	}
-	assert(failed == 7 && os_check_due("current", "board", time(NULL)));
+	assert(failed == 7 && daily_due(OS_SCHEDULE, "current", "board", time(NULL)));
 	assert(!attempt && arms == 0 && restarts == 1);
 	fail_attempt = false;
 	scheduled_reboot = true;
 	prepare(&s, INCOMING, HASH, false, 6, true, NULL, "current");
-	assert(!os_check_due("current", "board", time(NULL)));
+	assert(!daily_due(OS_SCHEDULE, "current", "board", time(NULL)));
 	assert(arms == 1 && restarts == 2);
 	free(schedule);
 	return 0;

@@ -60,10 +60,21 @@ Set
 .Va ember_update=YES
 in
 .Pa /etc/rc.conf
-to check for packages at boot and hourly, and for OS updates on the first
-eligible pass and 24 hours after each successful automatic OS check.
+to check for OS updates on the first eligible pass and 24 hours after each
+successful automatic OS check.
+.Va ember_update_packages_interval
+defaults to
+.Cm hourly
+for package checks at startup and each hour.
+Set it to
+.Cm daily
+for a separate 24-hour interval after each successful automatic package check.
+On workstations with shared data and daily package checks, the OS takes
+priority when both checks are due.
+The package check waits for the next eligible pass.
 An armed trial defers new checks until confirmation or rollback.
-The automatic OS interval does not apply to manual checks and installs.
+Manual checks and installs bypass the intervals and leave them unchanged.
+Only one check or installation can run at a time.
 A new image sets
 .Va certctl_init=YES
 to initialize the system TLS trust store on first boot.

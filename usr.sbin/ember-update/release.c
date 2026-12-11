@@ -204,11 +204,17 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	size_t n = 0;
 	char id[256];
 	struct stat st;
-	bool check_os = !request && !h->single && policy->os && !h->custom &&
-	    (!automatic || os_check_due(policy->channel, h->name, time(NULL)));
-	if (automatic && !check_os && !policy->packages) {
-		report("idle", NULL);
+	struct checks checks = schedule_checks(policy, h, automatic, request != NULL,
+					       time(NULL));
+	bool shared = eu_get(h->profile, "shared_data") != NULL;
+	if (automatic && !checks.os && !checks.packages)
 		return;
+	if (shared && checks.package_schedule) {
+		struct stat root;
+		trusted("/data", true);
+		if (stat("/", &root) < 0 || stat("/data", &st) < 0 ||
+		    root.st_dev == st.st_dev)
+			fail("shared package data is not mounted");
 	}
 	if (apply && lstat(INCOMING, &st) == 0)
 		clean_stage();
@@ -220,7 +226,7 @@ release_cycle(const struct slots *s, const struct hardware *h,
 		fail(error);
 	channel_floor(&d);
 	checkpoint();
-	if (check_os) {
+	if (checks.os) {
 		if (snprintf(id, sizeof(id), "os-update-%s", h->name) >=
 		    (int)sizeof(id))
 			fail("invalid OS profile name");
@@ -260,10 +266,10 @@ release_cycle(const struct slots *s, const struct hardware *h,
 		}
 	}
 	/* The signed channel and any applicable descriptor have been checked. */
-	if (automatic && check_os && !head)
-		os_checked(policy->channel, h->name, time(NULL));
+	if (automatic && checks.os && !head)
+		daily_checked(OS_SCHEDULE, policy->channel, h->name, time(NULL));
 	/* A workstation boots and confirms its OS before changing store applications. */
-	if (request || (policy->packages && !(head && eu_get(h->profile, "shared_data")))) {
+	if (checks.packages && !(head && shared)) {
 		bool has_catalog = false;
 		for (size_t i = 0; i < d.release.count; i++) {
 			const struct artifact *a = d.release.items + i;
@@ -319,7 +325,7 @@ release_cycle(const struct slots *s, const struct hardware *h,
 		if (request)
 			fail("this application plan already failed its boot trial");
 		if (automatic && head)
-			os_checked(policy->channel, h->name, time(NULL));
+			daily_checked(OS_SCHEDULE, policy->channel, h->name, time(NULL));
 		report("idle", NULL);
 		eu_json_free(bad);
 		clean_stage();
@@ -362,6 +368,9 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	}
 	clean_stage();
 done:
+	if (checks.package_schedule)
+		daily_checked(checks.package_schedule, policy->channel, h->name,
+			      time(NULL));
 	free(raw);
 	eu_json_free(desc);
 	eu_packages_free(&pkgs);

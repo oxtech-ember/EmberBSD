@@ -314,7 +314,8 @@ prepare(const struct slots *s, const char *dir, const char *expected, bool local
 	if (eu_save(ATTEMPT, a, 0600) < 0)
 		fail("cannot record armed slot");
 	if (os_channel)
-		os_checked(os_channel, text_field(a, "profile"), time(NULL));
+		daily_checked(OS_SCHEDULE, os_channel, text_field(a, "profile"),
+			      time(NULL));
 	eu_json_free(a);
 	eu_put(ui, "attempt", identity(other, result.digest));
 	history("prepared", other);

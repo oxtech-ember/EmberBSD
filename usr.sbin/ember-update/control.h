@@ -7,6 +7,9 @@
 #include "local.h"
 
 #define DATABASE "/var/db/ember-update"
+#define OS_SCHEDULE DATABASE "/os-schedule.json"
+#define PACKAGE_SCHEDULE DATABASE "/packages-schedule.json"
+#define SHARED_PACKAGE_SCHEDULE "/data/.ember-packages-schedule.json"
 #define STATE DATABASE "/state.json"
 #define ATTEMPT DATABASE "/attempt.json"
 #define RECEIPT DATABASE "/os-release.json"
@@ -29,7 +32,11 @@ struct request {
 };
 struct policy {
 	char *channel, *window;
-	bool packages, os;
+	bool packages, os, daily_packages;
+};
+struct checks {
+	bool os, packages;
+	const char *package_schedule;
 };
 struct hardware {
 	struct eu_json *profile, *receipt;
@@ -64,8 +71,10 @@ void slot_status(struct slots *);
 bool reconcile(const struct slots *, const struct hardware *, bool);
 void prepare(const struct slots *, const char *, const char *, bool, int64_t, bool,
 	     const struct request *, const char *);
-bool os_check_due(const char *, const char *, time_t);
-void os_checked(const char *, const char *, time_t);
+bool daily_due(const char *, const char *, const char *, time_t);
+void daily_checked(const char *, const char *, const char *, time_t);
+struct checks schedule_checks(const struct policy *, const struct hardware *,
+			      bool, bool, time_t);
 void release_cycle(const struct slots *, const struct hardware *, const struct policy *,
 		   bool, bool, bool, const struct request *);
 #endif

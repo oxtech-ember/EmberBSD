@@ -1122,6 +1122,21 @@ Passes
 Boolean value.
 Run
 .Xr cron 8 .
+.It Sy ember_update
+Boolean value.
+Run the signed update service on an enrolled system.
+.Sy ember_update_packages
+and
+.Sy ember_update_os
+enable automatic package and OS checks, respectively.
+.Sy ember_update_packages_interval
+accepts
+.Li hourly
+(the default) or
+.Li daily .
+See
+.Xr ember-update 8
+for check intervals and restart policy.
 .It Sy ftpd
 Boolean value.
 Runs the

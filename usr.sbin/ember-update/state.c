@@ -200,7 +200,8 @@ read_policy(struct policy *p)
 	    "/bin/sh", "-ec",
 	    ". /etc/rc.subr; load_rc_config ember_update; printf '%s\\n' "
 	    "\"$ember_update_channel\" \"$ember_update_reboot\" "
-	    "\"$ember_update_packages\" \"$ember_update_os\"",
+	    "\"$ember_update_packages\" \"$ember_update_os\" "
+	    "\"${ember_update_packages_interval-hourly}\"",
 	    NULL};
 	if (eu_run(args, &output, 512) < 0)
 		fail("cannot read ember_update policy from rc.conf");
@@ -209,11 +210,15 @@ read_policy(struct policy *p)
 	window = strsep(&pos, "\n");
 	pkg = strsep(&pos, "\n");
 	os = strsep(&pos, "\n");
+	const char *interval = strsep(&pos, "\n");
 	if (!pos || *pos || !eu_slug(channel) || strlen(channel) > 127 || !window)
 		fail("invalid ember_update policy in rc.conf");
+	if (!eu_equal(interval, "hourly") && !eu_equal(interval, "daily"))
+		fail("invalid ember_update_packages_interval in rc.conf");
 	p->channel = strdup(channel);
 	p->window = strdup(window);
 	p->packages = yes(pkg);
+	p->daily_packages = eu_equal(interval, "daily");
 	p->os = yes(os);
 	if (!p->channel || !p->window)
 		err(1, "policy");
