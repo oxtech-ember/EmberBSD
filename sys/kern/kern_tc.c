@@ -51,6 +51,7 @@ __KERNEL_RCSID(0, "$NetBSD: kern_tc.c,v 1.80 2026/01/04 01:54:31 riastradh Exp $
 #endif
 
 #include <sys/param.h>
+#include <sys/clockintr.h>
 
 #include <sys/atomic.h>
 #include <sys/evcnt.h>
@@ -302,6 +303,10 @@ sysctl_kern_timecounter_hardware(SYSCTLFN_ARGS)
 		mutex_spin_enter(&timecounter_lock);
 	error = SET_ERROR(EINVAL);
 	for (newtc = timecounters; newtc != NULL; newtc = newtc->tc_next) {
+#ifdef CLOCKINTR
+		if (newtc == &dummy_timecounter && clockintr_active())
+			continue;
+#endif
 		if (strcmp(newname, newtc->tc_name) != 0)
 			continue;
 		/* Warm up new timecounter. */
@@ -339,6 +344,10 @@ sysctl_kern_timecounter_choice(SYSCTLFN_ARGS)
 	left = *oldlenp;
 	where = oldp;
 	for (tc = timecounters; error == 0 && tc != NULL; tc = tc->tc_next) {
+#ifdef CLOCKINTR
+		if (tc == &dummy_timecounter && clockintr_active())
+			continue;
+#endif
 		if (where == NULL) {
 			needed += sizeof(buf);  /* be conservative */
 		} else {

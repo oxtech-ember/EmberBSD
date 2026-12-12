@@ -3620,6 +3620,7 @@
 ./usr/include/sys/clist.h			comp-obsolete		obsolete
 ./usr/include/sys/clock.h			comp-c-include
 ./usr/include/sys/clockctl.h			comp-c-include
+./usr/include/sys/clockintr.h			comp-c-include
 ./usr/include/sys/common_ansi.h			comp-c-include
 ./usr/include/sys/common_int_const.h		comp-c-include
 ./usr/include/sys/common_int_fmtio.h		comp-c-include
@@ -22900,9 +22901,11 @@
 ./usr/share/man/html9/callout_halt.html		comp-sys-htmlman	html
 ./usr/share/man/html9/callout_init.html		comp-sys-htmlman	html
 ./usr/share/man/html9/callout_invoking.html	comp-sys-htmlman	html
+./usr/share/man/html9/callout_nsecuptime.html	comp-sys-htmlman	html
 ./usr/share/man/html9/callout_pending.html	comp-sys-htmlman	html
 ./usr/share/man/html9/callout_reset.html	comp-sys-htmlman	html
 ./usr/share/man/html9/callout_schedule.html	comp-sys-htmlman	html
+./usr/share/man/html9/callout_schedule_ns.html	comp-sys-htmlman	html
 ./usr/share/man/html9/callout_setfunc.html	comp-sys-htmlman	html
 ./usr/share/man/html9/callout_stop.html		comp-sys-htmlman	html
 ./usr/share/man/html9/cardbus.html		comp-sys-htmlman	html
@@ -22927,6 +22930,19 @@
 ./usr/share/man/html9/clock.html		comp-sys-htmlman	html
 ./usr/share/man/html9/clock_secs_to_ymdhms.html comp-sys-htmlman	html
 ./usr/share/man/html9/clock_ymdhms_to_secs.html comp-sys-htmlman	html
+./usr/share/man/html9/clockintr.html		comp-sys-htmlman	html
+./usr/share/man/html9/clockintr_active.html	comp-sys-htmlman	html
+./usr/share/man/html9/clockintr_advance.html	comp-sys-htmlman	html
+./usr/share/man/html9/clockintr_bind.html	comp-sys-htmlman	html
+./usr/share/man/html9/clockintr_cancel.html	comp-sys-htmlman	html
+./usr/share/man/html9/clockintr_cpu_init.html	comp-sys-htmlman	html
+./usr/share/man/html9/clockintr_dispatch.html	comp-sys-htmlman	html
+./usr/share/man/html9/clockintr_nsecuptime.html	comp-sys-htmlman	html
+./usr/share/man/html9/clockintr_schedule.html	comp-sys-htmlman	html
+./usr/share/man/html9/clockintr_stagger.html	comp-sys-htmlman	html
+./usr/share/man/html9/clockintr_trigger.html	comp-sys-htmlman	html
+./usr/share/man/html9/clockintr_unbind.html	comp-sys-htmlman	html
+./usr/share/man/html9/clockrequest_advance.html	comp-sys-htmlman	html
 ./usr/share/man/html9/closef.html		comp-sys-htmlman	html
 ./usr/share/man/html9/clrbit.html		comp-sys-htmlman	html
 ./usr/share/man/html9/cltom.html		comp-obsolete	obsolete
@@ -23361,6 +23377,7 @@
 ./usr/share/man/html9/kmem_zalloc.html		comp-sys-htmlman	html
 ./usr/share/man/html9/knote.html		comp-sys-htmlman	html
 ./usr/share/man/html9/kpause.html		comp-sys-htmlman	html
+./usr/share/man/html9/kpause_ns.html		comp-sys-htmlman	html
 ./usr/share/man/html9/kpgsignal.html		comp-sys-htmlman	html
 ./usr/share/man/html9/kpreempt.html		comp-sys-htmlman	html
 ./usr/share/man/html9/kpreempt_disable.html	comp-sys-htmlman	html
@@ -33458,9 +33475,11 @@
 ./usr/share/man/man9/callout_halt.9		comp-sys-man		.man
 ./usr/share/man/man9/callout_init.9		comp-sys-man		.man
 ./usr/share/man/man9/callout_invoking.9		comp-sys-man		.man
+./usr/share/man/man9/callout_nsecuptime.9	comp-sys-man		.man
 ./usr/share/man/man9/callout_pending.9		comp-sys-man		.man
 ./usr/share/man/man9/callout_reset.9		comp-sys-man		.man
 ./usr/share/man/man9/callout_schedule.9		comp-sys-man		.man
+./usr/share/man/man9/callout_schedule_ns.9	comp-sys-man		.man
 ./usr/share/man/man9/callout_setfunc.9		comp-sys-man		.man
 ./usr/share/man/man9/callout_stop.9		comp-sys-man		.man
 ./usr/share/man/man9/cardbus.9			comp-sys-man		.man
@@ -33487,6 +33506,19 @@
 ./usr/share/man/man9/clock.9			comp-sys-man		.man
 ./usr/share/man/man9/clock_secs_to_ymdhms.9	comp-sys-man		.man
 ./usr/share/man/man9/clock_ymdhms_to_secs.9	comp-sys-man		.man
+./usr/share/man/man9/clockintr.9		comp-sys-man		.man
+./usr/share/man/man9/clockintr_active.9		comp-sys-man		.man
+./usr/share/man/man9/clockintr_advance.9	comp-sys-man		.man
+./usr/share/man/man9/clockintr_bind.9		comp-sys-man		.man
+./usr/share/man/man9/clockintr_cancel.9		comp-sys-man		.man
+./usr/share/man/man9/clockintr_cpu_init.9	comp-sys-man		.man
+./usr/share/man/man9/clockintr_dispatch.9	comp-sys-man		.man
+./usr/share/man/man9/clockintr_nsecuptime.9	comp-sys-man		.man
+./usr/share/man/man9/clockintr_schedule.9	comp-sys-man		.man
+./usr/share/man/man9/clockintr_stagger.9	comp-sys-man		.man
+./usr/share/man/man9/clockintr_trigger.9	comp-sys-man		.man
+./usr/share/man/man9/clockintr_unbind.9		comp-sys-man		.man
+./usr/share/man/man9/clockrequest_advance.9	comp-sys-man		.man
 ./usr/share/man/man9/closef.9			comp-sys-man		.man
 ./usr/share/man/man9/clrbit.9			comp-sys-man		.man
 ./usr/share/man/man9/cltom.9			comp-obsolete		obsolete
@@ -33940,6 +33972,7 @@
 ./usr/share/man/man9/kmem_zalloc.9		comp-sys-man		.man
 ./usr/share/man/man9/knote.9			comp-sys-man		.man
 ./usr/share/man/man9/kpause.9			comp-sys-man		.man
+./usr/share/man/man9/kpause_ns.9		comp-sys-man		.man
 ./usr/share/man/man9/kpgsignal.9		comp-sys-man		.man
 ./usr/share/man/man9/kpreempt.9			comp-sys-man		.man
 ./usr/share/man/man9/kpreempt_disable.9		comp-sys-man		.man

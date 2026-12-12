@@ -98,6 +98,13 @@ __KERNEL_RCSID(0, "$NetBSD: kern_timeout.c,v 1.79 2023/10/08 13:23:05 ad Exp $")
 #include <sys/cpu.h>
 #include <sys/kmem.h>
 #include <sys/sdt.h>
+#include <sys/bitops.h>
+#include <sys/clockintr.h>
+#include <sys/time.h>
+#ifdef CLOCKINTR
+#include "opt_heartbeat.h"
+#include <sys/heartbeat.h>
+#endif
 
 #ifdef DDB
 #include <machine/db_machdep.h>
@@ -124,9 +131,21 @@ __KERNEL_RCSID(0, "$NetBSD: kern_timeout.c,v 1.79 2023/10/08 13:23:05 ad Exp $")
             ? &(cc)->cc_wheel[MASKWHEEL(2, (abs)) + 2*WHEELSIZE]	\
             : &(cc)->cc_wheel[MASKWHEEL(3, (abs)) + 3*WHEELSIZE])
 
+#ifdef CLOCKINTR
+#define MOVEBUCKET(cc, wheel, time)	callout_bucket_move((cc), (wheel), (time))
+#else
 #define MOVEBUCKET(cc, wheel, time)					\
     CIRCQ_APPEND(&(cc)->cc_todo,					\
         &(cc)->cc_wheel[MASKWHEEL((wheel), (time)) + (wheel)*WHEELSIZE])
+#endif
+
+#ifdef CLOCKINTR
+#define CALLOUT_CPU_CURRENT(cc)		callout_cpu_current(cc)
+#define CALLOUT_TODO_WAKE(cc, t)	callout_todo_wake((cc), (t))
+#else
+#define CALLOUT_CPU_CURRENT(cc)		__nothing
+#define CALLOUT_TODO_WAKE(cc, t)	__nothing
+#endif
 
 /*
  * Circular queue definitions.
@@ -168,6 +187,8 @@ do {									\
 #define CIRCQ_LAST(elem,list)	((elem)->cq_next_l == (list))
 #define CIRCQ_EMPTY(list)	((list)->cq_next_l == (list))
 
+SPLAY_HEAD(callout_tree, callout_impl);
+
 struct callout_cpu {
 	kmutex_t	*cc_lock;
 	sleepq_t	cc_sleepq;
@@ -182,6 +203,17 @@ struct callout_cpu {
 	char		cc_name1[12];
 	char		cc_name2[12];
 	struct cpu_info	*cc_cpu;
+	struct callout_tree cc_tree;
+	uint64_t	cc_armed;
+#ifdef CLOCKINTR
+	struct clockintr cc_event;
+	bool		cc_event_bound;
+	bool		cc_tickless;
+	u_int		cc_idle_ticks;
+	uint64_t	cc_idle_when;
+	uint64_t	cc_idle_period;
+	uint64_t	cc_busy[BUCKETS / 64];	/* possibly nonempty buckets */
+#endif
 };
 
 #ifdef DDB
@@ -272,6 +304,376 @@ callout_lock(callout_impl_t *c)
 	}
 }
 
+static int
+callout_compare(callout_impl_t *c1, callout_impl_t *c2)
+{
+
+	if (c1->c_when != c2->c_when)
+		return c1->c_when < c2->c_when ? -1 : 1;
+	if (c1 != c2)
+		return (uintptr_t)c1 < (uintptr_t)c2 ? -1 : 1;
+	return 0;
+}
+
+SPLAY_PROTOTYPE(callout_tree, callout_impl, c_node, callout_compare)
+SPLAY_GENERATE(callout_tree, callout_impl, c_node, callout_compare)
+
+static void
+callout_cpu_init_lists(struct callout_cpu *cc)
+{
+	int b;
+
+	CIRCQ_INIT(&cc->cc_todo);
+	for (b = 0; b < BUCKETS; b++)
+		CIRCQ_INIT(&cc->cc_wheel[b]);
+	SPLAY_INIT(&cc->cc_tree);
+	cc->cc_armed = UINT64_MAX;
+}
+
+/*
+ * The time callouts are scheduled in: nanoseconds of uptime, the
+ * clock clockintr(9) keeps.
+ */
+uint64_t
+callout_nsecuptime(void)
+{
+	struct timespec ts;
+
+	nanouptime(&ts);
+	return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+/* Ask cc's clockintr event for key (cc_lock held). */
+static void
+callout_event_arm(struct callout_cpu *cc, uint64_t key)
+{
+
+	KASSERT(mutex_owned(cc->cc_lock));
+	cc->cc_armed = key;
+#ifdef CLOCKINTR
+	if (cc->cc_event_bound)
+		clockintr_schedule(&cc->cc_event, key);
+#endif
+}
+
+/*
+ * The end of a soft interrupt, or a CPU's event being bound: the event
+ * is due by the tree's head, or cancelled if the tree is empty.
+ */
+static void
+callout_event_rearm(struct callout_cpu *cc)
+{
+	callout_impl_t *c;
+
+	KASSERT(mutex_owned(cc->cc_lock));
+	if ((c = SPLAY_MIN(callout_tree, &cc->cc_tree)) != NULL) {
+		callout_event_arm(cc, c->c_when);
+	} else if (cc->cc_armed != UINT64_MAX) {
+		cc->cc_armed = UINT64_MAX;
+#ifdef CLOCKINTR
+		if (cc->cc_event_bound)
+			clockintr_cancel(&cc->cc_event);
+#endif
+	}
+	KASSERT(c == NULL || cc->cc_armed <= c->c_when);
+}
+
+/* Put a TIMED callout on cc's tree (cc_lock held). */
+static void
+callout_tree_insert(struct callout_cpu *cc, callout_impl_t *c)
+{
+	callout_impl_t *other __diagused;
+
+	KASSERT(mutex_owned(cc->cc_lock));
+	KASSERT(c->c_cpu == cc);
+	KASSERT((c->c_flags & (CALLOUT_TIMED | CALLOUT_INTREE)) ==
+	    CALLOUT_TIMED);
+	c->c_flags |= CALLOUT_INTREE;
+	other = SPLAY_INSERT(callout_tree, &cc->cc_tree, c);
+	KASSERT(other == NULL);
+}
+
+/* Take a pending callout off the tree or its list (its CPU's lock held). */
+static inline void
+callout_unlink(callout_impl_t *c)
+{
+
+	KASSERT((c->c_flags & CALLOUT_PENDING) != 0);
+	if ((c->c_flags & CALLOUT_INTREE) != 0) {
+		SPLAY_REMOVE(callout_tree, &c->c_cpu->cc_tree, c);
+		c->c_flags &= ~CALLOUT_INTREE;
+	} else
+		CIRCQ_REMOVE(&c->c_list);
+}
+
+/*
+ * Move the callouts at the head of cc's tree whose deadline has
+ * passed to the todo list.
+ */
+static bool
+callout_tree_take_due(struct callout_cpu *cc, uint64_t now)
+{
+	callout_impl_t *c;
+	bool took = false;
+
+	KASSERT(mutex_owned(cc->cc_lock));
+	while ((c = SPLAY_MIN(callout_tree, &cc->cc_tree)) != NULL &&
+	    c->c_when <= now) {
+		SPLAY_REMOVE(callout_tree, &cc->cc_tree, c);
+		c->c_flags &= ~CALLOUT_INTREE;
+		CIRCQ_INSERT(&c->c_list, &cc->cc_todo);
+		took = true;
+	}
+	return took;
+}
+
+#ifdef CLOCKINTR
+/* The clockintr event: the time tree's head is due. */
+static void
+callout_clockintr(struct clockrequest *cr, void *frame, void *arg)
+{
+
+	softint_schedule(callout_sih);
+}
+
+/*
+ * For each CPU, once clockintr(9) has its queue: bind the CPU's event,
+ * and arm it for anything scheduled by time before.
+ */
+void
+callout_init_cpu_clockintr(struct cpu_info *ci)
+{
+	struct callout_cpu *cc = ci->ci_data.cpu_callout;
+
+	clockintr_bind(&cc->cc_event, ci, callout_clockintr, cc);
+	mutex_spin_enter(cc->cc_lock);
+	cc->cc_event_bound = true;
+	callout_event_rearm(cc);
+	mutex_spin_exit(cc->cc_lock);
+}
+
+/*
+ * Tickless idle.  A bit per bucket
+ * says it may hold callouts: set when softclock puts one there,
+ * cleared when the bucket is moved to the todo list or found empty.
+ * An idle CPU looks for the first busy bucket its tick would move and
+ * stops its hardclock until then (callout_idle_enter).  Its cc_ticks
+ * stands still meanwhile; whoever needs the count current (a schedule
+ * onto it, its soft interrupt, its waking) brings it up to the time
+ * first (callout_wheel_catchup), moving the buckets the skipped ticks
+ * would have moved.
+ */
+static inline void
+callout_bucket_mark(struct callout_cpu *cc, u_int b)
+{
+
+	cc->cc_busy[b / 64] |= (uint64_t)1 << (b % 64);
+}
+
+static inline void
+callout_bucket_move(struct callout_cpu *cc, u_int wheel, u_int time)
+{
+	u_int b = MASKWHEEL(wheel, time) + wheel * WHEELSIZE;
+
+	CIRCQ_APPEND(&cc->cc_todo, &cc->cc_wheel[b]);
+	cc->cc_busy[b / 64] &= ~((uint64_t)1 << (b % 64));
+}
+
+/*
+ * The first busy bucket of a wheel, counting from index start, as an
+ * offset from it; WHEELSIZE if none.  Empty buckets met on the way
+ * lose their bit.
+ */
+static u_int
+callout_wheel_busy(struct callout_cpu *cc, u_int wheel, u_int start)
+{
+	uint64_t *w = &cc->cc_busy[wheel * (WHEELSIZE / 64)];
+	u_int off = 0, i = start, b, span, f;
+	uint64_t m;
+
+	while (off < WHEELSIZE) {
+		b = i % 64;
+		span = MIN(64 - b, WHEELSIZE - off);
+		m = w[i / 64] >> b;
+		if (span < 64)
+			m &= ((uint64_t)1 << span) - 1;
+		if (m == 0) {
+			off += span;
+			i = (i + span) % WHEELSIZE;
+			continue;
+		}
+		f = ffs64(m) - 1;
+		if (!CIRCQ_EMPTY(&cc->cc_wheel[wheel * WHEELSIZE + i + f]))
+			return off + f;
+		w[i / 64] &= ~((uint64_t)1 << (b + f));
+	}
+	return WHEELSIZE;
+}
+
+/*
+ * How many ticks from cc_ticks the wheel first has work: the tick
+ * that moves the first busy bucket.  0 if none within 2^31 ticks.
+ */
+static u_int
+callout_wheel_next(struct callout_cpu *cc)
+{
+	u_int wheel, first, j, cur = cc->cc_ticks;
+	uint64_t dist, best = UINT64_MAX;
+
+	for (wheel = 0; wheel < BUCKETS / WHEELSIZE; wheel++) {
+		u_int shift = wheel * WHEELBITS;
+
+		/* The first tick past cur that moves this wheel. */
+		first = wheel == 0 ? cur + 1 : ((cur >> shift) + 1) << shift;
+		j = callout_wheel_busy(cc, wheel, MASKWHEEL(wheel, first));
+		if (j == WHEELSIZE)
+			continue;
+		dist = (uint64_t)(first - cur) + ((uint64_t)j << shift);
+		best = MIN(best, dist);
+	}
+	return best > INT_MAX ? 0 : (u_int)best;
+}
+
+/*
+ * cc's tick count by now, its hardclock stopped: every hardclock due
+ * by now counts.  Then the buckets those ticks would have moved go to
+ * the todo list.  Returns whether any did.  cc_lock held.
+ */
+static bool
+callout_wheel_catchup(struct callout_cpu *cc, uint64_t now)
+{
+	u_int wheel, cur, target, first, step, n, j;
+	uint64_t skipped;
+	bool moved = false;
+
+	KASSERT(mutex_owned(cc->cc_lock));
+	KASSERT(cc->cc_tickless);
+	if (now < cc->cc_idle_when)
+		return false;
+	skipped = (now - cc->cc_idle_when) / cc->cc_idle_period + 1;
+	target = cc->cc_idle_ticks + (u_int)MIN(skipped, INT_MAX);
+	cur = cc->cc_ticks;
+	if ((int)(target - cur) <= 0)
+		return false;
+	for (wheel = 0; wheel < BUCKETS / WHEELSIZE; wheel++) {
+		u_int shift = wheel * WHEELBITS;
+
+		step = 1U << shift;
+		first = wheel == 0 ? cur + 1 : ((cur >> shift) + 1) << shift;
+		if ((int)(first - target) > 0)
+			break;
+		n = (target - first) / step + 1;
+		for (j = 0; j < MIN(n, WHEELSIZE); j++) {
+			u_int b = MASKWHEEL(wheel, first + j * step) +
+			    wheel * WHEELSIZE;
+
+			if ((cc->cc_busy[b / 64] &
+			    ((uint64_t)1 << (b % 64))) == 0)
+				continue;
+			moved |= !CIRCQ_EMPTY(&cc->cc_wheel[b]);
+			MOVEBUCKET(cc, wheel, first + j * step);
+		}
+	}
+	cc->cc_ticks = target;
+	return moved;
+}
+
+/* The time of tick t on tickless cc's old hardclock grid. */
+static uint64_t
+callout_tick_time(struct callout_cpu *cc, u_int t)
+{
+	int k = (int)(t - cc->cc_idle_ticks);
+
+	return cc->cc_idle_when + (uint64_t)(MAX(k, 1) - 1) *
+	    cc->cc_idle_period;
+}
+
+/*
+ * Before cc's tick count is used: up to now if cc is stopped, and its
+ * hardclock pulled in at once if that moved callouts to do.
+ */
+static inline void
+callout_cpu_current(struct callout_cpu *cc)
+{
+
+	if (__predict_false(cc->cc_tickless) &&
+	    callout_wheel_catchup(cc, callout_nsecuptime()))
+		clockintr_hardclock_pull(cc->cc_cpu, 0);
+}
+
+/*
+ * A tick callout went on stopped cc's todo list, due at tick t: wake
+ * cc by then to sort it.
+ */
+static inline void
+callout_todo_wake(struct callout_cpu *cc, u_int t)
+{
+
+	if (__predict_false(cc->cc_tickless))
+		clockintr_hardclock_pull(cc->cc_cpu, callout_tick_time(cc, t));
+}
+
+/*
+ * The idle loop, at splsched, about to wait: stop the hardclock until
+ * the wheel next needs it, if allowed (clockintr_idle_enter).
+ */
+void
+callout_idle_enter(struct cpu_info *ci)
+{
+	struct callout_cpu *cc = ci->ci_data.cpu_callout;
+	uint64_t when, period;
+
+	mutex_spin_enter(cc->cc_lock);
+	if (!cc->cc_tickless && cc->cc_event_bound &&
+	    CIRCQ_EMPTY(&cc->cc_todo) && cc->cc_active == NULL &&
+	    clockintr_hardclock_stop(callout_wheel_next(cc), &when,
+	    &period)) {
+		cc->cc_tickless = true;
+		cc->cc_idle_ticks = cc->cc_ticks;
+		cc->cc_idle_when = when;
+		cc->cc_idle_period = period;
+	}
+	mutex_spin_exit(cc->cc_lock);
+}
+
+/*
+ * The CPU is awake: from its hardclock's own event (cr), or the idle
+ * loop as it leaves.  Bring the wheel up to now, start the hardclock
+ * again at the next period, and account for those skipped.
+ */
+void
+callout_idle_exit(struct cpu_info *ci, struct clockrequest *cr)
+{
+	struct callout_cpu *cc = ci->ci_data.cpu_callout;
+	uint64_t now, next;
+	bool todo;
+
+	KASSERT(ci == curcpu());
+	mutex_spin_enter(cc->cc_lock);
+	/* Its own event finds it stopped; else it would not tick again. */
+	KASSERT(cr == NULL || cc->cc_tickless);
+	if (!cc->cc_tickless) {
+		mutex_spin_exit(cc->cc_lock);
+		return;
+	}
+	now = callout_nsecuptime();
+	(void)callout_wheel_catchup(cc, now);
+	if (now < cc->cc_idle_when)
+		next = cc->cc_idle_when;
+	else
+		next = cc->cc_idle_when + ((now - cc->cc_idle_when) /
+		    cc->cc_idle_period + 1) * cc->cc_idle_period;
+	cc->cc_tickless = false;
+	todo = !CIRCQ_EMPTY(&cc->cc_todo);
+	(void)clockintr_hardclock_restart(next, cr);
+	mutex_spin_exit(cc->cc_lock);
+
+	heartbeat_resume();
+	if (todo)
+		softint_schedule(callout_sih);
+}
+#endif
+
 /*
  * Check if the callout is currently running on an LWP that isn't curlwp.
  */
@@ -293,15 +695,12 @@ void
 callout_startup(void)
 {
 	struct callout_cpu *cc;
-	int b;
 
 	KASSERT(curcpu()->ci_data.cpu_callout == NULL);
 
 	cc = &callout_cpu0;
 	cc->cc_lock = mutex_obj_alloc(MUTEX_DEFAULT, IPL_SCHED);
-	CIRCQ_INIT(&cc->cc_todo);
-	for (b = 0; b < BUCKETS; b++)
-		CIRCQ_INIT(&cc->cc_wheel[b]);
+	callout_cpu_init_lists(cc);
 	curcpu()->ci_data.cpu_callout = cc;
 }
 
@@ -310,20 +709,19 @@ callout_startup(void)
  *
  *	Per-CPU initialization.
  */
+/* Keep callout_t fixed.  Kernel modules embed it in their own objects. */
 CTASSERT(sizeof(callout_impl_t) <= sizeof(callout_t));
+CTASSERT(__alignof__(callout_impl_t) <= __alignof__(callout_t));
 
 void
 callout_init_cpu(struct cpu_info *ci)
 {
 	struct callout_cpu *cc;
-	int b;
 
 	if ((cc = ci->ci_data.cpu_callout) == NULL) {
 		cc = kmem_zalloc(sizeof(*cc), KM_SLEEP);
 		cc->cc_lock = mutex_obj_alloc(MUTEX_DEFAULT, IPL_SCHED);
-		CIRCQ_INIT(&cc->cc_todo);
-		for (b = 0; b < BUCKETS; b++)
-			CIRCQ_INIT(&cc->cc_wheel[b]);
+		callout_cpu_init_lists(cc);
 	} else {
 		/* Boot CPU, one time only. */
 		callout_sih = softint_establish(SOFTINT_CLOCK | SOFTINT_MPSAFE,
@@ -435,29 +833,46 @@ callout_schedule_locked(callout_impl_t *c, kmutex_t *lock, int to_ticks)
 	 */
 	if ((c->c_flags & CALLOUT_PENDING) != 0) {
 		/* Leave on existing CPU. */
+		CALLOUT_CPU_CURRENT(occ);
+		if (__predict_false((c->c_flags & CALLOUT_TIMED) != 0)) {
+			/* From the time tree or the todo list to ticks. */
+			callout_unlink(c);
+			c->c_flags &= ~CALLOUT_TIMED;
+			c->c_time = to_ticks + occ->cc_ticks;
+			CIRCQ_INSERT(&c->c_list, &occ->cc_todo);
+			CALLOUT_TODO_WAKE(occ, c->c_time);
+			mutex_spin_exit(lock);
+			return;
+		}
 		old_time = c->c_time;
 		c->c_time = to_ticks + occ->cc_ticks;
 		if (c->c_time - old_time < 0) {
 			CIRCQ_REMOVE(&c->c_list);
 			CIRCQ_INSERT(&c->c_list, &occ->cc_todo);
+			CALLOUT_TODO_WAKE(occ, c->c_time);
 		}
 		mutex_spin_exit(lock);
 		return;
 	}
 
+	c->c_flags &= ~CALLOUT_TIMED;
 	cc = curcpu()->ci_data.cpu_callout;
 	if ((c->c_flags & CALLOUT_BOUND) != 0 || cc == occ ||
-	    !mutex_tryenter(cc->cc_lock)) {
+	    occ->cc_active == c || !mutex_tryenter(cc->cc_lock)) {
 		/* Leave on existing CPU. */
+		CALLOUT_CPU_CURRENT(occ);
 		c->c_time = to_ticks + occ->cc_ticks;
 		c->c_flags |= CALLOUT_PENDING;
 		CIRCQ_INSERT(&c->c_list, &occ->cc_todo);
+		CALLOUT_TODO_WAKE(occ, c->c_time);
 	} else {
 		/* Move to this CPU. */
 		c->c_cpu = cc;
+		CALLOUT_CPU_CURRENT(cc);
 		c->c_time = to_ticks + cc->cc_ticks;
 		c->c_flags |= CALLOUT_PENDING;
 		CIRCQ_INSERT(&c->c_list, &cc->cc_todo);
+		CALLOUT_TODO_WAKE(cc, c->c_time);
 		mutex_spin_exit(cc->cc_lock);
 		SDT_PROBE6(sdt, kernel, callout, migrate,
 		    c, c->c_func, c->c_arg, c->c_flags,
@@ -506,6 +921,39 @@ callout_schedule(callout_t *cs, int to_ticks)
 	callout_schedule_locked(c, lock, to_ticks);
 }
 
+/* Schedule a callout at an absolute uptime deadline. */
+void
+callout_schedule_ns(callout_t *cs, uint64_t when)
+{
+	callout_impl_t *c = (callout_impl_t *)cs;
+	struct callout_cpu *cc, *occ;
+	kmutex_t *lock;
+
+	KASSERT(c->c_magic == CALLOUT_MAGIC);
+	lock = callout_lock(c);
+	occ = c->c_cpu;
+	c->c_flags &= ~(CALLOUT_FIRED | CALLOUT_INVOKING);
+	if ((c->c_flags & CALLOUT_PENDING) != 0) {
+		callout_unlink(c);
+		cc = occ;
+	} else {
+		cc = curcpu()->ci_data.cpu_callout;
+		if ((c->c_flags & CALLOUT_BOUND) != 0 || cc == occ ||
+		    occ->cc_active == c || !mutex_tryenter(cc->cc_lock))
+			cc = occ;
+		else
+			c->c_cpu = cc;
+	}
+	c->c_flags |= CALLOUT_PENDING | CALLOUT_TIMED;
+	c->c_when = when;
+	callout_tree_insert(cc, c);
+	if (when < cc->cc_armed)
+		callout_event_arm(cc, when);
+	if (cc != occ)
+		mutex_spin_exit(cc->cc_lock);
+	mutex_spin_exit(lock);
+}
+
 /*
  * callout_stop:
  *
@@ -525,7 +973,7 @@ callout_stop(callout_t *cs)
 	lock = callout_lock(c);
 
 	if ((c->c_flags & CALLOUT_PENDING) != 0)
-		CIRCQ_REMOVE(&c->c_list);
+		callout_unlink(c);
 	expired = ((c->c_flags & CALLOUT_FIRED) != 0);
 	c->c_flags &= ~(CALLOUT_PENDING|CALLOUT_FIRED);
 
@@ -562,7 +1010,7 @@ callout_halt(callout_t *cs, void *interlock)
 	SDT_PROBE4(sdt, kernel, callout, halt,
 	    c, c->c_func, c->c_arg, c->c_flags);
 	if ((c->c_flags & CALLOUT_PENDING) != 0)
-		CIRCQ_REMOVE(&c->c_list);
+		callout_unlink(c);
 	c->c_flags &= ~(CALLOUT_PENDING|CALLOUT_FIRED);
 	if (__predict_false(callout_running_somewhere_else(c, c->c_cpu))) {
 		callout_wait(c, interlock, lock);
@@ -633,7 +1081,7 @@ callout_wait(callout_impl_t *c, void *interlock, kmutex_t *lock)
 		 */
 		lock = callout_lock(c);
 		if ((c->c_flags & CALLOUT_PENDING) != 0)
-			CIRCQ_REMOVE(&c->c_list);
+			callout_unlink(c);
 		c->c_flags &= ~(CALLOUT_PENDING|CALLOUT_FIRED);
 	}
 
@@ -805,6 +1253,14 @@ callout_hardclock(void)
 	}
 
 	needsoftclock = !CIRCQ_EMPTY(&cc->cc_todo);
+
+	/* Time callouts, where no clockintr event takes them. */
+	if (__predict_false(!SPLAY_EMPTY(&cc->cc_tree)) &&
+#ifdef CLOCKINTR
+	    (!cc->cc_event_bound || !clockintr_active()) &&
+#endif
+	    callout_tree_take_due(cc, callout_nsecuptime()))
+		needsoftclock = true;
 	mutex_spin_exit(cc->cc_lock);
 
 	if (needsoftclock)
@@ -825,6 +1281,7 @@ callout_softclock(void *v)
 	void (*func)(void *);
 	void *arg;
 	int mpsafe, count, ticks, delta;
+	uint64_t now;
 	u_int flags __unused;
 	lwp_t *l;
 
@@ -834,6 +1291,13 @@ callout_softclock(void *v)
 
 	mutex_spin_enter(cc->cc_lock);
 	cc->cc_lwp = l;
+	now = callout_nsecuptime();
+#ifdef CLOCKINTR
+	/* An interrupt on a stopped CPU: its ticks by now first. */
+	if (__predict_false(cc->cc_tickless))
+		(void)callout_wheel_catchup(cc, now);
+#endif
+	(void)callout_tree_take_due(cc, now);
 	while (!CIRCQ_EMPTY(&cc->cc_todo)) {
 		c = CIRCQ_FIRST(&cc->cc_todo);
 		KASSERT(c->c_magic == CALLOUT_MAGIC);
@@ -843,15 +1307,32 @@ callout_softclock(void *v)
 		KASSERT((c->c_flags & CALLOUT_FIRED) == 0);
 		CIRCQ_REMOVE(&c->c_list);
 
-		/* If due run it, otherwise insert it into the right bucket. */
-		ticks = cc->cc_ticks;
-		delta = (int)((unsigned)c->c_time - (unsigned)ticks);
-		if (delta > 0) {
-			CIRCQ_INSERT(&c->c_list, BUCKET(cc, delta, c->c_time));
-			continue;
+		/*
+		 * If due run it, otherwise put it back: a time callout
+		 * on the tree, a tick callout into the right bucket.
+		 */
+		if (__predict_false((c->c_flags & CALLOUT_TIMED) != 0)) {
+			if (c->c_when > now) {
+				callout_tree_insert(cc, c);
+				continue;
+			}
+		} else {
+			ticks = cc->cc_ticks;
+			delta = (int)((unsigned)c->c_time - (unsigned)ticks);
+			if (delta > 0) {
+				struct callout_circq *b =
+				    BUCKET(cc, delta, c->c_time);
+
+				CIRCQ_INSERT(&c->c_list, b);
+#ifdef CLOCKINTR
+				callout_bucket_mark(cc, b - cc->cc_wheel);
+#endif
+				continue;
+			}
+			if (delta < 0)
+				cc->cc_ev_late.ev_count++;
 		}
-		if (delta < 0)
-			cc->cc_ev_late.ev_count++;
+		KASSERT((c->c_flags & CALLOUT_TIMED) == 0 || c->c_when <= now);
 
 		c->c_flags = (c->c_flags & ~CALLOUT_PENDING) |
 		    (CALLOUT_FIRED | CALLOUT_INVOKING);
@@ -889,6 +1370,7 @@ callout_softclock(void *v)
 			mutex_spin_enter(cc->cc_lock);
 		}
 	}
+	callout_event_rearm(cc);
 	cc->cc_lwp = NULL;
 	mutex_spin_exit(cc->cc_lock);
 }

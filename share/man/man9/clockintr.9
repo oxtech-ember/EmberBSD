@@ -1,0 +1,296 @@
+.\"	$NetBSD$
+.\"
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Copyright (c) 2026 The aiBSD contributors.
+.\" All rights reserved.
+.\"
+.\" Redistribution and use in source and binary forms, with or without
+.\" modification, are permitted provided that the following conditions
+.\" are met:
+.\" 1. Redistributions of source code must retain the above copyright
+.\"    notice, this list of conditions and the following disclaimer.
+.\" 2. Redistributions in binary form must reproduce the above copyright
+.\"    notice, this list of conditions and the following disclaimer in the
+.\"    documentation and/or other materials provided with the distribution.
+.\"
+.\" THIS SOFTWARE IS PROVIDED BY THE AUTHORS AND CONTRIBUTORS ``AS IS'' AND ANY EXPRESS OR
+.\" IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+.\" OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+.\" IN NO EVENT SHALL THE AUTHORS OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+.\" INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+.\" BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+.\" LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+.\" AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+.\" OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+.\" OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+.\" SUCH DAMAGE.
+.\"
+.Dd December 19, 2026
+.Dt CLOCKINTR 9
+.Os
+.Sh NAME
+.Nm clockintr ,
+.Nm clockintr_bind ,
+.Nm clockintr_unbind ,
+.Nm clockintr_schedule ,
+.Nm clockintr_advance ,
+.Nm clockintr_cancel ,
+.Nm clockintr_stagger ,
+.Nm clockrequest_advance ,
+.Nm clockintr_nsecuptime ,
+.Nm clockintr_cpu_init ,
+.Nm clockintr_trigger ,
+.Nm clockintr_dispatch ,
+.Nm clockintr_active
+.Nd per-CPU queues of clock interrupt events
+.Sh SYNOPSIS
+.Cd "options CLOCKINTR"
+.In sys/clockintr.h
+.Ft void
+.Fn clockintr_bind "struct clockintr *cl" "struct cpu_info *ci" \
+"void (*func)(struct clockrequest *, void *, void *)" "void *arg"
+.Ft void
+.Fn clockintr_unbind "struct clockintr *cl" "uint32_t flags"
+.Ft void
+.Fn clockintr_schedule "struct clockintr *cl" "uint64_t expiration"
+.Ft uint64_t
+.Fn clockintr_advance "struct clockintr *cl" "uint64_t period"
+.Ft void
+.Fn clockintr_cancel "struct clockintr *cl"
+.Ft void
+.Fn clockintr_stagger "struct clockintr *cl" "uint64_t period" \
+"uint32_t numer" "uint32_t denom"
+.Ft uint64_t
+.Fn clockrequest_advance "struct clockrequest *cr" "uint64_t period"
+.Ft uint64_t
+.Fn clockintr_nsecuptime "void"
+.Pp
+.Ft void
+.Fn clockintr_cpu_init "const struct intrclock *ic"
+.Ft void
+.Fn clockintr_trigger "void"
+.Ft int
+.Fn clockintr_dispatch "void *frame"
+.Ft bool
+.Fn clockintr_active "void"
+.Sh DESCRIPTION
+Each CPU with a one-shot timer keeps its own queue of events in deadline order.
+Only the owner CPU programs the timer.
+The timer is always armed for the earliest event on the queue, so a
+CPU is interrupted when something is due rather than at a fixed rate.
+Times are nanoseconds since boot, as
+.Fn clockintr_nsecuptime
+returns them.
+.Pp
+An event,
+.Vt struct clockintr ,
+is bound to one CPU's queue for its whole life.
+Its callback runs on that CPU from the timer interrupt, at
+.Dv IPL_SCHED ,
+without the queue's lock held.
+It gets the interrupt's
+.Vt struct clockframe
+pointer as its second argument and the
+.Fa arg
+given at binding as its third.
+.Pp
+.Xr hardclock 9
+is such an event on every CPU, with a period of
+.Li 1000000000 / hz
+nanoseconds.
+The first expirations are staggered to reduce contention.
+.Pp
+The primary CPU maintains system time with a regular tick.
+An idle secondary CPU can defer its tick until the next timeout.
+The callout subsystem retains tick timeouts and absolute uptime deadlines.
+When the CPU wakes, it accounts for skipped idle periods.
+Profiling and separate statistics clocks require regular ticks.
+.Pp
+The Arm generic timer supports this mode in EMBER64.
+A timer with an unstable counter retains periodic operation.
+A one-shot timer requires an independent timecounter.
+.Ss Events
+.Bl -tag -width abcd
+.It Fn clockintr_bind cl ci func arg
+Bind
+.Fa cl
+to the queue of the CPU
+.Fa ci ,
+with the callback
+.Fa func
+and its argument
+.Fa arg .
+The event is not scheduled yet.
+.It Fn clockintr_unbind cl flags
+Cancel
+.Fa cl
+and take it off its queue; it may then be freed or bound again.
+With
+.Dv CL_BARRIER
+in
+.Fa flags ,
+first wait until a callback of
+.Fa cl
+that is running on its CPU has returned.
+The barrier sleeps, so it may not be used from the callback itself or
+from interrupt context.
+Stop external scheduling before unbinding an event.
+A running callback must request another period through
+.Fn clockrequest_advance .
+.It Fn clockintr_schedule cl expiration
+Make
+.Fa cl
+due at the uptime
+.Fa expiration ,
+replacing any earlier schedule.
+It may be called from any CPU.
+If the event becomes the earliest on another CPU's queue, earlier than
+that CPU's timer is armed for, that CPU is sent an interprocessor
+interrupt (see
+.Xr ipi 9 )
+so that it fires its timer at once and rearms for the new head.
+An event scheduled in the past runs at the next dispatch.
+.It Fn clockintr_advance cl period
+Schedule
+.Fa cl
+at the first multiple of
+.Fa period
+after its last expiration that is still in the future, and return the
+number of periods that passed.
+.It Fn clockintr_cancel cl
+Take
+.Fa cl
+off the pending queue.
+A callback already running is not waited for, but a reschedule it asks
+for with
+.Fn clockrequest_advance
+is dropped.
+.It Fn clockintr_stagger cl period numer denom
+Set the first expiration of an unscheduled
+.Fa cl
+to
+.Fa numer Ns / Ns Fa denom
+of the way into
+.Fa period ;
+a following
+.Fn clockintr_advance
+keeps that phase.
+.It Fn clockrequest_advance cr period
+From a callback, through the
+.Vt struct clockrequest
+it was passed: run again
+.Fa period
+after the expiration it ran for, skipping periods already past, and
+return the number of periods that passed.
+A
+.Fn clockintr_schedule
+or
+.Fn clockintr_cancel
+of the same event while the callback runs overrides the request.
+.El
+.Ss Timer drivers
+A port hands each CPU's one-shot timer to the queue with a
+.Vt struct intrclock :
+.Bd -literal -offset indent
+struct intrclock {
+	const char *ic_name;
+	void *ic_cookie;
+	void (*ic_rearm)(void *cookie, uint64_t nsecs);
+	void (*ic_trigger)(void *cookie);
+};
+.Ed
+.Pp
+.Fa ic_rearm
+arms the calling CPU's timer to interrupt
+.Fa nsecs
+nanoseconds from now; it may interrupt earlier for long waits, and the
+dispatch then rearms for the rest.
+.Fa ic_trigger
+makes the timer interrupt as soon as possible.
+Both are called on the timer's own CPU with the queue's lock held, so
+they may not sleep or take adaptive locks.
+.Fa ic_name
+names the timer in the
+.Va kern.clockintr.intrclock
+sysctl.
+.Bl -tag -width abcd
+.It Fn clockintr_cpu_init ic
+Install
+.Fa ic
+as the calling CPU's timer and bind its
+.Xr hardclock 9
+event.
+.Fn clockintr_init
+must have run, once, before
+.Fn cpu_initclocks .
+.It Fn clockintr_trigger
+Start the dispatch cycle on the calling CPU.
+.It Fn clockintr_dispatch frame
+Called from the timer interrupt: run every event on the calling CPU's
+queue that is due, then rearm the timer for the earliest one left.
+An interrupt with nothing due, which a timer may deliver early, only
+rearms.
+Returns non-zero if any event ran.
+.It Fn clockintr_active
+Whether the calling CPU's clock interrupts come through its queue.
+A timer driver that can also run periodically uses this to decide
+what its interrupt handler does.
+.El
+.Sh SYSCTLS
+.Bl -tag -width abcd
+.It Va kern.clockintr.intrclock
+The name of the timer driving the queues, or
+.Dq none .
+.It Va kern.clockintr.tickless
+Set to zero to retain the tick on idle CPUs.
+This does not disable one-shot deadlines.
+.It Va kern.clockintr.stats
+A
+.Vt struct clockintr_stat ,
+sums statistics over all CPUs.
+The following counters are also available individually.
+.Bl -tag -width earliness -compact
+.It Va dispatched
+nanoseconds spent dispatching
+.It Va early
+dispatches with nothing due
+.It Va earliness
+total nanoseconds those came early
+.It Va lateness
+total nanoseconds events ran after they were due
+.It Va prompt
+dispatches that ran events
+.It Va run
+events run
+.It Va spurious
+dispatches with nothing queued
+.It Va kicks
+interprocessor interrupts sent to other CPUs' queues
+.It Va stops
+idle periods with a deferred tick
+.It Va skipped
+tick periods skipped during idle
+.It Va steps
+timer interrupts that extend a long wait
+.El
+.Pp
+.Va cs_late
+counts events by lateness in powers of two: the first bucket under
+1024 nanoseconds, each next one twice as wide, the last one everything
+beyond.
+.El
+.Sh SEE ALSO
+.Xr callout 9 ,
+.Xr hardclock 9 ,
+.Xr hz 9 ,
+.Xr ipi 9 ,
+.Xr timecounter 9
+.Sh HISTORY
+The
+.Nm
+interface first appeared in
+.Ox 7.3 .
+This implementation follows it and adds the interprocessor kick, so
+that a CPU without a periodic tick still sees events scheduled on it
+from elsewhere.

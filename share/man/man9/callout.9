@@ -36,6 +36,8 @@
 .Nm callout_halt ,
 .Nm callout_setfunc ,
 .Nm callout_schedule ,
+.Nm callout_schedule_ns ,
+.Nm callout_nsecuptime ,
 .Nm callout_reset ,
 .Nm callout_stop ,
 .Nm callout_pending ,
@@ -53,6 +55,10 @@
 .Fn "callout_setfunc" "callout_t *c" "void (*func)(void *)" "void *arg"
 .Ft void
 .Fn "callout_schedule" "callout_t *c" "int ticks"
+.Ft void
+.Fn callout_schedule_ns "callout_t *c" "uint64_t when"
+.Ft uint64_t
+.Fn callout_nsecuptime "void"
 .Ft void
 .Fn "callout_reset" "callout_t *c" "int ticks" \
     "void (*func)(void *)" "void *arg"
@@ -162,6 +168,15 @@ and the
 .Em PENDING
 status is cleared.
 .
+.It Fn callout_schedule_ns c when
+Use the same callback, cancellation and ownership rules as
+.Fn callout_schedule .
+The deadline is absolute, in nanoseconds of uptime as returned by
+.Fn callout_nsecuptime .
+The callback can run late, but never before its deadline.
+The next periodic tick processes expired deadlines on a CPU without a
+.Xr clockintr 9
+timer.
 .It Fn callout_reset ch ticks func arg
 Atomically does
 .Fn callout_setfunc ch func arg

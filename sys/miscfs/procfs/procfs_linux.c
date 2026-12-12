@@ -46,6 +46,7 @@ __KERNEL_RCSID(0, "$NetBSD: procfs_linux.c,v 1.91 2026/04/11 12:21:32 fox Exp $"
 #include <sys/param.h>
 #include <sys/systm.h>
 #include <sys/atomic.h>
+#include <sys/clockintr.h>
 #include <sys/time.h>
 #include <sys/cpu.h>
 #include <sys/kernel.h>
@@ -299,7 +300,7 @@ procfs_docpustat(struct lwp *curl, struct proc *p,
 		curcpu()->ci_schedstate.spc_cp_time[CP_USER],
 		curcpu()->ci_schedstate.spc_cp_time[CP_NICE],
 		curcpu()->ci_schedstate.spc_cp_time[CP_SYS] /*+ [CP_INTR]*/,
-		curcpu()->ci_schedstate.spc_cp_time[CP_IDLE]);
+		clockintr_cp_idle(curcpu()));
 	if (len == 0)
 		goto out;
 
@@ -319,7 +320,7 @@ procfs_docpustat(struct lwp *curl, struct proc *p,
 			CPUNAME->ci_schedstate.spc_cp_time[CP_USER],
 			CPUNAME->ci_schedstate.spc_cp_time[CP_NICE],
 			CPUNAME->ci_schedstate.spc_cp_time[CP_SYS],
-			CPUNAME->ci_schedstate.spc_cp_time[CP_IDLE]);
+			clockintr_cp_idle(CPUNAME));
 		if (len >= LBFSZ)
 			goto out;
 		i += 1;
@@ -587,7 +588,7 @@ procfs_douptime(struct lwp *curl, struct proc *p,
 	bf = malloc(LBFSZ, M_TEMP, M_WAITOK);
 
 	microuptime(&runtime);
-	idle = curcpu()->ci_schedstate.spc_cp_time[CP_IDLE];
+	idle = clockintr_cp_idle(curcpu());
 	len = snprintf(bf, LBFSZ,
 	    "%lld.%02lu %" PRIu64 ".%02" PRIu64 "\n",
 	    (long long)runtime.tv_sec, (long)runtime.tv_usec / 10000,

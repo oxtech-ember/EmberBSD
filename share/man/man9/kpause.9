@@ -33,7 +33,8 @@
 .Os
 .\" ------------------------------------------------------------
 .Sh NAME
-.Nm kpause
+.Nm kpause ,
+.Nm kpause_ns
 .Nd make the calling LWP sleep
 .\" ------------------------------------------------------------
 .Sh SYNOPSIS
@@ -43,6 +44,8 @@
 .Fn kpause \
 "const char *wmesg" "bool intr" "int timeo" "kmutex_t *mtx"
 .\" ------------------------------------------------------------
+.Ft int
+.Fn kpause_ns "const char *wmesg" "bool intr" "uint64_t when" "kmutex_t *mtx"
 .Sh DESCRIPTION
 .Fn kpause
 makes the calling LWP sleep.
@@ -94,6 +97,14 @@ before
 returns.
 .El
 .\" ------------------------------------------------------------
+.Pp
+.Fn kpause_ns
+accepts a nonzero absolute uptime deadline in nanoseconds.
+Use this deadline in place of the tick count.
+It has the same locking rules and return values as
+.Fn kpause .
+See
+.Xr callout 9 .
 .Sh RETURN VALUES
 .Fn kpause
 returns 0 when waking up spontaneously.

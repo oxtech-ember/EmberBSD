@@ -34,6 +34,9 @@
 #define _SYS_CALLOUT_H_
 
 #include <sys/types.h>
+#ifdef _CALLOUT_PRIVATE
+#include <sys/tree.h>
+#endif
 
 /*
  * The callout implementation is private to kern_timeout.c yet uses
@@ -55,6 +58,9 @@ typedef struct callout {
 #define	CALLOUT_FIRED		0x0004	/* callout has fired */
 #define	CALLOUT_INVOKING	0x0008	/* callout function is being invoked */
 
+#define	CALLOUT_TIMED		0x0040	/* absolute uptime deadline */
+#define	CALLOUT_INTREE		0x0080	/* on the deadline tree */
+
 /* End-user flags. */
 #define	CALLOUT_MPSAFE		0x0100	/* does not need kernel_lock */
 #define	CALLOUT_FLAGMASK	0xff00
@@ -64,6 +70,8 @@ b\00BOUND\0\
 b\01PENDING\0\
 b\02FIRED\0\
 b\03INVOKING\0\
+b\06TIMED\0\
+b\07INTREE\0\
 b\10MPSAFE\0"
 
 #ifdef _CALLOUT_PRIVATE
@@ -89,13 +97,17 @@ struct callout_circq {
 struct callout_cpu;
 
 typedef struct callout_impl {
-	struct callout_circq c_list;		/* linkage on queue */
+	union {
+		struct callout_circq c_list;	/* on the wheel or todo */
+		SPLAY_ENTRY(callout_impl) c_node;		/* on the time tree */
+	};
 	void	(*c_func)(void *);		/* function to call */
 	void	*c_arg;				/* function argument */
 	struct callout_cpu * volatile c_cpu;	/* associated CPU */
 	int	c_time;				/* when callout fires */
 	u_int	c_flags;			/* state of this entry */
 	u_int	c_magic;			/* magic number */
+	uint64_t c_when __packed;		/* ns, preserve ILP32 alignment */
 } callout_impl_t;
 #define	CALLOUT_MAGIC		0x11deeba1
 
@@ -106,6 +118,10 @@ struct cpu_info;
 
 void	callout_startup(void);
 void	callout_init_cpu(struct cpu_info *);
+void	callout_init_cpu_clockintr(struct cpu_info *);
+void	callout_idle_enter(struct cpu_info *);
+struct clockrequest;
+void	callout_idle_exit(struct cpu_info *, struct clockrequest *);
 void	callout_hardclock(void);
 
 void	callout_init(callout_t *, u_int);
@@ -113,6 +129,8 @@ void	callout_destroy(callout_t *);
 void	callout_setfunc(callout_t *, void (*)(void *), void *);
 void	callout_reset(callout_t *, int, void (*)(void *), void *);
 void	callout_schedule(callout_t *, int);
+void	callout_schedule_ns(callout_t *, uint64_t);
+uint64_t callout_nsecuptime(void);
 bool	callout_stop(callout_t *);
 bool	callout_halt(callout_t *, void *);
 bool	callout_pending(callout_t *);

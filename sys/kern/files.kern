@@ -36,6 +36,8 @@ file	kern/kern_acct.c		kern
 file	kern/kern_auth.c		kern
 file	kern/kern_cfglock.c		kern
 file	kern/kern_clock.c		kern
+defflag opt_clockintr.h		CLOCKINTR
+file	kern/kern_clockintr.c		kern & clockintr
 file	kern/kern_condvar.c		kern
 file	kern/kern_core.c		coredump
 file	kern/kern_cpu.c			kern

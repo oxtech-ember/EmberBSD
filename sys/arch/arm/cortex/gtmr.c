@@ -34,6 +34,7 @@ __KERNEL_RCSID(0, "$NetBSD: gtmr.c,v 1.53 2026/10/13 14:20:07 skrll Exp $");
 
 #include <sys/param.h>
 #include <sys/bus.h>
+#include <sys/clockintr.h>
 #include <sys/device.h>
 #include <sys/intr.h>
 #include <sys/kernel.h>
@@ -250,6 +251,59 @@ gtmr_write_cval(struct gtmr_softc *sc, uint64_t val)
 }
 
 
+#ifdef CLOCKINTR
+/*
+ * One-shot mode: the compare value (CVAL, absolute in counter ticks)
+ * is set for the next event clockintr(9) wants, not one tick ahead.
+ * The counter keeps counting for the timecounter and delay(), which
+ * never used the timer.  The interrupt is level-triggered and stays
+ * asserted while the counter is past CVAL, so the handler masks it and
+ * rearm and trigger unmask it.  The Allwinner A64 workaround keeps
+ * the periodic tick.
+ */
+
+static void
+gtmr_unmask(struct gtmr_softc *sc)
+{
+	uint32_t ctl;
+
+	ctl = gtmr_read_ctl(sc);
+	ctl &= ~CNTCTL_IMASK;
+	ctl |= CNTCTL_ENABLE;
+	gtmr_write_ctl(sc, ctl);
+}
+
+static void
+gtmr_rearm(void *cookie, uint64_t nsecs)
+{
+	struct gtmr_softc * const sc = cookie;
+	uint64_t cycles;
+
+	/*
+	 * Long waits end early; the dispatch then rearms for the rest.
+	 * An idle CPU with nothing due sleeps for this long.
+	 */
+	if (nsecs > CLOCKINTR_MAXWAIT)
+		nsecs = CLOCKINTR_MAXWAIT;
+	cycles = clockintr_ns2cycles(nsecs, sc->sc_freq);
+	gtmr_write_cval(sc, gtmr_read_cntct(sc) + MAX(cycles, 1));
+	isb();
+	gtmr_unmask(sc);
+}
+
+static void
+gtmr_trigger(void *cookie)
+{
+	struct gtmr_softc * const sc = cookie;
+
+	/* A compare value already passed asserts the interrupt at once. */
+	gtmr_write_cval(sc, gtmr_read_cntct(sc));
+	isb();
+	gtmr_unmask(sc);
+}
+
+#endif
+
 void
 gtmr_init_cpu_clock(struct cpu_info *ci)
 {
@@ -283,6 +337,27 @@ gtmr_init_cpu_clock(struct cpu_info *ci)
 	}
 	gtmr_cntk_ctl_write(cntk);
 	isb();
+
+#ifdef CLOCKINTR
+	if (!ISSET(sc->sc_flags, GTMR_FLAG_SUN50I_A64_UNSTABLE_TIMER)) {
+		const struct intrclock ic = {
+			.ic_cookie = sc,
+			.ic_rearm = gtmr_rearm,
+			.ic_trigger = gtmr_trigger,
+			.ic_name = sc->sc_physical ?
+			    "gtmr-physical" : "gtmr-virtual",
+		};
+
+		/* Enabled but masked until clockintr arms it. */
+		ctl = gtmr_read_ctl(sc);
+		ctl |= CNTCTL_ENABLE | CNTCTL_IMASK;
+		gtmr_write_ctl(sc, ctl);
+		clockintr_cpu_init(&ic);
+		clockintr_trigger();
+		splx(s);
+		return;
+	}
+#endif
 
 	/*
 	 * enable timer and stop masking the timer.
@@ -359,6 +434,16 @@ gtmr_intr(void *arg)
 		aprint_debug_dev(ci->ci_dev, "spurious timer interrupt (ctl=%#x)\n", ctl);
 		return 0;
 	}
+
+#ifdef CLOCKINTR
+	if (clockintr_active()) {
+		/* Quiet until the dispatch arms it again. */
+		gtmr_write_ctl(sc, ctl | CNTCTL_IMASK);
+		isb();
+		clockintr_dispatch(cf);
+		return 1;
+	}
+#endif
 
 	const uint64_t now = gtmr_read_cntct(sc);
 	uint64_t delta = now - ci->ci_lastintr;

@@ -7,6 +7,8 @@
 
 include	"arch/evbarm/conf/GENERIC64"
 
+options 	CLOCKINTR	# Per-CPU timer deadlines
+
 #	Show the EmberBSD boot splash on genfb framebuffers. The path is
 #	relative to ${S}, so it also resolves for kernel objects built outside
 #	the source tree; a framebuffer smaller than the image keeps the console.

@@ -340,10 +340,13 @@ sleepq_uncatch(lwp_t *l)
  * 	example if the LWP's containing process is exiting.
  *
  *	timo is a timeout in ticks.  timo = 0 specifies an infinite timeout.
+ *	sleepq_block_ns() takes an absolute uptime deadline in nanoseconds.
  */
-int
-sleepq_block(int timo, bool catch_p, syncobj_t *syncobj, int nlocks)
+static int
+sleepq_block1(int timo, uint64_t when, bool catch_p,
+    syncobj_t *syncobj, int nlocks)
 {
+	const bool timed = timo != 0 || when != 0;
 	const int mask = LW_CANCELLED|LW_WEXIT|LW_WCORE|LW_PENDSIG;
 	int error = 0, sig, flag;
 	struct proc *p;
@@ -386,13 +389,16 @@ sleepq_block(int timo, bool catch_p, syncobj_t *syncobj, int nlocks)
 		if (timo) {
 			l->l_flag &= ~LW_STIMO;
 			callout_schedule(&l->l_timeout_ch, timo);
+		} else if (when) {
+			l->l_flag &= ~LW_STIMO;
+			callout_schedule_ns(&l->l_timeout_ch, when);
 		}
 		l->l_boostpri = l->l_syncobj->sobj_boostpri;
 		spc_lock(l->l_cpu);
 		mi_switch(l);
 
 		/* The LWP and sleep queue are now unlocked. */
-		if (timo) {
+		if (timed) {
 			/*
 			 * Even if the callout appears to have fired, we
 			 * need to stop it in order to synchronise with
@@ -447,6 +453,22 @@ sleepq_block(int timo, bool catch_p, syncobj_t *syncobj, int nlocks)
 		KERNEL_LOCK(nlocks, NULL);
 	}
 	return error;
+}
+
+int
+sleepq_block(int timo, bool catch_p, syncobj_t *syncobj, int nlocks)
+{
+
+	return sleepq_block1(timo, 0, catch_p, syncobj, nlocks);
+}
+
+int
+sleepq_block_ns(uint64_t when, bool catch_p,
+    syncobj_t *syncobj, int nlocks)
+{
+
+	KASSERT(when != 0);
+	return sleepq_block1(0, when, catch_p, syncobj, nlocks);
 }
 
 /*

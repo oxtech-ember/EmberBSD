@@ -72,6 +72,7 @@ __KERNEL_RCSID(0, "$NetBSD: kern_cpu.c,v 1.101 2026/03/15 04:18:28 yamt Exp $");
 #include <sys/types.h>
 
 #include <sys/callout.h>
+#include <sys/clockintr.h>
 #include <sys/conf.h>
 #include <sys/cpu.h>
 #include <sys/cpuio.h>
@@ -175,6 +176,10 @@ mi_cpu_attach(struct cpu_info *ci)
 	percpu_init_cpu(ci);
 	softint_init(ci);
 	callout_init_cpu(ci);
+#ifdef CLOCKINTR
+	clockintr_init_cpu(ci);
+	callout_init_cpu_clockintr(ci);
+#endif
 	xc_init_cpu(ci);
 	pool_cache_cpu_init(ci);
 	selsysinit(ci);

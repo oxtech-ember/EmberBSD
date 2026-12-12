@@ -80,6 +80,7 @@ __KERNEL_RCSID(0, "$NetBSD: kern_clock.c,v 1.151 2023/09/02 17:44:59 riastradh E
 #include <sys/param.h>
 #include <sys/systm.h>
 #include <sys/callout.h>
+#include <sys/clockintr.h>
 #include <sys/kernel.h>
 #include <sys/proc.h>
 #include <sys/resourcevar.h>
@@ -209,6 +210,22 @@ static struct timecounter intr_timecounter = {
 	.tc_priv		= NULL,
 };
 
+#ifdef CLOCKINTR
+/* The primary CPU keeps the system tick and winds the timecounter. */
+bool
+hardclock_can_stop(struct cpu_info *ci)
+{
+
+	if (CPU_IS_PRIMARY(ci) || stathz != 0 || psdiv != 1 || profprocs != 0)
+		return false;
+#ifdef KDTRACE_HOOKS
+	if (cyclic_clock_func[cpu_index(ci)] != NULL)
+		return false;
+#endif
+	return true;
+}
+#endif
+
 static u_int
 get_intr_timecount(struct timecounter *tc)
 {
@@ -242,18 +259,23 @@ initclocks(void)
 	 * timecounter, in case it needs to adjust hz.
 	 */
 	const int old_hz = hz;
+#ifdef CLOCKINTR
+	clockintr_init();
+#endif
 	cpu_initclocks();
 	if (old_hz != hz) {
 		tick = 1000000 / hz;
 		tickadj = (240000 / (60 * hz)) ? (240000 / (60 * hz)) : 1;
 	}
 
-	/*
-	 * provide minimum default time counter
-	 * will only run at interrupt resolution
-	 */
-	intr_timecounter.tc_frequency = hz;
-	tc_init(&intr_timecounter);
+	/* A one-shot timer needs a clock independent of hardclock. */
+#ifdef CLOCKINTR
+	if (!clockintr_active())
+#endif
+	{
+		intr_timecounter.tc_frequency = hz;
+		tc_init(&intr_timecounter);
+	}
 
 	/*
 	 * Compute profhz and stathz, fix profhz if needed.

@@ -240,13 +240,13 @@ mtsleep(wchan_t ident, pri_t priority, const char *wmesg, int timo,
 /*
  * General sleep call for situations where a wake-up is not expected.
  */
-int
-kpause(const char *wmesg, bool intr, int timo, kmutex_t *mtx)
+static int
+kpause1(const char *wmesg, bool intr, int timo, uint64_t when, kmutex_t *mtx)
 {
 	struct lwp *l = curlwp;
 	int error, nlocks;
 
-	KASSERTMSG(timo != 0 || intr, "wmesg=%s intr=%s timo=%d mtx=%p",
+	KASSERTMSG(timo != 0 || when != 0 || intr, "wmesg=%s intr=%s timo=%d mtx=%p",
 	    wmesg, intr ? "true" : "false", timo, mtx);
 
 	if (sleepq_dontsleep(l))
@@ -256,11 +256,29 @@ kpause(const char *wmesg, bool intr, int timo, kmutex_t *mtx)
 		mutex_exit(mtx);
 	nlocks = sleepq_enter(NULL, l, NULL);
 	sleepq_enqueue(NULL, l, wmesg, &kpause_syncobj, intr);
-	error = sleepq_block(timo, intr, &kpause_syncobj, nlocks);
+	if (when != 0)
+		error = sleepq_block_ns(when, intr, &kpause_syncobj, nlocks);
+	else
+		error = sleepq_block(timo, intr, &kpause_syncobj, nlocks);
 	if (mtx != NULL)
 		mutex_enter(mtx);
 
 	return error;
+}
+
+int
+kpause(const char *wmesg, bool intr, int timo, kmutex_t *mtx)
+{
+
+	return kpause1(wmesg, intr, timo, 0, mtx);
+}
+
+int
+kpause_ns(const char *wmesg, bool intr, uint64_t when, kmutex_t *mtx)
+{
+
+	KASSERT(when != 0);
+	return kpause1(wmesg, intr, 0, when, mtx);
 }
 
 /*

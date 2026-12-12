@@ -31,6 +31,7 @@
 __KERNEL_RCSID(0, "$NetBSD: kern_idle.c,v 1.36 2024/03/01 04:32:38 mrg Exp $");
 
 #include <sys/param.h>
+#include <sys/clockintr.h>
 #include <sys/cpu.h>
 #include <sys/idle.h>
 #include <sys/kthread.h>
@@ -84,7 +85,14 @@ idle_loop(void *dummy)
 				uvm_idle();
 			}
 			if (!sched_curcpu_runnable_p()) {
+				/* Without the tick while it waits. */
+#ifdef CLOCKINTR
+				clockintr_idle_enter();
+#endif
 				cpu_idle();
+#ifdef CLOCKINTR
+				clockintr_idle_exit();
+#endif
 				if (!sched_curcpu_runnable_p() &&
 				    !ci->ci_want_resched) {
 					continue;

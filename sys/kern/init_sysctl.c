@@ -62,6 +62,7 @@ __KERNEL_RCSID(0, "$NetBSD: init_sysctl.c,v 1.230 2026/02/15 21:47:18 christos E
 #include <sys/resourcevar.h>
 #include <sys/socketvar.h>
 #include <sys/stat.h>
+#include <sys/clockintr.h>
 #include <sys/sysctl.h>
 #include <sys/systm.h>
 #include <sys/tty.h>
@@ -990,7 +991,8 @@ sysctl_kern_cptime(SYSCTLFN_ARGS)
 	for (CPU_INFO_FOREACH(cii, ci)) {
 		if (n <= 0) {
 			for (i = 0; i < CPUSTATES; i++) {
-				cp_time[i] += ci->ci_schedstate.spc_cp_time[i];
+				cp_time[i] += i == CP_IDLE ? clockintr_cp_idle(ci) :
+				    ci->ci_schedstate.spc_cp_time[i];
 			}
 		}
 		/*

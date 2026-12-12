@@ -8,7 +8,7 @@ INCS=	acct.h acl.h agpio.h aio.h ansi.h aout_mids.h ataio.h atomic.h \
 	audioio.h \
 	bitops.h bootblock.h bswap.h buf.h \
 	callback.h callout.h cdbr.h cdefs.h cdefs_aout.h \
-	cdefs_elf.h cdio.h chio.h clock.h clockctl.h \
+	cdefs_elf.h cdio.h chio.h clock.h clockctl.h clockintr.h \
 	common_ansi.h common_int_const.h common_int_fmtio.h common_int_least.h \
 	common_int_limits.h common_int_mwgwtypes.h common_int_types.h \
 	common_limits.h common_lock.h common_wchar_limits.h \
