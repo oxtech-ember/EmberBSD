@@ -53,6 +53,7 @@ __KERNEL_RCSID(0, "$NetBSD: sys_timerfd.c,v 1.11 2024/12/19 23:50:22 riastradh E
  */
 
 #include <sys/param.h>
+#include <sys/kernel.h>
 #include <sys/types.h>
 #include <sys/condvar.h>
 #include <sys/file.h>
@@ -112,7 +113,8 @@ timerfd_fire(struct itimer * const it)
 	struct timerfd * const tfd =
 	    container_of(it, struct timerfd, tfd_itimer);
 
-	it->it_overruns++;
+	if (it->it_overruns < INT_MAX)
+		it->it_overruns++;
 	timerfd_wake(tfd);
 }
 
@@ -593,6 +595,7 @@ do_timerfd_settime(struct lwp *l, int fd, int flags,
     const struct itimerspec *new_value, struct itimerspec *old_value,
     register_t *retval)
 {
+	const int minimum = atomic_load_relaxed(&timer_min_ns);
 	struct itimerspec value = *new_value;
 	bool expired;
 	file_t *fp;
@@ -601,8 +604,8 @@ do_timerfd_settime(struct lwp *l, int fd, int flags,
 	if (flags & ~(TFD_TIMER_ABSTIME | TFD_TIMER_CANCEL_ON_SET)) {
 		return EINVAL;
 	}
-	if (itimespecfix(&value.it_value) != 0 ||
-	    itimespecfix(&value.it_interval) != 0) {
+	if (itimespecfix_min(&value.it_value, minimum) != 0 ||
+	    itimespecfix_min(&value.it_interval, minimum) != 0) {
 		return EINVAL;
 	}
 
@@ -624,26 +627,17 @@ do_timerfd_settime(struct lwp *l, int fd, int flags,
 	if (old_value != NULL) {
 		itimer_gettime(it, old_value);
 	}
-	it->it_time = value;
-
-	/*
-	 * If we've been passed a relative value, convert it to an
-	 * absolute, as that's what the itimer facility expects for
-	 * non-virtual timers.  Also ensure that this doesn't set it
-	 * to zero or lets it go negative.
-	 * XXXJRT re-factor.
-	 */
-	if (timespecisset(&it->it_time.it_value) &&
-	    (flags & TFD_TIMER_ABSTIME) == 0) {
-		struct timespec now;
-		if (it->it_clockid == CLOCK_REALTIME) {
-			getnanotime(&now);
-		} else { /* CLOCK_MONOTONIC */
-			getnanouptime(&now);
+	struct timespec deadline = value.it_value;
+	if ((flags & TFD_TIMER_ABSTIME) == 0) {
+		error = itimer_abstime(it->it_clockid, &deadline);
+		if (error) {
+			itimer_unlock();
+			fd_putfile(fd);
+			return error;
 		}
-		timespecadd(&it->it_time.it_value, &now,
-		    &it->it_time.it_value);
 	}
+	it->it_time.it_value = deadline;
+	it->it_time.it_interval = value.it_interval;
 
 	/*
 	 * A monotonic one-shot already in the past has elapsed. Cancel the

@@ -29,7 +29,7 @@
 .\"
 .\"     @(#)getitimer.2	8.3 (Berkeley) 5/16/95
 .\"
-.Dd April 28, 2019
+.Dd December 20, 2026
 .Dt GETITIMER 2
 .Os
 .Sh NAME
@@ -139,9 +139,10 @@ delivered when this timer expires.
 Note that:
 .Bl -bullet -offset indent
 .It
-Time values smaller than the resolution of the
-system clock are rounded up to this resolution
-(typically 10 milliseconds).
+The kernel rounds short nonzero values up to
+.Va kern.timer_min_ns ,
+rounded up to whole microseconds.
+CPU timers still measure CPU use in clock ticks.
 .It
 The interaction between
 .Fn setitimer

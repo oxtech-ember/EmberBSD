@@ -32,7 +32,7 @@
 .\"
 .\" $FreeBSD: src/lib/libc/sys/kqueue.2,v 1.22 2001/06/27 19:55:57 dd Exp $
 .\"
-.Dd June 19, 2023
+.Dd December 20, 2026
 .Dt KQUEUE 2
 .Os
 .Sh NAME
@@ -583,6 +583,9 @@ are also specified.
 .Dv CLOCK_REALTIME
 is the reference clock for timers created with
 .Dv NOTE_ABSTIME .
+Periods shorter than
+.Va kern.timer_min_ns
+are rounded up to it.
 .Pp
 The filter accepts the following flags in the
 .Va fflags

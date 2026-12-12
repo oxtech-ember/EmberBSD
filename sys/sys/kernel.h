@@ -56,6 +56,7 @@ extern int cold;		/* still working on startup */
 extern int start_init_exec;	/* init(8) may have started */
 extern int shutting_down;	/* system is shutting down */
 extern int tick;		/* usec per tick (1000000 / hz) */
+extern int timer_min_ns;	/* shortest timer value or interval */
 extern int tickadj;		/* "standard" clock skew, us./tick */
 extern int hz;			/* system clock's frequency */
 extern int stathz;		/* statistics clock's frequency */

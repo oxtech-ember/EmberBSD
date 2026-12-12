@@ -389,6 +389,7 @@ privilege may change the value.
 .It kern.sooptions	integer	yes
 .It kern.synchronized_io	integer	no
 .It kern.timecounter	node	not applicable
+.It kern.timer_min_ns	integer	yes
 .It kern.timex	struct	no
 .It kern.tkstat	node	not applicable
 .It kern.tty	node	not applicable
@@ -1295,6 +1296,18 @@ The currently selected timecounter source.
 .It Li kern.timecounter.timestepwarnings ( dynamic )
 If non-zero display a message each time the time is stepped.
 .El
+.It Li kern.timer_min_ns ( dynamic )
+Minimum nonzero timer value and interval in nanoseconds for
+.Xr setitimer 2 ,
+.Xr timer_settime 2 ,
+.Xr timerfd_settime 2
+and
+.Dv EVFILT_TIMER .
+The default is 10000 (10 microseconds).
+The range is 1 to 999999000.
+The upper limit keeps the rounded microsecond field below one second.
+CPU timers charge whole ticks and count missed intervals.
+Without a one-shot clock, the next tick processes expired deadlines.
 .It Li kern.timex ( Dv KERN_TIMEX )
 Not available.
 .It Li kern.tkstat ( Dv KERN_TKSTAT )

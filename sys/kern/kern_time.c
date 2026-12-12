@@ -87,6 +87,7 @@ __KERNEL_RCSID(0, "$NetBSD: kern_time.c,v 1.233 2026/09/20 13:46:48 riastradh Ex
 #include <sys/syscallargs.h>
 #include <sys/syslog.h>
 #include <sys/systm.h>
+#include <sys/sysctl.h>
 #include <sys/timetc.h>
 #include <sys/timevar.h>
 #include <sys/timex.h>
@@ -369,14 +370,39 @@ clock_getres1(clockid_t clock_id, struct timespec *ts)
 	return 0;
 }
 
-#ifdef CLOCKINTR
-/*
- * A deadline left from now, in nanoseconds of uptime.  Sleeps longer
- * than 2^33 seconds are cut there; nanosleep1 sleeps again for what
- * is left.
- */
+/* Lower bound for nonzero intervals, in nanoseconds. */
+int timer_min_ns = 10000;
+
+static int
+sysctl_kern_timer_min_ns(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	int error, v = atomic_load_relaxed(&timer_min_ns);
+
+	node.sysctl_data = &v;
+	error = sysctl_lookup(SYSCTLFN_CALL(&node));
+	if (error != 0 || newp == NULL)
+		return error;
+	if (v < 1 || v > 999999000)
+		return EINVAL;
+	atomic_store_relaxed(&timer_min_ns, v);
+	return 0;
+}
+
+SYSCTL_SETUP(sysctl_kern_timer_setup, "sysctl kern.timer_min_ns setup")
+{
+
+	sysctl_createv(clog, 0, NULL, NULL,
+	    CTLFLAG_PERMANENT | CTLFLAG_READWRITE,
+	    CTLTYPE_INT, "timer_min_ns",
+	    SYSCTL_DESCR("Shortest timer value or interval, in nanoseconds"),
+	    sysctl_kern_timer_min_ns, 0, NULL, 0,
+	    CTL_KERN, CTL_CREATE, CTL_EOL);
+}
+
+/* Cap long waits at 2^33 seconds and recheck on expiry. */
 static uint64_t
-nanosleep_deadline(const struct timespec *left)
+tsdeadline(const struct timespec *left)
 {
 	const time_t max = (time_t)1 << 33;
 
@@ -386,8 +412,6 @@ nanosleep_deadline(const struct timespec *left)
 		return callout_nsecuptime() + (uint64_t)max * 1000000000;
 	return callout_nsecuptime() + timespec2ns(left);
 }
-
-#endif
 /* ARGSUSED */
 int
 sys___nanosleep50(struct lwp *l, const struct sys___nanosleep50_args *uap,
@@ -489,7 +513,7 @@ nanosleep1(struct lwp *l, clockid_t clock_id, int flags, struct timespec *rqt,
 				timespecsub(&rq, &left, &left);
 			} else
 				left = rq;
-			when = nanosleep_deadline(&left);
+			when = tsdeadline(&left);
 		}
 		if (when == 0)
 			when = 1;
@@ -533,7 +557,7 @@ again:
 		if (error == 0) {
 #ifdef CLOCKINTR
 			if (when != 0 && timespecisset(t)) {
-				when = nanosleep_deadline(t);
+				when = tsdeadline(t);
 				goto again;
 			}
 #endif
@@ -851,8 +875,10 @@ itimer_fini(struct itimer * const it)
  *	which must be less than a second, i.e. < 1000000000.  If the timer
  *	expires, then reload it.  In this case, carry over (nsec - old value)
  *	to reduce the value reloaded into the timer so that the timer does
- *	not drift.  This routine assumes that it is called in a context where
- *	the timers on which it is operating cannot change in value.
+ *	not drift; an interval shorter than nsec expired more than once,
+ *	and the further expirations count as overruns.  This routine
+ *	assumes that it is called in a context where the timers on which
+ *	it is operating cannot change in value.
  *
  *	Returns true if the timer has expired.
  */
@@ -882,6 +908,20 @@ itimer_decr(struct itimer *it, int nsec)
 	/* expired, exactly at end of interval */
  expire:
 	if (timespecisset(&itp->it_interval)) {
+		/*
+		 * An interval may be shorter than the tick that charges
+		 * it: the timer then expired more than once in it.  Count
+		 * the further expirations as overruns, as the callout of
+		 * a real timer does, and keep the remainder.
+		 */
+		if (itp->it_interval.tv_sec == 0 &&
+		    nsec >= itp->it_interval.tv_nsec) {
+			const int ival = itp->it_interval.tv_nsec;
+
+			it->it_overruns += MIN(INT_MAX - it->it_overruns,
+			    nsec / ival);
+			nsec %= ival;
+		}
 		itp->it_value = itp->it_interval;
 		itp->it_value.tv_nsec -= nsec;
 		if (itp->it_value.tv_nsec < 0) {
@@ -895,6 +935,26 @@ itimer_decr(struct itimer *it, int nsec)
 	return true;
 }
 
+/* Check a relative deadline before replacing an armed timer. */
+int
+itimer_abstime(clockid_t clockid, struct timespec *value)
+{
+	struct timespec now;
+
+	if (!timespecisset(value))
+		return 0;
+	if (clockid == CLOCK_MONOTONIC)
+		nanouptime(&now);
+	else {
+		KASSERT(clockid == CLOCK_REALTIME);
+		nanotime(&now);
+	}
+	if (!timespecaddok(value, &now))
+		return SET_ERROR(EINVAL);
+	timespecadd(value, &now, value);
+	return 0;
+}
+
 /*
  * itimer_arm_real:
  *
@@ -903,19 +963,31 @@ itimer_decr(struct itimer *it, int nsec)
 static void
 itimer_arm_real(struct itimer * const it)
 {
+	struct timespec now, left;
+	const struct timespec *value = &it->it_time.it_value;
+	uint64_t when;
 
 	KASSERT(!it->it_dying);
 	KASSERT(!CLOCK_VIRTUAL_P(it->it_clockid));
 	KASSERT(!callout_pending(&it->it_ch));
 
 	/*
-	 * Don't need to check tshzto() return value, here.
-	 * callout_schedule() does it for us.
+	 * The callout is due at the timer's value, in nanoseconds of
+	 * uptime: CLOCK_MONOTONIC is uptime, CLOCK_REALTIME the time
+	 * left from now.  A value in the past is due at once.
 	 */
-	callout_schedule(&it->it_ch,
-	    (it->it_clockid == CLOCK_MONOTONIC
-		? tshztoup(&it->it_time.it_value)
-		: tshzto(&it->it_time.it_value)));
+	if (it->it_clockid == CLOCK_MONOTONIC &&
+	    value->tv_sec < ((time_t)1 << 33)) {
+		when = timespec2ns(value);
+	} else {
+		if (it->it_clockid == CLOCK_MONOTONIC)
+			nanouptime(&now);
+		else
+			nanotime(&now);
+		timespecsub(value, &now, &left);
+		when = tsdeadline(&left);
+	}
+	callout_schedule_ns(&it->it_ch, when);
 }
 
 /*
@@ -935,18 +1007,27 @@ itimer_callout(void *arg)
 	int overruns;
 
 	itimer_lock();
-	(*it->it_ops->ito_fire)(it);
+	/* A concurrent replacement can stop this callout while we wait. */
+	if (it->it_dying || !callout_expired(&it->it_ch)) {
+		itimer_unlock();
+		return;
+	}
+	if (it->it_clockid == CLOCK_MONOTONIC)
+		nanouptime(&now);
+	else
+		nanotime(&now);
 
+	/* The wall clock may have stepped back since we armed the callout. */
+	if (timespeccmp(&now, &it->it_time.it_value, <)) {
+		itimer_arm_real(it);
+		itimer_unlock();
+		return;
+	}
+	(*it->it_ops->ito_fire)(it);
 	if (!timespecisset(&it->it_time.it_interval)) {
 		timespecclear(&it->it_time.it_value);
 		itimer_unlock();
 		return;
-	}
-
-	if (it->it_clockid == CLOCK_MONOTONIC) {
-		getnanouptime(&now);
-	} else {
-		getnanotime(&now);
 	}
 
 	/*
@@ -955,12 +1036,12 @@ itimer_callout(void *arg)
 	 */
 	itimer_transition(&it->it_time, &now, &next, &overruns);
 	it->it_time.it_value = next;
-	it->it_overruns += MIN(INT_MAX - overruns, overruns);
+	it->it_overruns += MIN(INT_MAX - it->it_overruns, overruns);
 
 	/*
 	 * Reset the callout, if it's not going away.
 	 */
-	if (!it->it_dying)
+	if (timespecisset(&next))
 		itimer_arm_real(it);
 	itimer_unlock();
 }
@@ -1072,9 +1153,9 @@ itimer_gettime(const struct itimer *it, struct itimerspec *aits)
 		 */
 		if (timespecisset(&aits->it_value)) {
 			if (it->it_clockid == CLOCK_REALTIME) {
-				getnanotime(&now);
+				nanotime(&now);
 			} else { /* CLOCK_MONOTONIC */
-				getnanouptime(&now);
+				nanouptime(&now);
 			}
 			if (timespeccmp(&aits->it_value, &now, <))
 				timespecclear(&aits->it_value);
@@ -1477,8 +1558,9 @@ dotimer_settime(int timerid, struct itimerspec *value,
 	if (pts == NULL || !IS_POSIX_TIMER(timerid))
 		return SET_ERROR(EINVAL);
 	val = *value;
-	if (itimespecfix(&val.it_value) != 0 ||
-	    itimespecfix(&val.it_interval) != 0)
+	const int minimum = atomic_load_relaxed(&timer_min_ns);
+	if (itimespecfix_min(&val.it_value, minimum) != 0 ||
+	    itimespecfix_min(&val.it_interval, minimum) != 0)
 		return SET_ERROR(EINVAL);
 
 	itimer_lock();
@@ -1490,55 +1572,32 @@ dotimer_settime(int timerid, struct itimerspec *value,
 
 	if (ovalue)
 		itimer_gettime(it, ovalue);
-	it->it_time = val;
-
-	/*
-	 * If we've been passed a relative time for a realtime timer,
-	 * convert it to absolute; if an absolute time for a virtual
-	 * timer, convert it to relative and make sure we don't set it
-	 * to zero, which would cancel the timer, or let it go
-	 * negative, which would confuse the comparison tests.
-	 */
-	if (timespecisset(&it->it_time.it_value)) {
-		if (!CLOCK_VIRTUAL_P(it->it_clockid)) {
-			if ((flags & TIMER_ABSTIME) == 0) {
-				if (it->it_clockid == CLOCK_REALTIME) {
-					getnanotime(&now);
-				} else { /* CLOCK_MONOTONIC */
-					getnanouptime(&now);
-				}
-				if (!timespecaddok(&it->it_time.it_value,
-					&now)) {
-					error = SET_ERROR(EINVAL);
-					goto out;
-				}
-				timespecadd(&it->it_time.it_value, &now,
-				    &it->it_time.it_value);
-			}
-		} else {
-			if ((flags & TIMER_ABSTIME) != 0) {
-				getnanotime(&now);
-				if (!timespecsubok(&it->it_time.it_value,
-					&now)) {
-					error = SET_ERROR(EINVAL);
-					goto out;
-				}
-				timespecsub(&it->it_time.it_value, &now,
-				    &it->it_time.it_value);
-				if (!timespecisset(&it->it_time.it_value) ||
-				    it->it_time.it_value.tv_sec < 0) {
-					it->it_time.it_value.tv_sec = 0;
-					it->it_time.it_value.tv_nsec = 1;
-				}
-			}
+	struct timespec deadline = val.it_value;
+	if (!CLOCK_VIRTUAL_P(it->it_clockid)) {
+		if ((flags & TIMER_ABSTIME) == 0) {
+			error = itimer_abstime(it->it_clockid, &deadline);
+			if (error)
+				goto out;
+		}
+	} else if ((flags & TIMER_ABSTIME) && timespecisset(&deadline)) {
+		/* A past virtual deadline must expire, not disarm the timer. */
+		getnanotime(&now);
+		if (!timespecsubok(&deadline, &now)) {
+			error = SET_ERROR(EINVAL);
+			goto out;
+		}
+		timespecsub(&deadline, &now, &deadline);
+		if (!timespecisset(&deadline) || deadline.tv_sec < 0) {
+			deadline.tv_sec = 0;
+			deadline.tv_nsec = 1;
 		}
 	}
+	it->it_time.it_value = deadline;
+	it->it_time.it_interval = val.it_interval;
 
 	error = itimer_settime(it);
-	if (error == ERESTART) {
-		KASSERT(!CLOCK_VIRTUAL_P(it->it_clockid));
+	if (error == ERESTART)
 		goto restart;
-	}
 	KASSERT(error == 0);
  out:
 	itimer_unlock();
@@ -1718,7 +1777,7 @@ sys___setitimer50(struct lwp *l, const struct sys___setitimer50_args *uap,
 int
 dosetitimer(struct proc *p, int which, struct itimerval *itvp)
 {
-	struct timespec now;
+	struct timespec deadline;
 	struct ptimers *pts;
 	struct ptimer *spare;
 	struct itimer *it;
@@ -1727,7 +1786,9 @@ dosetitimer(struct proc *p, int which, struct itimerval *itvp)
 
 	if (!IS_ITIMER(which))
 		return SET_ERROR(EINVAL);
-	if (itimerfix(&itvp->it_value) || itimerfix(&itvp->it_interval))
+	const int minimum = howmany(atomic_load_relaxed(&timer_min_ns), 1000);
+	if (itimerfix_min(&itvp->it_value, minimum) ||
+	    itimerfix_min(&itvp->it_interval, minimum))
 		return SET_ERROR(EINVAL);
 
 	/*
@@ -1784,42 +1845,18 @@ dosetitimer(struct proc *p, int which, struct itimerval *itvp)
 		pts->pts_timers[which] = it;
 	}
 
-	TIMEVAL_TO_TIMESPEC(&itvp->it_value, &it->it_time.it_value);
+	TIMEVAL_TO_TIMESPEC(&itvp->it_value, &deadline);
+	if (!CLOCK_VIRTUAL_P(it->it_clockid)) {
+		error = itimer_abstime(it->it_clockid, &deadline);
+		if (error)
+			goto out;
+	}
+	it->it_time.it_value = deadline;
 	TIMEVAL_TO_TIMESPEC(&itvp->it_interval, &it->it_time.it_interval);
 
-	error = 0;
-	if (timespecisset(&it->it_time.it_value)) {
-		/* Convert to absolute time */
-		/* XXX need to wrap in splclock for timecounters case? */
-		switch (which) {
-		case ITIMER_REAL:
-			getnanotime(&now);
-			if (!timespecaddok(&it->it_time.it_value, &now)) {
-				error = SET_ERROR(EINVAL);
-				goto out;
-			}
-			timespecadd(&it->it_time.it_value, &now,
-			    &it->it_time.it_value);
-			break;
-		case ITIMER_MONOTONIC:
-			getnanouptime(&now);
-			if (!timespecaddok(&it->it_time.it_value, &now)) {
-				error = SET_ERROR(EINVAL);
-				goto out;
-			}
-			timespecadd(&it->it_time.it_value, &now,
-			    &it->it_time.it_value);
-			break;
-		default:
-			break;
-		}
-	}
-
 	error = itimer_settime(it);
-	if (error == ERESTART) {
-		KASSERT(!CLOCK_VIRTUAL_P(it->it_clockid));
+	if (error == ERESTART)
 		goto restart;
-	}
 	KASSERT(error == 0);
 out:
 	itimer_unlock();

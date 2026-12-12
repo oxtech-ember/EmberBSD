@@ -225,6 +225,7 @@ void	itimer_fini(struct itimer *);
 void	itimer_lock(void);
 void	itimer_unlock(void);
 bool	itimer_lock_held(void);		/* for diagnostic assertions only */
+int	itimer_abstime(clockid_t, struct timespec *);
 int	itimer_settime(struct itimer *);
 void	itimer_gettime(const struct itimer *, struct itimerspec *);
 

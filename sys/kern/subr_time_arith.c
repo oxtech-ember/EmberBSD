@@ -197,12 +197,19 @@ int
 itimerfix(struct timeval *tv)
 {
 
+	return itimerfix_min(tv, tick);
+}
+
+int
+itimerfix_min(struct timeval *tv, int minimum)
+{
+
 	if (tv->tv_usec < 0 || tv->tv_usec >= 1000000)
 		return SET_ERROR(EINVAL);
 	if (tv->tv_sec < 0)
 		return SET_ERROR(ETIMEDOUT);
-	if (tv->tv_sec == 0 && tv->tv_usec != 0 && tv->tv_usec < tick)
-		tv->tv_usec = tick;
+	if (tv->tv_sec == 0 && tv->tv_usec != 0 && tv->tv_usec < minimum)
+		tv->tv_usec = minimum;
 	return 0;
 }
 
@@ -210,12 +217,19 @@ int
 itimespecfix(struct timespec *ts)
 {
 
+	return itimespecfix_min(ts, tick * 1000);
+}
+
+int
+itimespecfix_min(struct timespec *ts, int minimum)
+{
+
 	if (ts->tv_nsec < 0 || ts->tv_nsec >= 1000000000)
 		return SET_ERROR(EINVAL);
 	if (ts->tv_sec < 0)
 		return SET_ERROR(ETIMEDOUT);
-	if (ts->tv_sec == 0 && ts->tv_nsec != 0 && ts->tv_nsec < tick * 1000)
-		ts->tv_nsec = tick * 1000;
+	if (ts->tv_sec == 0 && ts->tv_nsec != 0 && ts->tv_nsec < minimum)
+		ts->tv_nsec = minimum;
 	return 0;
 }
 
