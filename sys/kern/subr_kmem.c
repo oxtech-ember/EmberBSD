@@ -87,6 +87,7 @@ __KERNEL_RCSID(0, "$NetBSD: subr_kmem.c,v 1.89 2023/09/10 14:29:13 ad Exp $");
 #include <sys/param.h>
 #include <sys/callback.h>
 #include <sys/kmem.h>
+#include <sys/stddef.h>
 #include <sys/pool.h>
 #include <sys/debug.h>
 #include <sys/lockdebug.h>
@@ -196,8 +197,11 @@ static const struct kmem_cache_info kmem_cache_big_sizes[] = {
 
 /*
  * KMEM_ALIGN is the smallest guaranteed alignment and also the
- * smallest allocateable quantum.
- * Every cache size >= CACHE_LINE_SIZE gets CACHE_LINE_SIZE alignment.
+ * smallest allocation quantum.
+ * A cache smaller than the coherency unit is aligned to its size, up to
+ * the alignment of the strictest type: an object of that size may be of a
+ * type that needs it (16 bytes on LP64 machines, where KMEM_ALIGN is 8).
+ * Larger caches use the coherency unit or page alignment.
  */
 #define	KMEM_ALIGN		8
 #define	KMEM_SHIFT		3
@@ -486,7 +490,8 @@ kmem_create_caches(const struct kmem_cache_info *array,
 			    	continue;
 			}
 			flags |= PR_NOTOUCH;
-			align = KMEM_ALIGN;
+			align = MAX(KMEM_ALIGN,
+			    MIN(cache_size, __alignof(max_align_t)));
 		} else if ((cache_size & (PAGE_SIZE - 1)) == 0) {
 			align = PAGE_SIZE;
 		} else {

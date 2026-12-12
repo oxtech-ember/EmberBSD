@@ -25,7 +25,7 @@
 .\" SUCH DAMAGE.
 .\"
 .\" ------------------------------------------------------------
-.Dd January 24, 2021
+.Dd December 11, 2026
 .Dt KMEM 9
 .Os
 .\" ------------------------------------------------------------
@@ -85,6 +85,11 @@
 .Sh DESCRIPTION
 .Fn kmem_alloc
 allocates kernel wired memory.
+The memory is aligned to its size, rounded up to a power of two, up to
+the alignment of the strictest type
+.Pq Vt max_align_t ,
+and to at least 8 bytes: an object of the size asked for may be of any
+type that fits.
 It takes the following arguments.
 .Bl -tag -width kmflags
 .It Fa size

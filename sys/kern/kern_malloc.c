@@ -75,6 +75,7 @@ __KERNEL_RCSID(0, "$NetBSD: kern_malloc.c,v 1.158 2019/11/14 16:23:52 maxv Exp $
 #include <sys/param.h>
 #include <sys/malloc.h>
 #include <sys/kmem.h>
+#include <sys/stddef.h>
 #include <sys/asan.h>
 #include <sys/msan.h>
 
@@ -91,15 +92,13 @@ MALLOC_DEFINE(M_UFSMNT, "UFS mount", "UFS mount structure");
 MALLOC_DEFINE(M_NETADDR, "Export Host", "Export host address structure");
 MALLOC_DEFINE(M_MRTABLE, "mrt", "multicast routing tables");
 
-/*
- * Header contains total size, including the header itself.
- */
+/* Include the header in the size and preserve alignment after it. */
 struct malloc_header {
 	size_t mh_size;
 #ifdef KASAN
 	size_t mh_rqsz;
 #endif
-} __aligned(ALIGNBYTES + 1);
+} __aligned(MAX(ALIGNBYTES + 1, __alignof(max_align_t)));
 
 void *
 kern_malloc(unsigned long reqsize, int flags)
