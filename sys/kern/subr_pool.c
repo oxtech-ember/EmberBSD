@@ -1192,9 +1192,9 @@ pool_get(struct pool *pp, int flags)
 		error = pool_grow(pp, flags);
 		if (error != 0) {
 			/*
-			 * pool_grow aborts when another thread
-			 * is allocating a new page. Retry if it
-			 * waited for it.
+			 * pool_grow, for a caller that may sleep,
+			 * waits for another thread allocating a new
+			 * page and returns ERESTART: try again.
 			 */
 			if (error == ERESTART)
 				goto startover;
@@ -1402,22 +1402,19 @@ pool_grow(struct pool *pp, int flags)
 	char *storage;
 
 	/*
-	 * If there's a pool_grow in progress, wait for it to complete
-	 * and try again from the top.
+	 * Only a sleeping grower drops the lock.  A nonblocking caller
+	 * can allocate alongside it without changing its PR_GROWING bit.
 	 */
-	if (pp->pr_flags & PR_GROWING) {
-		if (flags & PR_WAITOK) {
+	if (flags & PR_WAITOK) {
+		if (pp->pr_flags & PR_GROWING) {
 			do {
 				cv_wait(&pp->pr_cv, &pp->pr_lock);
 			} while (pp->pr_flags & PR_GROWING);
 			return SET_ERROR(ERESTART);
-		} else {
-			return SET_ERROR(EWOULDBLOCK);
 		}
-	}
-	pp->pr_flags |= PR_GROWING;
-	if (flags & PR_WAITOK)
+		pp->pr_flags |= PR_GROWING;
 		mutex_exit(&pp->pr_lock);
+	}
 
 	storage = pool_allocator_alloc(pp, flags);
 	if (__predict_false(storage == NULL))
@@ -1433,19 +1430,16 @@ pool_grow(struct pool *pp, int flags)
 		mutex_enter(&pp->pr_lock);
 	pool_prime_page(pp, storage, ph);
 	pp->pr_npagealloc++;
-	KASSERT(pp->pr_flags & PR_GROWING);
-	pp->pr_flags &= ~PR_GROWING;
-	/*
-	 * If anyone was waiting for pool_grow, notify them that we
-	 * may have just done it.
-	 */
+	if (flags & PR_WAITOK)
+		pp->pr_flags &= ~PR_GROWING;
 	cv_broadcast(&pp->pr_cv);
 	return 0;
 out:
-	if (flags & PR_WAITOK)
+	if (flags & PR_WAITOK) {
 		mutex_enter(&pp->pr_lock);
-	KASSERT(pp->pr_flags & PR_GROWING);
-	pp->pr_flags &= ~PR_GROWING;
+		pp->pr_flags &= ~PR_GROWING;
+		cv_broadcast(&pp->pr_cv);
+	}
 	return SET_ERROR(ENOMEM);
 }
 
