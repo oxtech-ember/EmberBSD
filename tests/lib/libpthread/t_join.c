@@ -168,10 +168,54 @@ threadfunc2(void *arg)
 	return NULL;
 }
 
+static void *
+start(void *arg)
+{
+
+	return arg;
+}
+
+static void *
+create_and_join(void *arg)
+{
+	pthread_t t;
+
+	for (unsigned i = 0; i < 512; i++) {
+		PTHREAD_REQUIRE(pthread_create(&t, arg, start, NULL));
+		PTHREAD_REQUIRE(pthread_join(t, NULL));
+	}
+	return NULL;
+}
+
+ATF_TC(explicit_sched);
+ATF_TC_HEAD(explicit_sched, tc)
+{
+	atf_tc_set_md_var(tc, "descr",
+	    "A new LWP must not miss its initial continue");
+	atf_tc_set_md_var(tc, "timeout", "60");
+}
+
+ATF_TC_BODY(explicit_sched, tc)
+{
+	pthread_attr_t attr;
+	pthread_t creators[4];
+
+	PTHREAD_REQUIRE(pthread_attr_init(&attr));
+	PTHREAD_REQUIRE(pthread_attr_setinheritsched(&attr,
+	    PTHREAD_EXPLICIT_SCHED));
+	for (size_t i = 0; i < __arraycount(creators); i++)
+		PTHREAD_REQUIRE(pthread_create(&creators[i], NULL,
+		    create_and_join, &attr));
+	for (size_t i = 0; i < __arraycount(creators); i++)
+		PTHREAD_REQUIRE(pthread_join(creators[i], NULL));
+	PTHREAD_REQUIRE(pthread_attr_destroy(&attr));
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 
 	ATF_TP_ADD_TC(tp, pthread_join);
+	ATF_TP_ADD_TC(tp, explicit_sched);
 
 	return atf_no_error();
 }
