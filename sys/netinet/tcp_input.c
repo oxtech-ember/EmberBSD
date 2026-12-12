@@ -1721,7 +1721,7 @@ after_listen:
 	 * Segment received on connection.
 	 * Reset idle time and keep-alive timer.
 	 */
-	tp->t_rcvtime = tcp_now;
+	tp->t_rcvtime = tcp_now();
 	if (TCPS_HAVEESTABLISHED(tp->t_state))
 		TCP_TIMER_ARM(tp, TCPT_KEEP, tp->t_keepidle);
 
@@ -1829,7 +1829,7 @@ after_listen:
 		 *	TSTMP_GEQ(opti.ts_val, tp->ts_recent)
 		 */
 		if (opti.ts_present && SEQ_LEQ(th->th_seq, tp->last_ack_sent)) {
-			tp->ts_recent_age = tcp_now;
+			tp->ts_recent_age = tcp_now();
 			tp->ts_recent = opti.ts_val;
 		}
 
@@ -1847,7 +1847,7 @@ after_listen:
 				else if (tp->t_rtttime &&
 				    SEQ_GT(th->th_ack, tp->t_rtseq))
 					tcp_xmit_timer(tp,
-					  tcp_now - tp->t_rtttime);
+					  tcp_now() - tp->t_rtttime);
 				acked = th->th_ack - tp->snd_una;
 				tcps = TCP_STAT_GETREF();
 				_NET_STATINC_REF(tcps, TCP_STAT_PREDACK);
@@ -2130,7 +2130,7 @@ after_listen:
 			 * use its rtt as our initial srtt & rtt var.
 			 */
 			if (tp->t_rtttime)
-				tcp_xmit_timer(tp, tcp_now - tp->t_rtttime);
+				tcp_xmit_timer(tp, tcp_now() - tp->t_rtttime);
 		} else {
 			tp->t_state = TCPS_SYN_RECEIVED;
 		}
@@ -2182,7 +2182,7 @@ after_listen:
 	if (opti.ts_present && (tiflags & TH_RST) == 0 && tp->ts_recent &&
 	    TSTMP_LT(opti.ts_val, tp->ts_recent)) {
 		/* Check to see if ts_recent is over 24 days old.  */
-		if (tcp_now - tp->ts_recent_age > TCP_PAWS_IDLE) {
+		if (tcp_now() - tp->ts_recent_age > TCP_PAWS_IDLE) {
 			/*
 			 * Invalidate ts_recent.  If this segment updates
 			 * ts_recent, the age will be reset later and ts_recent
@@ -2352,7 +2352,7 @@ after_listen:
 	    SEQ_LEQ(th->th_seq, tp->last_ack_sent) &&
 	    SEQ_LEQ(tp->last_ack_sent, th->th_seq + tlen +
 	         ((tiflags & (TH_SYN|TH_FIN)) != 0))) {
-		tp->ts_recent_age = tcp_now;
+		tp->ts_recent_age = tcp_now();
 		tp->ts_recent = opti.ts_val;
 	}
 
@@ -2546,7 +2546,7 @@ after_listen:
 		if (ts_rtt)
 			tcp_xmit_timer(tp, ts_rtt - 1);
 		else if (tp->t_rtttime && SEQ_GT(th->th_ack, tp->t_rtseq))
-			tcp_xmit_timer(tp, tcp_now - tp->t_rtttime);
+			tcp_xmit_timer(tp, tcp_now() - tp->t_rtttime);
 
 		/*
 		 * If all outstanding data is acked, stop retransmit
@@ -3182,7 +3182,7 @@ tcp_dooptions(struct tcpcb *tp, const u_char *cp, int cnt, struct tcphdr *th,
 			 */
 			tp->t_flags |= TF_RCVD_TSTMP;
 			tp->ts_recent = oi->ts_val;
-			tp->ts_recent_age = tcp_now;
+			tp->ts_recent_age = tcp_now();
                         break;
 
 		case TCPOPT_SACK_PERMITTED:

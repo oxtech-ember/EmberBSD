@@ -155,7 +155,6 @@ __KERNEL_RCSID(0, "$NetBSD: tcp_subr.c,v 1.300 2026/05/20 21:12:36 kbowling Exp 
 
 
 struct	inpcbtable tcbtable;	/* head of queue of active tcpcb's */
-u_int32_t tcp_now;		/* slow ticks, for RFC 1323 timestamps */
 
 percpu_t *tcpstat_percpu;
 
@@ -233,6 +232,7 @@ static void	tcp6_mtudisc(struct inpcb *, int);
 #endif
 
 static struct pool tcpcb_pool;
+static kmutex_t tcp_iss_lock;
 
 static unsigned int tcp_drainwanted;
 
@@ -374,6 +374,7 @@ do_tcpinit(void)
 	pool_init(&tcpcb_pool, sizeof(struct tcpcb), 0, 0, 0, "tcpcbpl",
 	    NULL, IPL_SOFTNET);
 
+	mutex_init(&tcp_iss_lock, MUTEX_DEFAULT, IPL_SOFTNET);
 	tcp_usrreq_init();
 
 	/* Initialize timer state. */
@@ -405,8 +406,6 @@ do_tcpinit(void)
 	tcpstat_percpu = percpu_alloc(sizeof(uint64_t) * TCP_NSTATS);
 
 	vtw_earlyinit();
-
-	tcp_slowtimo_init();
 
 	return 0;
 }
@@ -993,7 +992,7 @@ tcp_newtcpcb(int family, struct inpcb *inp)
 
 	/*
 	 * Initialize our timebase.  When we send timestamps, we take
-	 * the delta from tcp_now -- this means each connection always
+	 * the delta from tcp_now() -- this means each connection always
 	 * gets a timebase of 1, which makes it, among other things,
 	 * more difficult to determine how long a system has been up,
 	 * and thus how many TCP sequence increments have occurred.
@@ -1002,7 +1001,7 @@ tcp_newtcpcb(int family, struct inpcb *inp)
 	 * considers timestamp 0 in a SYN packet as a bug and disables
 	 * timestamps.
 	 */
-	tp->ts_timebase = tcp_now - 1;
+	tp->ts_timebase = tcp_now() - 1;
 
 	tcp_congctl_select(tp, tcp_congctl_global_name);
 
@@ -1969,6 +1968,30 @@ tcp_rmx_rtt(struct tcpcb *tp)
 tcp_seq	 tcp_iss_seq = 0;	/* tcp initial seq # */
 
 /*
+ * IPFilter can also request an ISS without holding softnet_lock.
+ * Advance the offset for all elapsed ticks and add jitter once
+ * per update.
+ */
+static tcp_seq
+tcp_iss_offset(void)
+{
+	static uint32_t last;
+	tcp_seq offset;
+	uint32_t now;
+
+	mutex_enter(&tcp_iss_lock);
+	now = tcp_now();
+	if (now != last) {
+		tcp_iss_seq += (now - last) * TCP_ISSINCR +
+		    (TCP_ISS_RANDOM_MASK & cprng_fast32());
+		last = now;
+	}
+	offset = tcp_iss_seq;
+	mutex_exit(&tcp_iss_lock);
+	return offset;
+}
+
+/*
  * Get a new sequence value given a tcp control block
  */
 tcp_seq
@@ -2059,7 +2082,7 @@ tcp_new_iss1(void *laddr, void *faddr, u_int16_t lport, u_int16_t fport,
 	/*
 	 * Add the offset in to the computed value.
 	 */
-	tcp_iss += tcp_iss_seq;
+	tcp_iss += tcp_iss_offset();
 #ifdef TCPISS_DEBUG
 	printf("ISS %08x\n", tcp_iss);
 #endif

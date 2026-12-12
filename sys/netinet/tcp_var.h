@@ -503,10 +503,25 @@ do {									\
 } while (/*CONSTCOND*/0)
 #endif /* _KERNEL */
 
+#ifdef _KERNEL
+/*
+ * Read uptime in half-seconds.  The high bit of the fraction
+ * selects the second half of the current second.
+ */
+static __inline uint32_t
+tcp_now(void)
+{
+	struct bintime bt;
+
+	getbinuptime(&bt);
+	return ((uint32_t)bt.sec << 1) | (uint32_t)(bt.frac >> 63);
+}
+#endif
+
 /*
  * Compute the current timestamp for a connection.
  */
-#define	TCP_TIMESTAMP(tp)	(tcp_now - (tp)->ts_timebase)
+#define	TCP_TIMESTAMP(tp)	(tcp_now() - (tp)->ts_timebase)
 
 /*
  * Handy way of passing around TCP option info.
@@ -729,7 +744,6 @@ struct tcp_opt_info {
 extern	struct inpcbtable tcbtable;	/* head of queue of active tcpcb's */
 extern	const struct pr_usrreqs tcp_usrreqs;
 
-extern	u_int32_t tcp_now;	/* for RFC 1323 timestamps */
 extern	int tcp_do_rfc1323;	/* enabled/disabled? */
 extern	int tcp_do_sack;	/* SACK enabled/disabled? */
 extern	int tcp_do_win_scale;	/* RFC1323 window scaling enabled/disabled? */

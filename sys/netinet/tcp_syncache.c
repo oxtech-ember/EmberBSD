@@ -275,7 +275,7 @@ syn_cache_timer_arm(struct syn_cache *sc)
 	    sc->sc_rxtcur * (hz / PR_SLOWHZ), syn_cache_timer, sc);
 }
 
-#define	SYN_CACHE_TIMESTAMP(sc)	(tcp_now - (sc)->sc_timebase)
+#define	SYN_CACHE_TIMESTAMP(sc)	(tcp_now() - (sc)->sc_timebase)
 
 static inline void
 syn_cache_rm(struct syn_cache *sc)
@@ -1001,7 +1001,7 @@ syn_cache_add(struct sockaddr *src, struct sockaddr *dst, struct tcphdr *th,
 	sc->sc_ourmaxseg = tcp_mss_to_advertise(m->m_flags & M_PKTHDR ?
 	    m_get_rcvif_NOMPSAFE(m) : NULL, sc->sc_src.sa.sa_family);
 	sc->sc_win = win;
-	sc->sc_timebase = tcp_now - 1;	/* see tcp_newtcpcb() */
+	sc->sc_timebase = tcp_now() - 1;	/* see tcp_newtcpcb() */
 	sc->sc_timestamp = tb.ts_recent;
 	if ((tb.t_flags & (TF_REQ_TSTMP|TF_RCVD_TSTMP)) ==
 	    (TF_REQ_TSTMP|TF_RCVD_TSTMP))

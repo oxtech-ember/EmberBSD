@@ -611,7 +611,7 @@ tcp_output(struct tcpcb *tp)
 		    (tcp_cwm_burstsize * txsegsize) +
 		    (tp->snd_nxt - tp->snd_una));
 	} else {
-		if (idle && (tcp_now - tp->t_rcvtime) >= tp->t_rxtcur) {
+		if (idle && (tcp_now() - tp->t_rcvtime) >= tp->t_rxtcur) {
 			/*
 			 * We have been idle for "a while" and no acks are
 			 * expected to clock out any data we send --
@@ -1114,11 +1114,13 @@ send:
 			alen++;
 		}
 		if (OPT_FITS(TCPOLEN_TIMESTAMP)) {
+			const uint32_t ts = TCP_TIMESTAMP(tp);
+
 			*optp++ = TCPOPT_TIMESTAMP;
 			*optp++ = TCPOLEN_TIMESTAMP;
 			uint32_t *lp = (uint32_t *)optp;
 			/* Form timestamp option (appendix A of RFC 1323) */
-			*lp++ = htonl(TCP_TIMESTAMP(tp));
+			*lp++ = htonl(ts);
 			*lp   = htonl(tp->ts_recent);
 			optp += TCPOLEN_TIMESTAMP - 2;
 			optlen += TCPOLEN_TIMESTAMP;
@@ -1126,7 +1128,7 @@ send:
 			/* Set receive buffer autosizing timestamp. */
 			if (tp->rfbuf_ts == 0 &&
 			    (so->so_rcv.sb_flags & SB_AUTOSIZE))
-				tp->rfbuf_ts = TCP_TIMESTAMP(tp);
+				tp->rfbuf_ts = ts;
 		} else {
 			optp -= alen;
 			optlen -= alen;
@@ -1481,7 +1483,7 @@ reset:			TCP_REASS_UNLOCK(tp);
 			 * not currently timing anything.
 			 */
 			if (tp->t_rtttime == 0) {
-				tp->t_rtttime = tcp_now;
+				tp->t_rtttime = tcp_now();
 				tp->t_rtseq = startseq;
 				TCP_STATINC(TCP_STAT_SEGSTIMED);
 			}
