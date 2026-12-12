@@ -107,6 +107,8 @@ struct timehands {
 						 /* (NTP/adjtime) */
 	uint64_t		th_scale;        /* scale factor (counter */
 						 /* tick->time) */
+	uint64_t		th_large_delta;  /* largest delta whose */
+						 /* product fits 64 bits */
 	uint64_t 		th_offset_count; /* offset at last time */
 						 /* update (tc_windup()) */
 	struct bintime		th_offset;       /* bin (up)time at windup */
@@ -130,6 +132,7 @@ static struct timehands th1 = { .th_next = &th2, };
 static struct timehands th0 = {
 	.th_counter = &dummy_timecounter,
 	.th_scale = (uint64_t)-1 / 1000000,
+	.th_large_delta = 1000000,
 	.th_offset = { .sec = 1, .frac = 0 },
 	.th_generation = 1,
 	.th_next = &th1,
@@ -143,6 +146,7 @@ static struct timecounter *timecounters = &dummy_timecounter;
 time_t time_second_legacy asm("time_second");
 
 #ifdef __HAVE_ATOMIC64_LOADSTORE
+bool time__direct;
 volatile time_t time__second __cacheline_aligned = 1;
 volatile time_t time__uptime __cacheline_aligned = 1;
 #else
@@ -171,13 +175,25 @@ static void tc_windup(void);
 
 #if defined(CLOCKINTR) && defined(__HAVE_ATOMIC64_LOADSTORE)
 static uint64_t idle_deadline;
-static bool direct_time;
-#define tc_direct() atomic_load_relaxed(&direct_time)
+#define tc_direct() atomic_load_relaxed(&time__direct)
 #else
 #define tc_direct() false
 #endif
 
 #ifdef CLOCKINTR
+/* Finish the old interval before a new clock correction takes effect. */
+void
+tc_before_adjust(void)
+{
+
+	KASSERT(mutex_owned(&timecounter_lock));
+#ifdef __HAVE_ATOMIC64_LOADSTORE
+	if (tc_direct())
+		tc_windup();
+	atomic_store_release(&idle_deadline, 0);
+#endif
+}
+
 uint64_t
 tc_idle_deadline(void)
 {
@@ -187,7 +203,7 @@ tc_idle_deadline(void)
 
 	/* Do not revert to an older cached timestamp on wake. */
 	if (limit != 0 && !tc_direct())
-		atomic_store_relaxed(&direct_time, true);
+		atomic_store_relaxed(&time__direct, true);
 	return limit;
 #else
 	return 0;
@@ -464,17 +480,102 @@ TC_STATS(setclock);
 #endif	/* TC_COUNTERS */
 
 /*
+ * Only tc_init64 installs this callback. A legacy provider can thus
+ * pass a plain timecounter without the kernel reading past its end.
+ */
+static u_int
+tc_low32(struct timecounter *tc)
+{
+	struct timecounter64 *tc64 = (struct timecounter64 *)tc;
+
+	return (u_int)tc64->tc_get_timecount64(tc);
+}
+
+void
+tc_init64(struct timecounter64 *tc64)
+{
+
+	KASSERT(tc64->tc_get_timecount64 != NULL);
+	KASSERT(tc64->tc_counter_mask64 > UINT32_MAX);
+	tc64->tc.tc_get_timecount = tc_low32;
+	tc64->tc.tc_counter_mask = UINT32_MAX;
+	tc_init(&tc64->tc);
+}
+
+static inline uint64_t
+tc_read(struct timecounter *tc)
+{
+
+	if (tc->tc_get_timecount == tc_low32)
+		return ((struct timecounter64 *)tc)->tc_get_timecount64(tc);
+	return tc->tc_get_timecount(tc);
+}
+
+static inline uint64_t
+tc_mask(const struct timecounter *tc)
+{
+
+	if (tc->tc_get_timecount == tc_low32)
+		return ((const struct timecounter64 *)tc)->tc_counter_mask64;
+	return tc->tc_counter_mask;
+}
+
+/*
  * Return the difference between the timehands' counter value now and what
  * was when we copied it to the timehands' offset_count.
  */
-static inline u_int
+static inline uint64_t
 tc_delta(struct timehands *th)
 {
 	struct timecounter *tc;
 
 	tc = th->th_counter;
-	return (tc->tc_get_timecount(tc) -
-		 th->th_offset_count) & tc->tc_counter_mask;
+	return (tc_read(tc) - th->th_offset_count) & tc_mask(tc);
+}
+
+/*
+ * scale * delta as 128 bits, the high half in *hi.  th_scale is
+ * 2^64 / frequency, so the product is time in 2^-64 s; it outgrows
+ * 64 bits once the delta passes about a second of counts, as it does
+ * when no CPU has wound the timecounter up for longer than that.
+ */
+static inline uint64_t
+tc_mul128(uint64_t scale, uint64_t delta, uint64_t *hi)
+{
+#ifdef __SIZEOF_INT128__
+	const __uint128_t x = (__uint128_t)scale * delta;
+
+	*hi = (uint64_t)(x >> 64);
+	return (uint64_t)x;
+#else
+	const uint64_t a = scale >> 32, b = scale & 0xffffffff;
+	const uint64_t c = delta >> 32, d = delta & 0xffffffff;
+	const uint64_t bd = b * d, ad = a * d, bc = b * c;
+	const uint64_t mid = (bd >> 32) + (ad & 0xffffffff) +
+	    (bc & 0xffffffff);
+
+	*hi = a * c + (ad >> 32) + (bc >> 32) + (mid >> 32);
+	return (mid << 32) | (bd & 0xffffffff);
+#endif
+}
+
+/*
+ * bt += delta counts at scale, exactly: one 64-bit product while it
+ * fits (delta <= th_large_delta), the full one beyond.
+ */
+static inline void
+bintime_add_tc_delta(struct bintime *bt, uint64_t scale,
+    uint64_t large_delta, uint64_t delta)
+{
+	uint64_t hi, lo;
+
+	if (__predict_true(delta <= large_delta)) {
+		bintime_addx(bt, scale * delta);
+		return;
+	}
+	lo = tc_mul128(scale, delta, &hi);
+	bt->sec += hi;
+	bintime_addx(bt, lo);
 }
 
 /*
@@ -530,7 +631,8 @@ binuptime(struct bintime *bt)
 		gen = th->th_generation;
 		membar_consumer();
 		*bt = th->th_offset;
-		bintime_addx(bt, th->th_scale * tc_delta(th));
+		bintime_add_tc_delta(bt, th->th_scale, th->th_large_delta,
+		    tc_delta(th));
 		membar_consumer();
 	} while (gen == 0 || gen != th->th_generation);
 
@@ -749,7 +851,7 @@ tc_init(struct timecounter *tc)
 	KASSERTMSG(tc->tc_next == NULL, "timecounter %s already initialised",
 	    tc->tc_name);
 
-	u = tc->tc_frequency / tc->tc_counter_mask;
+	u = tc->tc_frequency / tc_mask(tc);
 	/* XXX: We need some margin here, 10% is a guess */
 	u *= 11;
 	u /= 10;
@@ -963,7 +1065,8 @@ tc_windup(void)
 	struct bintime bt;
 	struct timehands *th, *tho;
 	uint64_t scale;
-	u_int delta, ncount, ogen;
+	uint64_t delta, ncount;
+	u_int ogen;
 	int i, s_update;
 	time_t t;
 
@@ -991,11 +1094,12 @@ tc_windup(void)
 	 */
 	delta = tc_delta(th);
 	if (th->th_counter != timecounter)
-		ncount = timecounter->tc_get_timecount(timecounter);
+		ncount = tc_read(timecounter);
 	else
 		ncount = 0;
 	th->th_offset_count += delta;
-	bintime_addx(&th->th_offset, th->th_scale * delta);
+	bintime_add_tc_delta(&th->th_offset, th->th_scale,
+	    th->th_large_delta, delta);
 
 	/*
 	 * Hardware latching timecounters may not generate interrupts on
@@ -1076,6 +1180,7 @@ tc_windup(void)
 		scale += (th->th_adjustment / 1024) * 2199;
 		scale /= th->th_counter->tc_frequency;
 		th->th_scale = scale * 2;
+		th->th_large_delta = UINT64_MAX / th->th_scale;
 	}
 	/*
 	 * Now that the struct timehands is again consistent, set the new
@@ -1094,23 +1199,23 @@ tc_windup(void)
 	setrealuptime(th->th_microtime.tv_sec, th->th_offset.sec);
 	atomic_store_release(&timehands, th);
 #if defined(CLOCKINTR) && defined(__HAVE_ATOMIC64_LOADSTORE)
-	/*
-	 * Keep cached seconds and NTP on time. Leave margin for the
-	 * fractional multiply in tc_windup and for counter wrap. A PPS
-	 * polling counter needs each regular windup.
-	 */
+	/* Allow at most a quarter wrap. PPS polling needs regular ticks. */
+	const struct timecounter *tc = th->th_counter;
 	uint64_t limit = 0;
 	if (!cold && hz <= 1000 && clockintr_active() &&
-	    th->th_counter->tc_quality >= 0 &&
-	    th->th_counter->tc_frequency <= th->th_counter->tc_counter_mask &&
-	    th->th_counter->tc_poll_pps == NULL) {
+	    tc->tc_quality >= 0 && tc->tc_frequency != 0 &&
+	    tc->tc_poll_pps == NULL) {
+		const uint64_t sec = 1000000000ULL;
+		const uint64_t wrap = tc_mask(tc) / tc->tc_frequency;
+		uint64_t wait = MIN(wrap, 4 * CLOCKINTR_MAXWAIT / sec)
+		    * (sec / 4);
 		struct timespec up;
 
+		if (ntp_wants_each_second(th->th_adjustment))
+			wait = MIN(wait, sec - th->th_nanotime.tv_nsec);
 		bintime2timespec(&th->th_offset, &up);
-		const long left = 1000000000L -
-		    MAX(up.tv_nsec, th->th_nanotime.tv_nsec);
-		limit = (uint64_t)up.tv_sec * 1000000000 + up.tv_nsec +
-		    MIN(left, 500000000L);
+		if (wait != 0)
+			limit = (uint64_t)up.tv_sec * sec + up.tv_nsec + wait;
 	}
 	atomic_store_release(&idle_deadline, limit);
 #endif
@@ -1396,7 +1501,8 @@ pps_ref_event(struct pps_state *pps,
 
 	/* Convert the count to a bintime. */
 	bt = pps->capth->th_offset;
-	bintime_addx(&bt, pps->capth->th_scale * (acount - pps->capth->th_offset_count));
+	bintime_add_tc_delta(&bt, pps->capth->th_scale,
+	    pps->capth->th_large_delta, acount - pps->capth->th_offset_count);
 	bintime_add(&bt, &timebase.bin);
 
 	if ((refmode & PPS_REFEVNT_PPS) == 0) {
@@ -1490,7 +1596,7 @@ pps_ref_event(struct pps_state *pps,
 		/* calculate elapsed raw count */
 		tcount = pps->capcount - pps->ppscount[2];
 		pps->ppscount[2] = pps->capcount;
-		tcount &= pps->capth->th_counter->tc_counter_mask;
+		tcount &= tc_mask(pps->capth->th_counter);
 
 		/* calculate elapsed ref time */
 		btd = bt_ref;

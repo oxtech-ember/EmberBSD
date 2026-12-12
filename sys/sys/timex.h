@@ -250,6 +250,8 @@ extern kmutex_t timecounter_lock;
 
 extern int64_t time_adjtime;
 
+bool	ntp_wants_each_second(int64_t);
+
 #else /* !_KERNEL */
 
 __BEGIN_DECLS

@@ -237,18 +237,32 @@ void	ptimers_free(struct proc *, int);
 
 #ifdef __HAVE_ATOMIC64_LOADSTORE
 
+/* A deferred primary tick can leave the cached seconds behind. */
+extern bool time__direct;
 extern volatile time_t time__second;	/* current second in the epoch */
 extern volatile time_t time__uptime;	/* system uptime in seconds */
 
 static inline time_t
 getrealtime(void)
 {
+	if (__predict_false(atomic_load_relaxed(&time__direct))) {
+		struct timespec now;
+
+		getnanotime(&now);
+		return now.tv_sec;
+	}
 	return atomic_load_relaxed(&time__second);
 }
 
 static inline time_t
 getuptime(void)
 {
+	if (__predict_false(atomic_load_relaxed(&time__direct))) {
+		struct bintime now;
+
+		binuptime(&now);
+		return now.sec;
+	}
 	return atomic_load_relaxed(&time__uptime);
 }
 

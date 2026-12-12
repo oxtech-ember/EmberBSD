@@ -13584,6 +13584,7 @@
 ./usr/share/man/cat9/tc.0			comp-sys-catman		.cat
 ./usr/share/man/cat9/tc_badaddr.0		comp-sys-catman		.cat
 ./usr/share/man/cat9/tc_init.0			comp-sys-catman		.cat
+./usr/share/man/cat9/tc_init64.0			comp-sys-catman		.cat
 ./usr/share/man/cat9/tc_intr_disestablish.0	comp-sys-catman		.cat
 ./usr/share/man/cat9/tc_intr_establish.0	comp-sys-catman		.cat
 ./usr/share/man/cat9/tc_intr_evcnt.0		comp-sys-catman		.cat
@@ -24010,6 +24011,7 @@
 ./usr/share/man/html9/tc.html			comp-sys-htmlman	html
 ./usr/share/man/html9/tc_badaddr.html		comp-sys-htmlman	html
 ./usr/share/man/html9/tc_init.html		comp-sys-htmlman	html
+./usr/share/man/html9/tc_init64.html		comp-sys-htmlman	html
 ./usr/share/man/html9/tc_intr_disestablish.html comp-sys-htmlman	html
 ./usr/share/man/html9/tc_intr_establish.html	comp-sys-htmlman	html
 ./usr/share/man/html9/tc_intr_evcnt.html	comp-sys-htmlman	html
@@ -34633,6 +34635,7 @@
 ./usr/share/man/man9/tc.9			comp-sys-man		.man
 ./usr/share/man/man9/tc_badaddr.9		comp-sys-man		.man
 ./usr/share/man/man9/tc_init.9			comp-sys-man		.man
+./usr/share/man/man9/tc_init64.9			comp-sys-man		.man
 ./usr/share/man/man9/tc_intr_disestablish.9	comp-sys-man		.man
 ./usr/share/man/man9/tc_intr_establish.9	comp-sys-man		.man
 ./usr/share/man/man9/tc_intr_evcnt.9		comp-sys-man		.man

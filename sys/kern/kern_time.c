@@ -708,6 +708,9 @@ adjtime1(const struct timeval *delta, struct timeval *olddelta, struct proc *p)
 
 	if (delta) {
 		mutex_spin_enter(&timecounter_lock);
+#ifdef CLOCKINTR
+		tc_before_adjust();
+#endif
 		/*
 		 * XXX This should maybe just report failure to
 		 * userland for nonsense deltas.
@@ -726,6 +729,9 @@ adjtime1(const struct timeval *delta, struct timeval *olddelta, struct proc *p)
 			time_adjusted |= 1;
 		}
 		mutex_spin_exit(&timecounter_lock);
+#ifdef CLOCKINTR
+		clockintr_timecounter_changed();
+#endif
 	}
 }
 

@@ -56,7 +56,7 @@ __KERNEL_RCSID(0, "$NetBSD: gtmr.c,v 1.53 2026/10/13 14:20:07 skrll Exp $");
 static int gtmr_match(device_t, cfdata_t, void *);
 static void gtmr_attach(device_t, device_t, void *);
 
-static u_int gtmr_get_timecount(struct timecounter *);
+static uint64_t gtmr_get_timecount64(struct timecounter *);
 
 static uint64_t gtmr_read_cntct(struct gtmr_softc *);
 static uint32_t gtmr_read_ctl(struct gtmr_softc *);
@@ -70,15 +70,11 @@ struct gtmr_percpu {
 	uint32_t pc_delta;
 };
 
-static struct timecounter gtmr_timecounter = {
-	.tc_get_timecount = gtmr_get_timecount,
-	.tc_poll_pps = 0,
-	.tc_counter_mask = ~0u,
-	.tc_frequency = 0,			/* set by cpu_initclocks() */
-	.tc_name = NULL,			/* set by attach */
-	.tc_quality = 500,
-	.tc_priv = &gtmr_sc,
-	.tc_next = NULL,
+static struct timecounter64 gtmr_timecounter = {
+	.tc.tc_quality = 500,
+	.tc_get_timecount64 = gtmr_get_timecount64,
+	/* The architecture guarantees at least 56 bits. */
+	.tc_counter_mask64 = ((uint64_t)1 << 56) - 1,
 };
 
 CFATTACH_DECL_NEW(armgtmr, 0, gtmr_match, gtmr_attach, NULL, NULL);
@@ -173,11 +169,11 @@ gtmr_attach(device_t parent, device_t self, void *aux)
 		    cnt_frq);
 	}
 
-	gtmr_timecounter.tc_name = device_xname(sc->sc_dev);
-	gtmr_timecounter.tc_frequency = sc->sc_freq;
-	gtmr_timecounter.tc_priv = sc;
+	gtmr_timecounter.tc.tc_name = device_xname(sc->sc_dev);
+	gtmr_timecounter.tc.tc_frequency = sc->sc_freq;
+	gtmr_timecounter.tc.tc_priv = sc;
 
-	tc_init(&gtmr_timecounter);
+	tc_init64(&gtmr_timecounter);
 
 	/* Disable the timer until we are ready */
 	gtmr_write_ctl(sc, 0);
@@ -508,10 +504,10 @@ setstatclockrate(int newhz)
 }
 #endif
 
-static u_int
-gtmr_get_timecount(struct timecounter *tc)
+static uint64_t
+gtmr_get_timecount64(struct timecounter *tc)
 {
 	struct gtmr_softc * const sc = tc->tc_priv;
 
-	return (u_int) gtmr_read_cntct(sc);
+	return gtmr_read_cntct(sc);
 }

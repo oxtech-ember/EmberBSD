@@ -72,6 +72,8 @@ __KERNEL_RCSID(0, "$NetBSD: kern_ntptime.c,v 1.65 2026/10/03 00:13:33 riastradh 
 #include <sys/kernel.h>
 #include <sys/proc.h>
 #include <sys/sysctl.h>
+#include <sys/clockintr.h>
+#include <sys/timetc.h>
 #include <sys/timex.h>
 #include <sys/vnode.h>
 #include <sys/kauth.h>
@@ -296,6 +298,10 @@ ntp_adjtime1(struct timex *ntv)
 	 */
 	mutex_spin_enter(&timecounter_lock);
 	modes = ntv->modes;
+#ifdef CLOCKINTR
+	if (modes != 0)
+		tc_before_adjust();
+#endif
 	if (modes != 0)
 		/* We need to save the system time during shutdown */
 		time_adjusted |= 2;
@@ -408,6 +414,10 @@ ntp_adjtime1(struct timex *ntv)
 	ntv->stbcnt = pps_stbcnt;
 #endif /* PPS_SYNC */
 	mutex_spin_exit(&timecounter_lock);
+#ifdef CLOCKINTR
+	if (modes != 0)
+		clockintr_timecounter_changed();
+#endif
 }
 #endif /* NTP */
 
@@ -553,6 +563,21 @@ ntp_update_second(int64_t *adjustment, time_t *newsec)
 		L_ADD(time_adj, ftemp);
 	}
 	*adjustment = time_adj;
+}
+
+/* Keep the final second of a slew even if its remainder is zero. */
+bool
+ntp_wants_each_second(int64_t adjustment)
+{
+
+	KASSERT(mutex_owned(&timecounter_lock));
+#ifdef NTP
+	if (time_offset != 0 || time_state != TIME_OK ||
+	    (time_status & (STA_INS | STA_DEL)) != 0)
+		return true;
+	adjustment -= time_freq;
+#endif
+	return time_adjtime != 0 || adjustment != 0;
 }
 
 /*

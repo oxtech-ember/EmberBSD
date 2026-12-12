@@ -37,17 +37,20 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd September 18, 2021
+.Dd December 12, 2026
 .Dt TIMECOUNTER 9
 .Os
 .Sh NAME
 .Nm timecounter ,
-.Nm tc_init
+.Nm tc_init ,
+.Nm tc_init64
 .Nd machine-independent binary timescale
 .Sh SYNOPSIS
 .In sys/timetc.h
 .Ft void
 .Fn tc_init "struct timecounter *tc"
+.Ft void
+.Fn tc_init64 "struct timecounter64 *tc64"
 .Sh DESCRIPTION
 The timecounter interface is a machine-independent implementation
 of a binary timescale using whatever hardware support is at hand
@@ -123,6 +126,22 @@ structure with appropriate values and call the
 function, giving a pointer to the structure as a
 .Fa tc
 parameter.
+.Pp
+For a counter wider than 32 bits, embed the base fields in
+.Vt struct timecounter64 .
+Initialize the embedded
+.Va tc
+as above, except for the read function and mask.
+Set
+.Va tc_get_timecount64
+to read the full counter and
+.Va tc_counter_mask64
+to mask its implemented bits.
+Call
+.Fn tc_init64 .
+It supplies a low 32-bit read for existing consumers.
+The full width lets the system defer timekeeping during idle periods.
+Clock corrections and pending timers can shorten this interval.
 .Sh TIMESTAMP FORMAT
 The timestamp format used in the machine independent timecounter
 implementation is a

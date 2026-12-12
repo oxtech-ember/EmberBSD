@@ -42,6 +42,7 @@
 struct timecounter;
 struct timespec;
 typedef u_int timecounter_get_t(struct timecounter *);
+typedef uint64_t timecounter_get64_t(struct timecounter *);
 typedef void timecounter_pps_t(struct timecounter *);
 
 struct timecounter {
@@ -77,15 +78,24 @@ struct timecounter {
 		/* Pointer to the next timecounter. */
 };
 
+/* Register this extension with tc_init64. Keep the base type ABI stable. */
+struct timecounter64 {
+	struct timecounter	tc;
+	timecounter_get64_t	*tc_get_timecount64;
+	uint64_t		tc_counter_mask64;
+};
+
 #ifdef _KERNEL
 extern struct timecounter *timecounter;
 
 uint64_t tc_getfrequency(void);
 void	tc_init(struct timecounter *tc);
+void	tc_init64(struct timecounter64 *);
 int	tc_detach(struct timecounter *);
 void	tc_setclock(const struct timespec *ts);
 void	tc_ticktock(void);
 #ifdef CLOCKINTR
+void	tc_before_adjust(void);
 uint64_t tc_idle_deadline(void);
 #endif
 void	tc_gonebad(struct timecounter *);

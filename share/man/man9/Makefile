@@ -995,6 +995,7 @@ MLINKS+=sysmon_taskq.9 sysmon_task_queue_fini.9 \
 	sysmon_taskq.9 sysmon_task_queue_sched.9
 MLINKS+=time_second.9 boottime.9 time_second.9 time_uptime.9
 MLINKS+=timecounter.9 tc_init.9
+MLINKS+=timecounter.9 tc_init64.9
 MLINKS+=tc.9 tc_intr_establish.9 \
 	tc.9 tc_intr_disestablish.9 \
 	tc.9 tc_intr_evcnt.9 \
