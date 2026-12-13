@@ -588,13 +588,17 @@ nextlwp(struct cpu_info *ci, struct schedstate_percpu *spc)
 
 	/*
 	 * Only clear want_resched if there are no pending (slow) software
-	 * interrupts.  We can do this without an atomic, because no new
-	 * LWPs can appear in the queue due to our hold on spc_mutex, and
-	 * the update to ci_want_resched will become globally visible before
-	 * the release of spc_mutex becomes globally visible.
+	 * interrupts.  A plain store, not a read-modify-write, is enough:
+	 * sched_resched_cpu() sets the flag with atomic_cas_uint() after
+	 * dropping spc_mutex, so it can land either side of this store, but
+	 * the LWP behind any request that this store overwrites was queued
+	 * before we took spc_mutex and sched_nextlwp() has already seen it.
+	 * A request that lands after the store costs at most one needless
+	 * trip through the scheduler.  The store must reach other CPUs
+	 * before the release of spc_mutex does.
 	 */
 	if (ci->ci_data.cpu_softints == 0)
-		ci->ci_want_resched = 0;
+		atomic_store_relaxed(&ci->ci_want_resched, 0);
 
 	return newl;
 }

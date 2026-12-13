@@ -1014,7 +1014,7 @@ uvm_pagealloc_pgb(struct uvm_cpu *ucpu, int f, int b, int *trycolorp, int flags)
 	 * empty freelists/buckets.
 	 */
 	pgb = uvm.page_free[f].pgfl_buckets[b];
-	if (pgb->pgb_nfree == 0) {
+	if (atomic_load_relaxed(&pgb->pgb_nfree) == 0) {
 		return NULL;
 	}
 
