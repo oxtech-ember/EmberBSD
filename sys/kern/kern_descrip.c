@@ -819,7 +819,8 @@ fd_dup2(file_t *fp, unsigned newfd, int flags)
 
 	fd_set_exclose(curlwp, newfd, (flags & O_CLOEXEC) != 0);
 	fd_set_foclose(curlwp, newfd, (flags & O_CLOFORK) != 0);
-	fp->f_flag |= flags & (FNONBLOCK|FNOSIGPIPE);
+	/* Atomic: the file is shared, see F_SETFL in sys_fcntl. */
+	atomic_or_uint(&fp->f_flag, flags & (FNONBLOCK|FNOSIGPIPE));
 	/* Slot is now allocated.  Insert copy of the file. */
 	fd_affix(curproc, fp, newfd);
 	if (ff != NULL) {

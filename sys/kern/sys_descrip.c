@@ -332,6 +332,7 @@ sys_fcntl(struct lwp *l, const struct sys_fcntl_args *uap, register_t *retval)
 		syscallarg(void *)	arg;
 	} */
 	int fd, i, tmp, error, cmd, newmin;
+	u_int oflag, nflag;
 	filedesc_t *fdp;
 	fdtab_t *dt;
 	file_t *fp;
@@ -435,7 +436,12 @@ sys_fcntl(struct lwp *l, const struct sys_fcntl_args *uap, register_t *retval)
 		break;
 
 	case F_GETFL:
-		*retval = OFLAGS(fp->f_flag);
+		/*
+		 * Only the bits open(2) and F_SETFL keep: f_flag also
+		 * carries the unix socket garbage collector's marks and
+		 * other internal bits, which come and go at any time.
+		 */
+		*retval = OFLAGS(fp->f_flag & FMASK);
 		break;
 
 	case F_SETFL:
@@ -468,7 +474,17 @@ sys_fcntl(struct lwp *l, const struct sys_fcntl_args *uap, register_t *retval)
 				break;
 			}
 		}
-		fp->f_flag = (fp->f_flag & ~FCNTLFLAGS) | tmp;
+		/*
+		 * Replace only the fcntl flags, atomically: the unix
+		 * socket garbage collector sets and clears its marks in
+		 * f_flag concurrently, and a plain store here could undo
+		 * a mark and make it flush a socket that is still
+		 * reachable through an in-flight message.
+		 */
+		do {
+			oflag = atomic_load_relaxed(&fp->f_flag);
+			nflag = (oflag & ~FCNTLFLAGS) | tmp;
+		} while (atomic_cas_uint(&fp->f_flag, oflag, nflag) != oflag);
 		break;
 
 	case F_GETOWN:

@@ -32,6 +32,7 @@
 #include <sys/param.h>
 #include <sys/types.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <atf-c.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -123,10 +124,60 @@ next:		close(fd);
 	}
 }
 
+ATF_TC(getfl_gc_marks);
+ATF_TC_HEAD(getfl_gc_marks, tc)
+{
+	atf_tc_set_md_var(tc, "descr",
+	    "F_GETFL excludes Unix socket garbage collector flags");
+	atf_tc_set_md_var(tc, "timeout", "15");
+}
+
+ATF_TC_BODY(getfl_gc_marks, tc)
+{
+	int target[2], cycle[2], fds[2];
+	char c = 0;
+	union {
+		struct cmsghdr align;
+		char buf[CMSG_SPACE(sizeof(fds))];
+	} control;
+	struct iovec iov = { .iov_base = &c, .iov_len = 1 };
+	struct msghdr msg = {
+		.msg_iov = &iov, .msg_iovlen = 1,
+		.msg_control = control.buf, .msg_controllen = sizeof(control.buf),
+	};
+	struct cmsghdr *cm;
+
+	ATF_REQUIRE(socketpair(AF_LOCAL, SOCK_STREAM, 0, target) == 0);
+	ATF_REQUIRE(socketpair(AF_LOCAL, SOCK_STREAM, 0, cycle) == 0);
+
+	/*
+	 * Queue the receiver itself and the peer of target[0] on it.
+	 * EOF on target[0] tells us the collector has broken the cycle.
+	 */
+	fds[0] = cycle[1];
+	fds[1] = target[1];
+	memset(&control, 0, sizeof(control));
+	cm = CMSG_FIRSTHDR(&msg);
+	cm->cmsg_level = SOL_SOCKET;
+	cm->cmsg_type = SCM_RIGHTS;
+	cm->cmsg_len = CMSG_LEN(sizeof(fds));
+	memcpy(CMSG_DATA(cm), fds, sizeof(fds));
+	ATF_REQUIRE(sendmsg(cycle[0], &msg, 0) == 1);
+	ATF_REQUIRE(close(target[1]) == 0);
+	ATF_REQUIRE(close(cycle[1]) == 0);
+	ATF_REQUIRE(close(cycle[0]) == 0);
+	ATF_REQUIRE(read(target[0], &c, 1) == 0);
+	ATF_CHECK_EQ(fcntl(target[0], F_GETFL), O_RDWR);
+	ATF_REQUIRE(fcntl(target[0], F_SETFL, O_NONBLOCK) == 0);
+	ATF_CHECK_EQ(fcntl(target[0], F_GETFL), O_RDWR | O_NONBLOCK);
+	ATF_REQUIRE(close(target[0]) == 0);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 	ATF_TP_ADD_TC(tp, getpath_vnode);
 	ATF_TP_ADD_TC(tp, getpath_memfd);
+	ATF_TP_ADD_TC(tp, getfl_gc_marks);
 
 	return atf_no_error();
 }
