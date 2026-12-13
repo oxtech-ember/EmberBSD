@@ -113,6 +113,7 @@ void
 ipi_percpu_init(void)
 {
 	const size_t len = ncpu * sizeof(ipi_mbox_t);
+	ipi_mbox_t *mboxes;
 
 	/* Initialise the per-CPU bit fields. */
 	for (u_int i = 0; i < ncpu; i++) {
@@ -121,8 +122,21 @@ ipi_percpu_init(void)
 	}
 
 	/* Allocate per-CPU IPI mailboxes. */
-	ipi_mboxes = kmem_zalloc(len, KM_SLEEP);
-	KASSERT(ipi_mboxes != NULL);
+	mboxes = kmem_zalloc(len, KM_SLEEP);
+	KASSERT(mboxes != NULL);
+	atomic_store_release(&ipi_mboxes, mboxes);
+}
+
+/*
+ * ipi_percpu_ready: true once ipi_unicast() and friends can be used.
+ * The secondary CPUs start, and the heartbeat watches them, before the
+ * mailboxes exist.
+ */
+bool
+ipi_percpu_ready(void)
+{
+
+	return atomic_load_acquire(&ipi_mboxes) != NULL;
 }
 
 /*

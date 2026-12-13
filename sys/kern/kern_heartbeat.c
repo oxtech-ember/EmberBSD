@@ -565,6 +565,15 @@ defibrillate(struct cpu_info *ci, unsigned d)
 	    cpu_name(curcpu()), cpu_name(ci), d);
 
 	/*
+	 * While the secondary CPUs are still starting, the IPI mailboxes
+	 * do not exist yet: panic here rather than fault in the IPI.
+	 */
+	if (!ipi_percpu_ready()) {
+		panic("%s: found %s heart stopped beating during startup",
+		    cpu_name(curcpu()), cpu_name(ci));
+	}
+
+	/*
 	 * Next, give the patient CPU a chance to panic, so we get a
 	 * stack trace on that CPU even if we don't get a crash dump.
 	 */

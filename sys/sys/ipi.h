@@ -61,6 +61,7 @@ typedef struct {
 
 void	ipi_sysinit(void);
 void	ipi_percpu_init(void);
+bool	ipi_percpu_ready(void);
 void	ipi_cpu_handler(void);
 void	cpu_ipi(struct cpu_info *);
 
