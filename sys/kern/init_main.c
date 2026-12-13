@@ -129,6 +129,7 @@ extern void *_binary_splash_image_end;
 #include "veriexec.h"
 
 #include <sys/param.h>
+#include <sys/atomic.h>
 #include <sys/acct.h>
 #include <sys/filedesc.h>
 #include <sys/file.h>
@@ -820,7 +821,7 @@ configure2(void)
 
 	cold = 0;	/* clocks are running, we're warm now! */
 	s = splsched();
-	curcpu()->ci_schedstate.spc_flags |= SPCF_RUNNING;
+	atomic_or_uint(&curcpu()->ci_schedstate.spc_flags, SPCF_RUNNING);
 	splx(s);
 
 	/* Setup the runqueues and scheduler. */

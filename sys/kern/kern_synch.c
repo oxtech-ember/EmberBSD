@@ -568,7 +568,10 @@ nextlwp(struct cpu_info *ci, struct schedstate_percpu *spc)
 		newl->l_pflag |= LP_RUNNING;
 		newl->l_boostpri = PRI_NONE;
 		spc->spc_curpriority = lwp_eprio(newl);
-		spc->spc_flags &= ~(SPCF_SWITCHCLEAR | SPCF_IDLE);
+		if (spc->spc_flags & (SPCF_SWITCHCLEAR | SPCF_IDLE)) {
+			atomic_and_uint(&spc->spc_flags,
+			    ~(SPCF_SWITCHCLEAR | SPCF_IDLE));
+		}
 		lwp_setlock(newl, spc->spc_lwplock);
 	} else {
 		/*
@@ -578,8 +581,9 @@ nextlwp(struct cpu_info *ci, struct schedstate_percpu *spc)
 		newl = ci->ci_data.cpu_idlelwp;
 		newl->l_pflag |= LP_RUNNING;
 		spc->spc_curpriority = PRI_IDLE;
-		spc->spc_flags = (spc->spc_flags & ~SPCF_SWITCHCLEAR) |
-		    SPCF_IDLE;
+		if (spc->spc_flags & SPCF_SWITCHCLEAR)
+			atomic_and_uint(&spc->spc_flags, ~SPCF_SWITCHCLEAR);
+		atomic_or_uint(&spc->spc_flags, SPCF_IDLE);
 	}
 
 	/*

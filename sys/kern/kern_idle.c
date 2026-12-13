@@ -56,7 +56,7 @@ idle_loop(void *dummy)
 	kcpuset_atomic_set(kcpuset_running, cpu_index(ci));
 	/* Update start time for this thread. */
 	binuptime(&l->l_stime);
-	spc->spc_flags |= SPCF_RUNNING;
+	atomic_or_uint(&spc->spc_flags, SPCF_RUNNING);
 	KASSERT((l->l_pflag & LP_RUNNING) != 0);
 	l->l_stat = LSIDL;
 	lwp_unlock(l);

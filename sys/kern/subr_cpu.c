@@ -272,8 +272,8 @@ cpu_topology_fake1(struct cpu_info *ci)
 	if (!cpu_topology_present) {
 		ci->ci_package_id = cpu_index(ci);
 	}
-	ci->ci_schedstate.spc_flags |=
-	    (SPCF_CORE1ST | SPCF_PACKAGE1ST | SPCF_1STCLASS);
+	atomic_or_uint(&ci->ci_schedstate.spc_flags,
+	    (SPCF_CORE1ST | SPCF_PACKAGE1ST | SPCF_1STCLASS));
 	ci->ci_package1st = ci;
 	if (!cpu_topology_haveslow) {
 		ci->ci_is_slow = false;
@@ -294,8 +294,8 @@ cpu_topology_fake(void)
 	for (CPU_INFO_FOREACH(cii, ci)) {
 		cpu_topology_fake1(ci);
 		/* Undo (early boot) flag set so everything links OK. */
-		ci->ci_schedstate.spc_flags &=
-		    ~(SPCF_CORE1ST | SPCF_PACKAGE1ST | SPCF_1STCLASS);
+		atomic_and_uint(&ci->ci_schedstate.spc_flags,
+		    ~(SPCF_CORE1ST | SPCF_PACKAGE1ST | SPCF_1STCLASS));
 	}
 }
 
@@ -317,8 +317,8 @@ cpu_topology_init(void)
 
 	/* Find siblings in same core and package. */
 	for (CPU_INFO_FOREACH(cii, ci)) {
-		ci->ci_schedstate.spc_flags &=
-		    ~(SPCF_CORE1ST | SPCF_PACKAGE1ST | SPCF_1STCLASS);
+		atomic_and_uint(&ci->ci_schedstate.spc_flags,
+		    ~(SPCF_CORE1ST | SPCF_PACKAGE1ST | SPCF_1STCLASS));
 		for (CPU_INFO_FOREACH(cii2, ci2)) {
 			/* Avoid bad things happening. */
 			if (ci2->ci_package_id == ci->ci_package_id &&
@@ -370,7 +370,7 @@ cpu_topology_init(void)
 			}
 			ci2 = ci2->ci_sibling[CPUREL_CORE];
 		} while (ci2 != ci);
-		ci3->ci_schedstate.spc_flags |= SPCF_CORE1ST;
+		atomic_or_uint(&ci3->ci_schedstate.spc_flags, SPCF_CORE1ST);
 	}
 
 	/* Identify lowest numbered SMT in each package. */
@@ -395,7 +395,7 @@ cpu_topology_init(void)
 			/* Already identified - nothing more to do. */
 			continue;
 		}
-		ci3->ci_schedstate.spc_flags |= SPCF_PACKAGE1ST;
+		atomic_or_uint(&ci3->ci_schedstate.spc_flags, SPCF_PACKAGE1ST);
 
 		/* Walk through all CPUs in package and point to first. */
 		ci2 = ci3;
@@ -442,7 +442,7 @@ cpu_topology_init(void)
 		}
 		for (CPU_INFO_FOREACH(cii, ci)) {
 			if (!ci->ci_is_slow) {
-				ci->ci_schedstate.spc_flags |= SPCF_1STCLASS;
+				atomic_or_uint(&ci->ci_schedstate.spc_flags, SPCF_1STCLASS);
 			}
 		}
 	} else {
@@ -452,7 +452,7 @@ cpu_topology_init(void)
 		 */
 		for (CPU_INFO_FOREACH(cii, ci)) {
 			if ((ci->ci_schedstate.spc_flags & SPCF_CORE1ST) != 0) {
-				ci->ci_schedstate.spc_flags |= SPCF_1STCLASS;
+				atomic_or_uint(&ci->ci_schedstate.spc_flags, SPCF_1STCLASS);
 			}
 		}
 	}

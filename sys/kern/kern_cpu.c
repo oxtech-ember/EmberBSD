@@ -68,6 +68,7 @@ __KERNEL_RCSID(0, "$NetBSD: kern_cpu.c,v 1.101 2026/03/15 04:18:28 yamt Exp $");
 #endif
 
 #include <sys/param.h>
+#include <sys/atomic.h>
 #include <sys/types.h>
 
 #include <sys/callout.h>
@@ -324,7 +325,7 @@ cpu_xc_offline(struct cpu_info *ci, void *unused)
 	 */
 	spc = &ci->ci_schedstate;
 	s = splsched();
-	spc->spc_flags |= SPCF_OFFLINE;
+	atomic_or_uint(&spc->spc_flags, SPCF_OFFLINE);
 	splx(s);
 
 	/* Take the first available CPU for the migration. */
@@ -382,7 +383,7 @@ cpu_xc_offline(struct cpu_info *ci, void *unused)
 fail:
 	/* Just unset the SPCF_OFFLINE flag, caller will check */
 	s = splsched();
-	spc->spc_flags &= ~SPCF_OFFLINE;
+	atomic_and_uint(&spc->spc_flags, ~SPCF_OFFLINE);
 	splx(s);
 }
 
@@ -396,7 +397,7 @@ cpu_xc_online(struct cpu_info *ci, void *unused)
 
 	spc = &ci->ci_schedstate;
 	s = splsched();
-	spc->spc_flags &= ~SPCF_OFFLINE;
+	atomic_and_uint(&spc->spc_flags, ~SPCF_OFFLINE);
 	splx(s);
 }
 
@@ -500,7 +501,7 @@ cpu_xc_intr(struct cpu_info *ci, void *unused)
 
 	spc = &ci->ci_schedstate;
 	s = splsched();
-	spc->spc_flags &= ~SPCF_NOINTR;
+	atomic_and_uint(&spc->spc_flags, ~SPCF_NOINTR);
 	splx(s);
 }
 
@@ -512,7 +513,7 @@ cpu_xc_nointr(struct cpu_info *ci, void *unused)
 
 	spc = &ci->ci_schedstate;
 	s = splsched();
-	spc->spc_flags |= SPCF_NOINTR;
+	atomic_or_uint(&spc->spc_flags, SPCF_NOINTR);
 	splx(s);
 }
 

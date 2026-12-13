@@ -36,6 +36,7 @@
 __KERNEL_RCSID(0, "$NetBSD: sched_m2.c,v 1.41 2026/01/04 02:10:01 riastradh Exp $");
 
 #include <sys/param.h>
+#include <sys/atomic.h>
 
 #include <sys/cpu.h>
 #include <sys/callout.h>
@@ -338,7 +339,7 @@ sched_tick(struct cpu_info *ci)
 	 * mark that thread should yield, otherwise, continue running.
 	 */
 	if (lwp_eprio(l) <= spc->spc_maxpriority || l->l_target_cpu) {
-		spc->spc_flags |= SPCF_SHOULDYIELD;
+		atomic_or_uint(&spc->spc_flags, SPCF_SHOULDYIELD);
 		spc_lock(ci);
 		sched_resched_cpu(ci, MAXPRI_KTHREAD, true);
 		/* spc now unlocked */

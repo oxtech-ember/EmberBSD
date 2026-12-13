@@ -245,7 +245,7 @@ vpanic(const char *fmt, va_list ap)
 		 */
 		curlwp->l_pflag |= LP_BOUND;
 		for (CPU_INFO_FOREACH(cii, ci)) {
-			ci->ci_schedstate.spc_flags |= SPCF_OFFLINE;
+			atomic_or_uint(&ci->ci_schedstate.spc_flags, SPCF_OFFLINE);
 		}
 	}
 

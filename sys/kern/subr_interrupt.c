@@ -30,6 +30,7 @@
 __KERNEL_RCSID(0, "$NetBSD: subr_interrupt.c,v 1.7 2026/01/04 03:18:31 riastradh Exp $");
 
 #include <sys/param.h>
+#include <sys/atomic.h>
 #include <sys/types.h>
 
 #include <sys/conf.h>
@@ -74,9 +75,9 @@ interrupt_shield_xcall(void *arg1, void *arg2)
 
 	s = splsched();
 	if (shield == UNSET_NOINTR_SHIELD)
-		spc->spc_flags &= ~SPCF_NOINTR;
+		atomic_and_uint(&spc->spc_flags, ~SPCF_NOINTR);
 	else if (shield == SET_NOINTR_SHIELD)
-		spc->spc_flags |= SPCF_NOINTR;
+		atomic_or_uint(&spc->spc_flags, SPCF_NOINTR);
 	splx(s);
 }
 

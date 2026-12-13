@@ -151,6 +151,8 @@ struct kmutex;
  * Per-CPU scheduler state.  Field markings and the corresponding locks: 
  *
  * s:	splsched, may only be safely accessed by the CPU itself
+ * a:	but another CPU clears SPCF_IDLE (sched_enqueue, under
+ *	spc_mutex): every write is an atomic and/or
  * m:	spc_mutex
  * (:	unlocked, stable
  * c:	cpu_lock
@@ -162,7 +164,7 @@ struct schedstate_percpu {
 	struct cpu_info *spc_nextpkg;	/* (: next package 1st for RR */
 	psetid_t	spc_psid;	/* c: processor-set ID */
 	time_t		spc_lastmod;	/* c: time of last cpu state change */
-	volatile int	spc_flags;	/* s: flags; see below */
+	volatile u_int	spc_flags;	/* s,a: flags; see below */
 	u_int		spc_schedticks;	/* s: ticks for schedclock() */
 	uint64_t	spc_cp_time[CPUSTATES];/* s: CPU state statistics */
 	int		spc_ticks;	/* s: ticks until sched_tick() */

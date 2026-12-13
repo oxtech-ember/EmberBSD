@@ -234,7 +234,14 @@ sched_enqueue(struct lwp *l)
 	} else {
 		TAILQ_INSERT_TAIL(q_head, l, l_runq);
 	}
-	spc->spc_flags &= ~SPCF_IDLE;
+	/*
+	 * spc may be another CPU's, which changes its other flags
+	 * without spc_mutex: clear SPCF_IDLE atomically, or the store
+	 * could undo one of them.  Only this lock's holders set the
+	 * flag, so a CPU found busy needs no locked instruction.
+	 */
+	if (spc->spc_flags & SPCF_IDLE)
+		atomic_and_uint(&spc->spc_flags, ~SPCF_IDLE);
 	spc->spc_count++;
 	if ((l->l_pflag & LP_BOUND) == 0) {
 		atomic_store_relaxed(&spc->spc_mcount,

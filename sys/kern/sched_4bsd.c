@@ -145,7 +145,7 @@ sched_tick(struct cpu_info *ci)
 			 * Indicate that the process should yield.
 			 */
 			pri = MAXPRI_KTHREAD;
-			spc->spc_flags |= SPCF_SHOULDYIELD;
+			atomic_or_uint(&spc->spc_flags, SPCF_SHOULDYIELD);
 		} else if (!cpu_is_1stclass(ci)) {
 			/*
 			 * For SMT or asymmetric systems push a little
@@ -153,9 +153,9 @@ sched_tick(struct cpu_info *ci)
 			 * find a better one to run this LWP.
 			 */
 			pri = MAXPRI_KTHREAD;
-			spc->spc_flags |= SPCF_SHOULDYIELD;
+			atomic_or_uint(&spc->spc_flags, SPCF_SHOULDYIELD);
 		} else {
-			spc->spc_flags |= SPCF_SEENRR;
+			atomic_or_uint(&spc->spc_flags, SPCF_SEENRR);
 		}
 		break;
 	}
