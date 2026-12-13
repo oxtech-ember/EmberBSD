@@ -653,11 +653,7 @@ pci_dev_put(struct pci_dev *pdev)
 		return;
 
 	KASSERT(ISSET(pdev->pd_kludges, NBPCI_KLUDGE_GET_MUMBLE));
-	/* linux_pci_dev_init put it in the registry of to_pci_dev: take it out before the memory goes */
-	mutex_enter(&pci_reg.lock);
-	LIST_REMOVE(pdev, pd_regentry);
-	mutex_exit(&pci_reg.lock);
-	kmem_free(pdev->bus, sizeof(*pdev->bus));
+	linux_pci_dev_destroy(pdev);
 	kmem_free(pdev, sizeof(*pdev));
 }
 
@@ -1041,7 +1037,7 @@ linux_pci_dev_destroy(struct pci_dev *pdev)
 	LIST_REMOVE(pdev, pd_regentry);
 	mutex_exit(&pci_reg.lock);
 
-	if (pdev->bus->self != NULL) {
+	if (pdev->bus != NULL && pdev->bus->self != NULL) {
 		kmem_free(pdev->bus->self, sizeof(*pdev->bus->self));
 	}
 	if (pdev->bus != NULL) {
