@@ -4,7 +4,7 @@ Use this entry for physical machines and VMs. Select the operation first.
 
 | Requested change | Procedure |
 | --- | --- |
-| Update installed packages or the OS on an enrolled image | Use `ember-update check` and `ember-update apply`. Read the [native client contract](../../../usr.sbin/ember-update/README.md). |
+| Update installed packages or the OS on an enrolled image | Run `ember-update` as root. It checks, installs and restarts at once when the new slot needs it. Read the [native client contract](../../../usr.sbin/ember-update/README.md). |
 | Enable unattended checks and choose a reboot window | Set `ember_update=YES` and the desired policy in `/etc/rc.conf`. Read [automatic updates](automatic-system-update.md). |
 | Update an installation that lacks a supported native slot profile | Use the signed release and the installer for that profile. |
 
