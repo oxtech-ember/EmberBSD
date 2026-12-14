@@ -691,6 +691,11 @@ void	iwx_attach_hook(struct device *);
 const struct iwx_device_cfg *iwx_find_device_cfg(struct iwx_softc *);
 void	iwx_attach(struct device *, struct device *, void *);
 void	iwx_init_task(void *);
+void	iwx_restart_task(void *);
+void	iwx_restart_timeout(void *);
+void	iwx_restart_later(struct iwx_softc *, int, int);
+void	iwx_fw_err_report(struct iwx_softc *);
+void	iwx_init_abort(struct iwx_softc *);
 int	iwx_activate(struct device *, enum devact);
 void	iwx_resume(struct iwx_softc *);
 int	iwx_wakeup(struct iwx_softc *);
@@ -6004,7 +6009,7 @@ iwx_rx_bmiss(struct iwx_softc *sc, struct iwx_rx_packet *pkt,
 	    missed);
 	ic->ic_bmiss_count = 0;
 	if ((sc->sc_flags & IWX_FLAG_SHUTDOWN) == 0)
-		task_add(sc->sc_systq, &sc->init_task);
+		task_add(sc->sc_initq, &sc->init_task);
 
 }
 
@@ -9137,7 +9142,7 @@ done:
 		sc->bgscan_unref_arg = NULL;
 		sc->bgscan_unref_arg_size = 0;
 		if ((sc->sc_flags & IWX_FLAG_SHUTDOWN) == 0)
-			task_add(sc->sc_systq, &sc->init_task);
+			task_add(sc->sc_initq, &sc->init_task);
 	}
 	refcnt_rele_wake(&sc->task_refs);
 	splx(s);
@@ -9761,7 +9766,7 @@ iwx_ba_task(void *arg)
 		    IWX_RX_BAID_ALLOCATION_CONFIG_CMD), sizeof(c), &c, &baid);
 		if (serial != ieee80211_sae_serial(ic)) {
 			/* A sleeping command may have allocated a now-stale BAID. */
-			task_add(sc->sc_systq, &sc->init_task);
+			task_add(sc->sc_initq, &sc->init_task);
 			break;
 		}
 		if (sc->ns_nstate != IEEE80211_S_RUN) {
@@ -10117,7 +10122,7 @@ iwx_csa_timeout(void *arg)
 		sc->sc_csa_wait = 0;
 		printf("%s: no beacon from the AP on the new channel, "
 		    "restarting\n", device_xname(sc->sc_dev));
-		task_add(sc->sc_systq, &sc->init_task);
+		task_add(sc->sc_initq, &sc->init_task);
 	}
 	splx(s);
 }
@@ -10228,7 +10233,7 @@ restart:
 	printf("%s: channel switch not followed (%s), restarting\n",
 	    device_xname(sc->sc_dev), why);
 	if ((sc->sc_flags & IWX_FLAG_SHUTDOWN) == 0)
-		task_add(sc->sc_systq, &sc->init_task);
+		task_add(sc->sc_initq, &sc->init_task);
 	refcnt_rele_wake(&sc->task_refs);
 	splx(s);
 }
@@ -11453,7 +11458,7 @@ done:
 	if (error == 0)
 		sc->sc_sae_epoch = epoch;
 	else if (IC2IFP(ic)->if_flags & IFF_RUNNING)
-		task_add(sc->sc_systq, &sc->init_task);
+		task_add(sc->sc_initq, &sc->init_task);
 	sc->sc_sae_replacing = false;
 	return error;
 }
@@ -11923,8 +11928,12 @@ iwx_media_change(struct ifnet *ifp)
 
 	if ((ifp->if_flags & (IFF_UP | IFF_RUNNING)) ==
 	    (IFF_UP | IFF_RUNNING)) {
+		struct iwx_softc *sc = ifp->if_softc;
+
 		iwx_stop(ifp, 1);
 		err = iwx_init(ifp);
+		if (err)
+			iwx_restart_later(sc, err, 0);
 	}
 	return err;
 }
@@ -12117,7 +12126,7 @@ out:
 	if ((sc->sc_flags & IWX_FLAG_SHUTDOWN) == 0) {
 		if (err) {
 			ieee80211_sae_retire(ic);
-			task_add(sc->sc_systq, &sc->init_task);
+			task_add(sc->sc_initq, &sc->init_task);
 		} else {
 			/*
 			 * net80211 sends the first authentication frame only
@@ -12689,6 +12698,15 @@ iwx_allow_mcast(struct iwx_softc *sc)
 	return err;
 }
 
+/* A start failed before the interface ran: let its tasks finish. */
+void
+iwx_init_abort(struct iwx_softc *sc)
+{
+	sc->sc_flags |= IWX_FLAG_SHUTDOWN;
+	refcnt_finalize(&sc->task_refs, "iwxabort");
+	sc->sc_flags &= ~IWX_FLAG_SHUTDOWN;
+}
+
 int
 iwx_init(struct ifnet *ifp)
 {
@@ -12698,11 +12716,23 @@ iwx_init(struct ifnet *ifp)
 
 	rw_assert_wrlock(&sc->ioctl_rwl);
 
+	/*
+	 * The firmware sends notifications, and they queue tasks, before the
+	 * interface runs: count these too, after those queued while stopped,
+	 * which have nothing to do any more.
+	 */
+	sc->sc_flags |= IWX_FLAG_SHUTDOWN;
+	while (!(ifp->if_flags & IFF_RUNNING) && sc->task_refs.r_refs != 0)
+		tsleep(&sc->task_refs, 0, "iwxtask", hz / 10);
+	sc->sc_flags &= ~IWX_FLAG_SHUTDOWN;
+	refcnt_init(&sc->task_refs);
+
+	sc->sc_fw_err = false;
 	generation = ++sc->sc_generation;
 
 	err = iwx_preinit(sc);
 	if (err)
-		return err;
+		goto fail;
 
 	/* The interface was stopped: no native SAE session is in use. */
 	iwx_sae_select(sc);
@@ -12710,11 +12740,13 @@ iwx_init(struct ifnet *ifp)
 	err = iwx_start_hw(sc);
 	if (err) {
 		printf("%s: could not initialize hardware\n", device_xname(sc->sc_dev));
-		return err;
+		goto fail;
 	}
 
 	err = iwx_init_hw(sc);
 	if (err) {
+		iwx_fw_err_report(sc);
+		iwx_init_abort(sc);
 		if (generation == sc->sc_generation)
 			iwx_stop_device(sc);
 		return err;
@@ -12727,10 +12759,9 @@ iwx_init(struct ifnet *ifp)
 		iwx_setup_vht_rates(sc);
 #endif
 
-	KASSERT(sc->task_refs.r_refs == 0);
-	refcnt_init(&sc->task_refs);
 	ifp->if_flags &= ~IFF_OACTIVE;
 	ifp->if_flags |= IFF_RUNNING;
+	timeout_del(&sc->sc_restart_to);
 
 	if (ic->ic_opmode == IEEE80211_M_MONITOR) {
 		ic->ic_bss->ni_chan = ic->ic_ibss_chan;
@@ -12756,6 +12787,10 @@ iwx_init(struct ifnet *ifp)
 	} while (ic->ic_state != IEEE80211_S_SCAN);
 
 	return 0;
+fail:
+	iwx_fw_err_report(sc);
+	iwx_init_abort(sc);
+	return err;
 }
 
 void
@@ -12906,6 +12941,7 @@ iwx_stop(struct ifnet *ifp, int disable __unused)
 	int i, s = splnet();
 
 	rw_assert_wrlock(&sc->ioctl_rwl);
+	iwx_fw_err_report(sc);
 	/* As in iwx_newstate(): the frame needs the key of the session. */
 	if (ieee80211_sae_active(ic) && iwx_leave_send(sc, 1))
 		sc->sc_leave_sent = 1;
@@ -12914,7 +12950,7 @@ iwx_stop(struct ifnet *ifp, int disable __unused)
 	sc->sc_flags |= IWX_FLAG_SHUTDOWN; /* Disallow new tasks. */
 
 	/* Cancel scheduled tasks and let any stale tasks finish up. */
-	task_del(sc->sc_systq, &sc->init_task);
+	task_del(sc->sc_initq, &sc->init_task);
 	iwx_del_task(sc, sc->sc_nswq, &sc->newstate_task);
 #if defined(IWX_HT)
 	iwx_del_task(sc, sc->sc_systq, &sc->ba_task);
@@ -12967,6 +13003,7 @@ iwx_stop(struct ifnet *ifp, int disable __unused)
 	sc->sc_flags &= ~IWX_FLAG_STA_ACTIVE;
 	sc->sc_flags &= ~IWX_FLAG_TE_ACTIVE;
 	sc->sc_flags &= ~IWX_FLAG_HW_ERR;
+	sc->sc_hot = false;
 	sc->sc_flags &= ~IWX_FLAG_SHUTDOWN;
 	sc->sc_flags &= ~IWX_FLAG_TXFLUSH;
 	sc->sc_flags &= ~IWX_FLAG_PHY_ACTIVE;
@@ -13018,7 +13055,7 @@ iwx_watchdog(struct ifnet *ifp)
 					iwx_dump_driver_status(sc);
 				}
 				if ((sc->sc_flags & IWX_FLAG_SHUTDOWN) == 0)
-					task_add(sc->sc_systq, &sc->init_task);
+					task_add(sc->sc_initq, &sc->init_task);
 				if_statinc(ifp, if_oerrors);
 				return;
 			}
@@ -13069,8 +13106,13 @@ iwx_ioctl(struct ifnet *ifp, u_long cmd, void *data)
 				/* Force reload of firmware image from disk. */
 				sc->sc_fw.fw_status = IWX_FW_STATUS_NONE;
 				err = iwx_init(ifp);
+				/* A try that is pending keeps its time. */
+				if (err && !timeout_pending(&sc->sc_restart_to))
+					iwx_restart_later(sc, err, 0);
 			}
 		} else {
+			timeout_del(&sc->sc_restart_to);
+			sc->sc_restart_tries = 0;
 			if (ifp->if_flags & IFF_RUNNING)
 				iwx_stop(ifp, 1);
 		}
@@ -13134,6 +13176,8 @@ iwx_ioctl(struct ifnet *ifp, u_long cmd, void *data)
 			} else {
 				iwx_stop(ifp, 1);
 				err = iwx_init(ifp);
+				if (err)
+					iwx_restart_later(sc, err, 0);
 			}
 		}
 	}
@@ -13400,6 +13444,59 @@ iwx_nic_error(struct iwx_softc *sc)
 
 	if (sc->sc_uc.uc_umac_error_event_table)
 		iwx_nic_umac_error(sc);
+}
+
+/* Not an empty log, and not what a dead or sleeping device reads as. */
+static bool
+iwx_errlog_valid(uint32_t count)
+{
+	return count != 0 && count != 0xffffffff &&
+	    (count & 0xfffffff0) != 0xa5a5a5a0;
+}
+
+/*
+ * The cause of a firmware error in a line or two, without IFF_DEBUG.  Call
+ * it before the device is stopped: the log of the firmware is gone then.
+ */
+void
+iwx_fw_err_report(struct iwx_softc *sc)
+{
+	struct iwx_error_event_table lmac;
+	struct iwx_umac_error_event_table umac;
+	uint32_t base, min_base = 0x400000;
+
+	if (!sc->sc_fw_err)
+		return;
+	sc->sc_fw_err = false;
+
+	if (sc->sc_device_family >= IWX_DEVICE_FAMILY_BZ)
+		min_base = 0xD0000;
+
+	base = sc->sc_uc.uc_lmac_error_event_table[0];
+	if (base >= min_base) {
+		if (iwx_read_mem(sc, base, &lmac,
+		    sizeof(lmac) / sizeof(uint32_t)))
+			return;
+		if (iwx_errlog_valid(lmac.valid))
+			printf("%s: firmware error 0x%08x (%s), data "
+			    "0x%08x 0x%08x 0x%08x, last command 0x%08x\n",
+			    device_xname(sc->sc_dev), lmac.error_id,
+			    iwx_desc_lookup(lmac.error_id), lmac.data1,
+			    lmac.data2, lmac.data3, lmac.last_cmd_id);
+	}
+
+	base = sc->sc_uc.uc_umac_error_event_table;
+	if (base >= min_base) {
+		if (iwx_read_mem(sc, base, &umac,
+		    sizeof(umac) / sizeof(uint32_t)))
+			return;
+		if (iwx_errlog_valid(umac.valid))
+			printf("%s: firmware UMAC error 0x%08x (%s), data "
+			    "0x%08x 0x%08x 0x%08x, last command 0x%08x\n",
+			    device_xname(sc->sc_dev), umac.error_id,
+			    iwx_desc_lookup(umac.error_id), umac.data1,
+			    umac.data2, umac.data3, umac.cmd_header);
+	}
 }
 
 void
@@ -13689,7 +13786,8 @@ iwx_rx_pkt(struct iwx_softc *sc, struct iwx_rx_data *data)
 			    device_xname(sc->sc_dev), le16toh(notif->temperature));
 			ieee80211_sae_retire(&sc->sc_ic);
 			sc->sc_flags |= IWX_FLAG_HW_ERR;
-			task_add(sc->sc_systq, &sc->init_task);
+			sc->sc_hot = true;
+			task_add(sc->sc_initq, &sc->init_task);
 			break;
 		}
 
@@ -13905,7 +14003,7 @@ iwx_rx_pkt(struct iwx_softc *sc, struct iwx_rx_data *data)
 			    device_xname(sc->sc_dev), csa_err);
 			iwx_csa_clear(sc);
 			if ((sc->sc_flags & IWX_FLAG_SHUTDOWN) == 0)
-				task_add(sc->sc_systq, &sc->init_task);
+				task_add(sc->sc_initq, &sc->init_task);
 			break;
 		}
 
@@ -14147,7 +14245,7 @@ iwx_intr(void *arg)
 
 	if (r1 & IWX_CSR_INT_BIT_RF_KILL) {
 		iwx_check_rfkill(sc);
-		task_add(sc->sc_systq, &sc->init_task);
+		task_add(sc->sc_initq, &sc->init_task);
 		rv = 1;
 		goto out_ena;
 	}
@@ -14158,8 +14256,10 @@ iwx_intr(void *arg)
 			iwx_dump_driver_status(sc);
 		}
 		printf("%s: fatal firmware error\n", device_xname(sc->sc_dev));
-		if ((sc->sc_flags & IWX_FLAG_SHUTDOWN) == 0)
-			task_add(sc->sc_systq, &sc->init_task);
+		if ((sc->sc_flags & IWX_FLAG_SHUTDOWN) == 0) {
+			sc->sc_fw_err = true;
+			task_add(sc->sc_initq, &sc->init_task);
+		}
 		rv = 1;
 		goto out;
 
@@ -14169,7 +14269,7 @@ iwx_intr(void *arg)
 		printf("%s: hardware error, stopping device \n", device_xname(sc->sc_dev));
 		if ((sc->sc_flags & IWX_FLAG_SHUTDOWN) == 0) {
 			sc->sc_flags |= IWX_FLAG_HW_ERR;
-			task_add(sc->sc_systq, &sc->init_task);
+			task_add(sc->sc_initq, &sc->init_task);
 		}
 		rv = 1;
 		goto out;
@@ -14259,7 +14359,7 @@ iwx_intr_msix(void *arg)
 	if (inta_hw & IWX_MSIX_HW_INT_CAUSES_REG_TOP_FATAL_ERR) {
 		printf("%s: fatal hardware error\n", device_xname(sc->sc_dev));
 		if ((sc->sc_flags & IWX_FLAG_SHUTDOWN) == 0)
-			task_add(sc->sc_systq, &sc->init_task);
+			task_add(sc->sc_initq, &sc->init_task);
 		return 1;
 	}
 
@@ -14271,21 +14371,23 @@ iwx_intr_msix(void *arg)
 			iwx_dump_driver_status(sc);
 		}
 		printf("%s: fatal firmware error\n", device_xname(sc->sc_dev));
-		if ((sc->sc_flags & IWX_FLAG_SHUTDOWN) == 0)
-			task_add(sc->sc_systq, &sc->init_task);
+		if ((sc->sc_flags & IWX_FLAG_SHUTDOWN) == 0) {
+			sc->sc_fw_err = true;
+			task_add(sc->sc_initq, &sc->init_task);
+		}
 		return 1;
 	}
 
 	if (inta_hw & IWX_MSIX_HW_INT_CAUSES_REG_RF_KILL) {
 		iwx_check_rfkill(sc);
-		task_add(sc->sc_systq, &sc->init_task);
+		task_add(sc->sc_initq, &sc->init_task);
 	}
 
 	if (inta_hw & IWX_MSIX_HW_INT_CAUSES_REG_HW_ERR) {
 		printf("%s: hardware error, stopping device \n", device_xname(sc->sc_dev));
 		if ((sc->sc_flags & IWX_FLAG_SHUTDOWN) == 0) {
 			sc->sc_flags |= IWX_FLAG_HW_ERR;
-			task_add(sc->sc_systq, &sc->init_task);
+			task_add(sc->sc_initq, &sc->init_task);
 		}
 		return 1;
 	}
@@ -14768,6 +14870,8 @@ iwx_preinit(struct iwx_softc *sc)
 	}
 
 	err = iwx_run_init_mvm_ucode(sc, 1);
+	if (err)
+		iwx_fw_err_report(sc);
 	iwx_stop_device(sc);
 	if (err)
 		return err;
@@ -14841,6 +14945,8 @@ iwx_config_complete(struct iwx_softc *sc)
 	}
 #endif
 	task_set(&sc->init_task, iwx_init_task, sc);
+	task_set(&sc->restart_task, iwx_restart_task, sc);
+	timeout_set(&sc->sc_restart_to, iwx_restart_timeout, sc);
 	task_set(&sc->newstate_task, iwx_newstate_task, sc);
 	task_set(&sc->mac_ctxt_task, iwx_mac_ctxt_task, sc);
 	task_set(&sc->phy_ctxt_task, iwx_phy_ctxt_task, sc);
@@ -15370,6 +15476,9 @@ iwx_attach(struct device *parent, struct device *self, void *aux)
 	sc->sc_systq = taskq_create("iwxsys", 1, IPL_NET, 0);
 	if (sc->sc_systq == NULL)
 		goto fail4;
+	sc->sc_initq = taskq_create("iwxinit", 1, IPL_NET, 0);
+	if (sc->sc_initq == NULL)
+		goto fail4;
 
 	ic->ic_ifp = ifp;
 	ic->ic_phytype = IEEE80211_T_OFDM;	/* not only, but not used */
@@ -15449,6 +15558,75 @@ iwx_radiotap_attach(struct iwx_softc *sc)
 }
 #endif
 
+#define IWX_RESTART_HOT		120	/* after a critical temperature */
+#define IWX_RESTART_FORGET	900	/* a failure this old is another one */
+
+/*
+ * The interface should be up, but its start failed or the device reported a
+ * hardware error.  Nothing else starts it again: net80211 refuses the scans
+ * of wpa_supplicant while the interface is not running.  Try again, less and
+ * less often, until it runs or is taken down.  A radio kill switch needs no
+ * timer, its interrupt queues init_task.
+ */
+void
+iwx_restart_later(struct iwx_softc *sc, int err, int wait)
+{
+	static const int delays[] = { 5, 10, 30, 60, 120, 300 };
+	struct ifnet *ifp = IC2IFP(&sc->sc_ic);
+
+	if ((ifp->if_flags & (IFF_UP | IFF_RUNNING)) != IFF_UP ||
+	    (sc->sc_flags & IWX_FLAG_RFKILL))
+		return;
+
+	if (time_uptime - sc->sc_restart_at > IWX_RESTART_FORGET)
+		sc->sc_restart_tries = 0;
+	sc->sc_restart_at = time_uptime;
+	if (wait < delays[sc->sc_restart_tries])
+		wait = delays[sc->sc_restart_tries];
+	if (sc->sc_restart_tries < (int)nitems(delays) - 1)
+		sc->sc_restart_tries++;
+
+	if (err)
+		printf("%s: could not start (error %d), next try in %d s\n",
+		    device_xname(sc->sc_dev), err, wait);
+	else
+		printf("%s: stopped after a hardware error, next try in "
+		    "%d s\n", device_xname(sc->sc_dev), wait);
+	timeout_add_sec(&sc->sc_restart_to, wait);
+}
+
+void
+iwx_restart_timeout(void *arg)
+{
+	struct iwx_softc *sc = arg;
+
+	task_add(sc->sc_initq, &sc->restart_task);
+}
+
+/* Unlike init_task this never stops a running interface. */
+void
+iwx_restart_task(void *arg)
+{
+	struct iwx_softc *sc = arg;
+	struct ifnet *ifp = IC2IFP(&sc->sc_ic);
+	int err, s = splnet();
+
+	rw_enter_write(&sc->ioctl_rwl);
+	if ((ifp->if_flags & (IFF_UP | IFF_RUNNING)) == IFF_UP &&
+	    !(sc->sc_flags & IWX_FLAG_RFKILL) &&
+	    !timeout_pending(&sc->sc_restart_to)) {
+		sc->sc_flags &= ~IWX_FLAG_HW_ERR;
+		err = iwx_init(ifp);
+		if (err)
+			iwx_restart_later(sc, err, 0);
+		else
+			printf("%s: started again\n",
+			    device_xname(sc->sc_dev));
+	}
+	rw_exit(&sc->ioctl_rwl);
+	splx(s);
+}
+
 void
 iwx_init_task(void *arg1)
 {
@@ -15456,7 +15634,7 @@ iwx_init_task(void *arg1)
 	struct ifnet *ifp = &sc->sc_ec.ec_if;
 	int s = splnet();
 	int generation = sc->sc_generation;
-	int fatal = (sc->sc_flags & (IWX_FLAG_HW_ERR | IWX_FLAG_RFKILL));
+	int err, hw_err, hot;
 
 	rw_enter_write(&sc->ioctl_rwl);
 	if (generation != sc->sc_generation) {
@@ -15465,13 +15643,32 @@ iwx_init_task(void *arg1)
 		return;
 	}
 
+	hw_err = sc->sc_flags & IWX_FLAG_HW_ERR;
+	hot = sc->sc_hot;
 	if (ifp->if_flags & IFF_RUNNING)
 		iwx_stop(ifp, 1);
-	else
+	else {
 		sc->sc_flags &= ~IWX_FLAG_HW_ERR;
+		sc->sc_hot = false;
+	}
 
-	if (!fatal && (ifp->if_flags & (IFF_UP | IFF_RUNNING)) == IFF_UP)
-		iwx_init(ifp);
+	if (sc->sc_flags & IWX_FLAG_RFKILL) {
+		/* The release of the switch starts the interface. */
+		timeout_del(&sc->sc_restart_to);
+	} else if ((ifp->if_flags & (IFF_UP | IFF_RUNNING)) == IFF_UP &&
+	    (hot || !timeout_pending(&sc->sc_restart_to))) {
+		/*
+		 * With a try pending this is the error of the start that
+		 * failed: leave it to that try.
+		 */
+		if (hw_err)
+			iwx_restart_later(sc, 0, hot ? IWX_RESTART_HOT : 0);
+		else {
+			err = iwx_init(ifp);
+			if (err)
+				iwx_restart_later(sc, err, 0);
+		}
+	}
 
 	rw_exit(&sc->ioctl_rwl);
 	splx(s);

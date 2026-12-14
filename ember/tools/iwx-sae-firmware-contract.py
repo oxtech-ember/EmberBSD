@@ -177,7 +177,7 @@ struct iwx_softc {
     int aggqid[8], sc_agg_busy, sc_use_mld_api;
     const struct ieee80211_sae_hw_ops *sc_sae_ops;
     struct iwx_tx_ring txq[32]; unsigned qenablemsk;
-    int sc_generation, init_task; void *sc_systq;
+    int sc_generation, init_task; void *sc_initq; bool sc_fw_err;
     bool sc_sae_replacing, sc_sae_rx_pending;
     struct { void *vaddr; } ict_dma;
     unsigned ict_cur, sc_intmask, sc_fh_mask, sc_hw_mask;

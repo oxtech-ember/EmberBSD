@@ -665,7 +665,17 @@ struct iwx_softc {
 	bool sc_sae_rx_pending;
 	int attached;
 
+	/*
+	 * init_task and restart_task stop the interface, which waits for the
+	 * reference-counted tasks, so they run on a queue of their own.
+	 */
 	struct task		init_task; /* NB: not reference-counted */
+	struct task		restart_task;	/* another try after a failed start */
+	struct timeout		sc_restart_to;	/* queues restart_task */
+	time_t			sc_restart_at;	/* time_uptime of the last failure */
+	int			sc_restart_tries;
+	bool			sc_fw_err;	/* the firmware reported an error */
+	bool			sc_hot;		/* stopped at critical temperature */
 	struct refcnt		task_refs;
 	struct task		newstate_task;
 	enum ieee80211_state	ns_nstate;
@@ -829,6 +839,7 @@ struct iwx_softc {
 
 	struct taskq *sc_nswq;
 	struct taskq *sc_systq;	/* OpenBSD systq(9), one per device */
+	struct taskq *sc_initq;	/* init_task and restart_task */
 
 	struct iwx_rx_phy_info sc_last_phy_info;
 	int sc_ampdu_ref;

@@ -104,7 +104,7 @@ struct iwx_softc {
 	void *sc_dev;
 	int sc_flags, sc_generation, sc_bss_ht_valid, task_refs;
 	uint32_t sc_bmiss_level;
-	int sc_systq, init_task, ns_arg;
+	int sc_initq, init_task, ns_arg;
 	int sc_csa_valid, sc_csa_wait, sc_scan_assoc_to, scan_assoc_task;
 	struct iwx_node *sc_fw_in;
 	int sc_fw_assoc;

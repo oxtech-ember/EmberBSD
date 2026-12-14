@@ -71,6 +71,27 @@ after 8 beacons missed in a row (`ieee80211_beacon_miss()`) and restarts
 the interface after 16 if the AP stayed silent, logging `lost the AP`.
 Contract: `iwx_ht_bmiss()` in `ember/tools/iwx-ht-contract.sh`.
 
+New and **not yet run on hardware**: an interface that is up no longer
+stays stopped. A restart used to be tried once, and after a hardware error
+not at all; the interface then stayed `UP` without `RUNNING`, net80211
+refused every scan of `wpa_supplicant` with `EINVAL`, and only `ifconfig
+iwx0 down up` helped (seen on an AX211). Now a failed start, also one by
+`ifconfig up`, and a hardware error are followed by another try after 5, 10,
+30, 60 and 120 seconds, then every 300 seconds until the interface runs or
+is taken down. After a critical temperature the first try waits for 120
+seconds. The count starts over after 900 seconds without a failure. The radio
+kill switch needs no timer, its release starts the interface. Each failure is
+logged with its error number, and a firmware error, also one during a start,
+with its code, data and last command without `ifconfig iwx0 debug`. Not
+covered: a start that fails on resume from sleep, where pmf calls
+`iwx_init()` itself.
+
+Two ways to wait for ever in `iwx_stop()` with the lock of the interface held
+are closed. The restart has its own queue: on the queue it shared with the
+other tasks it waited for a task behind it. And the tasks that notifications
+queue during a start are counted from its beginning, so that the count cannot
+drop below zero. Contract: `ember/tools/iwx-restart-contract.py`.
+
 Joining another BSS while associated (roaming,
 `IEEE80211_MLME_ASSOC` from `wpa_supplicant`) is done in place.
 net80211 makes the node of the new BSS `ic_bss` before the
