@@ -462,11 +462,16 @@
 ./usr/libdata/debug/usr/tests/modules/k_helper3.debug	tests-sys-debug		debug,atf,rump
 ./usr/libdata/debug/usr/tests/modules/k_uvm				tests-sys-debug	atf,debug,rump
 ./usr/libdata/debug/usr/tests/modules/k_uvm/k_uvm.kmod.debug		tests-sys-debug	atf,debug,rump
+./usr/libdata/debug/usr/tests/modules/swap_tester			tests-sys-debug	atf,debug,rump
+./usr/libdata/debug/usr/tests/modules/swap_tester/swap_tester.kmod.debug	tests-sys-debug	atf,debug,rump
 ./usr/libdata/debug/usr/tests/modules/t_builtin.debug			tests-sys-debug	debug,atf,rump
 ./usr/libdata/debug/usr/tests/modules/t_kcov.debug			tests-sys-debug	debug,atf,rump
 ./usr/libdata/debug/usr/tests/modules/t_modctl.debug			tests-sys-debug	debug,atf,rump
 ./usr/libdata/debug/usr/tests/modules/t_ufetchstore.debug		tests-sys-debug	debug,atf,rump
+./usr/libdata/debug/usr/tests/modules/t_uvm.debug			tests-sys-debug	debug,atf,rump
 ./usr/libdata/debug/usr/tests/modules/threadpool_tester			tests-sys-debug	atf,debug,rump
 ./usr/libdata/debug/usr/tests/modules/threadpool_tester/threadpool_tester.kmod.debug	tests-sys-debug	atf,debug,rump
 ./usr/libdata/debug/usr/tests/modules/ufetchstore_tester		tests-sys-debug	atf,debug,rump
 ./usr/libdata/debug/usr/tests/modules/ufetchstore_tester/ufetchstore_tester.kmod.debug	tests-sys-debug	atf,debug,rump
+./usr/libdata/debug/usr/tests/modules/uncached_tester			tests-sys-debug	atf,debug,rump
+./usr/libdata/debug/usr/tests/modules/uncached_tester/uncached_tester.kmod.debug	tests-sys-debug	atf,debug,rump

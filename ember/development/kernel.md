@@ -258,6 +258,12 @@ Static analysis and host execution supplement device acceptance.
 The [native CMA import contract](../../sys/external/bsd/drm2/drm/docs/drm-cma-import.md) checks imported-page
 ownership and segment bounds with the actual native source.
 
+### Check page mappings and swap
+
+Run `/usr/tests/modules/t_uvm` as root on a test system with matching kernel modules.
+Use `swapctl -l` to confirm active swap for `swap_slots`. A skipped case gives no coverage.
+Run `uncached` on physical hardware to check cache effects. QEMU checks the mapping paths only.
+
 ## A reproducible regression example
 
 [USB control recovery](../../sys/dev/usb/docs/usb-control-recovery.md) provides an actual-source concurrency regression.

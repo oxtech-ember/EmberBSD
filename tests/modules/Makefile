@@ -14,6 +14,7 @@ TESTS_C=	t_modctl
 TESTS_C+=	t_builtin
 TESTS_C+=	t_kcov
 TESTS_C+=	t_ufetchstore
+TESTS_C+=	t_uvm
 CPPFLAGS.t_ufetchstore.c+=-I${.CURDIR}/ufetchstore
 .for i in t_modctl t_builtin t_kcov
 LDADD.${i}=	-lprop
@@ -33,8 +34,10 @@ SUBDIR=		k_helper
 SUBDIR+=	k_helper2
 SUBDIR+=	k_helper3
 SUBDIR+=	k_uvm
+SUBDIR+=	swap_tester
 SUBDIR+=	threadpool_tester
 SUBDIR+=	ufetchstore
+SUBDIR+=	uncached_tester
 .if ${MACHINE} == "amd64"
 SUBDIR+=	x86_pte_tester
 .endif
