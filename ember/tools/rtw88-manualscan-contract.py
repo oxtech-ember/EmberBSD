@@ -99,6 +99,7 @@ for p, names in [(nbsd.replace('.c','.h'), ['RTM_IEEE80211_DISASSOC', 'RTM_IEEE8
 parts.append(function(nbsd, 'ieee80211_notify_node_leave', 'static void'))
 parts.append(function(node, 'ieee80211_assoc_event_snapshot', 'bool'))
 parts.append(function(nbsd, 'ieee80211_notify_scan_done', 'static void'))
+parts.append(function(node, 'ieee80211_bss_leave', 'static void'))
 parts.append(function(node, 'ieee80211_sta_leave', 'static void'))
 parts.append(function(ioctl, 'ieee80211_setupscan', 'static int'))
 parts.append(function(ioctl, 'ieee80211_startscan', 'static int'))

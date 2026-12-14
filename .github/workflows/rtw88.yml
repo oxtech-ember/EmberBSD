@@ -49,6 +49,7 @@ name: Native rtw88 source contracts
       - 'ember/tools/net80211-rxba*'
       - 'ember/tools/aicwf-rxba-*'
       - 'sys/dev/ic/aicwf_command.h'
+      - 'sys/dev/ic/aicwf_sae.h'
       - 'sys/dev/sdmmc/if_aicwf.c'
       - 'sys/dev/ic/aicwfvar.h'
       - 'sys/dev/ic/aicwf.c'
@@ -115,6 +116,7 @@ name: Native rtw88 source contracts
       - 'ember/tools/net80211-rxba*'
       - 'ember/tools/aicwf-rxba-*'
       - 'sys/dev/ic/aicwf_command.h'
+      - 'sys/dev/ic/aicwf_sae.h'
       - 'sys/dev/sdmmc/if_aicwf.c'
       - 'sys/dev/ic/aicwfvar.h'
       - 'sys/dev/ic/aicwf.c'
@@ -167,6 +169,7 @@ jobs:
             /ember/tools/net80211-rxba*
             /ember/tools/aicwf-rxba-*
             /sys/dev/ic/aicwf_command.h
+            /sys/dev/ic/aicwf_sae.h
             /sys/dev/sdmmc/if_aicwf.c
             /sys/dev/ic/aicwfvar.h
             /sys/dev/ic/aicwf.c

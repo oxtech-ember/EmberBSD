@@ -89,6 +89,7 @@ parts = [body(sae, 'ieee80211_sae_serial', 'static uint64_t'),
          body('sys/net/if.c', 'if_slowtimo_countdown', 'static bool'),
          body(nbsd, 'ieee80211_notify_node_leave', 'static void'),
          body(node, 'ieee80211_assoc_event_snapshot', 'bool'),
+         body(node, 'ieee80211_bss_leave', 'static void'),
          body(node, 'ieee80211_sta_leave', 'static void')]
 # These two exact owning branches have a deliberately narrow service boundary.
 # Full RF restart/scan selection is covered elsewhere; this is AP-loss ownership.

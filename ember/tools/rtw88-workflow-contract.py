@@ -49,6 +49,7 @@ if not interface_ic:
 interface_inputs = (
     *interface_ic,
     "sys/dev/ic/aicwf_command.h",
+    "sys/dev/ic/aicwf_sae.h",
     "sys/dev/sdmmc/if_aicwf.c",
     "sys/dev/ic/aicwf.c",
     "sys/dev/ic/aicwfvar.h",
