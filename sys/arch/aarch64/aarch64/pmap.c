@@ -145,6 +145,7 @@ PMAP_COUNTER(user_mappings, "user pages mapped");
 PMAP_COUNTER(user_mappings_changed, "user mapping changed");
 PMAP_COUNTER(kern_mappings_changed, "kernel mapping changed");
 PMAP_COUNTER(uncached_mappings, "uncached pages mapped");
+PMAP_COUNTER(uncached_syncs, "uncached page cache clean+invalidate");
 PMAP_COUNTER(unmanaged_mappings, "unmanaged pages mapped");
 PMAP_COUNTER(pvmanaged_mappings, "pv-tracked unmanaged pages mapped");
 PMAP_COUNTER(managed_mappings, "managed pages mapped");
@@ -1052,6 +1053,41 @@ _pmap_pte_adjust_cacheflags(pt_entry_t pte, u_int flags)
 	return pte;
 }
 
+/*
+ * A page of RAM mapped other than write-back (Normal non-cacheable for
+ * PMAP_NOCACHE and PMAP_WRITE_COMBINE, or device) keeps a write-back
+ * alias in the direct map.  Lines of the page in the data cache --
+ * dirty ones above all, as zeroing the page leaves them -- would later
+ * be written back over what was stored through the uncached mapping,
+ * and cached reads after it could find stale lines speculatively loaded
+ * meanwhile (Arm ARM, "Mismatched memory attributes").  So the page is
+ * cleaned and invalidated to the point of coherency when such a mapping
+ * is made, and again when one is removed, after its TLB entries are
+ * gone.  While a page is mapped uncached, no cacheable alias of it may
+ * be written: not the direct map, not another write-back mapping of
+ * the page; the dirty lines would be written back over the page by the
+ * next clean or at any eviction.  Nothing checks that yet.
+ */
+static inline bool
+l3pte_uncached_ram(pt_entry_t pte)
+{
+
+	return lxpde_valid(pte) &&
+	    (pte & LX_BLKPAG_ATTR_MASK) != LX_BLKPAG_ATTR_NORMAL_WB &&
+	    uvm_physseg_valid_p(uvm_physseg_find(atop(lxpde_pa(pte)), NULL));
+}
+
+static inline void
+_pmap_sync_uncached(pt_entry_t pte)
+{
+
+	if (l3pte_uncached_ram(pte)) {
+		cpu_dcache_wbinv_range(AARCH64_PA_TO_KVA(lxpde_pa(pte)),
+		    PAGE_SIZE);
+		PMAP_COUNT(uncached_syncs);
+	}
+}
+
 #ifdef ARMV81_HAFDBS
 static inline void
 _pmap_reflect_refmod_in_pp(pt_entry_t pte, struct pmap_page *pp)
@@ -1955,6 +1991,14 @@ _pmap_enter(struct pmap *pm, vaddr_t va, paddr_t pa, vm_prot_t prot,
 				pmap_pv_lock(pp);
 		}
 		opte = atomic_swap_64(ptep, 0);
+		/*
+		 * Break, invalidate, clean, then make: no CPU may store
+		 * through the old mapping after a page is cleaned -- an
+		 * old uncached mapping's page here, a new one's below.
+		 */
+		AARCH64_TLBI_BY_ASID_VA(
+		    PMAP_PAI(pm, cpu_tlb_info(ci))->pai_asid, va);
+		_pmap_sync_uncached(opte);
 	} else {
 		if (pp != NULL)
 			pmap_pv_lock(pp);
@@ -2025,6 +2069,9 @@ _pmap_enter(struct pmap *pm, vaddr_t va, paddr_t pa, vm_prot_t prot,
 #endif
 
 	pte = pa | attr;
+
+	/* A new uncached mapping comes: see _pmap_sync_uncached.  */
+	_pmap_sync_uncached(pte);
 
 	struct pmap_asid_info * const pai = PMAP_PAI(pm, cpu_tlb_info(ci));
 	const tlb_asid_t asid = pai->pai_asid;
@@ -2122,6 +2169,8 @@ pmap_remove_all(struct pmap *pm)
 			opv->pv_next = pvtofree;
 			pvtofree = opv;
 		}
+		/* No LWP runs in this pmap any more (exit, exec).  */
+		_pmap_sync_uncached(pte);
 	}
 	/* all PTE should now be cleared */
 	pm->pm_stats.wired_count = 0;
@@ -2200,6 +2249,8 @@ _pmap_remove(struct pmap *pm, vaddr_t sva, vaddr_t eva, bool kremove,
 		pdpremoved = _pmap_pdp_delref(pm,
 		    AARCH64_KVA_TO_PA(trunc_page((vaddr_t)ptep)), true);
 		AARCH64_TLBI_BY_ASID_VA(pai->pai_asid, va);
+		if (blocksize == L3_SIZE)
+			_pmap_sync_uncached(pte);
 
 		if (pdpremoved) {
 			/*
@@ -2265,6 +2316,7 @@ pmap_page_remove(struct pmap_page *pp, vm_prot_t prot)
 			    AARCH64_KVA_TO_PA(trunc_page(
 			    (vaddr_t)pv->pv_ptep)), false);
 			AARCH64_TLBI_BY_ASID_VA(pai->pai_asid, va);
+			_pmap_sync_uncached(opte);
 
 			if ((opte & LX_BLKPAG_OS_WIRED) != 0) {
 				_pmap_adj_wired_count(pm, -1);
