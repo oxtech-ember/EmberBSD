@@ -174,6 +174,7 @@ parts.append(function("sys/net80211/ieee80211_ioctl.c", "ieee80211_ioctl_setwmep
 parts.append(function(node, "copy_bss", "static inline void"))
 parts.append(function(node, "ieee80211_assoc_epoch_assign", "int"))
 parts.append(function(node, "ieee80211_assoc_event_snapshot", "bool"))
+parts.append(function(node, "ieee80211_bss_leave", "static void"))
 parts.append(function(node, "ieee80211_sta_join", "int"))
 parts.append(function(node, "ieee80211_sta_leave", "void"))
 # This driver's narrow sequence consumer precedes unrelated DMA construction.

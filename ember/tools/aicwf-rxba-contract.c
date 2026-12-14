@@ -51,6 +51,8 @@ struct aicwf_softc {
  uint8_t sc_join_response;
  bool sc_rx_active,sc_if_attached,sc_connected,sc_ptk_valid;
  bool sc_connecting,sc_sae_enabled,sc_sae_pending,sc_sae_authenticated,sc_qos;
+ bool sc_ft_psk,sc_ft_join,sc_ft_connect,sc_ft_pending;
+ uint8_t sc_ft_abandoned;
  uint8_t sc_sae_bssid[6],sc_igtk[2];
  unsigned sc_alive_rx,sc_alive_misses;
  struct { unsigned ev_count; } sc_ev_amsdu,sc_ev_ampdu,sc_ev_gap;
@@ -60,6 +62,7 @@ static struct ieee80211_node aic_peer;
 static bool aic_node_lock;
 static void (*aic_unlock_hook)(void), (*aic_command_hook)(void);
 static unsigned aic_delivered,aic_ids[512],aic_key_adds,aic_ports;
+static unsigned aic_signals,aic_announced;
 static int aic_command_error, aic_port_error;
 static void (*aic_port_hook)(void);
 static struct aicwf_task *aic_queued;
@@ -107,6 +110,10 @@ static void aicwf_sae_event(struct aicwf_softc *sc,bool start,const uint8_t *p,s
 {(void)sc;(void)start;(void)p;(void)n;}
 static void aicwf_mgmt_rx(struct aicwf_softc *sc,const uint8_t *p,size_t n,uint32_t status,uint32_t flags)
 {(void)sc;(void)p;(void)n;(void)status;(void)flags;}
+static void aicwf_sig_rx(struct aicwf_softc *sc,const uint8_t *p)
+{assert(sc==&aic && p!=NULL);aic_signals++;}
+static void ieee80211_notify_port_open(struct ieee80211com *ic)
+{assert(ic==&aic.sc_ic && aic.sc_port_serial==aic.sc_rx_serial);aic_announced++;}
 static void aicwf_sta_tx_cfm(struct aicwf_softc *sc,const uint8_t *p,size_t n)
 {(void)sc;(void)p;(void)n;}
 static void aicwf_rx_retire(struct aicwf_softc *);
@@ -163,7 +170,7 @@ aic_reset(void)
  aic.sc_if_attached=aic.sc_connected=true;
  unit_now=1000;unit_mgt_alloc_fail=unit_prepend_fail=0;unit_mgt_headroom=64;
  aic_unlock_hook=aic_command_hook=NULL;aic_command_error=0;aic_port_error=0;aic_port_hook=NULL;
- aic_delivered=aic_key_adds=aic_ports=0;
+ aic_delivered=aic_key_adds=aic_ports=aic_signals=aic_announced=0;
  aic_begin();CHECK(aic.sc_rx_active);
 }
 static size_t
@@ -216,6 +223,7 @@ test_aic_actual_reorder_lifetime(void)
  aicwf_rxba_timeout(&aic);CHECK(aic_delivered==8);
  CHECK(!aicwf_rx_begin(&aic)); /* A canceled CONNECT cannot reopen RX. */
  uint64_t old=aic.sc_rx_serial;uint8_t p[160];size_t n=aic_frame(p,20,11,true,false);
+ unsigned signals=aic_signals;
  aic_begin();aicwf_rx_data(&aic,p,n,old);CHECK(aic_delivered==8);
  for(unsigned kind=0;kind<4;kind++) {
   n=aic_frame(p,20,11,true,false);
@@ -225,8 +233,10 @@ test_aic_actual_reorder_lifetime(void)
   if(kind==3)p[64]=4;
   aicwf_rx_data(&aic,p,n,aic.sc_rx_serial);CHECK(aic_delivered==8);
  }
+ CHECK(aic_signals==signals); /* Only the current peer has a signal. */
  n=aic_frame(p,20,11,true,false);p[50]=255;
  aicwf_rx_data(&aic,p,n,aic.sc_rx_serial);CHECK(aic_delivered==9);
+ CHECK(aic_signals==signals+1);
  aicwf_rx_retire(&aic);CHECK(aic.sc_rxba.bytes==0);
 }
 static void
@@ -302,8 +312,10 @@ test_controlled_port_confirmation(void)
  aic_port_hook=aic_delete_pending;aic_key_run();
  CHECK(aic.sc_port_serial==0 && aic_queued!=NULL);
  aic_key_run();CHECK(!aic.sc_ptk_valid && aic.sc_port_serial==0);
+ CHECK(aic_announced==0); /* Neither a refused nor a retired port. */
  CHECK(aicwf_key_task(&aic.sc_ic,&aic_pending_key,AICWF_TASK_KEY_SET)==1);aic_key_run();
  CHECK(aic.sc_port_serial!=0 && aic.sc_port_serial==aic.sc_rx_serial);
+ CHECK(aic_announced==1);
  const uint64_t previous=aic.sc_port_serial;
  CHECK(aicwf_key_task(&aic.sc_ic,&aic_pending_key,AICWF_TASK_KEY_DELETE)==1);
  CHECK(aic.sc_ptk_valid && aic.sc_port_serial==0 && aic.sc_rx_serial!=previous);

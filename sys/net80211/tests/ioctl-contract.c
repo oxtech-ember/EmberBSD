@@ -366,7 +366,7 @@ main(void)
 		case 2: req.reserved[1] = 1; break;
 		case 3: req.len = sizeof(req.data) + 1; break;
 		case 4: req.len = 0; break;
-		case 5: req.data[0] = 2; break;
+		case 5: req.data[0] = IEEE80211_SAE_MODE_FT_PSK + 1; break;
 		case 6: req.generation = 0; break;
 		case 7: req.bssid[0] = 1; break;
 		case 8: memset(req.bssid, 0, 6); break;
@@ -382,6 +382,11 @@ main(void)
 	ic.ic_opmode = IEEE80211_M_STA;
 	req = configure();
 	sae_check(&ic, &req, 7, 0, true);
+	/* The FT-PSK mode reaches only a provider that advertises FT. */
+	req.data[0] = IEEE80211_SAE_MODE_FT_PSK;
+	sae_check(&ic, &req, 7, EOPNOTSUPP, false);
+	sae_check(&ic, &req, 7 | IEEE80211_SAE_CAP_FT, 0, true);
+	req = configure();
 	callback_error = EIO;
 	sae_check(&ic, &req, 7, EIO, true);
 	callback_error = ESTALE;

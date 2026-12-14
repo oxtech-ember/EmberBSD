@@ -12,9 +12,10 @@ driver = pathlib.Path(os.environ.get('AICWF_RXBA_SOURCE',
 command = (src / 'sys/dev/ic/aicwf_command.h').read_text()
 (out / 'aicwf_command.h').write_text(command)
 parts = []
-definitions = (src / 'sys/dev/ic/aicwfvar.h').read_text() + driver
+definitions = ((src / 'sys/dev/ic/aicwfvar.h').read_text() +
+               (src / 'sys/dev/ic/aicwf_sae.h').read_text() + driver)
 for line in definitions.splitlines():
-    if re.match(r'^#define\s+AICWF_(RX|REORDER|KEY_|HWKEY|STA_NONE|CIPHER_CCMP|MM_KEY_|ME_SET_CONTROL_PORT)', line):
+    if re.match(r'^#define\s+AICWF_(EXT_AUTH|RX|REORDER|KEY_|HWKEY|STA_NONE|CIPHER_CCMP|MM_KEY_|ME_SET_CONTROL_PORT)', line):
         parts.append(line)
 for name in ('aicwf_rx_input', 'aicwf_rx_free', 'aicwf_rx_discard',
              'aicwf_rx_now', 'aicwf_rx_schedule_locked', 'aicwf_rx_fence_locked',
