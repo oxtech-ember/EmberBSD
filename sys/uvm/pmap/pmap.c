@@ -324,6 +324,23 @@ struct pool_allocator pmap_pv_page_allocator = {
 
 #endif /* PMAP_NEED_TLB_MISS_LOCK */
 
+/*
+ * A page of RAM mapped non-cacheable or as I/O keeps a cacheable alias
+ * (the direct map at least).  Lines of the page left in the caches
+ * through it, dirty ones above all, are written back at eviction over
+ * what is stored through the uncached mapping.  A port whose pmap makes
+ * such mappings defines pmap_md_pte_uncached_ram_p(pte) and
+ * pmap_md_sync_uncached_ram(pa), which cleans and invalidates the page;
+ * the page is cleaned before an entry mapping it that way is stored and
+ * again once a removed entry's TLB entries are gone.  Nothing stops a
+ * cacheable alias being written while the page is mapped uncached; that
+ * stays the rule for the page's users.
+ */
+#ifndef pmap_md_pte_uncached_ram_p
+#define	pmap_md_pte_uncached_ram_p(pte)	(false)
+#define	pmap_md_sync_uncached_ram(pa)	__nothing
+#endif
+
 #ifdef PMAP_NEED_TLB_MISS_LOCK
 
 #ifdef PMAP_MD_NEED_TLB_MISS_LOCK
@@ -1107,6 +1124,9 @@ pmap_page_remove(struct vm_page_md *mdpg)
 			pmap_tlb_invalidate_addr(pmap, va);
 		}
 		pmap_tlb_miss_lock_exit();
+		/* A deferred pmap is not active: no TLB entry is left.  */
+		if (pmap_md_pte_uncached_ram_p(pte))
+			pmap_md_sync_uncached_ram(pte_to_paddr(pte));
 
 		/*
 		 * non-null means this is a non-pvh_first pv, so we should
@@ -1202,6 +1222,8 @@ pmap_pte_remove(pmap_t pmap, vaddr_t sva, vaddr_t eva, pt_entry_t *ptep,
 			pmap_tlb_invalidate_addr(pmap, sva);
 		}
 		pmap_tlb_miss_lock_exit();
+		if (pmap_md_pte_uncached_ram_p(pte))
+			pmap_md_sync_uncached_ram(pte_to_paddr(pte));
 	}
 
 	UVMHIST_LOG(pmaphist, " <-- done", 0, 0, 0, 0);
@@ -1590,6 +1612,26 @@ pmap_enter(pmap_t pmap, vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 
 	KASSERT(pte_valid_p(npte));
 
+	/*
+	 * Break, invalidate, clean, make.  A different old page was
+	 * removed (and cleaned if need be) above.  The same page changing
+	 * between cacheable and uncached has its entry taken out first, so
+	 * that no CPU uses it after the clean.  A page that stays uncached
+	 * needs nothing.
+	 */
+	const bool nunc = pmap_md_pte_uncached_ram_p(npte);
+	const bool ounc = resident && !remap &&
+	    pmap_md_pte_uncached_ram_p(opte);
+	if (nunc != ounc) {
+		if (resident && !remap) {
+			pmap_tlb_miss_lock_enter();
+			pte_set(ptep, pte_nv_entry(is_kernel_pmap_p));
+			pmap_tlb_invalidate_addr(pmap, va);
+			pmap_tlb_miss_lock_exit();
+		}
+		pmap_md_sync_uncached_ram(pa);
+	}
+
 	pmap_tlb_miss_lock_enter();
 	pte_set(ptep, npte);
 	pmap_tlb_update_addr(pmap, va, npte, update_flags);
@@ -1682,6 +1724,9 @@ pmap_kenter_pa(vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 	}
 #endif
 
+	if (pmap_md_pte_uncached_ram_p(npte))
+		pmap_md_sync_uncached_ram(pa);
+
 	/*
 	 * We have the option to force this mapping into the TLB but we
 	 * don't.  Instead let the next reference to the page do it.
@@ -1740,6 +1785,8 @@ pmap_pte_kremove(pmap_t pmap, vaddr_t sva, vaddr_t eva, pt_entry_t *ptep,
 		pte_set(ptep, krpte);
 		pmap_tlb_invalidate_addr(pmap, sva);
 		pmap_tlb_miss_lock_exit();
+		if (pmap_md_pte_uncached_ram_p(pte))
+			pmap_md_sync_uncached_ram(pte_to_paddr(pte));
 	}
 
 	UVMHIST_LOG(pmaphist, " <-- done", 0, 0, 0, 0);

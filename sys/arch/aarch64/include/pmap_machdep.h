@@ -157,6 +157,9 @@ bool	pmap_md_vca_add(struct vm_page_md *, vaddr_t, pt_entry_t *);
 void	pmap_md_vca_clean(struct vm_page_md *, int);
 void	pmap_md_vca_remove(struct vm_page_md *, vaddr_t, bool, bool);
 bool	pmap_md_ok_to_steal_p(const uvm_physseg_t, size_t);
+bool	pmap_md_pte_uncached_ram_p(pt_entry_t);
+void	pmap_md_sync_uncached_ram(paddr_t);
+#define	pmap_md_pte_uncached_ram_p	pmap_md_pte_uncached_ram_p
 
 
 #ifdef MULTIPROCESSOR

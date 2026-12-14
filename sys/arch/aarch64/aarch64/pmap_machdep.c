@@ -618,6 +618,33 @@ pmap_md_page_syncicache(struct vm_page_md *mdpg, const kcpuset_t *onproc)
 }
 
 
+/*
+ * RAM mapped other than write-back is cleaned around such mappings, by
+ * the rule given at l3pte_uncached_ram in pmap.c; uvm/pmap calls these
+ * where an entry comes and goes.
+ */
+static struct evcnt pmap_evcnt_uncached_syncs =
+    EVCNT_INITIALIZER(EVCNT_TYPE_MISC, NULL, "pmap", "uncached RAM cleaned");
+EVCNT_ATTACH_STATIC(pmap_evcnt_uncached_syncs);
+
+bool
+pmap_md_pte_uncached_ram_p(pt_entry_t pte)
+{
+
+	return pte_valid_p(pte) && !pte_cached_p(pte) &&
+	    uvm_physseg_valid_p(uvm_physseg_find(atop(pte_to_paddr(pte)),
+		NULL));
+}
+
+void
+pmap_md_sync_uncached_ram(paddr_t pa)
+{
+
+	cpu_dcache_wbinv_range(pmap_md_direct_map_paddr(pa), PAGE_SIZE);
+	pmap_evcnt_uncached_syncs.ev_count++;
+}
+
+
 bool
 pmap_md_ok_to_steal_p(const uvm_physseg_t bank, size_t npgs)
 {
