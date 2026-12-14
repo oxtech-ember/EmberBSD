@@ -198,7 +198,7 @@ cpuctl_ioctl(dev_t dev, u_long cmd, void *data, int flag, lwp_t *l)
 {
 	CPU_INFO_ITERATOR cii;
 	cpustate_t *cs;
-	struct cpu_info *ci;
+	struct cpu_info *ci, *found;
 	int error, i;
 	u_int id;
 
@@ -249,14 +249,17 @@ cpuctl_ioctl(dev_t dev, u_long cmd, void *data, int flag, lwp_t *l)
 
 	case IOC_CPU_MAPID:
 		i = 0;
+		found = NULL;
 		for (CPU_INFO_FOREACH(cii, ci)) {
-			if (i++ == *(int *)data)
+			if (i++ == *(int *)data) {
+				found = ci;
 				break;
+			}
 		}
-		if (ci == NULL)
+		if (found == NULL)
 			error = SET_ERROR(ESRCH);
 		else
-			*(int *)data = cpu_index(ci);
+			*(int *)data = cpu_index(found);
 		break;
 
 	case IOC_CPU_GETCOUNT:
@@ -314,7 +317,7 @@ static void
 cpu_xc_offline(struct cpu_info *ci, void *unused)
 {
 	struct schedstate_percpu *spc, *mspc = NULL;
-	struct cpu_info *target_ci;
+	struct cpu_info *target_ci, *ci2, *dest;
 	struct lwp *l;
 	CPU_INFO_ITERATOR cii;
 	int s;
@@ -328,11 +331,18 @@ cpu_xc_offline(struct cpu_info *ci, void *unused)
 	atomic_or_uint(&spc->spc_flags, SPCF_OFFLINE);
 	splx(s);
 
-	/* Take the first available CPU for the migration. */
-	for (CPU_INFO_FOREACH(cii, target_ci)) {
-		mspc = &target_ci->ci_schedstate;
-		if ((mspc->spc_flags & SPCF_OFFLINE) == 0)
+	/*
+	 * Take the first available CPU for the migration.  What the
+	 * iterator holds after a loop that ran to the end is up to the
+	 * port (the last CPU on some): keep the CPU found instead.
+	 */
+	target_ci = NULL;
+	for (CPU_INFO_FOREACH(cii, ci2)) {
+		mspc = &ci2->ci_schedstate;
+		if ((atomic_load_relaxed(&mspc->spc_flags) & SPCF_OFFLINE) == 0) {
+			target_ci = ci2;
 			break;
+		}
 	}
 	KASSERT(target_ci != NULL);
 
@@ -342,8 +352,6 @@ cpu_xc_offline(struct cpu_info *ci, void *unused)
 	 */
 	mutex_enter(&proc_lock);
 	LIST_FOREACH(l, &alllwp, l_list) {
-		struct cpu_info *mci;
-
 		lwp_lock(l);
 		if (l->l_cpu != ci || (l->l_pflag & (LP_BOUND | LP_INTR))) {
 			lwp_unlock(l);
@@ -355,18 +363,21 @@ cpu_xc_offline(struct cpu_info *ci, void *unused)
 			continue;
 		}
 		/* Affinity is set, find an online CPU in the set. */
-		for (CPU_INFO_FOREACH(cii, mci)) {
-			mspc = &mci->ci_schedstate;
-			if ((mspc->spc_flags & SPCF_OFFLINE) == 0 &&
-			    kcpuset_isset(l->l_affinity, cpu_index(mci)))
+		dest = NULL;
+		for (CPU_INFO_FOREACH(cii, ci2)) {
+			mspc = &ci2->ci_schedstate;
+			if ((atomic_load_relaxed(&mspc->spc_flags) & SPCF_OFFLINE) == 0 &&
+			    kcpuset_isset(l->l_affinity, cpu_index(ci2))) {
+				dest = ci2;
 				break;
+			}
 		}
-		if (mci == NULL) {
+		if (dest == NULL) {
 			lwp_unlock(l);
 			mutex_exit(&proc_lock);
 			goto fail;
 		}
-		lwp_migrate(l, mci);
+		lwp_migrate(l, dest);
 	}
 	mutex_exit(&proc_lock);
 
