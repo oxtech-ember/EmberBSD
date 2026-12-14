@@ -321,6 +321,7 @@ names are `prepared`, `confirmed`, `rolled-back`, and `error`.
 ## Tests
 
 Run `tests/slots.sh` from this directory to exercise the boot state machine.
+Run `tests/args.sh` to check which operation and restart consent each command line selects.
 Run `tests/signed.sh ROOT.pem current.p7m release.p7m` with real published
 envelopes and a separate local copy of the release anchor. The test checks
 both signatures, the hash binding, time limits, and altered envelopes.
