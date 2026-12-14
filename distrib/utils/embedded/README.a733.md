@@ -128,6 +128,13 @@ preparation with matching kernel and firmware. It includes one boot
 script and one tree. Keep a separate verified recovery card. The family
 A733 and Zero 3W profiles retain their kernel names, mode and layout.
 
+To enable OS updates, pass `-U ember/image/os-profiles/a733.json` to mkimage.
+The board configuration names the Zero 4 profile, model, kernel tag and tree.
+Put the four modules under `modules/` in the same kernel directory.
+Use the [common image procedure](../../../ember/tools/docs/automatic-system-update.md#build-an-image-with-automatic-updates) for the native release, original configuration baseline and optional health check.
+The two-slot loader runs the same boot script with the graphics mode, so both slots start the graphics tree and board kernel.
+The generated `boot.scr` remains the recovery entry for slot A.
+
 ## Zero 3W two-slot image
 
 Select `-h orangepi-zero3w` for the Zero 3W microSD layout. Its boot0 starts at 128 KiB.

@@ -65,11 +65,12 @@ if ARGV.first == '--tool'
           File.binread(config + '.img')
         trees = Dir.children(File.join(boot, 'dtb/allwinner'))
         abort 'unexpected Zero 4 DTBs' unless trees == ['sun60i-a733-orangepi-zero4-graphics.dtb']
-        abort 'unexpected Zero 4 slots' if %w[slotboot.scr boot.scr.uimg osgood.dat].any? do |file|
+        abort 'unexpected Zero 4 slots' if !ENV['SLOT_TEST_PROFILE'] && %w[slotboot.scr boot.scr.uimg osgood.dat].any? do |file|
           File.exist?(File.join(boot, file))
         end
         names = %w[netbsd.img boot.scr dtb/allwinner/sun60i-a733-orangepi-zero4-graphics.dtb]
-      elsif (description = ENV['SLOT_TEST_PROFILE'])
+      end
+      if (description = ENV['SLOT_TEST_PROFILE'])
         profile = JSON.parse(File.read(description))
         slots = profile.fetch('slots')
         names = ['netbsd.img', 'boot.scr'] + slots.fetch('trees').map { |dtb| File.join(slots.fetch('tree_directory'), dtb) }
@@ -88,11 +89,15 @@ if ARGV.first == '--tool'
         slots.fetch('roots').each_value { |label| abort 'wrong selector labels' unless selector.include?(label) }
         %w[marker_address script_address].each { |key| abort 'wrong RAM address' unless selector.include?(profile.fetch(key)) }
         names += %w[slotboot.scr boot.scr.uimg]
+        if ENV['ZERO4_TEST_KERNEL']
+          abort 'wrong Zero 4 slot mode' unless
+            File.binread(File.join(boot, 'slotboot.scr')).start_with?("setenv ember_boot_mode graphics\n")
+        end
         {'osgood.dat' => 'A', 'osback.dat' => 'A', 'osnext.dat' => '-'}.each do |file, value|
           abort "wrong initial #{file}" unless File.binread(File.join(boot, file)) == value
         end
         abort 'unexpected prepared slot' if File.exist?(File.join(boot, 'osplan.dat'))
-      else
+      elsif !ENV['ZERO4_TEST_KERNEL']
         if (kernel = ENV['A733_TEST_EXPECT_GENERIC'])
           abort 'generic A733 selected a board-specific kernel' unless
             File.binread(File.join(File.dirname(boot), 'netbsd')) ==
@@ -349,6 +354,28 @@ Dir.mktmpdir('a733-image-test-') do |work|
     %w[etc/ember-update-profile.json etc/ember-os-health etc/rc.conf.d/resize_root etc/rc.conf.d/resize_gpt
        var/db/ember-update/os-release.json var/db/ember-update/etc.tar.xz].each do |path|
       check(meta.include?("./#{path} "), "two-slot root omits #{path}")
+    end
+    # The Zero 4 uses the same family description with its board kernel, graphics tree and 8 KiB boot0.
+    zero4_description = JSON.parse(File.read(family))
+    zero4_description.fetch('slots').merge!('profile' => 'a733-zero4-ember64-minimal-noldap-comp',
+                                            'model' => 'xunlong,orangepi-zero4',
+                                            'kernel' => '(EMBER64_ORANGEPI_ZERO4)',
+                                            'trees' => %w[sun60i-a733-orangepi-zero4-graphics.dtb])
+    zero4_profile = File.join(work, 'zero4-profile.json')
+    File.write(zero4_profile, JSON.generate(zero4_description))
+    zero4_tag = "EmberBSD:#{revision}\n\0NetBSD 11.1 (EMBER64_ORANGEPI_ZERO4)".b
+    File.binwrite(zero4_elf, File.binread(File.join(kernel, 'netbsd')) + zero4_tag)
+    File.binwrite(zero4_elf + '.img', File.binread(File.join(kernel, 'netbsd.img')) + zero4_tag)
+    zero4_slots = File.join(work, 'orangepi-zero4-slots.img')
+    zero4_update = zero4_command.dup
+    zero4_update[-1] = zero4_slots
+    zero4_update.insert(-2, '-U', family)
+    zero4_update_env = update_env.merge('SLOT_TEST_PROFILE' => zero4_profile, 'ZERO4_TEST_KERNEL' => zero4_elf)
+    result, state = Open3.capture2e(zero4_update_env, *zero4_update)
+    check(state.success?, "Zero 4 two-slot mkimage failed:\n#{result}")
+    File.open(zero4_slots, 'rb') do |f|
+      f.seek(8192)
+      check(f.read(File.size(boot0)) == File.binread(boot0), 'wrong Zero 4 boot0 location')
     end
     # An independent board supplies its own boot script, RAM and hardware data.
     fixture = File.join(work, 'second board')
