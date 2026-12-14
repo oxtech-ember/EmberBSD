@@ -39,9 +39,11 @@ __RCSID("$NetBSD: t_stack.c,v 1.6 2023/11/28 02:54:33 riastradh Exp $");
 #include <uvm/uvm_param.h>	/* VM_THREAD_GUARD_SIZE */
 
 #include <atf-c.h>
+#include <errno.h>
 #include <pthread.h>
 #include <setjmp.h>
 #include <signal.h>
+#include <stdint.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -481,11 +483,58 @@ ATF_TC_BODY(stack2, tc)
 	ATF_CHECK_EQ_MSG(size, size2, "size=%zu size2=%zu", size, size2);
 }
 
+static void *
+nullthread(void *cookie)
+{
+
+	return cookie;
+}
+
+ATF_TC(stack_size_overflow);
+ATF_TC_HEAD(stack_size_overflow, tc)
+{
+	atf_tc_set_md_var(tc, "descr",
+	    "Reject overflow in stack and guard rounding or addition");
+}
+
+ATF_TC_BODY(stack_size_overflow, tc)
+{
+	const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+	const size_t stack = getdefaultstacksize();
+	const struct {
+		size_t stacksize, guardsize;
+	} sizes[] = {
+		{ -page, page },
+		{ -page, 2 * page },
+		{ SIZE_MAX, page },
+		{ stack, SIZE_MAX },
+	};
+	pthread_attr_t attr;
+	pthread_t t;
+
+	/* Test a new thread, then reuse a thread that has exited. */
+	for (int pass = 0; pass < 2; pass++) {
+		RZ(pthread_attr_init(&attr));
+		for (size_t i = 0; i < __arraycount(sizes); i++) {
+			RZ(pthread_attr_setstacksize(&attr,
+			    sizes[i].stacksize));
+			RZ(pthread_attr_setguardsize(&attr,
+			    sizes[i].guardsize));
+			ATF_REQUIRE_EQ(pthread_create(&t, &attr, nullthread,
+			    NULL), EINVAL);
+		}
+		RZ(pthread_attr_destroy(&attr));
+		RZ(pthread_create(&t, NULL, nullthread, NULL));
+		RZ(pthread_join(t, NULL));
+	}
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 
 	ATF_TP_ADD_TC(tp, stack1);
 	ATF_TP_ADD_TC(tp, stack2);
+	ATF_TP_ADD_TC(tp, stack_size_overflow);
 
 	return atf_no_error();
 }

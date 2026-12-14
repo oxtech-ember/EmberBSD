@@ -375,12 +375,22 @@ pthread__getstack(pthread_t newthread, const pthread_attr_t *attr)
 	}
 
 	if (stackbase == NULL) {
+		/*
+		 * A size near SIZE_MAX would wrap when rounded up to whole
+		 * pages or added to the guard, and the thread would get a
+		 * small or empty mapping for a stack it takes to be huge.
+		 */
+		if (stacksize > SIZE_MAX - pthread__pagesize + 1 ||
+		    guardsize > SIZE_MAX - pthread__pagesize + 1)
+			return EINVAL;
 		stacksize = ((stacksize - 1) | (pthread__pagesize - 1)) + 1;
 		guardsize = ((guardsize - 1) | (pthread__pagesize - 1)) + 1;
+		if (stacksize > SIZE_MAX - guardsize)
+			return EINVAL;
 		stackbase = mmap(NULL, stacksize + guardsize,
 		    PROT_READ|PROT_WRITE, MAP_ANON|MAP_PRIVATE, -1, (off_t)0);
 		if (stackbase == MAP_FAILED)
-			return ENOMEM;
+			return EAGAIN;
 		allocated = true;
 	} else {
 		allocated = false;
@@ -395,7 +405,7 @@ pthread__getstack(pthread_t newthread, const pthread_attr_t *attr)
 	if (allocated && guardsize &&
 	    mprotect(redzone, guardsize, PROT_NONE) == -1) {
 		munmap(stackbase, stacksize + guardsize);
-		return EPERM;
+		return EAGAIN;
 	}
 	newthread->pt_stack.ss_size = stacksize;
 	newthread->pt_stack.ss_sp = stackbase2;
@@ -505,10 +515,10 @@ pthread_create(pthread_t *thread, const pthread_attr_t *attr,
 		}
 		newthread->pt_stack_allocated = false;
 
-		if (pthread__getstack(newthread, attr)) {
+		if ((ret = pthread__getstack(newthread, attr)) != 0) {
 			free(newthread);
 			free(name);
-			return ENOMEM;
+			return ret;
 		}
 
 #if defined(__HAVE_TLS_VARIANT_I) || defined(__HAVE_TLS_VARIANT_II)
@@ -524,12 +534,12 @@ pthread_create(pthread_t *thread, const pthread_attr_t *attr,
 		/* Will be reset by the thread upon exit. */
 		pthread__initthread(newthread);
 	} else {
-		if (pthread__getstack(newthread, attr)) {
+		if ((ret = pthread__getstack(newthread, attr)) != 0) {
 			pthread_mutex_lock(&pthread__deadqueue_lock);
 			PTQ_INSERT_TAIL(&pthread__deadqueue, newthread, pt_deadq);
 			pthread_mutex_unlock(&pthread__deadqueue_lock);
 			free(name);
-			return ENOMEM;
+			return ret;
 		}
 	}
 
