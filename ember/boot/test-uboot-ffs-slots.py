@@ -54,7 +54,7 @@ devnum=0
 distro_bootpart=1
 """
 
-    def execute(self, *, good='41', back='41', next='42', fault='', handoff='boot', board=False):
+    def execute(self, *, good='41', back='41', next='42', fault='', handoff='boot', board=False, zero4=False):
         script = (BOOT / 'uboot-ffs-slots.cmd').read_text()
         script = script.replace('setexpr.b ', 'setexpr_b ').replace('mw.b ', 'mw_b ')
         script = script.replace('@MARKER_ADDRESS@', '0x1000').replace('@SCRIPT_ADDRESS@', '0x2000')
@@ -68,6 +68,9 @@ distro_bootpart=1
             board_script = (BOOT / 'orangepi-zero4-boot.cmd').read_text()
             board_script = board_script.replace('mw.l ', 'mw_l ').replace('setexpr.l ', 'setexpr_l ')
             board_script = board_script.replace('exit 1', 'return 1')
+            if zero4:
+                # The Zero 4 image builder selects the graphics mode, as its boot.scr does.
+                board_script = 'setenv ember_boot_mode graphics\n' + board_script
             commands += '''
 prefix=/
 mw_l() { :; }
@@ -75,7 +78,7 @@ sleep() { :; }
 setexpr_l() {
     case "$1" in
         pins_up) pins_up=7fff ;;
-        pins_down) pins_down=0 ;;
+        pins_down) if [ "$zero4" = yes ]; then pins_down=7fff; else pins_down=0; fi ;;
         mode) mode=1 ;;
         config) config=1 ;;
         *) exit 97 ;;
@@ -91,7 +94,8 @@ launch() {
 ''' + board_script + '\n}\n'
             recovery = 'echo "recovery ${prefix}boot.scr"'
         return subprocess.run(['/bin/sh', '-c', commands + script + '\n' + recovery],
-                              env=dict(good=good, back=back, next=next, fault=fault, handoff=handoff),
+                              env=dict(good=good, back=back, next=next, fault=fault, handoff=handoff,
+                                       zero4='yes' if zero4 else 'no'),
                               text=True, capture_output=True)
 
     def test_consumes_trial_before_boot_and_uses_confirmed_after_io_errors(self):
@@ -134,6 +138,20 @@ launch() {
                     f'load {prefix}netbsd.img', f'root=NAME={root} no'])
         fallback = self.execute(good='42', next='2d', board=True, handoff='missing')
         self.assertEqual(fallback.stdout.splitlines()[-1], 'recovery /boot.scr')
+
+    def test_board_mode_selects_the_tree_in_every_slot(self):
+        expected = {'41': ('/', 'netbsd-root'), '42': ('/os-b/', 'ember-root-b')}
+        for marker, (prefix, root) in expected.items():
+            with self.subTest(root=root):
+                stable = self.execute(good=marker, next='2d', board=True, zero4=True)
+                self.assertEqual(stable.returncode, 0, stable.stderr)
+                self.assertEqual(stable.stdout.splitlines(), [
+                    'load /slotboot.scr',
+                    f'load {prefix}dtb/allwinner/sun60i-a733-orangepi-zero4-graphics.dtb',
+                    f'load {prefix}netbsd.img', f'root=NAME={root} no'])
+        trial = self.execute(board=True, zero4=True)
+        self.assertEqual(trial.returncode, 0, trial.stderr)
+        self.assertEqual(trial.stdout.splitlines()[-1], 'root=NAME=ember-root-b yes')
 
 
 if __name__ == '__main__':

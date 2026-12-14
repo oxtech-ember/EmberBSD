@@ -53,10 +53,9 @@ elif test "${ember_boot_mode}" = npu-observe; then
     fi
     setenv fdtname sun60i-a733-orangepi-zero4-npu-observe.dtb
 fi
-# The two-slot loader sets ember_slot only on provisioned normal images.
+# The two-slot loader sets ember_slot. The image builder chose the mode and
+# the trees, so the tree that the board selected above loads from the slot.
 if test -n "${ember_slot}"; then
-    if test "${ember_boot_mode}" != normal; then exit 1; fi
-    if test "${fdtname}" != sun60i-a733-orangepi-zero3w.dtb; then exit 1; fi
     if test -z "${ember_root}"; then exit 1; fi
     setenv bootargs "root=NAME=${ember_root}"
     if test "${ember_slot}" = B; then
