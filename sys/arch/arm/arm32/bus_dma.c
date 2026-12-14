@@ -1583,8 +1583,9 @@ _bus_dmamem_map(bus_dma_tag_t t, bus_dma_segment_t *segs, int nsegs,
 			else if (uncached)
 				pmap_flags |= PMAP_NOCACHE;
 
-#ifdef __HAVE_MM_MD_DIRECT_MAPPED_PHYS
+#if defined(__HAVE_MM_MD_DIRECT_MAPPED_PHYS) && !defined(ARM_MMU_EXTENDED)
 			/*
+			 * Extended ARM MMUs handle this in pmap_kenter_pa.
 			 * The cacheable direct map can still hold dirty lines
 			 * from the previous owner of this page. A later
 			 * eviction would overwrite data written through the

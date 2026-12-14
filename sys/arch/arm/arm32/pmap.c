@@ -409,6 +409,8 @@ static struct evcnt pmap_ev_exec_synced =
    PMAP_EVCNT_INITIALIZER("exec pages synced");
 static struct evcnt pmap_ev_exec_synced_map =
    PMAP_EVCNT_INITIALIZER("exec pages synced (MP)");
+static struct evcnt pmap_ev_uncached_syncs =
+   PMAP_EVCNT_INITIALIZER("uncached RAM pages cleaned");
 static struct evcnt pmap_ev_exec_synced_unmap =
    PMAP_EVCNT_INITIALIZER("exec pages synced (UM)");
 static struct evcnt pmap_ev_exec_synced_remap =
@@ -422,6 +424,7 @@ static struct evcnt pmap_ev_exec_synced_kremove =
 
 EVCNT_ATTACH_STATIC(pmap_ev_exec_synced);
 EVCNT_ATTACH_STATIC(pmap_ev_exec_synced_map);
+EVCNT_ATTACH_STATIC(pmap_ev_uncached_syncs);
 #ifndef ARM_MMU_EXTENDED
 EVCNT_ATTACH_STATIC(pmap_ev_exec_synced_unmap);
 EVCNT_ATTACH_STATIC(pmap_ev_exec_synced_remap);
@@ -2829,6 +2832,104 @@ pmap_flush_page(struct vm_page_md *md, paddr_t pa, enum pmap_flush_op flush)
 #endif /* ARM_MMU_EXTENDED */
 #endif /* PMAP_CACHE_VIPT */
 
+#ifdef ARM_MMU_EXTENDED
+/*
+ * Retire cached RAM aliases before an uncached mapping becomes visible
+ * and after its last translation is invalidated.  The caller must keep
+ * writers off the cacheable alias for the lifetime of the mapping.
+ * Report early boot skips even in kernels without PMAPCOUNTERS.
+ */
+static struct evcnt pmap_uncached_skips =
+    EVCNT_INITIALIZER(EVCNT_TYPE_MISC, NULL, "pmap",
+	"uncached RAM not cleaned (before the window)");
+EVCNT_ATTACH_STATIC(pmap_uncached_skips);
+
+static inline bool
+l2pte_uncached_ram_p(pt_entry_t pte)
+{
+	const pt_entry_t mode = pte & L2_S_CACHE_MASK;
+
+	return pte != 0 && mode != pte_l2_s_cache_mode &&
+	    mode != pte_l2_s_cache_mode_pt &&
+	    uvm_physseg_valid_p(uvm_physseg_find(atop(l2pte_pa(pte)), NULL));
+}
+
+/*
+ * Clean and invalidate the page at pa, through the direct map or a
+ * cacheable window of this CPU's.  Called with preemption off.
+ */
+static void
+pmap_sync_uncached_ram(paddr_t pa)
+{
+	pt_entry_t *ptep = NULL;
+	vaddr_t va;
+	pt_entry_t opte = 0;
+	bool direct = false;
+
+	KASSERT(kpreempt_disabled());
+#ifdef __HAVE_MM_MD_DIRECT_MAPPED_PHYS
+	va = pmap_direct_mapped_phys(pa, &direct, 0);
+#endif
+	if (!direct) {
+		if (cdstp == 0) {
+			pmap_uncached_skips.ev_count++;
+			return;
+		}
+		va = cpu_cdstp(0);
+		ptep = cpu_cdst_pte(0);
+		/*
+		 * Reset, flush, set: with the old entry still live a
+		 * speculative walk could bring its translation back after
+		 * the flush, and the clean would go to the wrong page.
+		 */
+		opte = *ptep;
+		l2pte_reset(ptep);
+		PTE_SYNC(ptep);
+		pmap_tlb_flush_SE(pmap_kernel(), va, PVF_REF | PVF_EXEC);
+		const pt_entry_t npte = L2_S_PROTO | pa
+		    | L2_S_PROT(PTE_KERNEL, VM_PROT_READ | VM_PROT_WRITE)
+		    | pte_l2_s_cache_mode;
+		l2pte_set(ptep, npte, 0);
+		PTE_SYNC(ptep);
+	}
+
+	if (arm_scache.dcache_line_size != 0) {
+		cpu_dcache_wb_range(va, PAGE_SIZE);
+		cpu_sdcache_wbinv_range(va, pa, PAGE_SIZE);
+		cpu_dcache_inv_range(va, PAGE_SIZE);
+	} else {
+		cpu_dcache_wbinv_range(va, PAGE_SIZE);
+	}
+	PMAPCOUNT(uncached_syncs);
+
+	if (ptep != NULL) {
+		/* We may have interrupted a user of the window.  */
+		l2pte_reset(ptep);
+		PTE_SYNC(ptep);
+		pmap_tlb_flush_SE(pmap_kernel(), va, PVF_REF | PVF_EXEC);
+		if (opte) {
+			l2pte_set(ptep, opte, 0);
+			PTE_SYNC(ptep);
+		}
+	}
+}
+
+/* The previous translation is gone.  An uncached alias can stay in use. */
+static inline void
+pmap_sync_cache_transition(pt_entry_t opte, pt_entry_t npte)
+{
+	const bool oldunc = l2pte_uncached_ram_p(opte);
+	const bool newunc = l2pte_uncached_ram_p(npte);
+
+	if (oldunc && newunc && l2pte_pa(opte) == l2pte_pa(npte))
+		return;
+	if (oldunc)
+		pmap_sync_uncached_ram(l2pte_pa(opte));
+	if (newunc)
+		pmap_sync_uncached_ram(l2pte_pa(npte));
+}
+#endif /* ARM_MMU_EXTENDED */
+
 /*
  * Routine:	pmap_page_remove
  * Function:
@@ -2959,11 +3060,18 @@ pmap_page_remove(struct vm_page_md *md, paddr_t pa)
 		/*
 		 * Invalidate the PTEs.
 		 */
+		const pt_entry_t opte __unused = *ptep;
 		l2pte_reset(ptep);
 		PTE_SYNC_CURRENT(pm, ptep);
 
 #ifdef ARM_MMU_EXTENDED
 		pmap_tlb_invalidate_addr(pm, pv->pv_va);
+		/*
+		 * Not valid does not mean not used: pmap_clearbit takes the
+		 * entry of a referenced page back to L2_TYPE_INV.
+		 */
+		if (l2pte_uncached_ram_p(opte))
+			pmap_sync_uncached_ram(l2pte_pa(opte));
 #endif
 
 		pmap_free_l2_bucket(pm, l2b, PAGE_SIZE / L2_S_SIZE);
@@ -3235,8 +3343,31 @@ pmap_enter(pmap_t pm, vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 
 		if (flags & ARM32_MMAP_WRITECOMBINE) {
 			npte |= pte_l2_s_wc_mode;
-		} else
+		} else {
+#ifdef ARM_MMU_EXTENDED
+			/*
+			 * The MI cache modes too (a DRM buffer's
+			 * write-combining user mapping): an enumeration,
+			 * as in pmap_kenter_pa.  Nothing here rewrites the
+			 * cache bits of an entry later; the VIVT alias
+			 * handling would.
+			 */
+			switch (flags & PMAP_CACHE_MASK) {
+			case PMAP_WRITE_COMBINE:
+				npte |= pte_l2_s_wc_mode;
+				break;
+			case PMAP_NOCACHE:
+			case PMAP_NOCACHE_OVR:
+				npte |= pte_l2_s_nocache_mode;
+				break;
+			default:
+				npte |= pte_l2_s_cache_mode;
+				break;
+			}
+#else
 			npte |= pte_l2_s_cache_mode;
+#endif
+		}
 
 		if (pg != NULL && pg == opg) {
 			/*
@@ -3335,7 +3466,11 @@ pmap_enter(pmap_t pm, vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 #ifdef ARM_MMU_EXTENDED
 			npte &= ~L2_XS_XN;	/* and executable */
 #endif
-		} else if (flags & ARM32_MMAP_WRITECOMBINE) {
+		} else if ((flags & ARM32_MMAP_WRITECOMBINE)
+#ifdef ARM_MMU_EXTENDED
+		    || (flags & PMAP_CACHE_MASK) == PMAP_WRITE_COMBINE
+#endif
+		    ) {
 			npte |= pte_l2_s_wc_mode;
 		}
 		if (opg) {
@@ -3403,6 +3538,9 @@ pmap_enter(pmap_t pm, vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 		if (l2pte_valid_p(opte)) {
 			pmap_tlb_flush_SE(pm, va, oflags);
 		}
+#ifdef ARM_MMU_EXTENDED
+		pmap_sync_cache_transition(opte, npte);
+#endif
 		l2pte_set(ptep, npte, 0);
 		PTE_SYNC(ptep);
 #ifndef ARM_MMU_EXTENDED
@@ -3587,6 +3725,15 @@ pmap_remove(pmap_t pm, vaddr_t sva, vaddr_t eva)
 				 */
 				l2pte_reset(ptep);
 				PTE_SYNC_CURRENT(pm, ptep);
+#ifdef ARM_MMU_EXTENDED
+				/*
+				 * Except that pmap_clearbit takes a used
+				 * entry back to this state too.  It has no
+				 * TLB entry: clean at once.
+				 */
+				if (l2pte_uncached_ram_p(opte))
+					pmap_sync_uncached_ram(pa);
+#endif
 				continue;
 			}
 
@@ -3596,6 +3743,12 @@ pmap_remove(pmap_t pm, vaddr_t sva, vaddr_t eva)
 			if (__predict_false(pm->pm_remove_all == false)) {
 				pmap_tlb_flush_SE(pm, sva, flags);
 			}
+			/*
+			 * After pmap_remove_all the ASID is gone and no LWP
+			 * runs in this pmap: no TLB entry is left either.
+			 */
+			if (l2pte_uncached_ram_p(opte))
+				pmap_sync_uncached_ram(pa);
 #else
 			if (cleanlist_idx < PMAP_REMOVE_CLEAN_LIST_SIZE) {
 				/* Add to the clean list. */
@@ -3810,6 +3963,9 @@ pmap_kenter_pa(vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 		case PMAP_DEV ... PMAP_DEV | PMAP_CACHE_MASK:
 			break;
 		case PMAP_NOCACHE:
+#ifdef ARM_MMU_EXTENDED
+		case PMAP_NOCACHE_OVR:
+#endif
 			npte |= pte_l2_s_nocache_mode;
 			break;
 		case PMAP_WRITE_COMBINE:
@@ -3823,6 +3979,7 @@ pmap_kenter_pa(vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 #ifdef ARM_MMU_EXTENDED
 	if (prot & VM_PROT_EXECUTE)
 		npte &= ~L2_XS_XN;
+	pmap_sync_cache_transition(opte, npte);
 #endif
 	l2pte_set(ptep, npte, 0);
 	PTE_SYNC(ptep);
@@ -3958,6 +4115,11 @@ pmap_kremove(vaddr_t va, vsize_t len)
 				cpu_dcache_wbinv_range(va, PAGE_SIZE);
 #endif
 				cpu_tlb_flushD_SE(va);
+#ifdef ARM_MMU_EXTENDED
+				if (l2pte_uncached_ram_p(opte))
+					pmap_sync_uncached_ram(
+					    l2pte_pa(opte));
+#endif
 
 				mappings += PAGE_SIZE / L2_S_SIZE;
 			}

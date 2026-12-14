@@ -136,6 +136,7 @@ tlb_invalidate_addr(vaddr_t va, tlb_asid_t asid)
 			armreg_tlbimva_write(va);
 		}
 	}
+	dsb(sy);
 	isb();
 }
 
