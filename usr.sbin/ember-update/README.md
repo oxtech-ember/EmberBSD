@@ -41,13 +41,18 @@ The client checks the time interval after it verifies the channel signature.
 If a channel is not yet valid, check the system clock and NTP synchronization.
 If the channel has expired and the clock is correct, the publisher must refresh it.
 
-Run `ember-update check` to refresh available updates. Run `ember-update apply`
-to prepare the selected packages and OS sets. These commands use the
-configured update policy without waiting for or resetting the automatic intervals.
+To update the system manually, run `ember-update` as root without arguments.
+It checks the signed channel, installs the selected packages and OS sets, and
+restarts at once when the new slot needs a restart. Running the command is the
+consent to restart, so `ember_update_reboot` does not apply. The command runs
+in the foreground and prints installer errors. It prints `idle` when nothing
+is left to install. Store frontends such as Discover run `ember-update check`
+to refresh available updates and `ember-update apply` to prepare them. `apply`
+follows `ember_update_reboot`. With the default `ask` a two-slot device keeps the
+new slot ready for the next restart. These commands do not wait for or reset
+the automatic intervals.
 The client takes one exclusive lock for checks, preparation and installation.
-A concurrent request fails with `update operation is active`. On a two-slot
-device the default policy leaves the new slot ready for the next restart.
-`ember-update apply --reboot` allows an immediate restart.
+A concurrent request fails with `update operation is active`.
 `ember-update status` and `ember-update history` read local state without
 network access. Both commands work for ordinary users.
 

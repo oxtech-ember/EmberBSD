@@ -19,10 +19,11 @@
 static void
 usage(FILE *f)
 {
-	fprintf(f, "usage: ember-update status | check | apply [--reboot] | history | "
-		   "catalog | kernel-mode\n"
+	fprintf(f, "usage: ember-update\n"
+		   "       ember-update status | check | apply | history | catalog | "
+		   "kernel-mode\n"
 		   "       ember-update install PKGPATH [--pkgname FULLNAME]\n"
-		   "       ember-update apply-kernel DIRECTORY [--reboot]\n");
+		   "       ember-update apply-kernel DIRECTORY\n");
 }
 
 static volatile sig_atomic_t worker;
@@ -179,11 +180,9 @@ main(int argc, char **argv)
 		usage(stdout);
 		return 0;
 	}
-	if (argc < 2) {
-		usage(stderr);
-		return 2;
-	}
-	const char *op = argv[1];
+	/* Running the command without arguments consents to an immediate restart. */
+	const char *op = argc < 2 ? "apply" : argv[1];
+	bool now = argc < 2;
 	if (argc == 2 && (eu_equal(op, "status") || eu_equal(op, "history"))) {
 		struct eu_json *j = load_ui();
 		const struct eu_json *p =
@@ -228,18 +227,10 @@ main(int argc, char **argv)
 		return cycle(op, NULL, false, NULL);
 	if (argc == 2 && eu_equal(op, "watch"))
 		return watch();
-	bool local = eu_equal(op, "apply-kernel"), apply = eu_equal(op, "apply"),
-	     now = false;
-	if ((local && argc == 4) || (apply && argc == 3)) {
-		now = eu_equal(argv[argc - 1], "--reboot");
-		if (!now) {
-			usage(stderr);
-			return 2;
-		}
-		argc--;
-	}
-	if (!((local && argc == 3) || (argc == 2 && (apply || eu_equal(op, "check") ||
-						     eu_equal(op, "boot"))))) {
+	bool local = eu_equal(op, "apply-kernel");
+	if (!(now || (local && argc == 3) ||
+	      (argc == 2 && (eu_equal(op, "apply") || eu_equal(op, "check") ||
+			     eu_equal(op, "boot"))))) {
 		usage(stderr);
 		return 2;
 	}

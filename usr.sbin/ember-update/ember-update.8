@@ -1,11 +1,12 @@
 .\" SPDX-License-Identifier: BSD-2-Clause
-.Dd November 26, 2026
+.Dd December 14, 2026
 .Dt EMBER-UPDATE 8
 .Os
 .Sh NAME
 .Nm ember-update
 .Nd check and install signed system and package releases
 .Sh SYNOPSIS
+.Nm
 .Nm
 .Cm status | check | history | catalog | kernel-mode
 .Nm
@@ -14,15 +15,26 @@
 .Op Fl Fl pkgname Ar pkgname
 .Nm
 .Cm apply
-.Op Fl Fl reboot
 .Nm
 .Cm apply-kernel
 .Ar directory
-.Op Fl Fl reboot
 .Sh DESCRIPTION
 .Nm
 selects a signed release for the installed target and OS profile.
 Commands that change the system require root.
+.Pp
+Run
+.Nm
+without a command to update the system manually.
+It checks the signed channel and installs the selected OS sets and package
+upgrades, as
+.Cm apply
+does.
+When the new slot needs a restart, it restarts the system at once.
+Running the command is the consent to restart, so
+.Va ember_update_reboot
+does not apply.
+It prints idle when nothing is left to install.
 .Bl -tag -width apply-kernel
 .It Cm status
 Print the local status as JSON.
@@ -89,8 +101,8 @@ names the signed channel and defaults to current.
 accepts ask, always, or a local interval such as 01:00-04:00.
 An interval may cross midnight.
 The default ask leaves the trial ready for the next restart.
-.Cm apply Fl Fl reboot
-requests an immediate restart.
+.Nm
+without a command restarts at once.
 .Pp
 At startup the controller compares the running trial with the installed
 receipt, checks local health, and confirms that slot.
