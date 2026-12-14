@@ -35,9 +35,6 @@ CPPFLAGS+=	-I${.CURDIR} -I${MKNODSRC} -I${MTREESRC} -DMAKEFS
 .include "${.CURDIR}/udf/Makefile.inc"
 
 .if defined(HOSTPROG)
-.if defined(EMBER_HOST_PREFIX) && !empty(EMBER_HOST_PREFIX)
-HOST_LDFLAGS+=	-L${TOOLDIR}/lib -L${EMBER_HOST_PREFIX}/lib
-.endif
 LDADD+=	-lm
 .else
 DPADD+= ${LIBUTIL} ${LIBM}
