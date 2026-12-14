@@ -134,7 +134,8 @@ Select `-h orangepi-zero3w` for the Zero 3W microSD layout. Its boot0 starts at 
 The family image `-h a733` retains its 8 KiB boot0 offset.
 Use the normal board boot bundle, with the two normal DTBs and the four modules under `modules/` in the selected kernel directory.
 
-To enable OS updates, pass `-U ember/image/os-profiles/orangepi-zero3w.json` to mkimage.
+To enable OS updates, pass `-U ember/image/os-profiles/a733.json` to mkimage.
+The board configuration names its profile, model, kernel tag and trees; the installed profile of a Zero 3W is unchanged.
 Use the [common image procedure](../../../ember/tools/docs/automatic-system-update.md#build-an-image-with-automatic-updates) for the native release, original configuration baseline and optional health check.
 
 ### Enable an already provisioned card

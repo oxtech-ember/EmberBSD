@@ -5,15 +5,15 @@ It uses an EFI FAT partition, two GPT FFS roots named by the hardware profile, a
 The firmware must support a one-shot selector, its FAT recovery entry and a hardware reset before and during kernel startup.
 The board boot script handles device detection, register access, the root argument and the watchdog handoff.
 
-The image description supplies the hardware model, kernel tag, module and DTB lists, target ABI, health program and board script.
-It also supplies two free RAM addresses for the selector's marker and script buffers.
+The image description of an SoC family supplies the watchdog, module list, target ABI, health program and two free RAM addresses for the selector's marker and script buffers.
+The board's mkimage configuration supplies its profile name, hardware model, kernel tag, DTB list and boot script.
 The selector consumes and reads back the one-shot marker before the board script starts a trial.
 On a failed confirmation write the backend uses the watchdog period reported by the running system.
 
 The image producer installs the profile, two roots and selector before first boot.
 Use the [common image procedure](automatic-system-update.md#build-an-image-with-automatic-updates).
 The common FFS installer prepares the candidate. The boot adapter reads and confirms the selected slot.
-The [Zero 3W description](../../image/os-profiles/orangepi-zero3w.json) supplies one supported U-Boot layout.
+The [A733 description](../../image/os-profiles/a733.json) supplies the supported U-Boot layout of the A733 boards.
 
 Run the [selector regression](../../boot/test-uboot-ffs-slots.py) with host Python.
 It checks FAT marker consumption, verified readback, the trial boot and the recovery entry.

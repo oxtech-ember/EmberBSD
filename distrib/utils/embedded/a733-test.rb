@@ -320,11 +320,19 @@ Dir.mktmpdir('a733-image-test-') do |work|
     FileUtils.cp(File.join(source, 'etc/emberbsd-release-root.pem'), File.join(dest, 'etc/openssl'))
     archive = File.join(work, 'etc.tar.xz')
     File.write(archive, 'verified etc fixture')
-    profile = File.join(source, 'ember/image/os-profiles/orangepi-zero3w.json')
+    # The family description and the board configuration must give the profile that the
+    # installed Zero 3W devices already carry.
+    family = File.join(source, 'ember/image/os-profiles/a733.json')
+    description = JSON.parse(File.read(family))
+    description.fetch('slots').merge!('profile' => 'a733-zero3w-ember64-minimal-noldap-comp',
+                                      'model' => 'xunlong,orangepi-zero3w', 'kernel' => '(EMBER64)',
+                                      'trees' => %w[sun60i-a733-orangepi-zero3w.dtb sun60i-a733-orangepi-zero4.dtb])
+    profile = File.join(work, 'zero3w-profile.json')
+    File.write(profile, JSON.generate(description))
     update_env = env.merge('OS_UPDATE_PYTHON' => options[:update_python], 'OS_UPDATE_OS_COMMIT' => revision,
                            'OS_UPDATE_ETC' => archive, 'OS_UPDATE_ETC_SHA256' => Digest::SHA256.file(archive).hexdigest,
                            'SLOT_TEST_PROFILE' => profile)
-    update_command = command.map { |arg| arg == 'a733' ? 'orangepi-zero3w' : arg }.insert(-2, '-U', profile)
+    update_command = command.map { |arg| arg == 'a733' ? 'orangepi-zero3w' : arg }.insert(-2, '-U', family)
     result, state = Open3.capture2e(update_env, *update_command)
     check(state.success?, "two-slot mkimage failed:\n#{result}")
     File.open(image, 'rb') do |f|
@@ -364,14 +372,14 @@ Dir.mktmpdir('a733-image-test-') do |work|
           mkdir -p "$mnt/boot/dtb/fixture"
           for tree in $boot_trees; do cp "$kernel/$tree" "$mnt/boot/dtb/fixture/"; done
           cp "$FIXTURE_BOOT" "$mnt/boot/boot.scr"
+          os_update_boot_script=$FIXTURE_BOOT
           echo './netbsd type=file uname=root gname=wheel mode=0755' >> "$tmp/selected_sets"
       }
     CONF
     alternate = JSON.parse(File.read(profile))
     boot_script = File.join(fixture, 'launch.cmd')
     File.write(boot_script, "echo fixture board boot\n")
-    alternate.merge!('image' => 'fixture', 'boot_script' => boot_script,
-                     'marker_address' => '0x100000', 'script_address' => '0x110000')
+    alternate.merge!('marker_address' => '0x100000', 'script_address' => '0x110000')
     alternate.fetch('slots').merge!('profile' => 'fixture-stock', 'model' => 'fixture,board',
                                     'roots' => {'A' => 'fixture-a', 'B' => 'fixture-b'}, 'esp' => 'fixture-esp',
                                     'watchdog' => 'fixturewdt0', 'tree_directory' => 'dtb/fixture',
@@ -404,9 +412,9 @@ Dir.mktmpdir('a733-image-test-') do |work|
     check(!state.success? && result.include?('duplicate OS descriptor field'), 'duplicate generation accepted')
     check(File.read(alt_command.last) == 'existing image', 'wrong generation changed the published image')
     File.write(image, 'previous image')
-    wrong = update_command.map { |arg| arg == profile ? second : arg }
+    wrong = update_command.map { |arg| arg == family ? second : arg }
     result, state = Open3.capture2e(update_env, *wrong)
-    check(!state.success? && result.include?('does not match the image board') &&
+    check(!state.success? && result.include?('already names profile') &&
           File.binread(image) == 'previous image', 'foreign profile replaced the image')
     module_dir = File.join(overlay, 'stand/evbarm/11.1/modules/rpi5button')
     FileUtils.mkdir_p(module_dir)

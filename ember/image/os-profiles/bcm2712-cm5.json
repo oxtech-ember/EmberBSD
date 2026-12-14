@@ -1,5 +1,4 @@
 {
-  "image": "bcm2712-cm5",
   "health": "ember/image/ssh-route-health",
   "slots": {
     "profile": "bcm2712-cm5-ember64",

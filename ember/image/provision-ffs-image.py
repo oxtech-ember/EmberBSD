@@ -55,9 +55,18 @@ def installed_release(args, profile):
     return data
 
 
-def validate(description, board, adapter, sets=None):
+def hardware(description, args):
+    """Add the board's own facts to the description of the SoC family."""
     p = description['slots']
-    check(description['image'] == board, 'release profile does not match the image board')
+    for key, value in (('profile', args.profile_id), ('model', args.model),
+                       ('kernel', args.kernel_tag), ('trees', args.trees)):
+        if value is not None:
+            check(key not in p, f'the family description already names {key}')
+            p[key] = value
+
+
+def validate(description, adapter, sets=None):
+    p = description['slots']
     check(p['adapter'] == adapter and p['storage'] == 'ffs', 'profile differs from the boot adapter')
     check('shared_data' not in p, 'the embedded image builder does not support shared_data')
     check(set(p['roots']) == {'A', 'B'}, 'two named root slots required')
@@ -90,7 +99,6 @@ def validate(description, board, adapter, sets=None):
             word(description[key], r'0x[0-9A-Fa-f]+')
         check(int(description['marker_address'], 16) != int(description['script_address'], 16),
               'overlapping loader buffers')
-        check((SRC / description['boot_script']).is_file(), 'missing board boot script')
     elif adapter == 'efiboot':
         word(p['reset_provider'], r'[a-z0-9][a-z0-9-]+')
     else:
@@ -119,13 +127,14 @@ def uboot(description, args, root):
     p, boot = description['slots'], root / 'boot'
     verified_kernel(boot / 'netbsd.img', args.os_commit, p['kernel'], True)
     check((boot / 'boot.scr').is_file(), 'missing default recovery boot')
+    check(args.boot_script and args.boot_script.is_file(), 'missing board boot script')
     for tree in p['trees']:
         check((boot / p['tree_directory'] / tree).is_file(), f'missing DTB: {tree}')
     selector = (SRC / 'ember/boot/uboot-ffs-slots.cmd').read_text()
     for token, value in [('MARKER_ADDRESS', description['marker_address']), ('SCRIPT_ADDRESS', description['script_address']),
                          ('ROOT_A', p['roots']['A']), ('ROOT_B', p['roots']['B'])]:
         selector = selector.replace('@' + token + '@', value)
-    build_script(args.mkubootimage, (SRC / description['boot_script']).read_text(), boot / 'slotboot.scr',
+    build_script(args.mkubootimage, args.boot_script.read_text(), boot / 'slotboot.scr',
                  args.timestamp, description)
     build_script(args.mkubootimage, selector, boot / 'boot.scr.uimg', args.timestamp, description)
     return boot
@@ -185,14 +194,17 @@ def provision(args, description, p):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--board', required=True)
+    parser.add_argument('--profile-id')
+    parser.add_argument('--model')
+    parser.add_argument('--kernel-tag')
+    parser.add_argument('--trees', nargs='+')
     parser.add_argument('--adapter', required=True)
     parser.add_argument('--profile', required=True, type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--check-image', action='store_true')
     mode.add_argument('--image-root', type=Path)
     parser.add_argument('--sets', nargs='+')
-    for opt in ('kernel', 'base-root', 'overlay', 'policy-layer', 'etc-archive', 'mtree', 'health'):
+    for opt in ('kernel', 'base-root', 'overlay', 'policy-layer', 'etc-archive', 'mtree', 'health', 'boot-script'):
         parser.add_argument('--' + opt, type=Path)
     parser.add_argument('--os-commit')
     parser.add_argument('--release', type=Path)
@@ -203,7 +215,8 @@ def main():
     args = parser.parse_args()
     try:
         description = json.loads(args.profile.read_bytes())
-        p = validate(description, args.board, args.adapter, args.sets)
+        hardware(description, args)
+        p = validate(description, args.adapter, args.sets)
         if args.check_image:
             print(p['roots']['A'], p['roots']['B'], p['esp'])
             print(' '.join(p['trees']))

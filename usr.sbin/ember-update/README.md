@@ -242,7 +242,8 @@ supports.
 The publisher assembles the final `etc.tar.xz` first. Include one file in the
 transition's signed **base** set at
 `/usr/share/ember-update/handoff/PROFILE.json`. Set `profile` to the complete
-native hardware profile from the image description's `slots` object. Set
+native hardware profile that the image producer installs as
+`/etc/ember-update-profile.json`. Set
 `generation` to the transition generation and `etc_sha256` to the SHA-256 of
 the exact compressed etc set. Record the file in base's METALOG and mtree.
 The signed boot, base, etc and optional comp sets must describe the same
