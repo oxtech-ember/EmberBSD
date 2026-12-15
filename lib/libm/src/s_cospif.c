@@ -79,6 +79,8 @@ cospif(float x)
 		FFLOORF(x, jj0, ix);	/* Integer part of ax. */
 		ax -= x;
 		GET_FLOAT_WORD(ix, ax);
+		/* An integer x leaves ax = -0 when rounding downward. */
+		ix &= 0x7fffffff;
 
 		if (ix < 0x3f000000) {		/* |x| < 0.5 */
 			if (ix < 0x3e800000)	/* |x| < 0.25 */

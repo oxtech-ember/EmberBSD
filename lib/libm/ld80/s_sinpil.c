@@ -88,6 +88,8 @@ sinpil(long double x)
 		FFLOORL80(x, j0, ix, lx);	/* Integer part of ax. */
 		ax -= x;
 		EXTRACT_LDBL80_WORDS(ix, lx, ax);
+		/* An integer x leaves ax = -0 when rounding downward. */
+		ix &= 0x7fff;
 
 		if (ix == 0) {
 			s = 0;

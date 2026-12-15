@@ -90,6 +90,8 @@ sinpif(float x)
 		FFLOORF(x, j0, ix);	/* Integer part of ax. */
 		ax -= x;
 		GET_FLOAT_WORD(ix, ax);
+		/* An integer x leaves ax = -0 when rounding downward. */
+		ix &= 0x7fffffff;
 
 		if (ix == 0)
 			s = 0;

@@ -94,6 +94,8 @@ tanpif(float x)
 		odd = (uint32_t)x & 1 ? -1 : 1;
 		ax -= x;
 		GET_FLOAT_WORD(ix, ax);
+		/* An integer x leaves ax = -0 when rounding downward. */
+		ix &= 0x7fffffff;
 
 		if (ix < 0x3f000000)		/* |x| < 0.5 */
 			t = ix == 0 ? copysignf(0, odd) : __kernel_tanpif(ax);

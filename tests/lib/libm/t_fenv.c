@@ -390,8 +390,31 @@ ATF_TC_BODY(fetestexcept_trap, tc)
 	    "fegetexcept()=0x%x FE_ALL_EXCEPT=0x%x", except, FE_TRAP_EXCEPT);
 }
 
+ATF_TC(fesetexceptflag_clears);
+ATF_TC_HEAD(fesetexceptflag_clears, tc)
+{
+	atf_tc_set_md_var(tc, "descr",
+	    "fesetexceptflag sets the flags to the saved states, clearing "
+	    "those saved clear");
+}
+
+ATF_TC_BODY(fesetexceptflag_clears, tc)
+{
+	fexcept_t f;
+
+	feclearexcept(FE_ALL_EXCEPT);
+	fegetexceptflag(&f, FE_ALL_EXCEPT);	/* all clear */
+	feraiseexcept(FE_DIVBYZERO | FE_INEXACT);
+	ATF_CHECK_EQ(fesetexceptflag(&f, FE_INEXACT), 0);
+	ATF_CHECK_EQ_MSG(fetestexcept(FE_ALL_EXCEPT), FE_DIVBYZERO,
+	    "flags 0x%x after restoring a clear FE_INEXACT",
+	    fetestexcept(FE_ALL_EXCEPT));
+	feclearexcept(FE_ALL_EXCEPT);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
+	ATF_TP_ADD_TC(tp, fesetexceptflag_clears);
 	ATF_TP_ADD_TC(tp, fegetround);
 	ATF_TP_ADD_TC(tp, fesetround);
 	ATF_TP_ADD_TC(tp, fegetexcept);

@@ -584,8 +584,22 @@ ATF_TC_BODY(powl_extremes, tc)
 }
 #endif
 
+ATF_TC_WITHOUT_HEAD(pow_odd_sign_range);
+ATF_TC_BODY(pow_odd_sign_range, tc)
+{
+	volatile long double x = -2.0L;
+	long double z;
+
+	ATF_CHECK_EQ(powl(x, 2147483649.0L), -INFINITY);
+	z = powl(x, -2147483649.0L);
+	ATF_CHECK(z == 0 && signbit(z));
+	ATF_CHECK(signbit(pow(x, -1075)));
+	ATF_CHECK(signbit(powf(x, -151)));
+}
+
 ATF_TP_ADD_TCS(tp)
 {
+	ATF_TP_ADD_TC(tp, pow_odd_sign_range);
 
 	ATF_TP_ADD_TC(tp, pow_nan_x);
 	ATF_TP_ADD_TC(tp, pow_nan_y);

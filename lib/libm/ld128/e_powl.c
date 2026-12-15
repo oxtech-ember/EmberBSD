@@ -265,19 +265,23 @@ powl(long double x, long double y)
      If (1 - 1/131072)^y underflows, y > 1.4986e9 */
   if (iy > 0x401d654b)
     {
+      /* (x<0)**(odd int) keeps the sign of x */
+      long double sh = (hx < 0 && yisint == 1) ? -huge : huge;
+      long double st = (hx < 0 && yisint == 1) ? -tiny : tiny;
+
       /* if (1 - 2^-113)^y underflows, y > 1.1873e38 */
       if (iy > 0x407d654b)
 	{
 	  if (ix <= 0x3ffeffff)
-	    return (hy < 0) ? huge * huge : tiny * tiny;
+	    return (hy < 0) ? sh * huge : st * tiny;
 	  if (ix >= 0x3fff0000)
-	    return (hy > 0) ? huge * huge : tiny * tiny;
+	    return (hy > 0) ? sh * huge : st * tiny;
 	}
       /* over/underflow if x is not close to one */
       if (ix < 0x3ffeffff)
-	return (hy < 0) ? huge * huge : tiny * tiny;
+	return (hy < 0) ? sh * huge : st * tiny;
       if (ix > 0x3fff0000)
-	return (hy > 0) ? huge * huge : tiny * tiny;
+	return (hy > 0) ? sh * huge : st * tiny;
     }
 
   n = 0;

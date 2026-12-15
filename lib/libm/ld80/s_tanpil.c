@@ -105,6 +105,8 @@ tanpil(long double x)
 		odd = (uint64_t)x & 1 ? -1 : 1;
 		ax -= x;
 		EXTRACT_LDBL80_WORDS(ix, lx, ax);
+		/* An integer x leaves ax = -0 when rounding downward. */
+		ix &= 0x7fff;
 
 		if (ix < 0x3ffe)		/* |x| < 0.5 */
 			t = ix == 0 ? copysignl(0, odd) : __kernel_tanpil(ax);

@@ -112,6 +112,8 @@ cospi(double x)
 		FFLOOR(x, jj0, ix, lx);	/* Integer part of ax. */
 		ax -= x;
 		EXTRACT_WORDS(ix, lx, ax);
+		/* An integer x leaves ax = -0 when rounding downward. */
+		ix &= 0x7fffffff;
 
 		if (ix < 0x3fe00000) {		/* |x| < 0.5 */
 			if (ix < 0x3fd00000)	/* |x| < 0.25 */

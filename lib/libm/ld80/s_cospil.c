@@ -80,6 +80,8 @@ cospil(long double x)
 		FFLOORL80(x, j0, ix, lx);	/* Integer part of ax. */
 		ax -= x;
 		EXTRACT_LDBL80_WORDS(ix, lx, ax);
+		/* An integer x leaves ax = -0 when rounding downward. */
+		ix &= 0x7fff;
 
 		if (ix < 0x3ffe) {			/* |x| < 0.5 */
 			if (ix < 0x3ffd)		/* |x| < 0.25 */

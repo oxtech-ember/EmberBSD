@@ -284,6 +284,9 @@ __kernel_standard(double x, double y, int type)
 		  exc.retval = -HUGE;
 		else
 		  exc.retval = -HUGE_VAL;
+		/* Y(-n,x) = (-1)^n Y(n,x): +inf for negative odd n */
+		if (x < 0 && ((int)x & 1))
+		  exc.retval = -exc.retval;
 		if (_LIB_VERSION == _POSIX_)
 		  errno = EDOM;
 		else if (!matherr(&exc)) {
@@ -302,6 +305,9 @@ __kernel_standard(double x, double y, int type)
 		  exc.retval = -HUGE;
 		else
 		  exc.retval = -HUGE_VAL;
+		/* Y(-n,x) = (-1)^n Y(n,x): +inf for negative odd n */
+		if (x < 0 && ((int)x & 1))
+		  exc.retval = -exc.retval;
 		if (_LIB_VERSION == _POSIX_)
 		  errno = EDOM;
 		else if (!matherr(&exc)) {
@@ -451,10 +457,13 @@ __kernel_standard(double x, double y, int type)
 		break;
 	    case 22:
 	    case 122:
-		/* pow(x,y) underflow */
+		/* pow(x,y) underflow: -0 for a negative x to an odd y,
+		   as for overflow above */
 		exc.type = UNDERFLOW;
 		exc.name = type < 100 ? "pow" : "powf";
 		exc.retval =  zero;
+		y *= 0.5;
+		if(x<zero&&rint(y)!=y) exc.retval = -zero;
 		if (_LIB_VERSION == _POSIX_)
 		  errno = ERANGE;
 		else if (!matherr(&exc)) {

@@ -236,7 +236,8 @@ fesetexceptflag(const fexcept_t *flagp, int excepts)
 	/* Store the current x87 floating-point environment */
 	__fnstenv(&fenv);
 
-	/* Set the requested status flags */
+	/* Set the requested status flags to their saved states */
+	fenv.x87.status &= ~ex;
 	fenv.x87.status |= *flagp & ex;
 
 	/* Load the x87 floating-point environment */
@@ -244,6 +245,7 @@ fesetexceptflag(const fexcept_t *flagp, int excepts)
 
 	/* Same for SSE environment */
 	__stmxcsr(&fenv.mxcsr);
+	fenv.mxcsr &= ~ex;
 	fenv.mxcsr |= *flagp & ex;
 	__ldmxcsr(fenv.mxcsr);
 

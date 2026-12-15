@@ -50,6 +50,7 @@ invsqrtpi=  5.64189583547756279280e-01, /* 0x3FE20DD7, 0x50429B6D */
 two   =  2.00000000000000000000e+00, /* 0x40000000, 0x00000000 */
 one   =  1.00000000000000000000e+00; /* 0x3FF00000, 0x00000000 */
 
+static volatile const double vzero = 0;
 static const double zero  =  0.00000000000000000000e+00;
 
 double
@@ -226,13 +227,14 @@ __ieee754_yn(int n, double x)
 	ix = 0x7fffffff&hx;
     /* if Y(n,NaN) is NaN */
 	if((ix|((u_int32_t)(lx|-lx))>>31)>0x7ff00000) return x+x;
-	if((ix|lx)==0) return -one/zero;
-	if(hx<0) return zero/zero;
 	sign = 1;
 	if(n<0){
 		n = -n;
 		sign = 1 - ((n&1)<<1);
 	}
+	/* Y(-n,x) = (-1)^n Y(n,x): the pole is +inf for negative odd n */
+	if((ix|lx)==0) return (sign>0) ? -one/vzero : one/vzero;
+	if(hx<0) return zero/zero;
 	if(n==0) return(__ieee754_y0(x));
 	if(n==1) return(sign*__ieee754_y1(x));
 	if(ix==0x7ff00000) return zero;

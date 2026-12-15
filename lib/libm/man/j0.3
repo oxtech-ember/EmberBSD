@@ -28,7 +28,7 @@
 .\"     from: @(#)j0.3	6.7 (Berkeley) 4/19/91
 .\"	$NetBSD: j0.3,v 1.16 2003/08/07 16:44:48 agc Exp $
 .\"
-.Dd April 19, 1991
+.Dd December 18, 2026
 .Dt J0 3
 .Os
 .Sh NAME
@@ -128,22 +128,55 @@ value
 .Fa x
 (expressed as a double).
 .Sh RETURN VALUES
-If these functions are successful,
-the computed value is returned, otherwise
-the global
-variable
-.Va errno
-is set to
-.Er EDOM
-and a reserve operand fault is generated.
-.\" On the
-.\" .Tn VAX
-.\" and
-.\" .Tn Tahoe
-.\" architectures, a negative
-.\" .Fa x
-.\" value
-.\" results in an error.
+If
+.Fa x
+is a NaN, a NaN is returned.
+If
+.Fa x
+is +\*(If, +0 is returned.
+.Pp
+If
+.Fa x
+is \*(Pm0,
+.Fn y0 ,
+.Fn y1
+and
+.Fn yn
+return
+.Dv \-HUGE_VAL
+and raise the divide-by-zero exception (a pole error);
+.Fn yn
+returns
+.Dv +HUGE_VAL
+instead when
+.Fa n
+is negative and odd, since
+.Fn yn \-n x
+is the negation of
+.Fn yn n x
+for odd
+.Fa n .
+If
+.Fa x
+is negative, they return the same value as for 0 and raise the
+invalid exception (a domain error).
+.Pp
+If the result of
+.Fn y1
+or
+.Fn yn
+overflows,
+.Dv \-HUGE_VAL
+is returned
+.Pf ( Dv +HUGE_VAL
+for
+.Fn yn
+with
+.Fa n
+negative and odd)
+and the overflow exception is raised.
+The float functions behave the same way with
+.Dv HUGE_VALF .
 .Sh SEE ALSO
 .Xr math 3
 .\" .Xr matherr 3
