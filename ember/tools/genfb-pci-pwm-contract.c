@@ -12,8 +12,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifndef __BIT
 #define __BIT(n) (UINT32_C(1) << (n))
+#endif
+#ifndef __arraycount
 #define __arraycount(a) (sizeof(a) / sizeof((a)[0]))
+#endif
 typedef uint32_t pcireg_t;
 #define PCI_ID_CODE(vid, pid) (((pcireg_t)(pid) << 16) | (pcireg_t)(vid))
 #define PCI_VENDOR_INTEL 0x8086
