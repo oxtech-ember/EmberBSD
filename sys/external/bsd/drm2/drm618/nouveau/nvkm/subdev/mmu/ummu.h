@@ -6,9 +6,13 @@
 #include <subdev/mmu/priv.h>
 
 struct nvkm_ummu {
-	struct nvkm_mmu *mmu;
 	struct nvkm_object object;
+	struct nvkm_mmu *mmu;
 };
+
+/* No custom destructor: nvkm_object_del frees the object pointer itself. */
+_Static_assert(offsetof(struct nvkm_ummu, object) == 0,
+    "nvkm_ummu must begin with nvkm_object");
 
 #define nvkm_ummu(obj) container_of((obj), struct nvkm_ummu, object)
 
