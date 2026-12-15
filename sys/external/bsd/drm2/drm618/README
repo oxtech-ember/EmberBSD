@@ -661,8 +661,10 @@ a console line).  A struct device is only device_t here, so a device that was gi
  - dma_alloc_coherent returns zeroed memory that is mapped into the kernel (coherent) and has a bus address loaded; memory comes from the
    32 bit tag for a coherent mask of 32 bits or less and the address is checked against the mask; NULL, said once, when there is none.
    dma_free_coherent gives it back; a pointer that was not allocated is said once.
-Not changed: the DMA address of the pages of a TTM object without a device record (ttm_pool_bsd.c: the page-list path of the tests) is still the
-physical one there; it is not a table helper and a device with tags gets the address of its map.  Checks: drm2-i915-layer-c and drm2-dmasg
+TTM uses the registered streaming tag and mask to map pool pages. Nouveau requires this map for internal
+buffers. It synchronizes the full map by device and TT, independently of segment boundaries. Imported
+buffers keep their existing path. The generic pool still accepts unregistered devices for page-list tests.
+Checks: drm2-ttm (streaming mask, mapping, sync and teardown), drm2-i915-layer-c and drm2-dmasg
 (with the first PCI device of the machine for its tags: addresses and lengths, the merge, the refusal above the mask and when the segments run
 out, the unmap that gives the map back, repeated mapping, the sync calls, the state of an unmapped table).
 

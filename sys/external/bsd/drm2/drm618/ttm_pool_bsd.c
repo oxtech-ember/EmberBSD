@@ -14,7 +14,7 @@
  *   - ttm_pool_alloc: uvm_pglistalloc of tt->num_pages pages (below 4 GiB for
  *     a use_dma32 pool), zeroed when TTM_TT_FLAG_ZERO_ALLOC asks, stored in
  *     tt->pages.  When tt->dma_address is set and the device has a bus_dma
- *     tag (drm618_ttm_set_dmat), the pages are loaded into a bus_dmamap and
+ *     tag (drm618_dma_streaming), the pages are loaded into a bus_dmamap and
  *     dma_address[i] comes from its segments; without a tag the bus address
  *     is the physical address (x86 and arm64 without an IOMMU), and the pool
  *     says so once.
@@ -44,6 +44,8 @@
 #include <linux/seq_file.h>
 #include <linux/slab.h>
 
+#include <drm618_dma.h>
+#include <drm618_ttm_dma.h>
 #include <drm/bus_dma_hacks.h>
 #include <drm/ttm/ttm_backup.h>
 #include <drm/ttm/ttm_pool.h>
@@ -51,14 +53,9 @@
 
 /* ---- the DMA tag of a device and the maps of the tts --------------------- */
 
-struct dmat_entry {
-	LIST_ENTRY(dmat_entry)	link;
-	const struct device	*dev;
-	bus_dma_tag_t		dmat;
-};
-
 struct tt_map {
 	LIST_ENTRY(tt_map)	link;
+	const struct device	*dev;
 	const struct ttm_tt	*tt;
 	bus_dma_tag_t		dmat;
 	bus_dmamap_t		map;
@@ -66,7 +63,6 @@ struct tt_map {
 
 static kmutex_t pool_lock;
 static bool pool_lock_inited;
-static LIST_HEAD(, dmat_entry) dmats = LIST_HEAD_INITIALIZER(dmats);
 static LIST_HEAD(, tt_map) tt_maps = LIST_HEAD_INITIALIZER(tt_maps);
 static volatile unsigned says_no_dmat;
 static volatile unsigned long pages_out;	/* pages given out by ttm_pool_alloc and not yet freed */
@@ -79,55 +75,6 @@ drm618_ttm_pool_pages(void)
 {
 
 	return pages_out;
-}
-
-void	drm618_ttm_set_dmat(const struct device *, bus_dma_tag_t);
-
-/* Names the bus_dma tag of a device for its pool (NULL: forget it). */
-void
-drm618_ttm_set_dmat(const struct device *dev, bus_dma_tag_t dmat)
-{
-	struct dmat_entry *e;
-
-	mutex_enter(&pool_lock);
-	LIST_FOREACH(e, &dmats, link) {
-		if (e->dev == dev)
-			break;
-	}
-	if (e != NULL && dmat == NULL) {
-		LIST_REMOVE(e, link);
-		mutex_exit(&pool_lock);
-		kmem_free(e, sizeof(*e));
-		return;
-	}
-	if (e == NULL && dmat != NULL) {
-		mutex_exit(&pool_lock);
-		e = kmem_alloc(sizeof(*e), KM_SLEEP);
-		e->dev = dev;
-		e->dmat = dmat;
-		mutex_enter(&pool_lock);
-		LIST_INSERT_HEAD(&dmats, e, link);
-	} else if (e != NULL) {
-		e->dmat = dmat;
-	}
-	mutex_exit(&pool_lock);
-}
-
-static bus_dma_tag_t
-dmat_of(const struct device *dev)
-{
-	struct dmat_entry *e;
-	bus_dma_tag_t t = NULL;
-
-	mutex_enter(&pool_lock);
-	LIST_FOREACH(e, &dmats, link) {
-		if (e->dev == dev) {
-			t = e->dmat;
-			break;
-		}
-	}
-	mutex_exit(&pool_lock);
-	return t;
 }
 
 /* ---- the pool ----------------------------------------------------------------- */
@@ -171,7 +118,8 @@ ttm_pool_fini(struct ttm_pool *pool __unused)
 }
 
 static int
-tt_map_load(struct ttm_pool *pool, struct ttm_tt *tt, bus_dma_tag_t dmat)
+tt_map_load(struct ttm_pool *pool, struct ttm_tt *tt, bus_dma_tag_t dmat,
+    uint64_t mask)
 {
 	struct tt_map *m;
 	bus_size_t size = (bus_size_t)tt->num_pages << PAGE_SHIFT;
@@ -197,14 +145,18 @@ tt_map_load(struct ttm_pool *pool, struct ttm_tt *tt, bus_dma_tag_t dmat)
 		bus_addr_t a = map->dm_segs[seg].ds_addr;
 		bus_size_t l = map->dm_segs[seg].ds_len;
 
-		for (; l >= PAGE_SIZE && i < tt->num_pages; l -= PAGE_SIZE) {
+		if (l == 0 || ((a | l) & (PAGE_SIZE - 1)) != 0 || a > mask ||
+		    l - 1 > mask - a || (l >> PAGE_SHIFT) > tt->num_pages - i)
+			goto invalid;
+		for (; l != 0; l -= PAGE_SIZE) {
 			tt->dma_address[i++] = a;
 			a += PAGE_SIZE;
 		}
 	}
-	KASSERTMSG(i == tt->num_pages, "dma map covers %u of %u pages", i,
-	    (unsigned)tt->num_pages);
+	if (i != tt->num_pages || map->dm_mapsize != size)
+		goto invalid;
 	m = kmem_alloc(sizeof(*m), KM_SLEEP);
+	m->dev = pool->dev;
 	m->tt = tt;
 	m->dmat = dmat;
 	m->map = map;
@@ -212,6 +164,30 @@ tt_map_load(struct ttm_pool *pool, struct ttm_tt *tt, bus_dma_tag_t dmat)
 	LIST_INSERT_HEAD(&tt_maps, m, link);
 	mutex_exit(&pool_lock);
 	return 0;
+
+invalid:
+	bus_dmamap_unload(dmat, map);
+	bus_dmamap_destroy(dmat, map);
+	return -EIO;
+}
+
+/* The map can contain multiple bus segments. Sync it before it can go away. */
+bool
+drm618_ttm_sync(const struct device *dev, const struct ttm_tt *tt, bool tocpu)
+{
+	struct tt_map *m;
+
+	mutex_enter(&pool_lock);
+	LIST_FOREACH(m, &tt_maps, link) {
+		if (m->dev != dev || m->tt != tt)
+			continue;
+		bus_dmamap_sync(m->dmat, m->map, 0, m->map->dm_mapsize,
+		    tocpu ? BUS_DMASYNC_POSTREAD : BUS_DMASYNC_PREWRITE);
+		mutex_exit(&pool_lock);
+		return true;
+	}
+	mutex_exit(&pool_lock);
+	return false;
 }
 
 static void
@@ -234,18 +210,27 @@ tt_map_unload(const struct ttm_tt *tt)
 	kmem_free(m, sizeof(*m));
 }
 
-int
-ttm_pool_alloc(struct ttm_pool *pool, struct ttm_tt *tt,
-    struct ttm_operation_ctx *ctx __unused)
+static int
+tt_alloc(struct ttm_pool *pool, struct ttm_tt *tt, bool require_dma)
 {
 	struct pglist pgl;
 	struct vm_page *pg;
 	paddr_t high = pool->use_dma32 ? 0xffffffffUL : (paddr_t)-1;
-	bus_dma_tag_t dmat;
+	bus_dma_tag_t dmat = NULL;
+	uint64_t mask = 0;
 	unsigned i;
 	int error;
 
 	KASSERT(tt->num_pages != 0);
+	if (tt->dma_address != NULL) {
+		error = drm618_dma_streaming(pool->dev, &dmat, &mask);
+		if (error != 0 && error != ENOENT)
+			return -error;
+		if (dmat != NULL && mask <= UINT32_MAX)
+			high = UINT32_MAX;
+	}
+	if (require_dma && dmat == NULL)
+		return -ENODEV;
 retry:
 	i = 0;
 	TAILQ_INIT(&pgl);
@@ -266,9 +251,8 @@ retry:
 	TAILQ_INIT(&pgl);
 
 	if (tt->dma_address != NULL) {
-		dmat = dmat_of(pool->dev);
 		if (dmat != NULL) {
-			error = tt_map_load(pool, tt, dmat);
+			error = tt_map_load(pool, tt, dmat, mask);
 			if (error == -EINVAL && high != 0xffffffffUL) {
 				/*
 				 * A page is out of reach of the tag (x86: above its
@@ -293,6 +277,21 @@ retry:
 		}
 	}
 	return 0;
+}
+
+int
+ttm_pool_alloc(struct ttm_pool *pool, struct ttm_tt *tt,
+    struct ttm_operation_ctx *ctx __unused)
+{
+
+	return tt_alloc(pool, tt, false);
+}
+
+int
+drm618_ttm_dma_alloc(struct ttm_pool *pool, struct ttm_tt *tt)
+{
+
+	return tt_alloc(pool, tt, true);
 }
 
 void

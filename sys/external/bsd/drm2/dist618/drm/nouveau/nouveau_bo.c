@@ -29,6 +29,9 @@
 
 #include <linux/dma-mapping.h>
 #include <drm/ttm/ttm_tt.h>
+#ifdef __NetBSD__
+#include <drm618_ttm_dma.h>
+#endif
 
 #include "nouveau_drv.h"
 #include "nouveau_chan.h"
@@ -707,6 +710,14 @@ nouveau_bo_sync_for_device(struct nouveau_bo *nvbo)
 	if (nvbo->force_coherent)
 		return;
 
+#ifdef __NetBSD__
+	if (!(ttm_dma->page_flags & TTM_TT_FLAG_EXTERNAL)) {
+		if (ttm_tt_is_populated(ttm_dma) &&
+		    !drm618_ttm_sync(drm->dev->dev, ttm_dma, false))
+			NV_ERROR(drm, "Missing TTM DMA map for device sync\n");
+		return;
+	}
+#endif
 	i = 0;
 	while (i < ttm_dma->num_pages) {
 		struct page *p = ttm_dma->pages[i];
@@ -743,6 +754,14 @@ nouveau_bo_sync_for_cpu(struct nouveau_bo *nvbo)
 	if (nvbo->force_coherent)
 		return;
 
+#ifdef __NetBSD__
+	if (!(ttm_dma->page_flags & TTM_TT_FLAG_EXTERNAL)) {
+		if (ttm_tt_is_populated(ttm_dma) &&
+		    !drm618_ttm_sync(drm->dev->dev, ttm_dma, true))
+			NV_ERROR(drm, "Missing TTM DMA map for cpu sync\n");
+		return;
+	}
+#endif
 	i = 0;
 	while (i < ttm_dma->num_pages) {
 		struct page *p = ttm_dma->pages[i];
@@ -1435,7 +1454,11 @@ nouveau_ttm_tt_populate(struct ttm_device *bdev,
 
 	drm = nouveau_bdev(bdev);
 
+#ifdef __NetBSD__
+	return drm618_ttm_dma_alloc(&drm->ttm.bdev.pool, ttm);
+#else
 	return ttm_pool_alloc(&drm->ttm.bdev.pool, ttm, ctx);
+#endif
 }
 
 static void

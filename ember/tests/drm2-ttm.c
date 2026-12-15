@@ -42,10 +42,12 @@
 #include <drm/ttm/ttm_tt.h>
 
 #include <drm618_file.h>
+#include <drm618_dma.h>
+#include <drm618_ttm_dma.h>
+#include <linux/dma-mapping.h>
 
 extern struct x86_bus_dma_tag pci_bus_dma_tag;
 
-void	drm618_ttm_set_dmat(const struct device *, bus_dma_tag_t);
 unsigned long	drm618_ttm_pool_pages(void);
 struct uvm_object	*ttm_bo_uvm_create(struct ttm_buffer_object *);
 
@@ -728,9 +730,23 @@ drm2_ttm_run(void)
 		ttm_pool_free(&pool, &tt);
 		CHECK(tt.pages[0] == NULL && tt.dma_address[0] == 0);
 
+		/* An unregistered device must not get raw addresses for DMA. */
+		error = drm618_ttm_dma_alloc(&pool, &tt);
+		CHECK(error == -ENODEV);
+		if (!error)
+			ttm_pool_free(&pool, &tt);
+
 		/* with the tag of the PCI bus (identity here): a map, addresses from its segments */
-		drm618_ttm_set_dmat(dummy_dev, &pci_bus_dma_tag);
+		drm618_dma_set_tags(dummy_dev, NULL, &pci_bus_dma_tag);
+		/* A tag alone cannot make a page fit this streaming mask. */
+		CHECK(dma_set_mask(dummy_dev, DMA_BIT_MASK(11)) == 0);
 		error = ttm_pool_alloc(&pool, &tt, &ctx);
+		CHECK(error == -EIO);
+		if (!error)
+			ttm_pool_free(&pool, &tt);
+		CHECK(drm618_ttm_pool_pages() == 0);
+		CHECK(dma_set_mask(dummy_dev, DMA_BIT_MASK(32)) == 0);
+		error = drm618_ttm_dma_alloc(&pool, &tt);
 		if (error)
 			printf("drm2-ttm: ttm_pool_alloc with a tag: %d\n", error);
 		CHECK(error == 0);
@@ -738,7 +754,11 @@ drm2_ttm_run(void)
 			goto pool_done;
 		for (i = 0; i < n; i++)
 			CHECK(tt.dma_address[i] == VM_PAGE_TO_PHYS(&tt.pages[i]->p_vmp));
+		CHECK(!drm618_ttm_sync(NULL, &tt, false));
+		CHECK(drm618_ttm_sync(dummy_dev, &tt, false));
+		CHECK(drm618_ttm_sync(dummy_dev, &tt, true));
 		ttm_pool_free(&pool, &tt);
+		CHECK(!drm618_ttm_sync(dummy_dev, &tt, true));
 
 		/* a dma32 pool allocates below 4 GiB */
 		ttm_pool_init(&pool, dummy_dev, NUMA_NO_NODE, false, true);
@@ -749,7 +769,7 @@ drm2_ttm_run(void)
 		for (i = 0; i < n; i++)
 			CHECK(VM_PAGE_TO_PHYS(&tt.pages[i]->p_vmp) < (1ULL << 32));
 		ttm_pool_free(&pool, &tt);
-		drm618_ttm_set_dmat(dummy_dev, NULL);
+		drm618_dma_release(dummy_dev);
 
 		/* backup and restore of the pages through a shmem file */
 		ttm_pool_init(&pool, dummy_dev, NUMA_NO_NODE, false, false);
@@ -777,6 +797,7 @@ drm2_ttm_run(void)
 			ttm_pool_free(&pool, &tt);
 		}
 pool_done:
+		drm618_dma_release(dummy_dev);
 		kfree(tt.pages);
 		kfree(tt.dma_address);
 		ttm_pool_fini(&pool);
