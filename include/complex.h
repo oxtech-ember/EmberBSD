@@ -13,6 +13,35 @@
 #define I _Complex_I
 
 #include <sys/cdefs.h>
+#include <sys/featuretest.h>
+
+/*
+ * 7.3.9.3 The CMPLX macros (C11): x + I*y would turn CMPLX(INFINITY,
+ * NAN) into NaN + NaN i and lose a -0.0 imaginary part, so build the
+ * value from its parts.  __builtin_complex also gives a constant
+ * expression, usable in static initializers.
+ */
+#if ((__STDC_VERSION__ - 0) >= 201112L || defined(_ISOC11_SOURCE) || \
+    defined(_NETBSD_SOURCE)) && !defined(__cplusplus)
+#if __GNUC_PREREQ__(4, 7)
+#define __CMPLX_BUILTIN
+#elif defined(__has_builtin)
+#if __has_builtin(__builtin_complex)
+#define __CMPLX_BUILTIN
+#endif
+#endif
+#ifdef __CMPLX_BUILTIN
+#define CMPLX(x, y)	__builtin_complex((double)(x), (double)(y))
+#define CMPLXF(x, y)	__builtin_complex((float)(x), (float)(y))
+#define CMPLXL(x, y)	__builtin_complex((long double)(x), (long double)(y))
+#else
+#define __CMPLX(x, y, t)						\
+	((union { t __p[2]; t _Complex __z; }){ .__p = { (x), (y) } }.__z)
+#define CMPLX(x, y)	__CMPLX(x, y, double)
+#define CMPLXF(x, y)	__CMPLX(x, y, float)
+#define CMPLXL(x, y)	__CMPLX(x, y, long double)
+#endif
+#endif
 
 __BEGIN_DECLS
 

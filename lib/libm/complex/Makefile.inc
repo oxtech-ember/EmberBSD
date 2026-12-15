@@ -16,6 +16,9 @@ MLINKS+= ${i:Ncatrig*:Ncephes_*:S/.c/.3/} ${i:Ncatrig*:Ncephes_*:S/.c/f.3/}
 MLINKS+= ${i:Ncatrig*:Ncephes_*:S/.c/.3/} ${i:Ncatrig*:Ncephes_*:S/.c/l.3/}
 .endfor
 
+MAN+=	CMPLX.3
+MLINKS+=CMPLX.3 CMPLXF.3 CMPLX.3 CMPLXL.3
+
 .for i in ${CATRIG_SRCS}
 SRCS+=	${i:S/.c/l.c/}
 MAN+= ${i:S/.c/.3/}

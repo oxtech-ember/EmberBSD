@@ -5450,6 +5450,9 @@
 ./usr/share/man/cat3/CIRCLEQ_PREV.0		comp-obsolete		obsolete
 ./usr/share/man/cat3/CIRCLEQ_REMOVE.0		comp-obsolete		obsolete
 ./usr/share/man/cat3/CMAC_CTX.0	comp-c-catman	.cat,openssl=35
+./usr/share/man/cat3/CMPLX.0			comp-c-catman		complex,.cat
+./usr/share/man/cat3/CMPLXF.0			comp-c-catman		complex,.cat
+./usr/share/man/cat3/CMPLXL.0			comp-c-catman		complex,.cat
 ./usr/share/man/cat3/CMSG_DATA.0		comp-c-catman		.cat
 ./usr/share/man/cat3/CMSG_FIRSTHDR.0		comp-c-catman		.cat
 ./usr/share/man/cat3/CMSG_LEN.0			comp-c-catman		.cat
@@ -14624,6 +14627,9 @@
 ./usr/share/man/html3/CIRCLEQ_PREV.html		comp-obsolete		obsolete
 ./usr/share/man/html3/CIRCLEQ_REMOVE.html	comp-obsolete		obsolete
 ./usr/share/man/html3/CMAC_CTX.html	comp-c-htmlman	html,openssl=35
+./usr/share/man/html3/CMPLX.html		comp-c-htmlman		complex,html
+./usr/share/man/html3/CMPLXF.html		comp-c-htmlman		complex,html
+./usr/share/man/html3/CMPLXL.html		comp-c-htmlman		complex,html
 ./usr/share/man/html3/CMSG_DATA.html		comp-c-htmlman		html
 ./usr/share/man/html3/CMSG_FIRSTHDR.html	comp-c-htmlman		html
 ./usr/share/man/html3/CMSG_LEN.html		comp-c-htmlman		html
@@ -25022,6 +25028,9 @@
 ./usr/share/man/man3/CIRCLEQ_PREV.3		comp-obsolete		obsolete
 ./usr/share/man/man3/CIRCLEQ_REMOVE.3		comp-obsolete		obsolete
 ./usr/share/man/man3/CMAC_CTX.3	comp-c-man	.man,openssl=35
+./usr/share/man/man3/CMPLX.3			comp-c-man		complex,.man
+./usr/share/man/man3/CMPLXF.3			comp-c-man		complex,.man
+./usr/share/man/man3/CMPLXL.3			comp-c-man		complex,.man
 ./usr/share/man/man3/CMSG_DATA.3		comp-c-man		.man
 ./usr/share/man/man3/CMSG_FIRSTHDR.3		comp-c-man		.man
 ./usr/share/man/man3/CMSG_LEN.3			comp-c-man		.man

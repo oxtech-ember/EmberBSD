@@ -1,0 +1,66 @@
+.\" Copyright (c) 2026 The aiBSD contributors
+.\" All rights reserved.
+.\"
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.Dd December 15, 2026
+.Dt CMPLX 3
+.Os
+.Sh NAME
+.Nm CMPLX ,
+.Nm CMPLXF ,
+.Nm CMPLXL
+.Nd construct a complex number from its parts
+.Sh SYNOPSIS
+.In complex.h
+.Ft double complex
+.Fn CMPLX "double x" "double y"
+.Ft float complex
+.Fn CMPLXF "float x" "float y"
+.Ft long double complex
+.Fn CMPLXL "long double x" "long double y"
+.Sh DESCRIPTION
+These macros expand to an expression of the given complex type whose
+real part is
+.Fa x
+and whose imaginary part is
+.Fa y ,
+each converted to the corresponding real type.
+.Pp
+Unlike
+.Li "x + I * y" ,
+they keep the parts exactly as given when either is an infinity, a NaN
+or a signed zero:
+.Li "CMPLX(INFINITY, NAN)"
+has an infinite real part, and
+.Li "CMPLX(1.0, -0.0)"
+a negative zero imaginary part.
+When
+.Fa x
+and
+.Fa y
+are constant expressions, so is the result, and it can initialize an
+object with static storage duration.
+.Sh RETURN VALUES
+The complex value
+.Fa x
++
+.Fa y
+i.
+.Sh SEE ALSO
+.Xr cimag 3 ,
+.Xr creal 3 ,
+.Xr math 3
+.Sh STANDARDS
+The
+.Fn CMPLX ,
+.Fn CMPLXF
+and
+.Fn CMPLXL
+macros conform to
+.St -isoC-2011
+and
+.St -isoC-2023 .
+They are not available to C++ programs, which use
+.In complex
+instead.
