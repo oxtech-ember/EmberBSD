@@ -1,0 +1,102 @@
+.\"
+.\" Copyright (c) 2026 The aiBSD contributors
+.\"
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.Dd December 15, 2026
+.Dt STDBIT 3
+.Os
+.Sh NAME
+.Nm stdbit
+.Nd bit and byte utilities
+.Sh LIBRARY
+.Lb libc
+.Sh SYNOPSIS
+.In stdbit.h
+.Sh DESCRIPTION
+The
+.In stdbit.h
+header declares functions that count and locate bits in unsigned
+integers, and macros that describe the byte order of the
+implementation.
+It also makes available
+.Vt size_t
+and the exact-width and minimum-width integer types of
+.In stdint.h .
+.Pp
+Each operation comes as five functions, one per standard unsigned
+integer type, named by a suffix:
+.Bl -column -offset indent "suffix" "unsigned long long"
+.It Sy suffix Ta Sy argument type
+.It Li _uc Ta Vt unsigned char
+.It Li _us Ta Vt unsigned short
+.It Li _ui Ta Vt unsigned int
+.It Li _ul Ta Vt unsigned long
+.It Li _ull Ta Vt unsigned long long
+.El
+.Pp
+and as a type-generic macro without suffix.
+The macro accepts any unsigned integer type, including
+.Vt unsigned _BitInt(N) ,
+evaluates its argument once, and works in the width of the argument's
+type.
+Arguments of type
+.Vt bool ,
+.Vt char ,
+or of a signed or enumerated type are rejected at compile time.
+In C++ only the functions are declared.
+.Pp
+The operations are:
+.Bl -tag -width "stdc_first_trailing_zero" -offset indent
+.It Xr stdc_leading_zeros 3
+number of leading 0 bits
+.It Xr stdc_leading_ones 3
+number of leading 1 bits
+.It Xr stdc_trailing_zeros 3
+number of trailing 0 bits
+.It Xr stdc_trailing_ones 3
+number of trailing 1 bits
+.It Xr stdc_first_leading_zero 3
+position of the most significant 0 bit, counted from 1
+.It Xr stdc_first_leading_one 3
+position of the most significant 1 bit, counted from 1
+.It Xr stdc_first_trailing_zero 3
+position of the least significant 0 bit, counted from 1
+.It Xr stdc_first_trailing_one 3
+position of the least significant 1 bit, counted from 1
+.It Xr stdc_count_zeros 3
+number of 0 bits
+.It Xr stdc_count_ones 3
+number of 1 bits
+.It Xr stdc_has_single_bit 3
+whether exactly one bit is set
+.It Xr stdc_bit_width 3
+number of bits needed to represent the value
+.It Xr stdc_bit_floor 3
+largest power of 2 not greater than the value
+.It Xr stdc_bit_ceil 3
+smallest power of 2 not less than the value
+.El
+.Pp
+The byte order macros are:
+.Bl -tag -width "__STDC_ENDIAN_NATIVE__" -offset indent
+.It Dv __STDC_ENDIAN_LITTLE__
+value that denotes little-endian byte order
+.It Dv __STDC_ENDIAN_BIG__
+value that denotes big-endian byte order
+.It Dv __STDC_ENDIAN_NATIVE__
+the byte order of the implementation; equal to one of the two above
+.El
+.Pp
+.Dv __STDC_VERSION_STDBIT_H__
+expands to
+.Li 202311L .
+.Sh SEE ALSO
+.Xr bitops 3 ,
+.Xr ffs 3 ,
+.Xr popcount 3
+.Sh STANDARDS
+The
+.In stdbit.h
+header conforms to
+ISO/IEC 9899:2024 (C23).

@@ -38,6 +38,8 @@
 
 /* 7.18.1.2 Minimum-width integer types */
 
+#ifndef _SYS_COMMON_INT_LEAST_H_
+#define _SYS_COMMON_INT_LEAST_H_
 typedef	signed char		  int_least8_t;
 typedef	unsigned char		 uint_least8_t;
 typedef	short int		 int_least16_t;
@@ -53,6 +55,7 @@ typedef	long long int		 int_least64_t;
 /* LONGLONG */
 typedef	unsigned long long int	uint_least64_t;
 #endif
+#endif /* _SYS_COMMON_INT_LEAST_H_ */
 
 /* 7.18.1.3 Fastest minimum-width integer types */
 

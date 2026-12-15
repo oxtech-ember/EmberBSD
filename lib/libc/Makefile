@@ -85,6 +85,7 @@ CPPFLAGS+=	-D__BUILD_LEGACY
 .include "${.PARSEDIR}/resolv/Makefile.inc"
 .include "${.PARSEDIR}/rpc/Makefile.inc"
 .include "${.PARSEDIR}/ssp/Makefile.inc"
+.include "${.PARSEDIR}/stdbit/Makefile.inc"
 .include "${.PARSEDIR}/stdio/Makefile.inc"
 .include "${.PARSEDIR}/stdlib/Makefile.inc"
 .include "${.PARSEDIR}/string/Makefile.inc"

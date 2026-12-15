@@ -42,14 +42,7 @@
 
 /* 7.18.1.2 Minimum-width integer types */
 
-typedef	__INT_LEAST8_TYPE__		  int_least8_t;
-typedef	__UINT_LEAST8_TYPE__		 uint_least8_t;
-typedef	__INT_LEAST16_TYPE__		 int_least16_t;
-typedef	__UINT_LEAST16_TYPE__		uint_least16_t;
-typedef	__INT_LEAST32_TYPE__		 int_least32_t;
-typedef	__UINT_LEAST32_TYPE__		uint_least32_t;
-typedef	__INT_LEAST64_TYPE__		 int_least64_t;
-typedef	__UINT_LEAST64_TYPE__		uint_least64_t;
+#include <sys/common_int_least.h>
 
 /* 7.18.1.3 Fastest minimum-width integer types */
 typedef	__INT_FAST8_TYPE__		   int_fast8_t;

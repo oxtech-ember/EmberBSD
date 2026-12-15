@@ -14,9 +14,13 @@ TESTS_C+=	t_inttypes
 TESTS_C+=	t_limits
 TESTS_C+=	t_netdb
 TESTS_C+=	t_paths
+TESTS_C+=	t_stdbit
 TESTS_C+=	t_stdckdint
 TESTS_C+=	t_stddef
 TESTS_C+=	t_stdint
+
+# Exercise the external functions as well as the type-generic macros.
+COPTS.t_stdbit.c+=	-fno-builtin
 
 FILESDIR=	${TESTSDIR}
 FILES=		d_bitstring_27.out

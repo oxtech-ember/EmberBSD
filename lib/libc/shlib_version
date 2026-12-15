@@ -60,4 +60,4 @@
 #   of busted, https://gnats.NetBSD.org/60858)
 #
 major=12
-minor=225
+minor=226

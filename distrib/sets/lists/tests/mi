@@ -1912,6 +1912,7 @@
 ./usr/tests/include/t_limits				tests-include-tests	compattestfile,atf
 ./usr/tests/include/t_netdb				tests-include-tests	compattestfile,atf
 ./usr/tests/include/t_paths				tests-include-tests	compattestfile,atf
+./usr/tests/include/t_stdbit				tests-include-tests	compattestfile,atf
 ./usr/tests/include/t_stdckdint				tests-include-tests	compattestfile,atf
 ./usr/tests/include/t_stddef				tests-include-tests	compattestfile,atf
 ./usr/tests/include/t_stdint				tests-include-tests	compattestfile,atf
