@@ -136,6 +136,34 @@ int	 wctomb(char *, wchar_t);
 int	 mbtowc(wchar_t * __restrict, const char * __restrict, size_t);
 size_t	 wcstombs(char * __restrict, const wchar_t * __restrict, size_t);
 
+/* ISO/IEC 9899:2024, 7.24.1.3 and 7.24.3.4-5 */
+#if (__STDC_VERSION__ - 0) >= 202311L || defined(_ISOC23_SOURCE) || \
+    defined(_NETBSD_SOURCE)
+void	free_sized(void *, size_t);
+void	free_aligned_sized(void *, size_t, size_t);
+int	strfromd(char * __restrict, size_t, const char * __restrict, double);
+int	strfromf(char * __restrict, size_t, const char * __restrict, float);
+int	strfroml(char * __restrict, size_t, const char * __restrict,
+	    long double);
+#endif
+
+/*
+ * C23 also declares the <threads.h> once interface here.  Older C
+ * programs can supply their own fallback.  C++ uses std::once_flag.
+ */
+#if ((__STDC_VERSION__ - 0 >= 202311L) || defined(_ISOC23_SOURCE)) && \
+    !defined(__cplusplus)
+#include <_pthread_once.h>
+#ifndef _ONCE_FLAG_DECLARED
+#define _ONCE_FLAG_DECLARED
+typedef struct __pthread_once_st once_flag;
+#endif
+#ifndef ONCE_FLAG_INIT
+#define ONCE_FLAG_INIT	_PTHREAD_ONCE_INIT
+#endif
+void	call_once(once_flag *, void (*)(void));
+#endif
+
 #if defined(_POSIX_C_SOURCE) || defined(_XOPEN_SOURCE) || \
     defined(_NETBSD_SOURCE)
 
@@ -236,17 +264,6 @@ long double	strtold(const char * __restrict, char ** __restrict);
 void	*aligned_alloc(size_t, size_t);
 int	at_quick_exit(void (*)(void));
 __dead void quick_exit(int);
-#endif
-
-/* ISO/IEC 9899:2024, 7.24.1.3 and 7.24.3.4-5 */
-#if (__STDC_VERSION__ - 0) >= 202311L || defined(_ISOC23_SOURCE) || \
-    defined(_NETBSD_SOURCE)
-void	free_sized(void *, size_t);
-void	free_aligned_sized(void *, size_t, size_t);
-int	strfromd(char * __restrict, size_t, const char * __restrict, double);
-int	strfromf(char * __restrict, size_t, const char * __restrict, float);
-int	strfroml(char * __restrict, size_t, const char * __restrict,
-	    long double);
 #endif
 
 /*

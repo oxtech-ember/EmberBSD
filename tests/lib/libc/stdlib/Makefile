@@ -7,6 +7,7 @@ TESTSDIR=	${TESTSBASE}/lib/libc/stdlib
 TESTS_C+=	t_a64l
 TESTS_C+=	t_abs
 TESTS_C+=	t_atoi
+TESTS_C+=	t_call_once
 TESTS_C+=	t_div
 TESTS_C+=	t_getenv
 TESTS_C+=	t_getenv_thread

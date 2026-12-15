@@ -24,7 +24,7 @@ ARCHSUBDIR=	${MACHINE_CPU}
 	@echo "WARNING: no ARCHSUBDIR for ${MACHINE_ARCH}/${MACHINE_CPU}; skipping..."
 .endif
 
-INCS=	pthread.h pthread_types.h pthread_queue.h
+INCS=	pthread.h pthread_types.h pthread_queue.h _pthread_once.h
 INCSDIR=/usr/include
 
 .if defined(ARCHSUBDIR)

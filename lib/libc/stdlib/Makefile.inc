@@ -16,7 +16,7 @@ SRCS+=	_env.c _rand48.c \
 	strtoi.c strtou.c strtonum.c \
 	strtoimax.c strtol.c strtoll.c strtoq.c strtoul.c strtoull.c \
 	strtoumax.c strtouq.c system.c tdelete.c tfind.c tsearch.c twalk.c \
-	unsetenv.c strfmon.c strfrom.c free_sized.c
+	unsetenv.c strfmon.c strfrom.c free_sized.c call_once.c
 
 # These are often replaced by MD .S versions
 SRCS+=	abs.c labs.c llabs.c imaxabs.c

@@ -102,6 +102,7 @@
 ./usr/bin/xstr					comp-obsolete		obsolete
 ./usr/bin/yacc					comp-c-bin
 ./usr/include/__libunwind_config.h			comp-c-include		llvm_unwind,!libgcc_eh
+./usr/include/_pthread_once.h			comp-c-include
 ./usr/include/a.out.h				comp-c-include
 ./usr/include/adosfs/adosfs.h			comp-c-include
 ./usr/include/aio.h				comp-c-include

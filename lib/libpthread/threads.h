@@ -61,7 +61,10 @@ typedef pthread_key_t	  tss_t;
 typedef pthread_mutex_t	  mtx_t;
 typedef void		(*tss_dtor_t)	(void *);
 typedef int		(*thrd_start_t)	(void *);
+#ifndef _ONCE_FLAG_DECLARED	/* also in <stdlib.h> (C23) */
+#define _ONCE_FLAG_DECLARED
 typedef	pthread_once_t	  once_flag;
+#endif
 
 /* ISO/IEC 9899:201x 7.26.1/5 */
 enum {
