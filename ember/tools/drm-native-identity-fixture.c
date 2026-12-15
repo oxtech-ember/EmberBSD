@@ -2,6 +2,7 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 #include <assert.h>
 #include <stdbool.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +25,28 @@
 #define SYSCTL_DESCR(s) (s)
 #define NODEVMAJOR -1
 typedef int devmajor_t;
-struct sysctlnode { int unused; };
+struct sysctlnode {
+	const char *sysctl_name;
+	int sysctl_num;
+	unsigned sysctl_clen;
+	const struct sysctlnode *sysctl_child;
+};
+static bool tree_locked, parent_gone, lost_before_leaf;
+static void sysctl_lock(bool write) { KASSERT(!tree_locked && !write); tree_locked = true; }
+static void sysctl_unlock(void) { KASSERT(tree_locked); tree_locked = false; }
+static int
+sysctl_locate(void *l, const int *mib, unsigned len, const struct sysctlnode **node, int *ni)
+{
+	static const struct sysctlnode children[] = {
+		{ "other", 10, 0, NULL }, { "drm2", 23, 0, NULL }
+	};
+	static struct sysctlnode hw = { "hw", CTL_HW, 0, children };
+
+	KASSERT(tree_locked && !l && !*node && !ni && len == 1 && mib[0] == CTL_HW);
+	hw.sysctl_clen = parent_gone ? 1 : 2;
+	*node = &hw;
+	return 0;
+}
 struct sysctllog { unsigned n; int minor[2]; };
 struct drm_native_identity;
 struct drm_minor { int index; };
@@ -63,16 +85,26 @@ static int sysctl_createv(struct sysctllog **log, int cf,
     int flags, int type, const char *name, const char *desc,
     void *func, uint64_t value, void *data, size_t len, ...)
 {
-    static const struct sysctlnode root;
+    va_list ap;
     int minor;
     (void)desc;
     assert(!cf && !func && !value);
     if (++create_count==fail_at) return ENOMEM;
     if (type==CTLTYPE_NODE) {
-        assert(!log && !parent && flags==CTLFLAG_PERMANENT && !data && !len);
-        *result=&root; return 0;
+        /* kern_sysctl rejects permanent nodes after boot. */
+        if (!log && (flags & CTLFLAG_PERMANENT))
+            return EPERM;
+        KASSERT(log && !parent && !result && !flags && !data && !len);
+        return 0;
     }
-    assert(type==CTLTYPE_STRUCT && parent && *parent==&root && !flags);
+    KASSERT(type == CTLTYPE_STRUCT && !tree_locked && !parent && !flags);
+    va_start(ap, len);
+    KASSERT(va_arg(ap, int) == CTL_HW);
+    KASSERT(va_arg(ap, int) == 23);
+    KASSERT(va_arg(ap, int) == CTL_CREATE);
+    va_end(ap);
+    if (lost_before_leaf)
+        return ENOENT;
 bool platform = strncmp(name,"platform",8)==0;
 assert(len==(platform ? 160U : 68U));
 assert(sscanf(name,platform ? "platform%d" : "identity%d",&minor)==1 && active[minor]);

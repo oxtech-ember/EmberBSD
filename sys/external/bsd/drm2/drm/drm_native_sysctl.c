@@ -59,7 +59,9 @@ drm_sysctl_identity_register(struct drm_device *dev)
 	void *record;
 	size_t length;
 	const char *leaf;
-	const struct sysctlnode *root = NULL;
+	const struct sysctlnode *hw = NULL;
+	const int mib[] = { CTL_HW };
+	int parent = -1;
 	const struct drm_minor *nodes[2] = { dev->primary, dev->render };
 	devmajor_t maj;
 	char name[32];
@@ -113,19 +115,48 @@ drm_sysctl_identity_register(struct drm_device *dev)
 		leaf = "platform";
 	}
 
-	/* The shared permanent parent belongs to the DRM core. */
-	error = sysctl_createv(NULL, 0, NULL, &root, CTLFLAG_PERMANENT,
+	/*
+	 * Loadable drivers cannot create permanent nodes after boot.
+	 * Log the parent before its leaves so teardown removes it last.
+	 * sysctl skips permanent nodes and preserves nonempty parents.
+	 */
+	error = sysctl_createv(&identity->log, 0, NULL, NULL, 0,
 	    CTLTYPE_NODE, "drm2", NULL, NULL, 0, NULL, 0,
 	    CTL_HW, CTL_CREATE, CTL_EOL);
+	if (error)
+		goto fail;
+	/*
+	 * sysctl_createv drops the tree lock before returning.  A sibling
+	 * insertion can move hw's children, and another device's teardown
+	 * can remove an empty drm2.  Resolve the number under the lock and
+	 * let each create walk the full path again.  A vanished parent
+	 * fails registration instead of leaving a stale node pointer.
+	 */
+	sysctl_lock(false);
+	error = sysctl_locate(NULL, mib, __arraycount(mib), &hw, NULL);
+	if (!error) {
+		for (i = 0; i < hw->sysctl_clen; i++) {
+			const struct sysctlnode *n = &hw->sysctl_child[i];
+
+			if (strcmp(n->sysctl_name, "drm2") == 0) {
+				parent = n->sysctl_num;
+				break;
+			}
+		}
+		if (parent < 0)
+			error = ENOENT;
+	}
+	sysctl_unlock();
 	if (error)
 		goto fail;
 	for (i = 0; i < __arraycount(nodes); i++) {
 		if (nodes[i] == NULL)
 			continue;
 		snprintf(name, sizeof(name), "%s%d", leaf, nodes[i]->index);
-		error = sysctl_createv(&identity->log, 0, &root, NULL, 0,
+		error = sysctl_createv(&identity->log, 0, NULL, NULL, 0,
 		    CTLTYPE_STRUCT, name, SYSCTL_DESCR("DRM native identity"),
-		    NULL, 0, record, length, CTL_CREATE, CTL_EOL);
+		    NULL, 0, record, length, CTL_HW, parent, CTL_CREATE,
+		    CTL_EOL);
 		if (error)
 			goto fail;
 	}

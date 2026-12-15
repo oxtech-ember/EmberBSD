@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <pthread.h>
 #include <stdbool.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,7 +40,28 @@
 #define DRM_INFO(...) ((void)0)
 
 typedef int devmajor_t;
-struct sysctlnode { int unused; };
+struct sysctlnode {
+	const char *sysctl_name;
+	int sysctl_num;
+	unsigned sysctl_clen;
+	const struct sysctlnode *sysctl_child;
+};
+static bool tree_locked, parent_gone, lost_before_leaf;
+static void sysctl_lock(bool write) { KASSERT(!tree_locked && !write); tree_locked = true; }
+static void sysctl_unlock(void) { KASSERT(tree_locked); tree_locked = false; }
+static int
+sysctl_locate(void *l, const int *mib, unsigned len, const struct sysctlnode **node, int *ni)
+{
+	static const struct sysctlnode children[] = {
+		{ "other", 10, 0, NULL }, { "drm2", 23, 0, NULL }
+	};
+	static struct sysctlnode hw = { "hw", CTL_HW, 0, children };
+
+	KASSERT(tree_locked && !l && !*node && !ni && len == 1 && mib[0] == CTL_HW);
+	hw.sysctl_clen = parent_gone ? 1 : 2;
+	*node = &hw;
+	return 0;
+}
 struct sysctllog { unsigned n; int minor[2]; };
 struct drm_native_identity;
 struct drm_minor { int index; };
@@ -85,7 +107,7 @@ sysctl_createv(struct sysctllog **log, int cf,
     int flags, int type, const char *name, const char *desc,
     void *func, uint64_t value, void *data, size_t len, ...)
 {
-	static const struct sysctlnode root;
+	va_list ap;
 	int minor;
 
 	(void)desc;
@@ -93,11 +115,20 @@ sysctl_createv(struct sysctllog **log, int cf,
 	if (++create_count == fail_at)
 		return ENOMEM;
 	if (type == CTLTYPE_NODE) {
-		CHECK(!log && !parent && flags == CTLFLAG_PERMANENT && !data && !len);
-		*result = &root;
+		/* kern_sysctl rejects permanent nodes after boot. */
+		if (!log && (flags & CTLFLAG_PERMANENT))
+			return EPERM;
+		KASSERT(log && !parent && !result && !flags && !data && !len);
 		return 0;
 	}
-	CHECK(type == CTLTYPE_STRUCT && parent && *parent == &root && !flags);
+	KASSERT(type == CTLTYPE_STRUCT && !tree_locked && !parent && !flags);
+	va_start(ap, len);
+	KASSERT(va_arg(ap, int) == CTL_HW);
+	KASSERT(va_arg(ap, int) == 23);
+	KASSERT(va_arg(ap, int) == CTL_CREATE);
+	va_end(ap);
+	if (lost_before_leaf)
+		return ENOENT;
 	CHECK(len == 68 && sscanf(name, "identity%d", &minor) == 1);
 	CHECK(minor >= 0 && minor < 192 && active[minor]);
 	CHECK(pthread_rwlock_wrlock(&tree) == 0);
@@ -184,6 +215,15 @@ main(void)
 	    .vendor = 0x10de, .product = 0x2c18, .subvendor = 0x1462,
 	    .subproduct = 0x1234, .revision = 0xa1
 	};
+	/* Another device removes the shared parent on either side of lookup. */
+	parent_gone = true;
+	CHECK(drm_dev_register(&dev, 0) == -ENOENT);
+	CHECK(!tree_locked && !allocated && !active[3] && !active[140]);
+	parent_gone = false;
+	lost_before_leaf = true;
+	CHECK(drm_dev_register(&dev, 0) == -ENOENT);
+	CHECK(!tree_locked && !allocated && !active[3] && !active[140]);
+	lost_before_leaf = false;
 	CHECK(drm_dev_register(&dev, 0) == 0);
 	CHECK(leaves[3] != NULL && leaves[140] != NULL);
 	CHECK(leaves[3] == leaves[140] && leaves[140]->vendor == 0x10de);
