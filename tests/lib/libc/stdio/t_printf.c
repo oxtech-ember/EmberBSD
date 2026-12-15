@@ -33,6 +33,7 @@
 #include <atf-c.h>
 #include <errno.h>
 #include <float.h>
+#include <inttypes.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -40,6 +41,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <wchar.h>
 
 ATF_TC(snprintf_c99);
 ATF_TC_HEAD(snprintf_c99, tc)
@@ -301,8 +303,23 @@ ATF_TC_BODY(pr57250_fix, tc)
 #endif
 
 
+ATF_TC_WITHOUT_HEAD(binary);
+ATF_TC_BODY(binary, tc)
+{
+	char s[9];
+	wchar_t ws[8];
+
+	ATF_CHECK_EQ(snprintf(s, sizeof(s), "%2$#" PRIb8 " %1$" PRIB64,
+	    UINT64_C(10), (uint8_t)5), 10);
+	ATF_CHECK_STREQ(s, "0b101 10");
+	ATF_REQUIRE_EQ(swprintf(ws, __arraycount(ws), L"%#wf16B",
+	    (uint_fast16_t)5), 5);
+	ATF_CHECK_EQ(wcscmp(ws, L"0B101"), 0);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
+	ATF_TP_ADD_TC(tp, binary);
 
 	ATF_TP_ADD_TC(tp, snprintf_c99);
 	ATF_TP_ADD_TC(tp, snprintf_dotzero);

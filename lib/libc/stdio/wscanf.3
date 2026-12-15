@@ -38,7 +38,7 @@
 .\" FreeBSD: src/lib/libc/stdio/scanf.3,v 1.24 2003/06/28 09:03:25 das Exp
 .\" $FreeBSD: src/lib/libc/stdio/wscanf.3,v 1.6 2003/07/05 07:47:55 tjr Exp $
 .\"
-.Dd July 5, 2003
+.Dd December 15, 2026
 .Dt WSCANF 3
 .Os
 .Sh NAME
@@ -243,6 +243,22 @@ and the next pointer is a pointer to a
 .Vt "long long int"
 (rather than
 .Vt int ) .
+.It Cm w Ns Ar N
+Indicates that the conversion will be one of
+.Cm bdioux
+or
+.Cm n
+and the next pointer is a pointer to an
+.Vt int Ns Ar N Ns Vt _t
+or
+.Vt uint Ns Ar N Ns Vt _t ;
+.Cm wf Ns Ar N
+does the same for the
+.Vt int_fast Ns Ar N Ns Vt _t
+types.
+.Ar N
+is 8, 16, 32 or 64, as in
+.Xr scanf 3 .
 .El
 .Pp
 In addition to these flags,
@@ -277,6 +293,13 @@ No conversion is done, and assignment does not occur.
 Matches an optionally signed decimal integer;
 the next pointer must be a pointer to
 .Vt int .
+.It Cm b
+Matches an optionally signed binary integer, which may begin with
+.Ql 0b
+or
+.Ql 0B ;
+the next pointer must be a pointer to
+.Vt "unsigned int" .
 .It Cm i
 Matches an optionally signed integer;
 the next pointer must be a pointer to

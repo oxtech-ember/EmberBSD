@@ -37,6 +37,90 @@
 #include <sys/inttypes.h>
 #include <machine/ansi.h>
 
+/*
+ * C23 7.8.1 binary conversions.  The length modifier follows from the
+ * type: hh, h and none for 8, 16 and 32 bits, l or ll for 64 (whichever
+ * is 64 bits wide), the fast types by their limits, j for intmax_t and
+ * t for uintptr_t, the unsigned ptrdiff_t on every port.
+ */
+#ifdef INT_FAST8_MAX
+#define	__PRI_8		"hh"
+#define	__PRI_16	"h"
+#define	__PRI_32	""
+#ifdef _LP64
+#define	__PRI_64	"l"
+#else
+#define	__PRI_64	"ll"
+#endif
+#if INT_FAST8_MAX == 0x7f
+#define	__PRI_FAST8	__PRI_8
+#elif INT_FAST8_MAX == 0x7fff
+#define	__PRI_FAST8	__PRI_16
+#elif INT_FAST8_MAX == 0x7fffffff
+#define	__PRI_FAST8	__PRI_32
+#else
+#define	__PRI_FAST8	__PRI_64
+#endif
+#if INT_FAST16_MAX == 0x7fff
+#define	__PRI_FAST16	__PRI_16
+#elif INT_FAST16_MAX == 0x7fffffff
+#define	__PRI_FAST16	__PRI_32
+#else
+#define	__PRI_FAST16	__PRI_64
+#endif
+#if INT_FAST32_MAX == 0x7fffffff
+#define	__PRI_FAST32	__PRI_32
+#else
+#define	__PRI_FAST32	__PRI_64
+#endif
+#define	__PRI_FAST64	__PRI_64
+
+#define	PRIb8		__PRI_8 "b"
+#define	PRIb16		__PRI_16 "b"
+#define	PRIb32		__PRI_32 "b"
+#define	PRIb64		__PRI_64 "b"
+#define	PRIbLEAST8	__PRI_8 "b"
+#define	PRIbLEAST16	__PRI_16 "b"
+#define	PRIbLEAST32	__PRI_32 "b"
+#define	PRIbLEAST64	__PRI_64 "b"
+#define	PRIbFAST8	__PRI_FAST8 "b"
+#define	PRIbFAST16	__PRI_FAST16 "b"
+#define	PRIbFAST32	__PRI_FAST32 "b"
+#define	PRIbFAST64	__PRI_FAST64 "b"
+#define	PRIbMAX		"j" "b"
+#define	PRIbPTR		"t" "b"
+
+#define	PRIB8		__PRI_8 "B"
+#define	PRIB16		__PRI_16 "B"
+#define	PRIB32		__PRI_32 "B"
+#define	PRIB64		__PRI_64 "B"
+#define	PRIBLEAST8	__PRI_8 "B"
+#define	PRIBLEAST16	__PRI_16 "B"
+#define	PRIBLEAST32	__PRI_32 "B"
+#define	PRIBLEAST64	__PRI_64 "B"
+#define	PRIBFAST8	__PRI_FAST8 "B"
+#define	PRIBFAST16	__PRI_FAST16 "B"
+#define	PRIBFAST32	__PRI_FAST32 "B"
+#define	PRIBFAST64	__PRI_FAST64 "B"
+#define	PRIBMAX		"j" "B"
+#define	PRIBPTR		"t" "B"
+
+#define	SCNb8		__PRI_8 "b"
+#define	SCNb16		__PRI_16 "b"
+#define	SCNb32		__PRI_32 "b"
+#define	SCNb64		__PRI_64 "b"
+#define	SCNbLEAST8	__PRI_8 "b"
+#define	SCNbLEAST16	__PRI_16 "b"
+#define	SCNbLEAST32	__PRI_32 "b"
+#define	SCNbLEAST64	__PRI_64 "b"
+#define	SCNbFAST8	__PRI_FAST8 "b"
+#define	SCNbFAST16	__PRI_FAST16 "b"
+#define	SCNbFAST32	__PRI_FAST32 "b"
+#define	SCNbFAST64	__PRI_FAST64 "b"
+#define	SCNbMAX		"j" "b"
+#define	SCNbPTR		"t" "b"
+#endif /* INT_FAST8_MAX */
+
 #if defined(_BSD_WCHAR_T_) && !defined(__cplusplus)
 typedef	_BSD_WCHAR_T_	wchar_t;
 #undef	_BSD_WCHAR_T_

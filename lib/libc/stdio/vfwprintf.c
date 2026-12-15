@@ -99,6 +99,7 @@ union arg {
 	long long longlongarg;
 	unsigned long long ulonglongarg;
 	ptrdiff_t ptrdiffarg;
+	uintptr_t uintptrarg;
 	ssize_t ssizearg;
 	size_t	sizearg;
 	intmax_t intmaxarg;
@@ -127,7 +128,7 @@ union arg {
 enum typeid {
 	T_UNUSED = 0, TP_SHORT, T_INT, T_U_INT, TP_INT,
 	T_LONG, T_U_LONG, TP_LONG, T_LLONG, T_U_LLONG, TP_LLONG,
-	T_PTRDIFFT, TP_PTRDIFFT, T_SSIZET, T_SIZET, TP_SIZET,
+	T_PTRDIFFT, T_UINTPTRT, TP_PTRDIFFT, T_SSIZET, T_SIZET, TP_SIZET,
 	T_INTMAXT, T_UINTMAXT, TP_INTMAXT, TP_VOID, TP_CHAR, TP_SCHAR,
 	T_DOUBLE, T_LONG_DOUBLE, T_WINT, TP_WCHAR
 };
@@ -332,6 +333,13 @@ __ultoa(u_long val, CHAR_T *endp, int base, int octzero, const char *xdigs,
 		} while (val);
 		break;
 
+	case 2:
+		do {
+			*--cp = to_char(val & 1);
+			val >>= 1;
+		} while (val);
+		break;
+
 	default:			/* oops */
 		abort();
 	}
@@ -404,6 +412,13 @@ __ujtoa(uintmax_t val, CHAR_T *endp, int base, int octzero,
 		do {
 			*--cp = xdigs[(size_t)val & 15];
 			val >>= 4;
+		} while (val);
+		break;
+
+	case 2:
+		do {
+			*--cp = to_char(val & 1);
+			val >>= 1;
 		} while (val);
 		break;
 
@@ -624,6 +639,9 @@ static int exponent(CHAR_T *, int, int);
 #define	INTMAXT		0x1000		/* intmax_t */
 #define	CHARINT		0x2000		/* print char using int format */
 
+typedef CHAR_T *wfmt_t;
+#include "wformat.h"
+
 /*
  * Non-MT-safe version
  */
@@ -651,7 +669,7 @@ WDECL(__vf,printf_unlocked_l)(FILE *fp, locale_t loc, const CHAR_T *fmt0, va_lis
 	 *    A       B     ---C---      D       E   F
 	 *
 	 * A:	'sign' holds this value if present; '\0' otherwise
-	 * B:	ox[1] holds the 'x' or 'X'; '\0' if not hexadecimal
+	 * B:	ox[1] holds the 'x', 'X', 'b' or 'B'; '\0' if no prefix
 	 * C:	cp points to the string MMMNNN.  Leading and trailing
 	 *	zeros are not in the string and must be added.
 	 * D:	expchar holds this character; '\0' if no exponent, e.g. %f
@@ -801,13 +819,23 @@ WDECL(__vf,printf_unlocked_l)(FILE *fp, locale_t loc, const CHAR_T *fmt0, va_lis
 #define	UJARG() \
 	(flags&INTMAXT ? GETARG(uintmax_t) : \
 	    flags&SIZET ? (uintmax_t)GETARG(size_t) : \
-	    flags&PTRDIFFT ? (uintmax_t)GETARG(ptrdiff_t) : \
+	    flags&PTRDIFFT ? (uintmax_t)GETARG(uintptr_t) : \
 	    (uintmax_t)GETARG(unsigned long long))
 
 	/*
 	 * Get * arguments, including the form *nn$.  Preserve the nextarg
 	 * that the argument can be gotten once the type is determined.
 	 */
+#define FIND_ARGUMENTS() do { \
+	int argerr; \
+	argtable = statargtable; \
+	argerr = __find_arguments(fmt0, orgap, &argtable); \
+	if (argerr != 0) { \
+		errno = argerr; \
+		ret = END_OF_FILE; \
+		goto error; \
+	} \
+} while (0)
 #define GETASTER(val) \
 	n2 = 0; \
 	cp = fmt; \
@@ -817,11 +845,8 @@ WDECL(__vf,printf_unlocked_l)(FILE *fp, locale_t loc, const CHAR_T *fmt0, va_lis
 	} \
 	if (*cp == '$') { \
 		int hold = nextarg; \
-		if (argtable == NULL) { \
-			argtable = statargtable; \
-			if (__find_arguments(fmt0, orgap, &argtable) == -1) \
-				goto oomem; \
-		} \
+		if (argtable == NULL) \
+			FIND_ARGUMENTS(); \
 		nextarg = n2; \
 		val = GETARG (int); \
 		nextarg = hold; \
@@ -986,12 +1011,8 @@ reswitch:	switch (ch) {
 			} while (is_digit(ch));
 			if (ch == '$') {
 				nextarg = n;
-				if (argtable == NULL) {
-					argtable = statargtable;
-					if (__find_arguments(fmt0, orgap,
-					    &argtable) == -1)
-						goto oomem;
-				}
+				if (argtable == NULL)
+					FIND_ARGUMENTS();
 				goto rflag;
 			}
 			width = n;
@@ -1027,6 +1048,18 @@ reswitch:	switch (ch) {
 		case 'z':
 			flags |= SIZET;
 			goto rflag;
+		case 'w': {
+			int wf = __wparse(&fmt, CHARINT, SHORTINT,
+			    LONGINT, LLONGINT);
+
+			if (wf < 0) {
+				errno = EINVAL;
+				ret = END_OF_FILE;
+				goto error;
+			}
+			flags |= wf;
+			goto rflag;
+		}
 		case 'C':
 			flags |= LONGINT;
 			/*FALLTHROUGH*/
@@ -1368,6 +1401,14 @@ fp_common:
 				ulval = UARG();
 			base = 10;
 			goto nosign;
+		case 'B':
+		case 'b':
+			if (flags & INTMAX_SIZE)
+				ujval = UJARG();
+			else
+				ulval = UARG();
+			base = 2;
+			goto prefix;
 		case 'X':
 			xdigs = xdigs_upper;
 			goto hex;
@@ -1379,7 +1420,8 @@ hex:
 			else
 				ulval = UARG();
 			base = 16;
-			/* leading 0x/X only if non-zero */
+prefix:
+			/* leading 0x/X/0b/0B only if non-zero */
 			if (flags & ALT &&
 			    (flags & INTMAX_SIZE ? ujval != 0 : ulval != 0))
 				ox[1] = ch;
@@ -1468,7 +1510,7 @@ number:			if ((dprec = prec) >= 0)
 		if (sign)
 			PRINT(&sign, 1);
 
-		if (ox[1]) {	/* ox[1] is either x, X, or \0 */
+		if (ox[1]) {	/* ox[1] is x, X, b, B, or \0 */
 			ox[0] = '0';
 			PRINT(ox, 2);
 		}
@@ -1561,10 +1603,12 @@ overflow:
 	errno = EOVERFLOW;
 	ret = END_OF_FILE;
 	goto error;
+#ifndef NO_FLOATING_POINT
 oomem:
 	errno = ENOMEM;
 	ret = END_OF_FILE;
 	goto error;
+#endif
 }
 
 /*
@@ -1597,12 +1641,12 @@ __find_arguments(const CHAR_T *fmt0, va_list ap, union arg **argtable)
 		if (nextarg > SIZE_MAX / sizeof(**argtable)) { \
 			if (typetable != stattypetable) \
 				free(typetable); \
-			return -1; \
+			return ENOMEM; \
 		} \
 		if (nextarg >= tablesize) \
 			if (__grow_type_table(nextarg, &typetable, \
 			    &tablesize) == -1) \
-				return -1; \
+				return ENOMEM; \
 		if (nextarg > tablemax) \
 			tablemax = nextarg; \
 		typetable[nextarg++] = type; \
@@ -1632,7 +1676,7 @@ __find_arguments(const CHAR_T *fmt0, va_list ap, union arg **argtable)
 		else if (flags & SIZET)  \
 			ADDTYPE(T_SIZET); \
 		else if (flags & PTRDIFFT) \
-			ADDTYPE(T_PTRDIFFT); \
+			ADDTYPE(T_UINTPTRT); \
 		else if (flags & LLONGINT) \
 			ADDTYPE(T_U_LLONG); \
 		else if (flags & LONGINT) \
@@ -1745,6 +1789,18 @@ reswitch:	switch (ch) {
 		case 'z':
 			flags |= SIZET;
 			goto rflag;
+		case 'w': {
+			int wf = __wparse(&fmt, CHARINT, SHORTINT,
+			    LONGINT, LLONGINT);
+
+			if (wf < 0) {
+				if (typetable != stattypetable)
+					free(typetable);
+				return EINVAL;
+			}
+			flags |= wf;
+			goto rflag;
+		}
 		case 'C':
 			flags |= LONGINT;
 			/*FALLTHROUGH*/
@@ -1816,6 +1872,8 @@ reswitch:	switch (ch) {
 			flags |= LONGINT;
 			/*FALLTHROUGH*/
 		case 'u':
+		case 'B':
+		case 'b':
 		case 'X':
 		case 'x':
 			ADDUARG();
@@ -1841,7 +1899,7 @@ done:
 	if (nitems < tablemax) {
 		if (typetable != stattypetable)
 			free(typetable);
-		return -1;
+		return ENOMEM;
 	}
 	/*
 	 * Build the argument table.
@@ -1850,7 +1908,7 @@ done:
 		*argtable = malloc(sizeof(**argtable) * (tablemax + 1));
 		if (*argtable == NULL) {
 			free(typetable);
-			return -1;
+			return ENOMEM;
 		}
 	}
 
@@ -1895,6 +1953,9 @@ done:
 			break;
 		    case T_PTRDIFFT:
 			(*argtable) [n].ptrdiffarg = va_arg (ap, ptrdiff_t);
+			break;
+		    case T_UINTPTRT:
+			(*argtable)[n].uintptrarg = va_arg(ap, uintptr_t);
 			break;
 		    case TP_PTRDIFFT:
 			(*argtable) [n].pptrdiffarg = va_arg (ap, ptrdiff_t *);

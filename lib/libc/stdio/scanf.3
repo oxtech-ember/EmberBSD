@@ -33,7 +33,7 @@
 .\"
 .\"     @(#)scanf.3	8.2 (Berkeley) 12/11/93
 .\"
-.Dd March 21, 2010
+.Dd December 15, 2026
 .Dt SCANF 3
 .Os
 .Sh NAME
@@ -224,7 +224,35 @@ Indicates that the conversion will be
 .Cm efg
 and the next pointer is a pointer to
 .Em long double .
+.It Cm w Ns Ar N
+Indicates that the conversion will be one of
+.Cm bdioux
+or
+.Cm n
+and the next pointer is a pointer to an
+.Em int Ns Ar N Ns Em _t
+or
+.Em uint Ns Ar N Ns Em _t
+(or the least-width type of
+.Ar N
+bits, the same type here).
+.Ar N
+is 8, 16, 32 or 64, written without leading zeros.
+.It Cm wf Ns Ar N
+As
+.Cm w Ns Ar N ,
+for
+.Em int_fast Ns Ar N Ns Em _t
+or
+.Em uint_fast Ns Ar N Ns Em _t .
 .El
+.Pp
+With any other
+.Ar N
+the scan stops there, as for a matching failure, and
+.Va errno
+is set to
+.Er EINVAL .
 .Pp
 In addition to these flags,
 there may be an optional maximum field width,
@@ -255,6 +283,13 @@ the next pointer must be a pointer to
 Equivalent to
 .Cm ld ;
 this exists only for backwards compatibility.
+.It Cm b
+Matches an optionally signed binary integer, which may begin with
+.Ql 0b
+or
+.Ql 0B ;
+the next pointer must be a pointer to
+.Em unsigned int .
 .It Cm i
 Matches an optionally signed integer;
 the next pointer must be a pointer to
@@ -455,6 +490,14 @@ and
 .Fn vsscanf
 functions conform to
 .St -isoC-99 .
+The
+.Cm %b
+conversion and the
+.Cm w Ns Ar N
+and
+.Cm wf Ns Ar N
+modifiers conform to
+ISO/IEC 9899:2024 (C23).
 .Sh HISTORY
 The functions
 .Fn vscanf ,

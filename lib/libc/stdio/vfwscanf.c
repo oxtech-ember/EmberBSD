@@ -52,7 +52,9 @@ __RCSID("$NetBSD: vfwscanf.c,v 1.14 2026/10/29 05:47:56 kre Exp $");
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdarg.h>
 #include <string.h>
 #include <limits.h>
@@ -81,7 +83,7 @@ __RCSID("$NetBSD: vfwscanf.c,v 1.14 2026/10/29 05:47:56 kre Exp $");
 #define	PTRDIFFT	0x1000	/* t: ptrdiff_t */
 #define	SIZET		0x2000	/* z: size_t */
 #define	SHORTSHORT	0x4000	/* hh: char */
-#define	UNSIGNED	0x8000	/* %[oupxX] conversions */
+#define	UNSIGNED	0x8000	/* %[boupxX] conversions */
 
 /*
  * The following are used in integral conversions only:
@@ -99,8 +101,25 @@ __RCSID("$NetBSD: vfwscanf.c,v 1.14 2026/10/29 05:47:56 kre Exp $");
 #define	CT_CHAR		0	/* %c conversion */
 #define	CT_CCL		1	/* %[...] conversion */
 #define	CT_STRING	2	/* %s conversion */
-#define	CT_INT		3	/* %[dioupxX] conversion */
+#define	CT_INT		3	/* %[biodupxX] conversion */
 #define	CT_FLOAT	4	/* %[efgEFG] conversion */
+
+typedef const wchar_t *wfmt_t;
+#include "wformat.h"
+#include "scanint.h"
+
+/*
+ * %b takes an optional 0b or 0B the base-2 conversion functions do not:
+ * remove it from the scanned [sign] 0b digits, which end at end.
+ */
+static void
+__strip_0b(wchar_t *buf, wchar_t *end, int flags)
+{
+	wchar_t *q = buf + !!(flags & HAVESIGN);
+
+	if (end - q > 2 && q[0] == '0' && (q[1] == 'b' || q[1] == 'B'))
+		memmove(q, q + 2, (size_t)(end - q - 1) * sizeof(*q));
+}
 
 #ifndef NO_FLOATING_POINT
 static int parsefloat(FILE *, wchar_t *, wchar_t *, locale_t);
@@ -137,7 +156,7 @@ do { \
 	wint_t tc; \
  \
 	while ((tc = __fgetwc_unlock(fp)) != WEOF && iswspace_l(tc, loc)) \
-		continue; \
+		nread++; \
 	if (tc != WEOF) \
 		ungetwc(tc, fp); \
 } while (0)
@@ -188,7 +207,7 @@ __vfwscanf_unlocked_l(FILE * __restrict fp, locale_t loc,
 		if (iswspace_l(c, loc)) {
 			while ((c = __fgetwc_unlock(fp)) != WEOF &&
 			    iswspace_l(c, loc))
-				;
+				nread++;
 			if (c != WEOF)
 				ungetwc(c, fp);
 			continue;
@@ -237,6 +256,19 @@ literal:
 		case 'z':
 			flags |= SIZET;
 			goto again;
+		case 'w': {
+			wfmt_t wfmt = fmt;
+			int wf = __wparse(&wfmt, SHORTSHORT, SHORT,
+			    LONG, LONGLONG);
+
+			if (wf < 0) {
+				errno = EINVAL;
+				goto match_failure;
+			}
+			fmt = wfmt;
+			flags |= wf;
+			goto again;
+		}
 		case 'L':
 			flags |= LONGDBL;
 			goto again;
@@ -276,6 +308,13 @@ literal:
 			c = CT_INT;
 			flags |= UNSIGNED;
 			base = 10;
+			break;
+
+		case 'b':
+			flags |= PFXOK;	/* enable 0b prefixing */
+			c = CT_INT;
+			flags |= UNSIGNED;
+			base = 2;
 			break;
 
 		case 'X':
@@ -336,22 +375,7 @@ literal:
 			nconversions++;
 			if (flags & SUPPRESS)	/* ??? */
 				continue;
-			if (flags & SHORTSHORT)
-				*va_arg(ap, char *) = (char)nread;
-			else if (flags & SHORT)
-				*va_arg(ap, short *) = (short)nread;
-			else if (flags & LONG)
-				*va_arg(ap, long *) = nread;
-			else if (flags & LONGLONG)
-				*va_arg(ap, quad_t *) = nread;
-			else if (flags & INTMAXT)
-				*va_arg(ap, intmax_t *) = nread;
-			else if (flags & SIZET)
-				*va_arg(ap, size_t *) = nread;
-			else if (flags & PTRDIFFT)
-				*va_arg(ap, ptrdiff_t *) = nread;
-			else
-				*va_arg(ap, int *) = (int)nread;
+			SCAN_INT(ap, flags, nread);
 			continue;
 
 		default:
@@ -607,10 +631,18 @@ literal:
 					    flags &= ~(SIGNOK|PFXOK|NDIGITS);
 					goto ok;
 
-				/* 1 through 7 always legal */
-				case '1': case '2': case '3':
+				/* 1 always legal */
+				case '1':
+					base = basefix[base];
+					flags &= ~(SIGNOK | PFXOK | NDIGITS);
+					goto ok;
+
+				/* 2 through 7 ok iff not binary */
+				case '2': case '3':
 				case '4': case '5': case '6': case '7':
 					base = basefix[base];
+					if (base == 2)
+						break;	/* not legal here */
 					flags &= ~(SIGNOK | PFXOK | NDIGITS);
 					goto ok;
 
@@ -622,10 +654,27 @@ literal:
 					flags &= ~(SIGNOK | PFXOK | NDIGITS);
 					goto ok;
 
+				/*
+				 * b ok as the binary prefix iff flag still
+				 * set & 2nd char (or 3rd char if we have a
+				 * sign); else a hex digit.
+				 */
+				case 'b': case 'B':
+					if (base == 2 && flags & PFXOK && p ==
+					    buf + 1 + !!(flags & HAVESIGN)) {
+						flags &= ~PFXOK;
+						goto ok;
+					}
+					/* no need to fix base here */
+					if (base <= 10)
+						break;	/* not legal here */
+					flags &= ~(SIGNOK | PFXOK | NDIGITS);
+					goto ok;
+
 				/* letters ok iff hex */
-				case 'A': case 'B': case 'C':
+				case 'A': case 'C':
 				case 'D': case 'E': case 'F':
-				case 'a': case 'b': case 'c':
+				case 'a': case 'c':
 				case 'd': case 'e': case 'f':
 					/* no need to fix base here */
 					if (base <= 10)
@@ -647,7 +696,7 @@ literal:
 				 * 3rd char if we have a sign).
 				 */
 				case 'x': case 'X':
-					if (flags & PFXOK && p ==
+					if (base != 2 && flags & PFXOK && p ==
 					    buf + 1 + !!(flags & HAVESIGN)) {
 						base = 16;	/* if %i */
 						flags &= ~PFXOK;
@@ -681,7 +730,8 @@ literal:
 				goto match_failure;
 			}
 			c = p[-1];
-			if (c == 'x' || c == 'X') {
+			if (c == 'x' || c == 'X' ||
+			    (base == 2 && (c == 'b' || c == 'B'))) {
 				--p;
 				ungetwc(c, fp);
 			}
@@ -689,29 +739,13 @@ literal:
 				uintmax_t res;
 
 				*p = 0;
+				if (base == 2)
+					__strip_0b(buf, p, flags);
 				if ((flags & UNSIGNED) == 0)
 				    res = wcstoimax_l(buf, NULL, base, loc);
 				else
 				    res = wcstoumax_l(buf, NULL, base, loc);
-				if (flags & POINTER)
-					*va_arg(ap, void **) =
-							(void *)(uintptr_t)res;
-				else if (flags & SHORTSHORT)
-					*va_arg(ap, char *) = (char)res;
-				else if (flags & SHORT)
-					*va_arg(ap, short *) = (short)res;
-				else if (flags & LONG)
-					*va_arg(ap, long *) = (long)res;
-				else if (flags & LONGLONG)
-					*va_arg(ap, quad_t *) = res;
-				else if (flags & INTMAXT)
-					*va_arg(ap, intmax_t *) = res;
-				else if (flags & PTRDIFFT)
-					*va_arg(ap, ptrdiff_t *) = (ptrdiff_t)res;
-				else if (flags & SIZET)
-					*va_arg(ap, size_t *) = (size_t)res;
-				else
-					*va_arg(ap, int *) = (int)res;
+				SCAN_INT(ap, flags, res);
 				nassigned++;
 			}
 			_DIAGASSERT(__type_fit(int, p - buf));

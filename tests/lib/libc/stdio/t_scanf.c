@@ -27,9 +27,11 @@
  */
 
 #include <atf-c.h>
+#include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 
 #define NUM     -0x1234
 #define STRNUM  ___STRING(NUM)
@@ -44,12 +46,13 @@ ATF_TC_HEAD(sscanf_neghex, tc)
 ATF_TC_BODY(sscanf_neghex, tc)
 {
 	int i;
+	unsigned int u;
 
 	sscanf(STRNUM, "%i", &i);
 	ATF_REQUIRE(i == NUM);
 
-	sscanf(STRNUM, "%x", &i);
-	ATF_REQUIRE(i == NUM);
+	sscanf(STRNUM, "%x", &u);
+	ATF_REQUIRE(u == (unsigned int)NUM);
 }
 
 ATF_TC(sscanf_whitespace);
@@ -71,8 +74,24 @@ ATF_TC_BODY(sscanf_whitespace, tc)
 }
 
 
+ATF_TC_WITHOUT_HEAD(binary);
+ATF_TC_BODY(binary, tc)
+{
+	uint_fast16_t fast;
+	uint8_t v;
+	int n;
+
+	ATF_REQUIRE_EQ(sscanf("0b1012", "%" SCNb8 "%n", &v, &n), 1);
+	ATF_CHECK_EQ(v, 5);
+	ATF_CHECK_EQ(n, 5);
+	ATF_REQUIRE_EQ(swscanf(L"0B101 \t", L"%wf16b %n", &fast, &n), 1);
+	ATF_CHECK_EQ(fast, 5);
+	ATF_CHECK_EQ(n, 7);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
+	ATF_TP_ADD_TC(tp, binary);
 
 	ATF_TP_ADD_TC(tp, sscanf_neghex);
 	ATF_TP_ADD_TC(tp, sscanf_whitespace);

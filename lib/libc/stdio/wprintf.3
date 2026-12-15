@@ -38,7 +38,7 @@
 .\" FreeBSD: src/lib/libc/stdio/printf.3,v 1.47 2002/09/06 11:23:55 tjr Exp
 .\" $FreeBSD: src/lib/libc/stdio/wprintf.3,v 1.5 2003/07/05 07:55:34 tjr Exp $
 .\"
-.Dd April 30, 2010
+.Dd December 15, 2026
 .Dt WPRINTF 3
 .Os
 .Sh NAME
@@ -255,7 +255,7 @@ or
 .Cm X
 conversion:
 .Bl -column ".Cm q Em (deprecated)" ".Vt signed char" ".Vt unsigned long long" ".Vt long long *"
-.It Sy Modifier Ta Cm d , i Ta Cm o , u , x , X Ta Cm n
+.It Sy Modifier Ta Cm d , i Ta Cm b , B , o , u , x , X Ta Cm n
 .It Cm hh Ta Vt "signed char" Ta Vt "unsigned char" Ta Vt "signed char *"
 .It Cm h Ta Vt short Ta Vt "unsigned short" Ta Vt "short *"
 .It Cm l No (ell) Ta Vt long Ta Vt "unsigned long" Ta Vt "long *"
@@ -264,7 +264,13 @@ conversion:
 .It Cm t Ta Vt ptrdiff_t Ta (see note) Ta Vt "ptrdiff_t *"
 .It Cm z Ta (see note) Ta Vt size_t Ta (see note)
 .It Cm q Em (deprecated) Ta Vt quad_t Ta Vt u_quad_t Ta Vt "quad_t *"
+.It Cm w Ns Ar N Ta Vt int Ns Ar N Ns Vt _t Ta Vt uint Ns Ar N Ns Vt _t Ta Vt int Ns Ar N Ns Vt "_t *"
+.It Cm wf Ns Ar N Ta Vt int_fast Ns Ar N Ns Vt _t Ta Vt uint_fast Ns Ar N Ns Vt _t Ta Vt int_fast Ns Ar N Ns Vt "_t *"
 .El
+.Pp
+.Ar N
+is 8, 16, 32 or 64, as in
+.Xr printf 3 .
 .Pp
 Note:
 the
@@ -333,10 +339,20 @@ and non-positional arguments, the results are undefined.
 .Pp
 The conversion specifiers and their meanings are:
 .Bl -tag -width ".Cm diouxX"
-.It Cm diouxX
+.It Cm bBdiouxX
 The
 .Vt int
-(or appropriate variant) argument is converted to signed decimal
+(or appropriate variant) argument is converted to unsigned binary
+.Pf ( Cm b
+and
+.Cm B ;
+the
+.Cm #
+flag prefixes
+.Ql 0b
+or
+.Ql 0B ) ,
+signed decimal
 .Cm ( d
 and
 .Cm i ) ,
