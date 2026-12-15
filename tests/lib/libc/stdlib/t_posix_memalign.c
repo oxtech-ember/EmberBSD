@@ -223,7 +223,7 @@ ATF_TC_BODY(aligned_alloc_basic, tc)
 				 */
 			}
 
-			free(p);
+			free_aligned_sized(p, align[i], size[j]);
 		}
 	}
 }
@@ -249,7 +249,7 @@ ATF_TC_BODY(aligned_realloc, tc)
 	ATF_REQUIRE(larger != NULL);
 	for (i = 0; i < size; i++)
 		ATF_REQUIRE_EQ(larger[i], 0xa5);
-	free(larger);
+	free_sized(larger, 3 * size);
 }
 
 ATF_TP_ADD_TCS(tp)

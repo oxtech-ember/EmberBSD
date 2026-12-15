@@ -48,6 +48,16 @@ __RCSID("$NetBSD: pthread_atfork.c,v 1.28 2025/05/06 23:18:27 riastradh Exp $");
 #include "extern.h"
 #include "reentrant.h"
 
+/*
+ * fork() refers to the allocator's fork hooks weakly.  A static program
+ * that brings its own malloc and free must not pull libc's allocator in
+ * through fork(): its malloc and free would collide with the program's.
+ * Whenever an allocator that has the hooks is linked, they are called.
+ */
+#pragma weak _malloc_prefork
+#pragma weak _malloc_postfork
+#pragma weak _malloc_postfork_child
+
 #ifdef __weak_alias
 __weak_alias(pthread_atfork, _pthread_atfork)
 __weak_alias(fork, _fork)
@@ -250,7 +260,8 @@ fork(void)
 	mutex_lock(&atfork_lock);
 	SIMPLEQ_FOREACH(iter, &prepareq, next)
 		(*iter->fn)();
-	_malloc_prefork();
+	if (_malloc_prefork != NULL)
+		_malloc_prefork();
 
 	ret = __locked_fork(&errno);
 
@@ -259,13 +270,15 @@ fork(void)
 		 * We are the parent. It doesn't matter here whether
 		 * the fork call succeeded or failed.
 		 */
-		_malloc_postfork();
+		if (_malloc_postfork != NULL)
+			_malloc_postfork();
 		SIMPLEQ_FOREACH(iter, &parentq, next)
 			(*iter->fn)();
 		mutex_unlock(&atfork_lock);
 	} else {
 		/* We are the child */
-		_malloc_postfork_child();
+		if (_malloc_postfork_child != NULL)
+			_malloc_postfork_child();
 		SIMPLEQ_FOREACH(iter, &childq, next)
 			(*iter->fn)();
 		/*

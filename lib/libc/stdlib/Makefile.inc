@@ -16,7 +16,7 @@ SRCS+=	_env.c _rand48.c \
 	strtoi.c strtou.c strtonum.c \
 	strtoimax.c strtol.c strtoll.c strtoq.c strtoul.c strtoull.c \
 	strtoumax.c strtouq.c system.c tdelete.c tfind.c tsearch.c twalk.c \
-	unsetenv.c strfmon.c strfrom.c
+	unsetenv.c strfmon.c strfrom.c free_sized.c
 
 # These are often replaced by MD .S versions
 SRCS+=	abs.c labs.c llabs.c imaxabs.c
@@ -86,6 +86,7 @@ MLINKS+=insque.3 remque.3
 MLINKS+=jemalloc.3 malloc.conf.5
 MLINKS+=lsearch.3 lfind.3
 MLINKS+=malloc.3 calloc.3 malloc.3 realloc.3 malloc.3 free.3
+MLINKS+=malloc.3 free_sized.3 malloc.3 free_aligned_sized.3
 MLINKS+=posix_memalign.3 aligned_alloc.3
 MLINKS+=ptsname.3 ptsname_r.3
 MLINKS+=qsort.3 heapsort.3 qsort.3 mergesort.3

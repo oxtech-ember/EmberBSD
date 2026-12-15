@@ -238,9 +238,11 @@ int	at_quick_exit(void (*)(void));
 __dead void quick_exit(int);
 #endif
 
-/* ISO/IEC 9899:2024, 7.24.1.3 */
+/* ISO/IEC 9899:2024, 7.24.1.3 and 7.24.3.4-5 */
 #if (__STDC_VERSION__ - 0) >= 202311L || defined(_ISOC23_SOURCE) || \
     defined(_NETBSD_SOURCE)
+void	free_sized(void *, size_t);
+void	free_aligned_sized(void *, size_t, size_t);
 int	strfromd(char * __restrict, size_t, const char * __restrict, double);
 int	strfromf(char * __restrict, size_t, const char * __restrict, float);
 int	strfroml(char * __restrict, size_t, const char * __restrict,

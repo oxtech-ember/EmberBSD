@@ -102,6 +102,9 @@ jemalloc.d jemalloc.pico jemalloc.o jemalloc.ln jemalloc.po jemalloc.go: \
     ${JEMALLOC}/dist/src/jemalloc.c
 
 # jemalloc
+# malloc's object pulls the fork hooks in a static link (fork_anchor.h)
+CPPFLAGS.jemalloc.c+=-include ${JEMALLOC}/lib/fork_anchor.h
+
 .for i in ${JEMALLOC_SRCS}
 LINTFLAGS.${i} += -X 86,89,117,132,191,193,217,226,261
 .endfor

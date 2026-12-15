@@ -34,11 +34,12 @@
 .\"     @(#)malloc.3	8.1 (Berkeley) 6/4/93
 .\" $FreeBSD: src/lib/libc/stdlib/malloc.3,v 1.73 2007/06/15 22:32:33 jasone Exp $
 .\"
-.Dd June 1, 2016
+.Dd December 15, 2026
 .Dt MALLOC 3
 .Os
 .Sh NAME
-.Nm malloc , calloc , realloc , free
+.Nm malloc , calloc , realloc , free ,
+.Nm free_sized , free_aligned_sized
 .Nd general purpose memory allocation functions
 .Sh LIBRARY
 .Lb libc
@@ -52,6 +53,10 @@
 .Fn realloc "void *ptr" "size_t size"
 .Ft void
 .Fn free "void *ptr"
+.Ft void
+.Fn free_sized "void *ptr" "size_t size"
+.Ft void
+.Fn free_aligned_sized "void *ptr" "size_t alignment" "size_t size"
 .Sh DESCRIPTION
 The
 .Fn malloc
@@ -115,6 +120,43 @@ If
 is
 .Dv NULL ,
 no action occurs.
+.Pp
+The
+.Fn free_sized
+function is
+.Fn free
+for memory from
+.Fn malloc ,
+.Fn calloc
+or
+.Fn realloc ,
+given the
+.Fa size
+that was requested
+(for
+.Fn calloc ,
+.Fa number
+\(mu
+.Fa size ) .
+The
+.Fn free_aligned_sized
+function is
+.Fn free
+for memory from
+.Xr aligned_alloc 3 ,
+given its
+.Fa alignment
+and
+.Fa size .
+Both functions call the program's
+.Fn free ,
+including when the program supplies its own allocator.
+Both functions do nothing if
+.Fa ptr
+is
+.Dv NULL .
+For a non-null pointer, a mismatch in the allocation type, size or
+alignment results in undefined behavior.
 .Sh RETURN VALUES
 The
 .Fn malloc
@@ -153,8 +195,11 @@ or a pointer that can be safely passed to
 is returned.
 .Pp
 The
-.Fn free
-function returns no value.
+.Fn free ,
+.Fn free_sized
+and
+.Fn free_aligned_sized
+functions return no value.
 .Sh EXAMPLES
 When using
 .Fn malloc ,
@@ -273,6 +318,12 @@ and
 .Fn free
 functions conform to
 .St -isoC .
+The
+.Fn free_sized
+and
+.Fn free_aligned_sized
+functions conform to
+ISO/IEC 9899:2024 (C23).
 .Sh HISTORY
 A
 .Fn free
