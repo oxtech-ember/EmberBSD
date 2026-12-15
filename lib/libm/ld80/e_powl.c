@@ -232,8 +232,6 @@ static long double R[] = {
 static const long double MAXLOGL = 1.1356523406294143949492E4L;
 static const long double MINLOGL = -1.13994985314888605586758E4L;
 static const long double LOGE2L = 6.9314718055994530941723E-1L;
-static volatile long double z;
-static long double w, W, Wa, Wb, ya, yb, u;
 static const long double huge = 0x1p10000L;
 #if 0 /* XXX Prevent gcc from erroneously constant folding this. */
 static const long double twom10000 = 0x1p-10000L;
@@ -247,7 +245,8 @@ static long double powil ( long double, int );
 long double
 powl(long double x, long double y)
 {
-/* double F, Fa, Fb, G, Ga, Gb, H, Ha, Hb */
+volatile long double z;
+long double w, W, Wa, Wb, ya, yb, u;
 int i, nflg, iyflg, yoddint;
 long e;
 
@@ -265,7 +264,8 @@ if( isnan(y) )
 if( y == 1.0L )
 	return( x );
 
-if( !isfinite(y) && x == -1.0L )
+/* |y| >= 2^64 is an even integer, so (-1)**y is 1. */
+if( x == -1.0L && fabsl(y) >= 0x1p64L )
 	return( 1.0L );
 
 if( y >= LDBL_MAX )
@@ -290,7 +290,9 @@ if( y <= -LDBL_MAX )
 	if( x > -1.0L && x < 0.0L )
 		return( INFINITY );
 	}
-if( x >= LDBL_MAX )
+/* Only infinities: LDBL_MAX**y is finite for |y| < 1, and subnormal
+ * for y = -1. */
+if( isinf(x) && x > 0.0L )
 	{
 	if( y > 0.0L )
 		return( INFINITY );
@@ -314,7 +316,7 @@ if( iyflg )
 		yoddint = 1;
 	}
 
-if( x <= -LDBL_MAX )
+if( isinf(x) && x < 0.0L )
 	{
 	if( y > 0.0L )
 		{
@@ -331,7 +333,7 @@ if( x <= -LDBL_MAX )
 	}
 
 
-nflg = 0;	/* flag = 1 if x<0 raised to integer power */
+nflg = 0;	/* negative result for an odd integer power */
 if( x <= 0.0L )
 	{
 	if( x == 0.0L )
@@ -357,26 +359,18 @@ if( x <= 0.0L )
 		{
 		if( iyflg == 0 )
 			return (x - x) / (x - x); /* (x<0)**(non-int) is NaN */
-		nflg = 1;
+		nflg = yoddint;
+		x = -x;
 		}
 	}
 
 /* Integer power of an integer.  */
 
-if( iyflg )
+if( iyflg && fabsl(y) < 32768.0L && floorl(x) == x )
 	{
-	i = w;
-	w = floorl(x);
-	if( (w == x) && (fabsl(y) < 32768.0) )
-		{
-		w = powil( x, (int) y );
-		return( w );
-		}
+	w = powil( x, (int) y );
+	return( nflg ? -w : w );
 	}
-
-
-if( nflg )
-	x = fabsl(x);
 
 /* separate significand from exponent */
 x = frexpl( x, &i );
@@ -456,10 +450,10 @@ w = ldexpl( Ga+Ha, LNXT );
 
 /* Test the power of 2 for overflow */
 if( w > MEXP )
-	return (huge * huge);		/* overflow */
+	return ((nflg ? -huge : huge) * huge);		/* overflow */
 
 if( w < MNEXP )
-	return (twom10000 * twom10000);	/* underflow */
+	return ((nflg ? -twom10000 : twom10000) * twom10000);	/* underflow */
 
 e = w;
 Hb = H - Ha;
@@ -491,20 +485,7 @@ z = w * z;      /*    2**-e * ( 1 + (2**Hb-1) )    */
 z = z + w;
 z = ldexpl( z, i );  /* multiply by integer power of 2 */
 
-if( nflg )
-	{
-/* For negative x,
- * find out if the integer exponent
- * is odd or even.
- */
-	w = ldexpl( y, -1 );
-	w = floorl(w);
-	w = ldexpl( w, 1 );
-	if( w != y )
-		z = -z; /* odd exponent */
-	}
-
-return( z );
+return( nflg ? -z : z );
 }
 
 
@@ -558,12 +539,13 @@ return(t);
  *
  */
 
+/* The caller handles the sign of the result. */
 static long double
 powil(long double x, int nn)
 {
 long double ww, y;
 long double s;
-int n, e, sign, asign, lx;
+int n, e, sign, lx;
 
 if( x == 0.0L )
 	{
@@ -577,15 +559,6 @@ if( x == 0.0L )
 
 if( nn == 0 )
 	return( 1.0L );
-
-
-if( x < 0.0L )
-	{
-	asign = -1;
-	x = -x;
-	}
-else
-	asign = 0;
 
 
 if( nn < 0 )
@@ -635,10 +608,7 @@ if( n & 1 )
 	y = x;
 
 else
-	{
 	y = 1.0L;
-	asign = 0;
-	}
 
 ww = x;
 n >>= 1;
@@ -650,8 +620,6 @@ while( n )
 	n >>= 1;
 	}
 
-if( asign )
-	y = -y; /* odd power of negative number */
 if( sign < 0 )
 	y = 1.0L/y;
 return(y);

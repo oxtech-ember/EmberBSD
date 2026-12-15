@@ -32,6 +32,7 @@
 __RCSID("$NetBSD: t_pow.c,v 1.6 2024/06/09 16:53:25 riastradh Exp $");
 
 #include <atf-c.h>
+#include <float.h>
 #include <math.h>
 
 /*
@@ -570,6 +571,19 @@ ATF_TC_BODY(powf_zero_y, tc)
 	}
 }
 
+#if LDBL_MANT_DIG == 64
+ATF_TC_WITHOUT_HEAD(powl_extremes);
+ATF_TC_BODY(powl_extremes, tc)
+{
+	long double (*volatile fn)(long double, long double) = powl;
+
+	ATF_CHECK_EQ(fn(-1.0L, LDBL_MAX), 1.0L);
+	ATF_CHECK(isfinite(fn(LDBL_MAX, 0.5L)));
+	ATF_CHECK(fn(-LDBL_MAX, -1.0L) < 0.0L);
+	ATF_CHECK_EQ(fn(-LDBL_MAX, 3.0L), -INFINITY);
+}
+#endif
+
 ATF_TP_ADD_TCS(tp)
 {
 
@@ -595,5 +609,8 @@ ATF_TP_ADD_TCS(tp)
 	ATF_TP_ADD_TC(tp, powf_zero_x);
 	ATF_TP_ADD_TC(tp, powf_zero_y);
 
+#if LDBL_MANT_DIG == 64
+	ATF_TP_ADD_TC(tp, powl_extremes);
+#endif
 	return atf_no_error();
 }
