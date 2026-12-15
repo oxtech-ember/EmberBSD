@@ -100,6 +100,7 @@ struct nouveau_sched {
 	struct drm_gpu_scheduler base;
 	struct rcu_head rcu;
 	struct drm_sched_entity entity;
+	bool entity_finalized;
 	struct workqueue_struct *wq;
 	struct mutex mutex;
 
@@ -114,6 +115,7 @@ struct nouveau_sched {
 
 int nouveau_sched_create(struct nouveau_sched **psched, struct nouveau_drm *drm,
 			 struct workqueue_struct *wq, u32 credit_limit);
+void nouveau_sched_entity_fini(struct nouveau_sched *sched);
 void nouveau_sched_destroy(struct nouveau_sched **psched);
 
 #endif

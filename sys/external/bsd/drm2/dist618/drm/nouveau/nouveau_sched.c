@@ -493,15 +493,24 @@ nouveau_sched_job_list_empty(struct nouveau_sched *sched)
 	return empty;
 }
 
+/* The owner serializes scheduler teardown. */
+void
+nouveau_sched_entity_fini(struct nouveau_sched *sched)
+{
+	if (!sched->entity_finalized) {
+		drm_sched_entity_fini(&sched->entity);
+		sched->entity_finalized = true;
+	}
+}
+
 static void
 nouveau_sched_fini(struct nouveau_sched *sched)
 {
 	struct drm_gpu_scheduler *drm_sched = &sched->base;
-	struct drm_sched_entity *entity = &sched->entity;
 
 	wait_event(sched->job.wq, nouveau_sched_job_list_empty(sched));
 
-	drm_sched_entity_fini(entity);
+	nouveau_sched_entity_fini(sched);
 	drm_sched_fini(drm_sched);
 
 	/* Destroy workqueue after scheduler tear down, otherwise it might still
