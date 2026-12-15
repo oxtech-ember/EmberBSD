@@ -62,80 +62,65 @@ handler(int signo)
 	/* Nothing. */
 }
 
-ATF_TC(assert_false);
-ATF_TC_HEAD(assert_false, tc)
-{
-	atf_tc_set_md_var(tc, "descr", "Test that assert(3) works, #1");
-}
+struct pt {
+	int x, y;
+};
 
+#define	NDEBUG
+#include <assert.h>
+
+ATF_TC_WITHOUT_HEAD(assert_false);
 ATF_TC_BODY(assert_false, tc)
 {
-	struct sigaction sa;
-	pid_t pid;
-	int sta;
+	int evaluated = 0;
 
-	pid = fork();
-	ATF_REQUIRE(pid >= 0);
-
-	if (pid == 0) {
-
-		disable_corefile();
-		(void)closefrom(0);
-		(void)memset(&sa, 0, sizeof(struct sigaction));
-
-		sa.sa_flags = 0;
-		sa.sa_handler = handler;
-
-		(void)sigemptyset(&sa.sa_mask);
-		(void)sigaction(SIGABRT, &sa, 0);
-
-		assert(1 == 1);
-
-		_exit(EXIT_SUCCESS);
-	}
-
-	(void)wait(&sta);
-
-	if (WIFSIGNALED(sta) != 0 || WIFEXITED(sta) == 0)
-		atf_tc_fail("assert(3) fired haphazardly");
+	assert((struct pt){ 1, ++evaluated }.y == 99);
+	ATF_CHECK_EQ(evaluated, 0);
 }
 
-ATF_TC(assert_true);
-ATF_TC_HEAD(assert_true, tc)
-{
-	atf_tc_set_md_var(tc, "descr", "Test that assert(3) works, #2");
-}
+#undef	NDEBUG
+#include <assert.h>
 
+/* C23 7.2.1: include the complete expression in the diagnostic. */
+ATF_TC_WITHOUT_HEAD(assert_true);
 ATF_TC_BODY(assert_true, tc)
 {
 	struct sigaction sa;
+	static const char want[] = "(struct pt){ 1, 2 }.y == 3";
+	char out[512];
+	ssize_t n;
+	size_t len = 0;
+	int fd[2], sta;
 	pid_t pid;
-	int sta;
 
+	assert((struct pt){ 1, 2 }.y == 2);
+
+	ATF_REQUIRE(pipe(fd) == 0);
 	pid = fork();
 	ATF_REQUIRE(pid >= 0);
-
 	if (pid == 0) {
-
 		disable_corefile();
-		(void)closefrom(0);
-		(void)memset(&sa, 0, sizeof(struct sigaction));
-
-		sa.sa_flags = 0;
+		ATF_REQUIRE(dup2(fd[1], STDERR_FILENO) != -1);
+		(void)close(fd[1]);
+		(void)memset(&sa, 0, sizeof(sa));
 		sa.sa_handler = handler;
-
 		(void)sigemptyset(&sa.sa_mask);
-		(void)sigaction(SIGABRT, &sa, 0);
-
-		assert(1 == 2);
-
+		ATF_REQUIRE(sigaction(SIGABRT, &sa, NULL) == 0);
+		(void)close(fd[0]);
+		assert((struct pt){ 1, 2 }.y == 3);
 		_exit(EXIT_SUCCESS);
 	}
-
-	(void)wait(&sta);
-
-	if (WIFSIGNALED(sta) == 0 || WTERMSIG(sta) != SIGABRT)
-		atf_tc_fail("assert(3) did not fire");
+	(void)close(fd[1]);
+	while (len < sizeof(out) - 1 &&
+	    (n = read(fd[0], out + len, sizeof(out) - 1 - len)) > 0)
+		len += (size_t)n;
+	out[len] = '\0';
+	(void)close(fd[0]);
+	ATF_REQUIRE(waitpid(pid, &sta, 0) == pid);
+	ATF_CHECK_MSG(WIFSIGNALED(sta) && WTERMSIG(sta) == SIGABRT,
+	    "assert did not abort");
+	ATF_CHECK_MSG(strstr(out, want) != NULL,
+	    "message \"%s\" lacks \"%s\"", out, want);
 }
 
 ATF_TP_ADD_TCS(tp)

@@ -29,7 +29,7 @@
 .\"
 .\"     @(#)assert.3	8.1 (Berkeley) 6/9/93
 .\"
-.Dd June 1, 2016
+.Dd December 15, 2026
 .Dt ASSERT 3
 .Os
 .Sh NAME
@@ -63,6 +63,17 @@ macro does nothing.
 .Pp
 The
 .Fn assert
+macro takes a variable number of arguments, so that an
+.Ar expression
+with a comma outside parentheses, such as a compound literal
+.Pq Li "(struct point){ 1, 2 }.x" ,
+counts as one argument; it must still form a single expression.
+This form is used when compiling for
+.St -isoC-99
+or later, or for C++11 or later.
+.Pp
+The
+.Fn assert
 macro
 may be removed at compile time with
 the
@@ -87,7 +98,7 @@ is false:
 The
 .Fn assert
 macro conforms to
-.St -isoC-99 .
+ISO/IEC 9899:2024 (C23).
 .Sh HISTORY
 A
 .Nm

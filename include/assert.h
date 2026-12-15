@@ -47,10 +47,29 @@
 
 #undef assert
 
+/*
+ * C23 7.2.1 makes assert variadic so that an expression with a comma
+ * outside parentheses, such as a compound literal, is one argument.
+ * Variadic macros exist from C99 and C++11 on, and a single-argument
+ * use expands as before, so use the variadic form wherever it can be.
+ */
+#if (__STDC_VERSION__ - 0) >= 199901L || (__cplusplus - 0) >= 201103L
+#define __ASSERT_VARIADIC
+#endif
+
 #ifdef NDEBUG
-# define assert(e)	(__static_cast(void,0))
+# ifdef __ASSERT_VARIADIC
+#  define assert(...)	(__static_cast(void,0))
+# else
+#  define assert(e)	(__static_cast(void,0))
+# endif
 #else /* !NDEBUG */
-# if __STDC__
+# if defined(__ASSERT_VARIADIC)
+#  define assert(...)							\
+	(__predict_true((__VA_ARGS__)) ? __static_cast(void,0)	\
+	    : __assert13(__FILE__, __LINE__, __assert_function__,	\
+	    #__VA_ARGS__))
+# elif __STDC__
 #  define assert(e)							\
 	(__predict_true(e) ? __static_cast(void,0)			\
 	    : __assert13(__FILE__, __LINE__, __assert_function__, #e))
@@ -60,6 +79,7 @@
 	    : __assert13(__FILE__, __LINE__, __assert_function__, "e"))
 # endif /* !__STDC__ */
 #endif /* NDEBUG */
+#undef __ASSERT_VARIADIC
 
 #undef _DIAGASSERT
 #if !defined(_DIAGNOSTIC)
@@ -95,7 +115,9 @@ void __diagassert13(const char *, int, const char *, const char *);
 __END_DECLS
 #endif /* __ASSERT_DECLARED */
 
-#if defined(_ISOC11_SOURCE) || (__STDC_VERSION__ - 0) >= 201101L
+/* C23 and C++11: static_assert is a keyword. */
+#if (defined(_ISOC11_SOURCE) || (__STDC_VERSION__ - 0) >= 201101L) && \
+    (__STDC_VERSION__ - 0) < 202311L && (__cplusplus - 0) < 201103L
 #ifndef static_assert
 #define static_assert _Static_assert
 #endif /* static_assert */
