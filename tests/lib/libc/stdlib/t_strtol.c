@@ -29,6 +29,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#define	_ISOC23_SOURCE
 #include <sys/cdefs.h>
 __RCSID("$NetBSD: t_strtol.c,v 1.8 2024/07/22 16:41:05 christos Exp $");
 
@@ -38,6 +39,9 @@ __RCSID("$NetBSD: t_strtol.c,v 1.8 2024/07/22 16:41:05 christos Exp $");
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+#include <wchar.h>
+
+extern long classic_strtol(const char *, char **, int) __RENAME(strtol);
 
 struct test {
 	const char	*str;
@@ -96,6 +100,9 @@ ATF_TC_BODY(strtol_base, tc)
 		{ "1234567",			    342391,  8, NULL	},
 		{ "01234567",			    342391,  0, NULL	},
 		{ "0123456789",			 123456789, 10, NULL	},
+		{ "0b11z",			         3,  0, "z"	},
+		{ "0B11",			         3,  2, NULL	},
+		{ "0b2",			         0,  0, "b2"	},
 		{ "0x75bcd15",			 123456789,  0, NULL	},
 		{ " 0xX",			         0,  0, "xX"	},
 		{ " 0xX",			         0, 16, "xX"	},
@@ -110,7 +117,13 @@ ATF_TC_BODY(strtol_base, tc)
 	long int uli;
 	uintmax_t uji;
 	char *end, *end2;
+	wchar_t *wend;
 	size_t i;
+
+	ATF_CHECK_EQ(classic_strtol("0b11z", &end, 0), 0);
+	ATF_CHECK_STREQ(end, "b11z");
+	ATF_CHECK_EQ(wcstol(L"0x?", &wend, 0), 0);
+	ATF_CHECK_EQ(*wend, L'x');
 
 	for (i = 0; i < __arraycount(t); i++) {
 

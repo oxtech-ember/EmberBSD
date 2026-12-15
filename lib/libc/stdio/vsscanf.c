@@ -64,6 +64,13 @@ eofread(void *cookie, void *buf, size_t len)
 int
 vsscanf_l(const char *str, locale_t loc, const char *fmt, va_list ap)
 {
+	return __vsscanf_x(str, loc, fmt, ap, 0);
+}
+
+int
+__vsscanf_x(const char *str, locale_t loc, const char *fmt, va_list ap,
+    int c23)
+{
 	FILE f;
 	struct __sfileext fext;
 	size_t len;
@@ -79,7 +86,7 @@ vsscanf_l(const char *str, locale_t loc, const char *fmt, va_list ap)
 	f._bf._size = f._r = (int)len;
 	f._read = eofread;
 	_UB(&f)._base = NULL;
-	return __svfscanf_unlocked_l(&f, loc, fmt, ap);
+	return __svfscanf_unlocked_x(&f, loc, fmt, ap, c23);
 }
 
 int

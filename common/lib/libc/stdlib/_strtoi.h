@@ -47,6 +47,7 @@
 #define __WRAPPED_L_(x) x ## _l
 #define __WRAPPED_L__(x) __WRAPPED_L_(x)
 #define __WRAPPED_L __WRAPPED_L__(__WRAPPED)
+/* __WRAPPED_C23: the C23 twin of __WRAPPED_L, named by the file */
 
 #if defined(_KERNEL) || defined(_STANDALONE) || \
     defined(HAVE_NBTOOL_CONFIG_H) || defined(BCS_ONLY)
@@ -58,11 +59,17 @@ _FUNCNAME(const char * __restrict nptr, char ** __restrict endptr, int base,
 #include "setlocale_local.h"
 #define INT_FUNCNAME_(pre, name, post)	pre ## name ## post
 #define INT_FUNCNAME(pre, name, post)	INT_FUNCNAME_(pre, name, post)
+/* where namespace.h renames _FUNCNAME, the file names its C23 twin */
+#ifndef _ISOC23_FUNCNAME
+#define _ISOC23_FUNCNAME	INT_FUNCNAME(__isoc23_, _FUNCNAME, )
+#endif
+
+__TYPE	__WRAPPED_C23(const char *, char **, int, locale_t);
 
 static __TYPE
 INT_FUNCNAME(_int_, _FUNCNAME, _l)(const char * __restrict nptr,
     char ** __restrict endptr, int base,
-    __TYPE lo, __TYPE hi, int * rstatus, locale_t loc)
+    __TYPE lo, __TYPE hi, int * rstatus, locale_t loc, int c23)
 #endif
 {
 #if !defined(_KERNEL) && !defined(_STANDALONE)
@@ -106,7 +113,8 @@ INT_FUNCNAME(_int_, _FUNCNAME, _l)(const char * __restrict nptr,
     defined(HAVE_NBTOOL_CONFIG_H) || defined(BCS_ONLY)
 	im = __WRAPPED(nptr, endptr, base);
 #else
-	im = __WRAPPED_L(nptr, endptr, base, loc);
+	im = c23 ? __WRAPPED_C23(nptr, endptr, base, loc) :
+	    __WRAPPED_L(nptr, endptr, base, loc);
 #endif
 
 #if !defined(_KERNEL) && !defined(_STANDALONE)
@@ -146,7 +154,7 @@ _FUNCNAME(const char * __restrict nptr, char ** __restrict endptr, int base,
     __TYPE lo, __TYPE hi, int * rstatus)
 {
 	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base, lo, hi,
-	    rstatus, _current_locale());
+	    rstatus, _current_locale(), 0);
 }
 
 __TYPE
@@ -155,6 +163,30 @@ INT_FUNCNAME(, _FUNCNAME, _l)(const char * __restrict nptr,
     __TYPE lo, __TYPE hi, int * rstatus, locale_t loc)
 {
 	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base, lo, hi,
-	    rstatus, loc);
+	    rstatus, loc, 0);
+}
+
+/* C23 mode: base 0 and 2 take a 0b prefix, as in __isoc23_strtoimax */
+__TYPE	_ISOC23_FUNCNAME(const char * __restrict,
+	    char ** __restrict, int, __TYPE, __TYPE, int *);
+__TYPE	INT_FUNCNAME(_ISOC23_FUNCNAME, , _l)(const char * __restrict,
+	    char ** __restrict, int, __TYPE, __TYPE, int *, locale_t);
+
+__TYPE
+_ISOC23_FUNCNAME(const char * __restrict nptr,
+    char ** __restrict endptr, int base,
+    __TYPE lo, __TYPE hi, int * rstatus)
+{
+	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base, lo, hi,
+	    rstatus, _current_locale(), 1);
+}
+
+__TYPE
+INT_FUNCNAME(_ISOC23_FUNCNAME, , _l)(const char * __restrict nptr,
+    char ** __restrict endptr, int base,
+    __TYPE lo, __TYPE hi, int * rstatus, locale_t loc)
+{
+	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base, lo, hi,
+	    rstatus, loc, 1);
 }
 #endif

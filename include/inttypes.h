@@ -128,13 +128,17 @@ typedef	_BSD_WCHAR_T_	wchar_t;
 
 __BEGIN_DECLS
 intmax_t	strtoimax(const char * __restrict,
-		    char ** __restrict, int);
+		    char ** __restrict, int)
+	    __ISOC23_RENAME(__isoc23_strtoimax);
 uintmax_t	strtoumax(const char * __restrict,
-		    char ** __restrict, int);
+		    char ** __restrict, int)
+	    __ISOC23_RENAME(__isoc23_strtoumax);
 intmax_t	wcstoimax(const wchar_t * __restrict,
-		    wchar_t ** __restrict, int);
+		    wchar_t ** __restrict, int)
+	    __ISOC23_RENAME(__isoc23_wcstoimax);
 uintmax_t	wcstoumax(const wchar_t * __restrict,
-		    wchar_t ** __restrict, int);
+		    wchar_t ** __restrict, int)
+	    __ISOC23_RENAME(__isoc23_wcstoumax);
 
 intmax_t	imaxabs(intmax_t);
 
@@ -151,27 +155,35 @@ typedef struct _locale		*locale_t;
 #  define __LOCALE_T_DECLARED
 #  endif
 intmax_t	strtoimax_l(const char * __restrict,
-		    char ** __restrict, int, locale_t);
+		    char ** __restrict, int, locale_t)
+	    __ISOC23_RENAME(__isoc23_strtoimax_l);
 uintmax_t	strtoumax_l(const char * __restrict,
-		    char ** __restrict, int, locale_t);
+		    char ** __restrict, int, locale_t)
+	    __ISOC23_RENAME(__isoc23_strtoumax_l);
 intmax_t	wcstoimax_l(const wchar_t * __restrict,
-		    wchar_t ** __restrict, int, locale_t);
+		    wchar_t ** __restrict, int, locale_t)
+	    __ISOC23_RENAME(__isoc23_wcstoimax_l);
 uintmax_t	wcstoumax_l(const wchar_t * __restrict,
-		    wchar_t ** __restrict, int, locale_t);
+		    wchar_t ** __restrict, int, locale_t)
+	    __ISOC23_RENAME(__isoc23_wcstoumax_l);
 #endif
 
 
 #if defined(_NETBSD_SOURCE)
 intmax_t	strtoi(const char * __restrict, char ** __restrict, int,
-	               intmax_t, intmax_t, int *);
+	               intmax_t, intmax_t, int *)
+	    __ISOC23_RENAME(__isoc23_strtoi);
 uintmax_t	strtou(const char * __restrict, char ** __restrict, int,
-	               uintmax_t, uintmax_t, int *);
+	               uintmax_t, uintmax_t, int *)
+	    __ISOC23_RENAME(__isoc23_strtou);
 
 /* i18n variations */
 intmax_t	strtoi_l(const char * __restrict, char ** __restrict, int,
-	                 intmax_t, intmax_t, int *, locale_t);
+	                 intmax_t, intmax_t, int *, locale_t)
+	    __ISOC23_RENAME(__isoc23_strtoi_l);
 uintmax_t	strtou_l(const char * __restrict, char ** __restrict, int,
-	                 uintmax_t, uintmax_t, int *, locale_t);
+	                 uintmax_t, uintmax_t, int *, locale_t)
+	    __ISOC23_RENAME(__isoc23_strtou_l);
 #endif /* defined(_NETBSD_SOURCE) */
 
 __END_DECLS

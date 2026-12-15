@@ -74,6 +74,13 @@ int
 vswscanf_l(const wchar_t * __restrict str, locale_t loc,
     const wchar_t * __restrict fmt, va_list ap)
 {
+	return __vswscanf_x(str, loc, fmt, ap, 0);
+}
+
+int
+__vswscanf_x(const wchar_t * __restrict str, locale_t loc,
+    const wchar_t * __restrict fmt, va_list ap, int c23)
+{
 	static const mbstate_t initial;
 	mbstate_t mbs;
 	FILE f;
@@ -105,7 +112,7 @@ vswscanf_l(const wchar_t * __restrict str, locale_t loc,
 	f._bf._size = f._r = (int)mlen;
 	f._read = eofread;
 	_UB(&f)._base = NULL;
-	r = __vfwscanf_unlocked_l(&f, loc, fmt, ap);
+	r = __vfwscanf_unlocked_x(&f, loc, fmt, ap, c23);
 	free(mbstr);
 
 	return r;

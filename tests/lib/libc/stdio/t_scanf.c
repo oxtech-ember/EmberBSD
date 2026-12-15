@@ -26,12 +26,15 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#define	_ISOC23_SOURCE
 #include <atf-c.h>
 #include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
+
+extern int classic_sscanf(const char *, const char *, ...) __RENAME(sscanf);
 
 #define NUM     -0x1234
 #define STRNUM  ___STRING(NUM)
@@ -79,8 +82,14 @@ ATF_TC_BODY(binary, tc)
 {
 	uint_fast16_t fast;
 	uint8_t v;
-	int n;
+	int i, n;
 
+	ATF_REQUIRE_EQ(classic_sscanf("0b11", "%i%n", &i, &n), 1);
+	ATF_CHECK_EQ(i, 0);
+	ATF_CHECK_EQ(n, 1);
+	ATF_REQUIRE_EQ(sscanf("0b11", "%i%n", &i, &n), 1);
+	ATF_CHECK_EQ(i, 3);
+	ATF_CHECK_EQ(n, 4);
 	ATF_REQUIRE_EQ(sscanf("0b1012", "%" SCNb8 "%n", &v, &n), 1);
 	ATF_CHECK_EQ(v, 5);
 	ATF_CHECK_EQ(n, 5);

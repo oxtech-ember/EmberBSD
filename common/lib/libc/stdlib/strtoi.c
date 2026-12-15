@@ -58,6 +58,8 @@ __RCSID("$NetBSD: strtoi.c,v 1.3 2019/11/28 12:33:23 roy Exp $");
 #endif
 
 #define	_FUNCNAME	strtoi
+#define	_ISOC23_FUNCNAME	__isoc23_strtoi
+#define	__WRAPPED_C23	__isoc23_strtoimax_l
 #define	__TYPE		intmax_t
 #define	__WRAPPED	strtoimax
 

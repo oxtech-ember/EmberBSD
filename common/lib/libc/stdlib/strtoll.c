@@ -55,6 +55,7 @@ __RCSID("$NetBSD: strtoll.c,v 1.7 2013/04/16 21:44:06 joerg Exp $");
 #endif
 
 #define	_FUNCNAME	strtoll
+#define	_ISOC23_FUNCNAME	__isoc23_strtoll
 #define	__INT		long long
 #define	__INT_MIN	LLONG_MIN
 #define	__INT_MAX	LLONG_MAX

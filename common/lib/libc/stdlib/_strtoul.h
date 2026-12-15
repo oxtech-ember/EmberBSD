@@ -40,8 +40,15 @@
  *      __UINT     : return type
  *      __UINT_MAX : upper limit of the return type
  */
+/*
+ * C23 (7.24.1.7) lets base 0 and base 2 take a 0b or 0B prefix.  That
+ * changes the result for existing callers ("0b1" was 0, now 1), so the
+ * prefix is taken only by the __isoc23_ entry points, which the headers
+ * select in C23 mode; the classic names keep the old behaviour.
+ */
 #if defined(_KERNEL) || defined(_STANDALONE) || \
     defined(HAVE_NBTOOL_CONFIG_H) || defined(BCS_ONLY)
+#define	_C23_PREFIX	0
 __UINT
 _FUNCNAME(const char *nptr, char **endptr, int base)
 #else
@@ -49,10 +56,15 @@ _FUNCNAME(const char *nptr, char **endptr, int base)
 #include "setlocale_local.h"
 #define INT_FUNCNAME_(pre, name, post)	pre ## name ## post
 #define INT_FUNCNAME(pre, name, post)	INT_FUNCNAME_(pre, name, post)
+/* where namespace.h renames _FUNCNAME, the file names its C23 twin */
+#ifndef _ISOC23_FUNCNAME
+#define _ISOC23_FUNCNAME	INT_FUNCNAME(__isoc23_, _FUNCNAME, )
+#endif
 
 static __UINT
 INT_FUNCNAME(_int_, _FUNCNAME, _l)(const char *nptr, char **endptr,
-				   int base, locale_t loc)
+				   int base, locale_t loc, int c23)
+#define	_C23_PREFIX	c23
 #endif
 {
 	const char *s;
@@ -108,14 +120,12 @@ INT_FUNCNAME(_int_, _FUNCNAME, _l)(const char *nptr, char **endptr,
 		c = s[1];
 		s += 2;
 		base = 16;
-#if 0
-	} else if ((base == 0 || base == 2) &&
+	} else if (_C23_PREFIX && (base == 0 || base == 2) &&
 	    c == '0' && (*s == 'b' || *s == 'B') &&
 	    (s[1] >= '0' && s[1] <= '1')) {
 		c = s[1];
 		s += 2;
 		base = 2;
-#endif
 	} else if (base == 0)
 		base = (c == '0' ? 8 : 10);
 
@@ -165,12 +175,34 @@ INT_FUNCNAME(_int_, _FUNCNAME, _l)(const char *nptr, char **endptr,
 __UINT
 _FUNCNAME(const char *nptr, char **endptr, int base)
 {
-	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base, _current_locale());
+	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base,
+	    _current_locale(), 0);
 }
 
 __UINT
 INT_FUNCNAME(, _FUNCNAME, _l)(const char *nptr, char **endptr, int base, locale_t loc)
 {
-	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base, loc);
+	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base, loc, 0);
+}
+
+#ifndef _NO_ISOC23_ENTRY
+__UINT	_ISOC23_FUNCNAME(const char *, char **, int);
+__UINT	INT_FUNCNAME(_ISOC23_FUNCNAME, , _l)(const char *, char **, int,
+	    locale_t);
+
+__UINT
+_ISOC23_FUNCNAME(const char *nptr, char **endptr, int base)
+{
+	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base,
+	    _current_locale(), 1);
+}
+
+__UINT
+INT_FUNCNAME(_ISOC23_FUNCNAME, , _l)(const char *nptr, char **endptr,
+    int base, locale_t loc)
+{
+	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base, loc, 1);
 }
 #endif
+#endif
+#undef	_C23_PREFIX

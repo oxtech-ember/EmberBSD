@@ -237,6 +237,7 @@ size_t	 fread(void * __restrict, size_t, size_t, FILE * __restrict);
 FILE	*freopen(const char * __restrict, const char * __restrict,
 	    FILE * __restrict);
 int	 fscanf(FILE * __restrict, const char * __restrict, ...)
+	    __ISOC23_RENAME(__isoc23_fscanf)
 		__scanflike(2, 3);
 int	 fseek(FILE *, long, int);
 long	 ftell(FILE *);
@@ -252,10 +253,12 @@ int	 puts(const char *);
 int	 remove(const char *);
 void	 rewind(FILE *);
 int	 scanf(const char * __restrict, ...)
+	    __ISOC23_RENAME(__isoc23_scanf)
 		__scanflike(1, 2);
 void	 setbuf(FILE * __restrict, char * __restrict);
 int	 setvbuf(FILE * __restrict, char * __restrict, int, size_t);
 int	 sscanf(const char * __restrict, const char * __restrict, ...)
+	    __ISOC23_RENAME(__isoc23_sscanf)
 		__scanflike(2, 3);
 FILE	*tmpfile(void);
 int	 ungetc(int, FILE *);
@@ -388,11 +391,14 @@ __END_DECLS
 #if defined(__STDIO_C99_FEATURES)
 __BEGIN_DECLS
 int	 vscanf(const char * __restrict, __va_list)
+	    __ISOC23_RENAME(__isoc23_vscanf)
 		__scanflike(1, 0);
 int	 vfscanf(FILE * __restrict, const char * __restrict, __va_list)
+	    __ISOC23_RENAME(__isoc23_vfscanf)
 		__scanflike(2, 0);
 int	 vsscanf(const char * __restrict, const char * __restrict,
     __va_list)
+	    __ISOC23_RENAME(__isoc23_vsscanf)
     __scanflike(2, 0);
 __END_DECLS
 #endif /* C99 */
@@ -571,17 +577,23 @@ int	 vsprintf_l(char * __restrict, locale_t, const char * __restrict,
 #endif
 
 int	 fscanf_l(FILE * __restrict, locale_t, const char * __restrict, ...)
+	    __ISOC23_RENAME(__isoc23_fscanf_l)
     __scanflike(3, 4);
 int	 scanf_l(locale_t, const char * __restrict, ...)
+	    __ISOC23_RENAME(__isoc23_scanf_l)
     __scanflike(2, 3);
 int	 sscanf_l(const char * __restrict, locale_t,
-    const char * __restrict, ...) __scanflike(3, 4);
+    const char * __restrict, ...)
+	    __ISOC23_RENAME(__isoc23_sscanf_l) __scanflike(3, 4);
 int	 vscanf_l(locale_t, const char * __restrict, __va_list)
+	    __ISOC23_RENAME(__isoc23_vscanf_l)
     __scanflike(2, 0);
 int	 vfscanf_l(FILE * __restrict, locale_t, const char * __restrict,
-    __va_list) __scanflike(3, 0);
+    __va_list)
+	    __ISOC23_RENAME(__isoc23_vfscanf_l) __scanflike(3, 0);
 int	 vsscanf_l(const char * __restrict, locale_t, const char * __restrict,
-    __va_list) __scanflike(3, 0);
+    __va_list)
+	    __ISOC23_RENAME(__isoc23_vsscanf_l) __scanflike(3, 0);
 #ifdef _NETBSD_SOURCE
 int	snprintf_ss(char *restrict, size_t, const char * __restrict, ...)
     __printflike(3, 4);

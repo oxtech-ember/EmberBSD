@@ -56,6 +56,7 @@ __RCSID("$NetBSD: strtoimax.c,v 1.2 2013/12/02 12:20:44 joerg Exp $");
 #endif
 
 #define	_FUNCNAME	strtoimax
+#define	_ISOC23_FUNCNAME	__isoc23_strtoimax
 #define	__INT		intmax_t
 #define	__INT_MIN	INTMAX_MIN
 #define	__INT_MAX	INTMAX_MAX

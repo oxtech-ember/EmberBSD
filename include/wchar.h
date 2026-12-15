@@ -151,9 +151,11 @@ int	wcwidth(wchar_t);
 
 int	wctob(wint_t);
 unsigned long int wcstoul(const wchar_t * __restrict,
-	wchar_t ** __restrict, int);
+	wchar_t ** __restrict, int)
+	    __ISOC23_RENAME(__isoc23_wcstoul);
 long int wcstol(const wchar_t * __restrict,
-	wchar_t ** __restrict, int);
+	wchar_t ** __restrict, int)
+	    __ISOC23_RENAME(__isoc23_wcstol);
 double wcstod(const wchar_t * __restrict, wchar_t ** __restrict);
 
 #if defined(_ISOC99_SOURCE) || (__STDC_VERSION__ - 0) >= 199901L || \
@@ -164,10 +166,12 @@ long double wcstold(const wchar_t * __restrict, wchar_t ** __restrict);
 
 /* LONGLONG */
 long long int wcstoll(const wchar_t * __restrict,
-	wchar_t ** __restrict, int);
+	wchar_t ** __restrict, int)
+	    __ISOC23_RENAME(__isoc23_wcstoll);
 /* LONGLONG */
 unsigned long long int wcstoull(const wchar_t * __restrict,
-	wchar_t ** __restrict, int);
+	wchar_t ** __restrict, int)
+	    __ISOC23_RENAME(__isoc23_wcstoull);
 #endif
 
 #if (_POSIX_C_SOURCE - 0) >= 200809L || (_XOPEN_SOURCE - 0) >= 700 || \
@@ -189,22 +193,28 @@ int fwide(FILE *, int);
 
 wchar_t	*fgetwln(FILE * __restrict, size_t * __restrict);
 int fwprintf(FILE * __restrict, const wchar_t * __restrict, ...);
-int fwscanf(FILE * __restrict, const wchar_t * __restrict, ...);
+int fwscanf(FILE * __restrict, const wchar_t * __restrict, ...)
+	    __ISOC23_RENAME(__isoc23_fwscanf);
 int swprintf(wchar_t * __restrict, size_t n, const wchar_t * __restrict, ...);
-int swscanf(const wchar_t * __restrict, const wchar_t * __restrict, ...);
+int swscanf(const wchar_t * __restrict, const wchar_t * __restrict, ...)
+	    __ISOC23_RENAME(__isoc23_swscanf);
 int vfwprintf(FILE * __restrict, const wchar_t * __restrict, __va_list);
 int vswprintf(wchar_t * __restrict, size_t, const wchar_t * __restrict,
     __va_list);
 int vwprintf(const wchar_t * __restrict, __va_list);
 int wprintf(const wchar_t * __restrict, ...);
-int wscanf(const wchar_t * __restrict, ...);
+int wscanf(const wchar_t * __restrict, ...)
+	    __ISOC23_RENAME(__isoc23_wscanf);
 #if defined(_ISOC99_SOURCE) || (__STDC_VERSION__ - 0) > 199901L || \
     (__cplusplus - 0) >= 201103L || defined(_NETBSD_SOURCE) || \
     (_POSIX_C_SOURCE - 0) >= 200112L || (_XOPEN_SOURCE - 0) >= 600
-int vfwscanf(FILE * __restrict, const wchar_t * __restrict, __va_list);
+int vfwscanf(FILE * __restrict, const wchar_t * __restrict, __va_list)
+	    __ISOC23_RENAME(__isoc23_vfwscanf);
 int vswscanf(const wchar_t * __restrict, const wchar_t * __restrict,
-    __va_list);
-int vwscanf(const wchar_t * __restrict, __va_list);
+    __va_list)
+	    __ISOC23_RENAME(__isoc23_vswscanf);
+int vwscanf(const wchar_t * __restrict, __va_list)
+	    __ISOC23_RENAME(__isoc23_vwscanf);
 #endif
 #if defined(_NETBSD_SOURCE)
 struct tinfo;
@@ -249,15 +259,19 @@ double wcstod_l(const wchar_t * __restrict, wchar_t ** __restrict, locale_t);
 long double wcstold_l(const wchar_t * __restrict, wchar_t ** __restrict,
     locale_t);
 long int wcstol_l(const wchar_t * __restrict, wchar_t ** __restrict, int,
-		  locale_t);
+		  locale_t)
+	    __ISOC23_RENAME(__isoc23_wcstol_l);
 unsigned long int wcstoul_l(const wchar_t * __restrict,
-	wchar_t ** __restrict, int, locale_t);
+	wchar_t ** __restrict, int, locale_t)
+	    __ISOC23_RENAME(__isoc23_wcstoul_l);
 /* LONGLONG */
 long long int wcstoll_l(const wchar_t * __restrict, wchar_t ** __restrict, int,
-			locale_t);
+			locale_t)
+	    __ISOC23_RENAME(__isoc23_wcstoll_l);
 /* LONGLONG */
 unsigned long long int wcstoull_l(const wchar_t * __restrict,
-				  wchar_t ** __restrict, int, locale_t);
+				  wchar_t ** __restrict, int, locale_t)
+	    __ISOC23_RENAME(__isoc23_wcstoull_l);
 int	wcwidth_l(wchar_t, locale_t);
 int	wcswidth_l(const wchar_t *, size_t, locale_t);
 __END_DECLS
@@ -292,15 +306,21 @@ int vswprintf_l(wchar_t * __restrict, size_t, locale_t,
 int vwprintf_l(locale_t, const wchar_t * __restrict, __va_list);
 int wprintf_l(locale_t, const wchar_t * __restrict, ...);
 
-int fwscanf_l(FILE * __restrict, locale_t, const wchar_t * __restrict, ...);
+int fwscanf_l(FILE * __restrict, locale_t, const wchar_t * __restrict, ...)
+	    __ISOC23_RENAME(__isoc23_fwscanf_l);
 int swscanf_l(const wchar_t * __restrict, locale_t, const wchar_t *
-    __restrict, ...);
-int wscanf_l(locale_t, const wchar_t * __restrict, ...);
+    __restrict, ...)
+	    __ISOC23_RENAME(__isoc23_swscanf_l);
+int wscanf_l(locale_t, const wchar_t * __restrict, ...)
+	    __ISOC23_RENAME(__isoc23_wscanf_l);
 int vfwscanf_l(FILE * __restrict, locale_t, const wchar_t * __restrict,
-    __va_list);
+    __va_list)
+	    __ISOC23_RENAME(__isoc23_vfwscanf_l);
 int vswscanf_l(const wchar_t * __restrict, locale_t, const wchar_t * __restrict,
-    __va_list);
-int vwscanf_l(locale_t, const wchar_t * __restrict, __va_list);
+    __va_list)
+	    __ISOC23_RENAME(__isoc23_vswscanf_l);
+int vwscanf_l(locale_t, const wchar_t * __restrict, __va_list)
+	    __ISOC23_RENAME(__isoc23_vwscanf_l);
 __END_DECLS
 #endif /* _NETBSD_SOURCE */
 

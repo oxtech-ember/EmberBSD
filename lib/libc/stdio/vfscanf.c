@@ -157,12 +157,7 @@ __svfscanf(FILE *fp, char const *fmt0, va_list ap)
 int
 __svfscanf_l(FILE *fp, locale_t loc, char const *fmt0, va_list ap)
 {
-	int ret;
-
-	FLOCKFILE(fp);
-	ret = __svfscanf_unlocked_l(fp, loc, fmt0, ap);
-	FUNLOCKFILE(fp);
-	return ret;
+	return __svfscanf_x(fp, loc, fmt0, ap, 0);
 }
 
 #define SCANF_SKIP_SPACE() \
@@ -176,6 +171,27 @@ do { \
  */
 int
 __svfscanf_unlocked_l(FILE *fp, locale_t loc, const char *fmt0, va_list ap)
+{
+	return __svfscanf_unlocked_x(fp, loc, fmt0, ap, 0);
+}
+
+/*
+ * __svfscanf_x - MT-safe, with the C23 %i (0b prefix) when c23 is set
+ */
+int
+__svfscanf_x(FILE *fp, locale_t loc, char const *fmt0, va_list ap, int c23)
+{
+	int ret;
+
+	FLOCKFILE(fp);
+	ret = __svfscanf_unlocked_x(fp, loc, fmt0, ap, c23);
+	FUNLOCKFILE(fp);
+	return ret;
+}
+
+int
+__svfscanf_unlocked_x(FILE *fp, locale_t loc, const char *fmt0, va_list ap,
+    int c23)
 {
 	const u_char *fmt = (const u_char *)fmt0;
 	int c;			/* character from format, or conversion */
@@ -748,8 +764,11 @@ literal:
 				 * sign); else a hex digit.
 				 */
 				case 'b': case 'B':
-					if (base == 2 && flags & PFXOK && p ==
-					    buf + 1 + !!(flags & HAVESIGN)) {
+					/* A leading zero sets base 8 for %i. */
+					if ((base == 2 || (c23 && base == 8)) &&
+					    (flags & PFXOK) &&
+					    p == buf + 1 + !!(flags & HAVESIGN)) {
+						base = 2;
 						flags &= ~PFXOK;
 						goto ok;
 					}

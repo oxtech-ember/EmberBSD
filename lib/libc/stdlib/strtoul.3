@@ -33,7 +33,7 @@
 .\"
 .\"     from: @(#)strtoul.3	8.1 (Berkeley) 6/4/93
 .\"
-.Dd November 13, 2015
+.Dd December 15, 2026
 .Dt STRTOUL 3
 .Os
 .Sh NAME
@@ -117,15 +117,19 @@ or
 .Ql 0X
 prefix,
 and the number will be read in base 16; otherwise,
-.\" if the
-.\" .Fa base
-.\" is zero or 2,
-.\" the string may then include a
-.\" .Ql 0b
-.\" or
-.\" .Ql 0B
-.\" prefix,
-.\" and the number will be read in base 2; otherwise,
+in a program compiled for C23
+(see
+.Sx STANDARDS ) ,
+if
+.Fa base
+is zero or 2,
+the string may then include a
+.Ql 0b
+or
+.Ql 0B
+prefix,
+after which there must immediately follow at least one binary digit,
+and the number will be read in base 2; otherwise,
 a zero
 .Fa base
 is taken as 10 (decimal) unless the next character is
@@ -288,5 +292,25 @@ function is a
 legacy function equivalent to
 .Fn strtoull
 and should not be used in a new code.
+.Pp
+A program compiled for
+ISO/IEC 9899:2024 (C23)
+(with
+.Fl std=c23
+or later, or with
+.Dv _ISOC23_SOURCE
+defined) gets versions of
+.Fn strtoul ,
+.Fn strtoull ,
+.Fn strtoumax ,
+and
+.Fn strtoul_l
+that take the
+.Ql 0b
+prefix.
+In earlier modes and existing binaries,
+.Ql 0b1
+converts to 0 and leaves the end pointer at the
+.Ql b .
 .Sh BUGS
 Ignores the current locale.

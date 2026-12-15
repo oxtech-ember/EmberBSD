@@ -19,6 +19,9 @@ SRCS+=	clrerr.c dprintf.c fclose.c fdopen.c feof.c ferror.c \
 	vasprintf.c vdprintf.c vfprintf.c vfscanf.c vfwprintf.c vfwscanf.c \
 	vprintf.c vscanf.c vsnprintf.c vsnprintf_ss.c vsscanf.c vswprintf.c \
 	vswscanf.c vwprintf.c vwscanf.c wbuf.c wprintf.c wscanf.c wsetup.c
+
+# C23 entry points (%i with 0b), selected by the headers in C23 mode
+SRCS+=	isoc23_scanf.c isoc23_wscanf.c
 SRCS+=	fmemopen.c open_memstream.c open_wmemstream.c
 
 .if !defined(AUDIT)

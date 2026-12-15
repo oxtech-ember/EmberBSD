@@ -48,9 +48,15 @@
 #define INT_FUNCNAME_(pre, name, post)	pre ## name ## post
 #define INT_FUNCNAME(pre, name, post)	INT_FUNCNAME_(pre, name, post)
 
+/*
+ * C23 (7.24.1.7) lets base 0 and base 2 take a 0b or 0B prefix.  That
+ * changes the result for existing callers ("0b1" was 0, now 1), so the
+ * prefix is taken only by the __isoc23_ entry points, which the headers
+ * select in C23 mode; the classic names keep the old behaviour.
+ */
 static __UINT
 INT_FUNCNAME(_int_, _FUNCNAME, _l)(const wchar_t *nptr, wchar_t **endptr,
-				   int base, locale_t loc)
+				   int base, locale_t loc, int c23)
 {
 	const wchar_t *s;
 	__UINT acc, cutoff;
@@ -84,10 +90,19 @@ INT_FUNCNAME(_int_, _FUNCNAME, _l)(const wchar_t *nptr, wchar_t **endptr,
 			wc = *s++;
 	}
 	if ((base == 0 || base == 16) &&
-	    wc == L'0' && (*s == L'x' || *s == L'X')) {
+	    wc == L'0' && (*s == L'x' || *s == L'X') &&
+	    ((s[1] >= L'0' && s[1] <= L'9') ||
+	     (s[1] >= L'a' && s[1] <= L'f') ||
+	     (s[1] >= L'A' && s[1] <= L'F'))) {
 		wc = s[1];
 		s += 2;
 		base = 16;
+	} else if (c23 && (base == 0 || base == 2) &&
+	    wc == L'0' && (*s == L'b' || *s == L'B') &&
+	    (s[1] == L'0' || s[1] == L'1')) {
+		wc = s[1];
+		s += 2;
+		base = 2;
 	}
 	if (base == 0)
 		base = wc == L'0' ? 8 : 10;
@@ -126,12 +141,31 @@ __UINT
 _FUNCNAME(const wchar_t *nptr, wchar_t **endptr, int base)
 {
 	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base,
-						  _current_locale());
+						  _current_locale(), 0);
 }
 
 __UINT
 INT_FUNCNAME(, _FUNCNAME, _l)(const wchar_t *nptr, wchar_t **endptr,
 			      int base, locale_t loc)
 {
-	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base, loc);
+	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base, loc, 0);
+}
+
+__UINT	INT_FUNCNAME(__isoc23_, _FUNCNAME, )(const wchar_t *, wchar_t **, int);
+__UINT	INT_FUNCNAME(__isoc23_, _FUNCNAME, _l)(const wchar_t *, wchar_t **,
+	    int, locale_t);
+
+__UINT
+INT_FUNCNAME(__isoc23_, _FUNCNAME, )(const wchar_t *nptr, wchar_t **endptr,
+    int base)
+{
+	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base,
+						  _current_locale(), 1);
+}
+
+__UINT
+INT_FUNCNAME(__isoc23_, _FUNCNAME, _l)(const wchar_t *nptr, wchar_t **endptr,
+    int base, locale_t loc)
+{
+	return INT_FUNCNAME(_int_, _FUNCNAME, _l)(nptr, endptr, base, loc, 1);
 }

@@ -119,9 +119,11 @@ int	 rand(void);
 void	*realloc(void *, size_t);
 void	 srand(unsigned);
 double	 strtod(const char * __restrict, char ** __restrict);
-long	 strtol(const char * __restrict, char ** __restrict, int);
+long	 strtol(const char * __restrict, char ** __restrict, int)
+	    __ISOC23_RENAME(__isoc23_strtol);
 unsigned long
-	 strtoul(const char * __restrict, char ** __restrict, int);
+	 strtoul(const char * __restrict, char ** __restrict, int)
+	    __ISOC23_RENAME(__isoc23_strtoul);
 #ifdef _OPENBSD_SOURCE
 long long strtonum(const char *, long long, long long, const char **);
 #endif
@@ -219,10 +221,12 @@ long long int	llabs(long long int);
 /* LONGLONG */
 lldiv_t		lldiv(long long int, long long int);
 /* LONGLONG */
-long long int	strtoll(const char * __restrict, char ** __restrict, int);
+long long int	strtoll(const char * __restrict, char ** __restrict, int)
+	    __ISOC23_RENAME(__isoc23_strtoll);
 /* LONGLONG */
 unsigned long long int
-		strtoull(const char * __restrict, char ** __restrict, int);
+		strtoull(const char * __restrict, char ** __restrict, int)
+	    __ISOC23_RENAME(__isoc23_strtoull);
 float		strtof(const char * __restrict, char ** __restrict);
 long double	strtold(const char * __restrict, char ** __restrict);
 #endif
@@ -378,15 +382,19 @@ double		strtod_l(const char * __restrict, char ** __restrict, locale_t);
 float		strtof_l(const char * __restrict, char ** __restrict, locale_t);
 long double	strtold_l(const char * __restrict, char ** __restrict,
 			  locale_t);
-long	 strtol_l(const char * __restrict, char ** __restrict, int, locale_t);
+long	 strtol_l(const char * __restrict, char ** __restrict, int, locale_t)
+	    __ISOC23_RENAME(__isoc23_strtol_l);
 unsigned long
-	 strtoul_l(const char * __restrict, char ** __restrict, int, locale_t);
+	 strtoul_l(const char * __restrict, char ** __restrict, int, locale_t)
+	    __ISOC23_RENAME(__isoc23_strtoul_l);
 /* LONGLONG */
 long long int
-	strtoll_l(const char * __restrict, char ** __restrict, int, locale_t);
+	strtoll_l(const char * __restrict, char ** __restrict, int, locale_t)
+	    __ISOC23_RENAME(__isoc23_strtoll_l);
 /* LONGLONG */
 unsigned long long int
-	strtoull_l(const char * __restrict, char ** __restrict, int, locale_t);
+	strtoull_l(const char * __restrict, char ** __restrict, int, locale_t)
+	    __ISOC23_RENAME(__isoc23_strtoull_l);
 
 #  if defined(_NETBSD_SOURCE)
 quad_t	 strtoq_l(const char * __restrict, char ** __restrict, int, locale_t);

@@ -142,11 +142,19 @@ int
 vfwscanf_l(FILE * __restrict fp, locale_t loc, const wchar_t * __restrict fmt,
     va_list ap)
 {
+	return __vfwscanf_x(fp, loc, fmt, ap, 0);
+}
+
+/* MT-safe, with the C23 %i (0b prefix) when c23 is set */
+int
+__vfwscanf_x(FILE * __restrict fp, locale_t loc,
+    const wchar_t * __restrict fmt, va_list ap, int c23)
+{
 	int ret;
 
 	FLOCKFILE(fp);
 	_SET_ORIENTATION(fp, 1);
-	ret = __vfwscanf_unlocked_l(fp, loc, fmt, ap);
+	ret = __vfwscanf_unlocked_x(fp, loc, fmt, ap, c23);
 	FUNLOCKFILE(fp);
 	return ret;
 }
@@ -167,6 +175,13 @@ do { \
 int
 __vfwscanf_unlocked_l(FILE * __restrict fp, locale_t loc,
     const wchar_t * __restrict fmt, va_list ap)
+{
+	return __vfwscanf_unlocked_x(fp, loc, fmt, ap, 0);
+}
+
+int
+__vfwscanf_unlocked_x(FILE * __restrict fp, locale_t loc,
+    const wchar_t * __restrict fmt, va_list ap, int c23)
 {
 	wint_t c;		/* character from format, or conversion */
 	size_t width;		/* field width, or 0 */
@@ -660,8 +675,11 @@ literal:
 				 * sign); else a hex digit.
 				 */
 				case 'b': case 'B':
-					if (base == 2 && flags & PFXOK && p ==
-					    buf + 1 + !!(flags & HAVESIGN)) {
+					/* A leading zero sets base 8 for %i. */
+					if ((base == 2 || (c23 && base == 8)) &&
+					    (flags & PFXOK) &&
+					    p == buf + 1 + !!(flags & HAVESIGN)) {
+						base = 2;
 						flags &= ~PFXOK;
 						goto ok;
 					}

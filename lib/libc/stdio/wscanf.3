@@ -309,6 +309,13 @@ with
 .Ql 0x
 or
 .Ql 0X ,
+in base 2 if it begins with
+.Ql 0b
+or
+.Ql 0B
+in a program compiled for C23
+(see
+.Sx STANDARDS ) ,
 in base 8 if it begins with
 .Ql 0 ,
 and in base 10 otherwise.
@@ -496,6 +503,24 @@ and
 functions
 conform to
 .St -isoC-99 .
+.Pp
+A program compiled for
+ISO/IEC 9899:2024 (C23)
+(with
+.Fl std=c23
+or later, or with
+.Dv _ISOC23_SOURCE
+defined) gets versions of these functions whose
+.Cm i
+conversion takes the
+.Ql 0b
+prefix.
+Other programs keep the old behaviour, in which
+.Cm i
+stops at the
+.Ql b
+of
+.Ql 0b1 .
 .Sh BUGS
 In addition to the bugs documented in
 .Xr scanf 3 ,

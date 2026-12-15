@@ -41,4 +41,5 @@ __RCSID("$NetBSD: strtoq.c,v 1.19 2008/08/20 12:42:26 joerg Exp $");
 #define	__INT_MIN	QUAD_MIN
 #define	__INT_MAX	QUAD_MAX
 
+#define	_NO_ISOC23_ENTRY	/* obsolete name, no C23 twin */
 #include "_strtol.h"

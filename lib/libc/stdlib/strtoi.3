@@ -36,7 +36,7 @@
 .\" Created by Kamil Rytarowski, based on ID:
 .\" NetBSD: strtol.3,v 1.31 2015/03/11 09:57:35 wiz Exp
 .\"
-.Dd July 24, 2024
+.Dd December 15, 2026
 .Dt STRTOI 3
 .Os
 .Sh NAME
@@ -120,15 +120,19 @@ or
 prefix,
 after which there must immediately follow at least one hexadecimal digit,
 and the number will be read in base 16; otherwise,
-.\" if the
-.\" .Fa base
-.\" is zero or 2,
-.\" the string may then include a
-.\" .Ql 0b
-.\" or
-.\" .Ql 0B
-.\" prefix,
-.\" and the number will be read in base 2; otherwise,
+in a program compiled for C23
+(see
+.Sx STANDARDS ) ,
+if
+.Fa base
+is zero or 2,
+the string may then include a
+.Ql 0b
+or
+.Ql 0B
+prefix,
+after which there must immediately follow at least one binary digit,
+and the number will be read in base 2; otherwise,
 a zero
 .Fa base
 is taken as 10 (decimal) unless the next character is
@@ -286,6 +290,24 @@ and
 functions are a
 .Nx
 extension.
+.Pp
+A program compiled for
+ISO/IEC 9899:2024 (C23)
+(with
+.Fl std=c23
+or later, or with
+.Dv _ISOC23_SOURCE
+defined) gets versions of
+.Fn strtoi
+and
+.Fn strtoi_l
+that take the
+.Ql 0b
+prefix to match the C23 integer conversions.
+In earlier modes and existing binaries,
+.Ql 0b1
+converts to 0 and leaves the end pointer at the
+.Ql b .
 .Sh HISTORY
 The
 .Fn strtoi

@@ -40,4 +40,5 @@ __RCSID("$NetBSD: strtouq.c,v 1.20 2008/08/26 12:21:24 drochner Exp $");
 #define	__UINT		u_quad_t
 #define	__UINT_MAX	UQUAD_MAX
 
+#define	_NO_ISOC23_ENTRY	/* obsolete name, no C23 twin */
 #include "_strtoul.h"

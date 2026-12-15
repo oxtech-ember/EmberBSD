@@ -69,6 +69,13 @@ extern int	__svfscanf_l(FILE * __restrict, locale_t,
     const char * __restrict, va_list) __scanflike(3, 0);
 extern int	__svfscanf_unlocked_l(FILE * __restrict, locale_t,
     const char * __restrict, va_list) __scanflike(3, 0);
+/* the _x forms take a C23 flag: %i accepts the 0b prefix (C23 7.23.6.2) */
+__dso_hidden int __svfscanf_x(FILE * __restrict, locale_t,
+    const char * __restrict, va_list, int) __scanflike(3, 0);
+__dso_hidden int __svfscanf_unlocked_x(FILE * __restrict, locale_t,
+    const char * __restrict, va_list, int) __scanflike(3, 0);
+__dso_hidden int __vsscanf_x(const char * __restrict, locale_t,
+    const char * __restrict, va_list, int) __scanflike(3, 0);
 extern int	__vfprintf_unlocked_l(FILE * __restrict, locale_t,
     const char * __restrict, va_list) __printflike(3, 0);
 
@@ -84,6 +91,12 @@ extern char	*__fgetstr(FILE * __restrict, size_t * __restrict, int);
 extern int 	 __vfwprintf_unlocked_l(FILE *, locale_t, const wchar_t *, va_list);
 extern int	 __vfwscanf_unlocked_l(FILE * __restrict, locale_t,
     const wchar_t * __restrict, va_list);
+__dso_hidden int __vfwscanf_x(FILE * __restrict, locale_t,
+    const wchar_t * __restrict, va_list, int);
+__dso_hidden int __vfwscanf_unlocked_x(FILE * __restrict, locale_t,
+    const wchar_t * __restrict, va_list, int);
+__dso_hidden int __vswscanf_x(const wchar_t * __restrict, locale_t,
+    const wchar_t * __restrict, va_list, int);
 
 /*
  * Return true iff the given FILE cannot be written now.
