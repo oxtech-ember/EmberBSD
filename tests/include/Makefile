@@ -14,6 +14,7 @@ TESTS_C+=	t_inttypes
 TESTS_C+=	t_limits
 TESTS_C+=	t_netdb
 TESTS_C+=	t_paths
+TESTS_C+=	t_stdckdint
 TESTS_C+=	t_stddef
 TESTS_C+=	t_stdint
 

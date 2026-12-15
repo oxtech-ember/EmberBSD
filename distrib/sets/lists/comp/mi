@@ -3580,6 +3580,7 @@
 ./usr/include/stdalign.h			comp-c-include
 ./usr/include/stdarg.h				comp-c-include
 ./usr/include/stdbool.h				comp-c-include
+./usr/include/stdckdint.h			comp-c-include
 ./usr/include/stddef.h				comp-c-include
 ./usr/include/stdint.h				comp-c-include
 ./usr/include/stdio.h				comp-c-include
@@ -7289,6 +7290,9 @@
 ./usr/share/man/cat3/circleq_next.0		comp-obsolete		obsolete
 ./usr/share/man/cat3/circleq_prev.0		comp-obsolete		obsolete
 ./usr/share/man/cat3/circleq_remove.0		comp-obsolete		obsolete
+./usr/share/man/cat3/ckd_add.0			comp-c-catman		.cat
+./usr/share/man/cat3/ckd_mul.0			comp-c-catman		.cat
+./usr/share/man/cat3/ckd_sub.0			comp-c-catman		.cat
 ./usr/share/man/cat3/clear.0			comp-c-catman		.cat
 ./usr/share/man/cat3/clearerr.0			comp-c-catman		.cat
 ./usr/share/man/cat3/clearok.0			comp-c-catman		.cat
@@ -11211,6 +11215,7 @@
 ./usr/share/man/cat3/stat_flags.0		comp-c-catman		.cat
 ./usr/share/man/cat3/stdarg.0			comp-c-catman		.cat
 ./usr/share/man/cat3/stdbool.0			comp-c-catman		.cat
+./usr/share/man/cat3/stdckdint.0		comp-c-catman		.cat
 ./usr/share/man/cat3/stddef.0			comp-c-catman		.cat
 ./usr/share/man/cat3/stdint.0			comp-c-catman		.cat
 ./usr/share/man/cat3/stdio.0			comp-c-catman		.cat
@@ -17611,6 +17616,9 @@
 ./usr/share/man/html3/cimag.html		comp-c-htmlman		complex,html
 ./usr/share/man/html3/cimagf.html		comp-c-htmlman		complex,html
 ./usr/share/man/html3/cimagl.html		comp-c-htmlman		complex,html
+./usr/share/man/html3/ckd_add.html		comp-c-htmlman		html
+./usr/share/man/html3/ckd_mul.html		comp-c-htmlman		html
+./usr/share/man/html3/ckd_sub.html		comp-c-htmlman		html
 ./usr/share/man/html3/clear.html		comp-c-htmlman		html
 ./usr/share/man/html3/clearerr.html		comp-c-htmlman		html
 ./usr/share/man/html3/clearok.html		comp-c-htmlman		html
@@ -21541,6 +21549,7 @@
 ./usr/share/man/html3/stat_flags.html		comp-c-htmlman		html
 ./usr/share/man/html3/stdarg.html		comp-c-htmlman		html
 ./usr/share/man/html3/stdbool.html		comp-c-htmlman		html
+./usr/share/man/html3/stdckdint.html		comp-c-htmlman		html
 ./usr/share/man/html3/stddef.html		comp-c-htmlman		html
 ./usr/share/man/html3/stdint.html		comp-c-htmlman		html
 ./usr/share/man/html3/stdio.html		comp-c-htmlman		html
@@ -27962,6 +27971,9 @@
 ./usr/share/man/man3/circleq_next.3		comp-obsolete		obsolete
 ./usr/share/man/man3/circleq_prev.3		comp-obsolete		obsolete
 ./usr/share/man/man3/circleq_remove.3		comp-obsolete		obsolete
+./usr/share/man/man3/ckd_add.3			comp-c-man		.man
+./usr/share/man/man3/ckd_mul.3			comp-c-man		.man
+./usr/share/man/man3/ckd_sub.3			comp-c-man		.man
 ./usr/share/man/man3/clear.3			comp-c-man		.man
 ./usr/share/man/man3/clearerr.3			comp-c-man		.man
 ./usr/share/man/man3/clearok.3			comp-c-man		.man
@@ -31953,6 +31965,7 @@
 ./usr/share/man/man3/stat_flags.3		comp-c-man		.man
 ./usr/share/man/man3/stdarg.3			comp-c-man		.man
 ./usr/share/man/man3/stdbool.3			comp-c-man		.man
+./usr/share/man/man3/stdckdint.3		comp-c-man		.man
 ./usr/share/man/man3/stddef.3			comp-c-man		.man
 ./usr/share/man/man3/stdint.3			comp-c-man		.man
 ./usr/share/man/man3/stdio.3			comp-c-man		.man
