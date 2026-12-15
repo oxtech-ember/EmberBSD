@@ -374,9 +374,34 @@ ATF_TC_BODY(strtod_gherman_bug, tc)
 #endif
 }
 
+/* Convert in both directions, preserving the input type. */
+ATF_TC_WITHOUT_HEAD(strfrom);
+ATF_TC_BODY(strfrom, tc)
+{
+	const long double x = 1 + LDBL_EPSILON;
+	char buf[64];
+
+	ATF_REQUIRE(strfroml(buf, sizeof(buf), "%a", x) > 0);
+	ATF_CHECK_EQ(strtold(buf, NULL), x);
+	ATF_REQUIRE_EQ(strfromf(buf, sizeof(buf), "%.1f", 1.25f), 3);
+	ATF_CHECK_STREQ(buf, "1.2");
+	ATF_CHECK_EQ(strfromd(NULL, 0, "%.2f", 3.25), 4);
+	ATF_CHECK_EQ(strfromd(buf, 3, "%.2f", 3.25), 4);
+	ATF_CHECK_STREQ(buf, "3.");
+	ATF_CHECK_ERRNO(EINVAL, strfromd(buf, sizeof(buf), "%n", 0) == -1);
+	ATF_CHECK_EQ(buf[0], '\0');
+	ATF_CHECK_ERRNO(EOVERFLOW,
+	    strfromd(buf, sizeof(buf), "%.999999999999f", 0) == -1);
+	buf[0] = 'x';
+	ATF_CHECK_ERRNO(EOVERFLOW,
+	    strfromd(buf, sizeof(buf), "%.2147483647e", 1) == -1);
+	ATF_CHECK_EQ(buf[0], '\0');
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 
+	ATF_TP_ADD_TC(tp, strfrom);
 	ATF_TP_ADD_TC(tp, strtod_basic);
 	ATF_TP_ADD_TC(tp, strtold_basic);
 	ATF_TP_ADD_TC(tp, strtod_hex);

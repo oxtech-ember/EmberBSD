@@ -11328,6 +11328,9 @@
 ./usr/share/man/cat3/stresep.0			comp-c-catman		.cat
 ./usr/share/man/cat3/strfmon.0			comp-c-catman		.cat
 ./usr/share/man/cat3/strfmon_l.0		comp-c-catman		.cat
+./usr/share/man/cat3/strfromd.0			comp-c-catman		.cat
+./usr/share/man/cat3/strfromf.0			comp-c-catman		.cat
+./usr/share/man/cat3/strfroml.0			comp-c-catman		.cat
 ./usr/share/man/cat3/strftime.0			comp-c-catman		.cat
 ./usr/share/man/cat3/strftime_l.0		comp-c-catman		.cat
 ./usr/share/man/cat3/strftime_lz.0		comp-c-catman		.cat
@@ -21749,6 +21752,9 @@
 ./usr/share/man/html3/stresep.html		comp-c-htmlman		html
 ./usr/share/man/html3/strfmon.html		comp-c-htmlman		html
 ./usr/share/man/html3/strfmon_l.html		comp-c-htmlman		html
+./usr/share/man/html3/strfromd.html		comp-c-htmlman		html
+./usr/share/man/html3/strfromf.html		comp-c-htmlman		html
+./usr/share/man/html3/strfroml.html		comp-c-htmlman		html
 ./usr/share/man/html3/strftime.html		comp-c-htmlman		html
 ./usr/share/man/html3/strftime_l.html		comp-c-htmlman		html
 ./usr/share/man/html3/strftime_lz.html		comp-c-htmlman		html
@@ -32252,6 +32258,9 @@
 ./usr/share/man/man3/stresep.3			comp-c-man		.man
 ./usr/share/man/man3/strfmon.3			comp-c-man		.man
 ./usr/share/man/man3/strfmon_l.3		comp-c-man		.man
+./usr/share/man/man3/strfromd.3			comp-c-man		.man
+./usr/share/man/man3/strfromf.3			comp-c-man		.man
+./usr/share/man/man3/strfroml.3			comp-c-man		.man
 ./usr/share/man/man3/strftime.3			comp-c-man		.man
 ./usr/share/man/man3/strftime_l.3		comp-c-man		.man
 ./usr/share/man/man3/strftime_lz.3		comp-c-man		.man

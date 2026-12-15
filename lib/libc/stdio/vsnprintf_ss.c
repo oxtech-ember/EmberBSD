@@ -111,8 +111,10 @@ __weak_alias(vsnprintf_ss,_vsnprintf_ss)
 	    (u_long)va_arg(ap, u_int))
 
 #define PUTCHAR(C) do {					\
-	if (sbuf < tailp)				\
+	if (slen > 1) {					\
 		*sbuf++ = (C);				\
+		slen--;					\
+	}						\
 } while (0)
 
 int
@@ -135,7 +137,6 @@ vsnprintf_ss(char *sbuf, size_t slen, const char *fmt0, va_list ap)
 	int size;		/* size of converted field or string */
 	const char *xdigs;	/* digits for [xX] conversion */
 	char bf[128]; 		/* space for %c, %[diouxX] */
-	char *tailp;		/* tail pointer for snprintf */
 	size_t len;
 
 	static const char xdigs_lower[] = "0123456789abcdef";
@@ -143,13 +144,6 @@ vsnprintf_ss(char *sbuf, size_t slen, const char *fmt0, va_list ap)
 
 	_DIAGASSERT(slen == 0 || sbuf != NULL);
 	_DIAGASSERT(fmt0 != NULL);
-
-	if (slen > INT_MAX) {
-		errno = EOVERFLOW;
-		return -1;
-	}
-
-	tailp = sbuf + slen;
 
 	cp = NULL;	/* XXX: shutup gcc */
 	size = 0;	/* XXX: shutup gcc */
@@ -497,9 +491,7 @@ number:			if ((dprec = prec) >= 0)
 	}
 
 done:
-	if (sbuf == tailp)
-		sbuf[-1] = '\0';
-	else
+	if (slen != 0)
 		*sbuf = '\0';
 	return ret;
 	/* NOTREACHED */

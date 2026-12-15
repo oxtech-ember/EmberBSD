@@ -1,0 +1,102 @@
+.\" Copyright (c) 2026 The aiBSD contributors
+.\"
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.Dd December 15, 2026
+.Dt STRFROMD 3
+.Os
+.Sh NAME
+.Nm strfromd ,
+.Nm strfromf ,
+.Nm strfroml
+.Nd convert a floating-point number to a string
+.Sh LIBRARY
+.Lb libc
+.Sh SYNOPSIS
+.In stdlib.h
+.Ft int
+.Fn strfromd "char * restrict s" "size_t n" "const char * restrict format" "double fp"
+.Ft int
+.Fn strfromf "char * restrict s" "size_t n" "const char * restrict format" "float fp"
+.Ft int
+.Fn strfroml "char * restrict s" "size_t n" "const char * restrict format" "long double fp"
+.Sh DESCRIPTION
+These functions write
+.Fa fp
+to
+.Fa s
+as
+.Xr snprintf 3
+would with
+.Fa n
+and
+.Fa format ,
+the type of
+.Fa fp
+being given by the function rather than by a length modifier.
+The
+.Fa format
+is a
+.Ql %
+character, an optional precision
+.Pq a period followed by decimal digits
+and one of the conversion specifiers
+.Cm a , A , e , E , f , F , g
+or
+.Cm G .
+No flags, field width, length modifier or
+.Ql *
+precision are allowed.
+.Pp
+At most
+.Fa n
+bytes are written, including the terminating NUL;
+when
+.Fa n
+is 0 nothing is written and
+.Fa s
+may be
+.Dv NULL .
+The decimal point is that of the current locale's
+.Dv LC_NUMERIC
+category.
+.Sh RETURN VALUES
+The functions return the number of characters the full result has,
+not counting the terminating NUL, as
+.Xr snprintf 3
+does.
+The result was cut short if the value is
+.Fa n
+or more.
+On error they return \-1 and set
+.Va errno ;
+if
+.Fa n
+is not 0,
+.Fa s
+holds an empty string.
+.Sh ERRORS
+.Bl -tag -width Er
+.It Bq Er EINVAL
+.Fa format
+is not one of the forms above.
+.It Bq Er EOVERFLOW
+The precision, or the length of the result, exceeds
+.Dv INT_MAX .
+.El
+.Sh SEE ALSO
+.Xr snprintf 3 ,
+.Xr strtod 3
+.Sh STANDARDS
+The
+.Fn strfromd ,
+.Fn strfromf
+and
+.Fn strfroml
+functions conform to
+ISO/IEC 9899:2024 (C23).
+An invalid
+.Fa format
+is undefined behavior there; failing with
+.Er EINVAL
+is an extension.

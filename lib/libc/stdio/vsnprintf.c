@@ -80,10 +80,13 @@ vsnprintf_l(char *str, size_t n, locale_t loc, const char *fmt, va_list ap)
 	_DIAGASSERT(n == 0 || str != NULL);
 	_DIAGASSERT(fmt != NULL);
 
-	if (n > INT_MAX) {
-		errno = EOVERFLOW;
-		return -1;
-	}
+	/*
+	 * n only bounds what is stored.  Output longer than INT_MAX
+	 * fails with EOVERFLOW whatever n is, so a larger bound
+	 * never matters.
+	 */
+	if (n > (size_t)INT_MAX + 1)
+		n = (size_t)INT_MAX + 1;
 
 	_FILEEXT_SETUP(&f, &fext);
 	f._file = -1;

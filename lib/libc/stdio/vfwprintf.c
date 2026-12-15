@@ -584,6 +584,13 @@ WDECL(vf,printf_l)(FILE * __restrict fp, locale_t loc, const CHAR_T * __restrict
 
 #define	DEFPREC		6
 
+/*
+ * A binary long double has at most LDBL_MAX_EXP integer digits
+ * and LDBL_MANT_DIG - LDBL_MIN_EXP fractional digits in decimal.
+ * Let the output code pad with zeros beyond this exact expansion.
+ */
+#define	MAXFPPREC	(LDBL_MAX_EXP + LDBL_MANT_DIG - LDBL_MIN_EXP)
+
 static int exponent(CHAR_T *, int, int);
 
 #endif /* !NO_FLOATING_POINT */
@@ -665,6 +672,7 @@ WDECL(__vf,printf_unlocked_l)(FILE *fp, locale_t loc, const CHAR_T *fmt0, va_lis
 	char expchar;		/* exponent character: [eEpP\0] */
 	int expsize;		/* character count for expstr */
 	int lead;		/* sig figs before decimal or group sep */
+	int digits;		/* precision passed to dtoa */
 	int ndig;		/* actual number of digits returned by dtoa */
 	CHAR_T expstr[MAXEXPDIG+2];	/* buffer for exponent string: e+ZZZ */
 	int nseps;		/* number of group separators with ' */
@@ -874,10 +882,8 @@ WDECL(__vf,printf_unlocked_l)(FILE *fp, locale_t loc, const CHAR_T *fmt0, va_lis
 			continue;
 		_DIAGASSERT(__type_fit(int, fmt - cp));
 		if ((n = (int)(fmt - cp)) != 0) {
-			if ((unsigned)ret + n > INT_MAX) {
-				ret = END_OF_FILE;
-				goto error;
-			}
+			if ((unsigned)ret + n > INT_MAX)
+				goto overflow;
 			PRINT(cp, n);
 			ret += n;
 		}
@@ -1085,20 +1091,21 @@ reswitch:	switch (ch) {
 				xdigs = xdigs_upper;
 				expchar = 'P';
 			}
-			if (prec >= 0)
-				prec++;
+			digits = prec < MAXFPPREC ? prec : MAXFPPREC;
+			if (digits >= 0)
+				digits++;
 #ifdef WIDE_DOUBLE
 			if (flags & LONGDBL) {
 				fparg.ldbl = GETARG(long double);
 				dtoaresult =
-				    __hldtoa(fparg.ldbl, xdigs, prec,
+				    __hldtoa(fparg.ldbl, xdigs, digits,
 				        &expt, &signflag, &dtoaend);
 			} else
 #endif
 			{
 				fparg.dbl = GETARG(double);
 				dtoaresult =
-				    __hdtoa(fparg.dbl, xdigs, prec,
+				    __hdtoa(fparg.dbl, xdigs, digits,
 				        &expt, &signflag, &dtoaend);
 			}
 			if (dtoaresult == NULL)
@@ -1107,7 +1114,7 @@ reswitch:	switch (ch) {
 			if (prec < 0) {
 				_DIAGASSERT(__type_fit(int,
 				    dtoaend - dtoaresult));
-				prec = (int)(dtoaend - dtoaresult);
+				prec = (int)(dtoaend - dtoaresult) - 1;
 			}
 			if (expt == INT_MAX)
 				ox[1] = '\0';
@@ -1128,10 +1135,6 @@ reswitch:	switch (ch) {
 		case 'e':
 		case 'E':
 			expchar = ch;
-			if (prec < 0)	/* account for digit before decpt */
-				prec = DEFPREC + 1;
-			else
-				prec++;
 			goto fp_begin;
 		case 'f':
 		case 'F':
@@ -1145,18 +1148,21 @@ reswitch:	switch (ch) {
 fp_begin:
 			if (prec < 0)
 				prec = DEFPREC;
+			digits = prec < MAXFPPREC ? prec : MAXFPPREC;
+			if (ch == 'e' || ch == 'E')
+				digits++;
 #ifdef WIDE_DOUBLE
 			if (flags & LONGDBL) {
 				fparg.ldbl = GETARG(long double);
 				dtoaresult =
-				    __ldtoa(&fparg.ldbl, expchar ? 2 : 3, prec,
+				    __ldtoa(&fparg.ldbl, expchar ? 2 : 3, digits,
 				    &expt, &signflag, &dtoaend);
 			} else
 #endif
 			{
 				fparg.dbl = GETARG(double);
 				dtoaresult =
-				    __dtoa(fparg.dbl, expchar ? 2 : 3, prec,
+				    __dtoa(fparg.dbl, expchar ? 2 : 3, digits,
 				    &expt, &signflag, &dtoaend);
 				if (expt == 9999)
 					expt = INT_MAX;
@@ -1197,9 +1203,11 @@ fp_common:
 				if (expt > -4 && expt <= prec) {
 					/* Make %[gG] smell like %[fF] */
 					expchar = '\0';
-					if (flags & ALT)
+					if (flags & ALT) {
+						if (expt < 0 && prec > INT_MAX + expt)
+							goto overflow;
 						prec -= expt;
-					else
+					} else
 						prec = ndig - expt;
 					if (prec < 0)
 						prec = 0;
@@ -1211,10 +1219,15 @@ fp_common:
 					if (!(flags & ALT))
 						prec = ndig;
 				}
+			} else if (expchar) {
+				/* Include the leading digit of %a and %e. */
+				if (prec == INT_MAX)
+					goto overflow;
+				prec++;
 			}
 			if (expchar) {
 				expsize = exponent(expstr, expt - 1, expchar);
-				size = expsize + prec;
+				size = expsize;
 				if (prec > 1 || flags & ALT)
 					size += decpt_len;
 			} else {
@@ -1225,7 +1238,7 @@ fp_common:
 					size = 1;
 				/* space for decimal pt and following digits */
 				if (prec || flags & ALT)
-					size += prec + decpt_len;
+					size += decpt_len;
 				if (grouping && expt > 0) {
 					/* space for thousands' grouping */
 					nseps = nrepeats = 0;
@@ -1245,6 +1258,9 @@ fp_common:
 				} else
 					lead = expt;
 			}
+			if (prec > INT_MAX - size)
+				goto overflow;
+			size += prec;
 			break;
 #endif /* !NO_FLOATING_POINT */
 		case 'n':
@@ -1435,16 +1451,14 @@ number:			if ((dprec = prec) >= 0)
 		 * size excludes decimal prec; realsz includes it.
 		 */
 		realsz = dprec > size ? dprec : size;
-		if (sign)
-			realsz++;
-		if (ox[1])
-			realsz += 2;
+		n = (sign != 0) + (ox[1] ? 2 : 0);
+		if (realsz > INT_MAX - n)
+			goto overflow;
+		realsz += n;
 
 		prsize = width > realsz ? width : realsz;
-		if ((unsigned)ret + prsize > INT_MAX) {
-			ret = END_OF_FILE;
-			goto error;
-		}
+		if ((unsigned)ret + prsize > INT_MAX)
+			goto overflow;
 
 		/* right-adjusting blank padding */
 		if ((flags & (LADJUST|ZEROPAD)) == 0)
@@ -1543,6 +1557,10 @@ error:
 		free (argtable);
 	return ret;
 	/* NOTREACHED */
+overflow:
+	errno = EOVERFLOW;
+	ret = END_OF_FILE;
+	goto error;
 oomem:
 	errno = ENOMEM;
 	ret = END_OF_FILE;

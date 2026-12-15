@@ -819,12 +819,13 @@ An invalid wide-character code was encountered.
 .It Bq Er ENOMEM
 Insufficient storage space is available.
 .It Bq Er EOVERFLOW
+The return value would be too large to be represented by an
+.Vt int .
 The
 .Fa size
-argument exceeds
-.Dv INT_MAX ,
-or the return value would be too large to be represented by an
-.Vt int .
+argument only limits the number of bytes stored.
+It can exceed
+.Dv INT_MAX .
 .El
 .Sh SEE ALSO
 .Xr printf 1 ,
