@@ -78,7 +78,11 @@ printf '%s\n' 'shared home sentinel' >/home/ember-shared-test
 before_home=$(sha256 -q /home/ember-shared-test)
 install -m 0555 /bin/echo "$work/sign/payload/bin/ember-fixture"
 cd "$work/sign"
-printf '%s\n' bin/ember-fixture > PLIST
+mkdir -p payload/share/ember-fixture/qml
+# Use a static reader so this check is independent of the guest loader.
+install -m 0555 /rescue/cat payload/share/ember-fixture/qml/cat
+install -m 0644 /etc/release payload/share/ember-fixture/qml/data
+printf '%s\n' bin/ember-fixture share/ember-fixture/qml/cat share/ember-fixture/qml/data > PLIST
 printf '%s\n' "OPSYS=$(uname -s)" "OS_VERSION=$(uname -r)" "MACHINE_ARCH=$(uname -p)" > BUILD_INFO
 pkg_create -B BUILD_INFO -c '-Signed update probe' -d '-Signed update probe' -f PLIST \
     -p "$work/sign/payload" -I /usr/pkg unsigned-fixture-1.0.tgz
@@ -149,6 +153,12 @@ test ! -e /usr/pkg/bin/ember-fixture
 test -s /data/pkg.alt/pkgdb/unsigned-fixture-1.0/+CONTENTS
 pkg_info -K /data/pkg.alt/pkgdb -e unsigned-fixture-1.0
 /data/pkg.alt/bin/ember-fixture 'signed fixture executed'
+# pkg_add creates implicit parent directories under the installer's mask.
+fixture=/data/pkg.alt/share/ember-fixture/qml
+mode=$(stat -f %Lp "$fixture")
+echo "AB_PACKAGE_DIRECTORY_MODE=$mode"
+test "$mode" = 755
+chroot -u nobody -g nobody -G nobody / "$fixture/cat" "$fixture/data" | cmp - /etc/release
 test "$(stat -f %i /data/pkg.alt/ember-shared-test)" = "$(stat -f %i /data/pkg.alt/ember-shared-test-link)"
 test "$(getextattr -q user stage-proof /data/pkg.alt/ember-shared-test)" = retained
 test "$(getextattr -q user stage-proof /usr/pkg/ember-shared-test)" = retained

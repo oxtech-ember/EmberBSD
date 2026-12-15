@@ -113,6 +113,9 @@ catalog members and hides each exact record (artifact ID and SHA-256) in the
 repository's signed `withdrawals.json` and every package that reaches one
 through runtime edges. The installer runs `/usr/sbin/pkg_add` with local
 verified archives, the release signing anchor and the target package database.
+The installer uses umask 022 for package installation so users can traverse
+new directories that pkg_add creates for package files. The staging directory
+and the verified archive copies stay private.
 
 The device profile lives in `/etc/ember-update-profile.json`.
 Kernel installation tools can run `ember-update kernel-mode` as an ordinary

@@ -513,6 +513,7 @@ packages(const struct input *in, const char *root)
 	    dst[MAXPATHLEN];
 	const struct eu_json *p;
 	char inside[MAXPATHLEN], db[40] = ROOTDB;
+	mode_t saved_mask;
 	FILE *f;
 	if (!in->packages)
 		return;
@@ -531,7 +532,6 @@ packages(const struct input *in, const char *root)
 	strlcpy(inside, !strcmp(root, "/") ? tmp : tmp + strlen(root), sizeof(inside));
 	if (setenv("PKG_PATH", inside, 1) || setenv("PKG_DBDIR", db, 1))
 		err(1, "package environment");
-	install_mkdirs(root, "usr/pkg/pkgdb");
 	slot_path(pkgs, sizeof(pkgs), in->dir, "packages");
 	for (p = in->packages; p; p = p->next) {
 		char leaf[NAME_MAX + 1], sha[65];
@@ -543,6 +543,9 @@ packages(const struct input *in, const char *root)
 		if (!SHA256_File(dst, sha) || strcmp(sha, field(p, "sha256")))
 			errx(1, "staged package hash mismatch: %s", name);
 	}
+	/* pkg_add creates implicit parent directories with the caller's mask. */
+	saved_mask = umask(022);
+	install_mkdirs(root, "usr/pkg/pkgdb");
 	for (p = in->packages; p; p = p->next) {
 		const char *name = field(p, "name");
 		char leaf[NAME_MAX + 1], conf[MAXPATHLEN];
@@ -564,6 +567,7 @@ packages(const struct input *in, const char *root)
 		if (access(src, R_OK))
 			errx(1, "package was not registered: %s", name);
 	}
+	(void)umask(saved_mask);
 	clean_packages();
 }
 
