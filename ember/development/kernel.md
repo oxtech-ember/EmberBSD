@@ -143,6 +143,14 @@ Inspect the selected builder before choosing a configuration.
 `EMBER_KERNEL_TARGET=amd64` selects an amd64 configuration from
 `sys/arch/amd64/conf/` (default `GENERIC`), see the
 [cross-build guide](../../tools/docs/cross-build.md).
+For an ARL system with a separate UEFI display and NVIDIA render device,
+select `GENERIC_ARL_DRM618`. The wrapper builds `drmkms618`, `drmkms618_sched`,
+`drmkms618_ttm`, `efidrm618`, `nouveau618` and `usbverbose` with that kernel.
+Use a separate output for `GENERIC_ARL_DRM618_DEBUG` and for the previous
+working kernel. Both 6.18 profiles share the module filenames. Reusing an
+output replaces the modules. Other amd64 profiles still build `efidrm`
+against DRM 5.6. See the [DRM 6.18 loading order and firmware requirements](../../sys/external/bsd/drm2/drm618/README).
+
 Use `EMBER_KERNEL_TARGET=earmv7hf` for the ARMv7 hard-float target.
 Its default configuration is `sys/arch/evbarm/conf/GENERIC`.
 The wrapper supplies the ELF kernel, the raw `.img`, the legacy U-Boot

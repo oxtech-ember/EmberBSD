@@ -129,10 +129,26 @@ idr_preload (drm_mode_object_add): the layer allocates the node itself.
 A signal that ends a wait in a file operation (read of events, ioctl, open) is
 EINTR, never ERESTART: the restart of a system call does not look at SA_RESTART.
 
-Test driver for KMS: efidrm618 (outside of this tree: KMS over the UEFI GOP
-framebuffer, the module of the 5.6 core brought to this one); client
-ember/tests/drm2-kms-client.c on raw ioctls, ember/tests/kms-shot-compare.py
-for the comparison of a QEMU screendump with the pattern the client draws.
+UEFI display and a separate render device on amd64
+--------------------------------------------------
+
+ember/build-kernel.sh builds sys/modules/efidrm618 with GENERIC_ARL_DRM618
+and GENERIC_ARL_DRM618_DEBUG.  It shares the GOP driver with efidrm but
+uses the 6.18 atomic callbacks and GEM shmem helpers.  The module name is
+efidrm618; the name returned to DRM clients is still efidrm.  The version
+and buildinfo check uses the vers.c of the selected kernel.
+
+Load drmkms618, then efidrm618 before another driver takes the first
+primary minor.  Leave the optional efidrm render node disabled.  Check
+the primary device through DRM_IOCTL_VERSION.  Load drmkms618_sched and
+drmkms618_ttm before nouveau618 and select the compute device by its PCI
+identity.  A GOP display can work without an NVIDIA render device.  Never
+load the 5.6 efidrm module into this kernel.
+
+Use ember/tests/drm2-kms-client.c for raw ioctl tests.  In QEMU, compare
+the three screendumps from -m shot against patterns 0, 1 and 0 with
+ember/tests/kms-shot-compare.py.  This checks SETCRTC, PAGE_FLIP and an
+atomic commit.  It does not exercise a physical GPU or a desktop session.
 
 The Nouveau driver (sys/modules/nouveau618)
 -------------------------------------------

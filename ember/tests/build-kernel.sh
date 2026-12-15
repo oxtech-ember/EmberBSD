@@ -68,7 +68,7 @@ cp "$repo/ember/tools/kernel-contracts.sh" "$repo/ember/tools/kernel-contracts-s
     "$repo/ember/tools/kernel-contracts-inputs.txt" "$work/src/ember/tools/"
 cp "$repo/sys/arch/evbarm/conf/EMBER64" "$repo/sys/arch/evbarm/conf/GENERIC" \
     "$work/src/sys/arch/evbarm/conf/"
-for config in GENERIC GENERIC_ARL_TOUCHPAD_HZ1000; do
+for config in GENERIC GENERIC_ARL_TOUCHPAD_HZ1000 GENERIC_ARL_DRM618 GENERIC_ARL_DRM618_DEBUG; do
     printf '# amd64 fixture configuration\n' > "$work/src/sys/arch/amd64/conf/$config"
 done
 mkdir -p "$work/src/sys/external/gpl2/dts/dist/arch/arm64/boot/dts/allwinner"
@@ -208,7 +208,7 @@ SCRIPT
 : > "$work/src/tools/Makefile"
 : > "$work/src/share/mk/bsd.own.mk"
 cp "$repo/share/mk/bsd.sys.mk" "$work/src/share/mk/"
-for module in bcm2712btcom bcmexpgpio rp1wmcodec rpi5button efidrm usbverbose; do
+for module in bcm2712btcom bcmexpgpio rp1wmcodec rpi5button efidrm usbverbose drmkms618 drmkms618_sched drmkms618_ttm efidrm618 nouveau618; do
     mkdir -p "$work/src/sys/modules/$module"
 done
 cat > "$work/bin/uname" <<'SH'
@@ -1016,6 +1016,32 @@ fi
 grep -q 'output holds a amd64 build; use another output for aarch64' "$work/run.log"
 test ! -e "$TEST_OUT/.build-lock"
 test -s "$TEST_OUT/netbsd-GENERIC_ARL_TOUCHPAD_HZ1000"
+# Reuse the output across display stacks. Only the selected drivers may ship.
+drm618_modules='drmkms618 drmkms618_sched drmkms618_ttm efidrm618 nouveau618'
+for config in GENERIC_ARL_DRM618 GENERIC_ARL_DRM618_DEBUG; do
+    EMBER_KERNEL_TARGET=amd64 sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" \
+        "$config" > "$work/run.log" 2>&1
+    test -s "$TEST_OUT/netbsd-$config"
+    test ! -e "$TEST_OUT/efidrm.kmod"
+    for module in $drm618_modules usbverbose; do
+        test -s "$TEST_OUT/$module.kmod"
+    done
+done
+EMBER_KERNEL_TARGET=amd64 sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" \
+    GENERIC_ARL_TOUCHPAD_HZ1000 > "$work/run.log" 2>&1
+test -s "$TEST_OUT/efidrm.kmod"
+for module in $drm618_modules; do
+    test ! -e "$TEST_OUT/$module.kmod"
+done
+if FAIL_AT=module EMBER_KERNEL_TARGET=amd64 sh "$work/src/ember/build-kernel.sh" \
+    "$TEST_OUT" GENERIC_ARL_DRM618 > "$work/run.log" 2>&1; then
+    echo 'published an incomplete DRM 6.18 build' >&2
+    exit 1
+fi
+for module in $drm618_modules efidrm usbverbose; do
+    test ! -e "$TEST_OUT/$module.kmod"
+done
+echo 'PASS: amd64 display module selection'
 # The default amd64 configuration is GENERIC. Native mode needs an x86_64 NetBSD host.
 export TEST_OUT="$work/amd64-native"
 TEST_HOST=NetBSD TEST_ARCH=x86_64 EMBER_KERNEL_TARGET=amd64 EMBER_BUILD_MODE=native \

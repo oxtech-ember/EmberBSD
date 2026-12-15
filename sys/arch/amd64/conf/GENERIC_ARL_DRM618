@@ -4,7 +4,9 @@
 # The ARL kernel without the 5.6 DRM core and its
 # drivers, with the layer (drmkms_linux, drmkms_i2c) built in, so that the
 # module drmkms618 (sys/modules/drmkms618) can be loaded: both cores export
-# the same names.  Not a default configuration.
+# the same names.  Keep the ARL input and panel configuration.  Load
+# efidrm618 for the GOP display before attaching the render-only GPU.
+# This profile does not change the default amd64 kernel.
 include "arch/amd64/conf/GENERIC_ARL_TOUCHPAD_HZ1000"
 
 no i915drmkms*

@@ -35,8 +35,14 @@ earmv7hf)
     modules='' ;;
 amd64)
     machine=amd64 arch=x86_64 default_config=GENERIC kernel_image=no
-    # The UEFI display and USB description modules built against each kernel.
-    modules='efidrm usbverbose' ;;
+    # The two DRM cores export overlapping symbols. Build one display stack
+    # and clear the other when reusing an output directory across profiles.
+    drm618_modules='drmkms618 drmkms618_sched drmkms618_ttm efidrm618 nouveau618'
+    case ${2:-$default_config} in
+    GENERIC_ARL_DRM618|GENERIC_ARL_DRM618_DEBUG)
+        modules="$drm618_modules usbverbose" ;;
+    *) modules='efidrm usbverbose' ;;
+    esac ;;
 *) fail 'EMBER_KERNEL_TARGET must be aarch64, amd64 or earmv7hf' ;;
 esac
 # --outputs [CONFIG]: print the kernel files of a build for this target, one
@@ -97,7 +103,11 @@ clear_outputs() {
     if [ "$target" = earmv7hf ]; then
         rm -f "$out/netbsd-$config.ub" "$out/$lyra_dtb"
     fi
-    for module in $modules; do
+    case "$target" in
+    amd64) outputs="efidrm $drm618_modules usbverbose" ;;
+    *) outputs=$modules ;;
+    esac
+    for module in $outputs; do
         rm -f "$out/$module.kmod"
     done
 }

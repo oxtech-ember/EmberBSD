@@ -58,6 +58,16 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <drm/drm_vblank.h>
 #include <drm/drm_native_identity.h>
 
+#ifdef EFIDRM_CORE618
+#include <drm/drm_atomic_state_helper.h>
+#include <drm/drm_device.h>
+#include <drm/drm_framebuffer.h>
+#include <drm618_dma.h>
+#define EFIDRM_NO_SCALING DRM_PLANE_NO_SCALING
+#else
+#define EFIDRM_NO_SCALING DRM_PLANE_HELPER_NO_SCALING
+#endif
+
 /*
  * Optional build guard.  A loadable module is accepted by any kernel of the
  * same __NetBSD_Version__, even a different build.  With EMBER_KERNEL_OBJDIR,
@@ -80,7 +90,11 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #define EFIDRM_PHYS_W_MM 344		/* 16" 2560x1600 panel of the MSI Vector */
 #define EFIDRM_PHYS_H_MM 215
 
+#ifndef EFIDRM_CORE618
 extern int drm_guarantee_initialized(void);
+#else
+extern struct x86_bus_dma_tag pci_bus_dma_tag;
+#endif
 extern struct x86_bus_dma_tag pci_bus_dma64_tag;
 
 struct efidrm_softc {
@@ -167,6 +181,7 @@ static int efidrm_attach_status;	/* 0 ok, else errno from attach */
 
 /* ---------------------------------------------------------------- GEM */
 
+#ifndef EFIDRM_CORE618
 static void
 efidrm_gem_free(struct drm_gem_object *obj)
 {
@@ -183,8 +198,20 @@ efidrm_gem_free(struct drm_gem_object *obj)
 	 */
 	drm_gem_shmem_free_object(obj);
 }
+#endif
 
 static const struct drm_gem_object_funcs efidrm_gem_funcs = {
+#ifdef EFIDRM_CORE618
+	.free		= drm_gem_shmem_object_free,
+	.print_info	= drm_gem_shmem_object_print_info,
+	.pin		= drm_gem_shmem_object_pin,
+	.unpin		= drm_gem_shmem_object_unpin,
+	.get_sg_table	= drm_gem_shmem_object_get_sg_table,
+	.vmap		= drm_gem_shmem_object_vmap,
+	.vunmap		= drm_gem_shmem_object_vunmap,
+	.mmap		= drm_gem_shmem_object_mmap,
+	.vm_ops		= &drm_gem_shmem_vm_ops,
+#else
 	.free		= efidrm_gem_free,
 	.print_info	= drm_gem_shmem_print_info,
 	.pin		= drm_gem_shmem_pin,
@@ -192,6 +219,7 @@ static const struct drm_gem_object_funcs efidrm_gem_funcs = {
 	.get_sg_table	= drm_gem_shmem_get_sg_table,
 	.vmap		= drm_gem_shmem_vmap,
 	.vunmap		= drm_gem_shmem_vunmap,
+#endif
 };
 
 static struct drm_gem_object *
@@ -201,7 +229,11 @@ efidrm_gem_create_object(struct drm_device *dev, size_t size)
 
 	bo = kzalloc(sizeof(*bo), GFP_KERNEL);
 	if (bo == NULL)
+#ifdef EFIDRM_CORE618
+		return ERR_PTR(-ENOMEM);
+#else
 		return NULL;
+#endif
 	bo->shmem.base.funcs = &efidrm_gem_funcs;
 	return &bo->shmem.base;
 }
@@ -213,12 +245,24 @@ efidrm_bo_vaddr(struct drm_gem_object *obj)
 	struct efidrm_bo *bo = to_bo(obj);
 	void *va;
 
+#ifdef EFIDRM_CORE618
+	struct iosys_map map;
+
+	/* The shmem helper drops this mapping when it frees the object. */
+	if (dma_resv_lock(obj->resv, NULL) != 0)
+		return NULL;
+	if (!bo->mapped && drm_gem_shmem_vmap(&bo->shmem, &map) == 0)
+		bo->mapped = true;
+	va = bo->mapped ? bo->shmem.vaddr : NULL;
+	dma_resv_unlock(obj->resv);
+#else
 	if (bo->mapped)
 		return bo->shmem.vaddr;
 	va = drm_gem_shmem_vmap(obj);
 	if (IS_ERR_OR_NULL(va))
 		return NULL;
 	bo->mapped = true;
+#endif
 	return va;
 }
 
@@ -247,7 +291,11 @@ efidrm_dumb_create(struct drm_file *file, struct drm_device *dev,
 		return PTR_ERR(shmem);
 	ret = drm_gem_handle_create(file, &shmem->base, &handle);
 	/* The handle (if any) holds the reference now. */
+#ifdef EFIDRM_CORE618
+	drm_gem_object_put(&shmem->base);
+#else
 	drm_gem_object_put_unlocked(&shmem->base);
+#endif
 	if (ret)
 		return ret;
 	args->pitch = (uint32_t)pitch;
@@ -274,8 +322,15 @@ static const struct drm_plane_funcs efidrm_plane_funcs = {
 
 static int
 efidrm_plane_atomic_check(struct drm_plane *plane,
+#ifdef EFIDRM_CORE618
+    struct drm_atomic_state *atomic_state)
+{
+	struct drm_plane_state *state =
+	    drm_atomic_get_new_plane_state(atomic_state, plane);
+#else
     struct drm_plane_state *state)
 {
+#endif
 	struct drm_crtc_state *crtc_state;
 
 	if (state->fb == NULL || state->crtc == NULL)
@@ -284,7 +339,7 @@ efidrm_plane_atomic_check(struct drm_plane *plane,
 	if (IS_ERR(crtc_state))
 		return PTR_ERR(crtc_state);
 	return drm_atomic_helper_check_plane_state(state, crtc_state,
-	    DRM_PLANE_HELPER_NO_SCALING, DRM_PLANE_HELPER_NO_SCALING,
+	    EFIDRM_NO_SCALING, EFIDRM_NO_SCALING,
 	    false, true);
 }
 
@@ -333,10 +388,19 @@ efidrm_copy_rect(struct efidrm_softc *sc, struct drm_framebuffer *fb,
 
 static void
 efidrm_plane_atomic_update(struct drm_plane *plane,
+#ifdef EFIDRM_CORE618
+    struct drm_atomic_state *atomic_state)
+{
+	struct drm_plane_state *old_state =
+	    drm_atomic_get_old_plane_state(atomic_state, plane);
+	struct drm_plane_state *state =
+	    drm_atomic_get_new_plane_state(atomic_state, plane);
+#else
     struct drm_plane_state *old_state)
 {
-	struct efidrm_softc *sc = plane->dev->dev_private;
 	struct drm_plane_state *state = plane->state;
+#endif
+	struct efidrm_softc *sc = plane->dev->dev_private;
 	struct drm_framebuffer *fb = state->fb;
 	struct drm_rect rect;
 	const uint8_t *src;
@@ -517,8 +581,16 @@ efidrm_crtc_mode_valid(struct drm_crtc *crtc,
 }
 
 static int
-efidrm_crtc_atomic_check(struct drm_crtc *crtc, struct drm_crtc_state *state)
+efidrm_crtc_atomic_check(struct drm_crtc *crtc,
+#ifdef EFIDRM_CORE618
+    struct drm_atomic_state *atomic_state)
 {
+	struct drm_crtc_state *state =
+	    drm_atomic_get_new_crtc_state(atomic_state, crtc);
+#else
+    struct drm_crtc_state *state)
+{
+#endif
 	struct efidrm_softc *sc = crtc->dev->dev_private;
 
 	if (state->enable &&
@@ -528,9 +600,18 @@ efidrm_crtc_atomic_check(struct drm_crtc *crtc, struct drm_crtc_state *state)
 	return 0;
 }
 
+#ifdef EFIDRM_CORE618
+typedef struct drm_atomic_state efidrm_crtc_commit_state;
+#define EFIDRM_CRTC_STATE(crtc, commit) \
+	drm_atomic_get_new_crtc_state((commit), (crtc))
+#else
+typedef struct drm_crtc_state efidrm_crtc_commit_state;
+#define EFIDRM_CRTC_STATE(crtc, commit) ((crtc)->state)
+#endif
+
 static void
 efidrm_crtc_atomic_enable(struct drm_crtc *crtc,
-    struct drm_crtc_state *old_state)
+    efidrm_crtc_commit_state *commit_state)
 {
 	struct efidrm_softc *sc = crtc->dev->dev_private;
 
@@ -541,7 +622,7 @@ efidrm_crtc_atomic_enable(struct drm_crtc *crtc,
 
 static void
 efidrm_crtc_atomic_disable(struct drm_crtc *crtc,
-    struct drm_crtc_state *old_state)
+    efidrm_crtc_commit_state *commit_state)
 {
 	struct efidrm_softc *sc = crtc->dev->dev_private;
 	unsigned long flags;
@@ -549,25 +630,28 @@ efidrm_crtc_atomic_disable(struct drm_crtc *crtc,
 	atomic_store_relaxed(&sc->sc_shadow_inval, 1);
 	drm_crtc_vblank_off(crtc);
 	spin_lock_irqsave(&crtc->dev->event_lock, flags);
-	if (crtc->state->event && !crtc->state->active) {
-		drm_crtc_send_vblank_event(crtc, crtc->state->event);
-		crtc->state->event = NULL;
+	if (EFIDRM_CRTC_STATE(crtc, commit_state)->event &&
+	    !EFIDRM_CRTC_STATE(crtc, commit_state)->active) {
+		drm_crtc_send_vblank_event(crtc,
+		    EFIDRM_CRTC_STATE(crtc, commit_state)->event);
+		EFIDRM_CRTC_STATE(crtc, commit_state)->event = NULL;
 	}
 	spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
 }
 
 static void
 efidrm_crtc_atomic_flush(struct drm_crtc *crtc,
-    struct drm_crtc_state *old_state)
+    efidrm_crtc_commit_state *commit_state)
 {
 	struct efidrm_softc *sc = crtc->dev->dev_private;
 	struct drm_pending_vblank_event *event;
 	unsigned long flags;
 	bool armed;
 
-	if (crtc->state->event == NULL)
+	if (EFIDRM_CRTC_STATE(crtc, commit_state)->event == NULL)
 		return;
-	if (efidrm_tun.evmode == 1 && crtc->state->active) {
+	if (efidrm_tun.evmode == 1 &&
+	    EFIDRM_CRTC_STATE(crtc, commit_state)->active) {
 		/*
 		 * Report the flip right after the copy, stamped with the
 		 * time it was done (as virtgpu does).  A tick-aligned event
@@ -577,8 +661,8 @@ efidrm_crtc_atomic_flush(struct drm_crtc *crtc,
 		uint64_t t = efidrm_now_ns();
 
 		spin_lock_irqsave(&crtc->dev->event_lock, flags);
-		event = crtc->state->event;
-		crtc->state->event = NULL;
+		event = EFIDRM_CRTC_STATE(crtc, commit_state)->event;
+		EFIDRM_CRTC_STATE(crtc, commit_state)->event = NULL;
 		event->pipe = drm_crtc_index(crtc);
 		event->event.vbl.sequence = sc->sc_evseq++;
 		event->event.vbl.tv_sec = t / 1000000000;
@@ -592,13 +676,16 @@ efidrm_crtc_atomic_flush(struct drm_crtc *crtc,
 	 * NetBSD's drm_vblank takes event_lock itself in
 	 * drm_crtc_vblank_get, so call it before taking the lock.
 	 */
-	armed = crtc->state->active && drm_crtc_vblank_get(crtc) == 0;
+	armed = EFIDRM_CRTC_STATE(crtc, commit_state)->active &&
+	    drm_crtc_vblank_get(crtc) == 0;
 	spin_lock_irqsave(&crtc->dev->event_lock, flags);
 	if (armed)
-		drm_crtc_arm_vblank_event(crtc, crtc->state->event);
+		drm_crtc_arm_vblank_event(crtc,
+		    EFIDRM_CRTC_STATE(crtc, commit_state)->event);
 	else
-		drm_crtc_send_vblank_event(crtc, crtc->state->event);
-	crtc->state->event = NULL;
+		drm_crtc_send_vblank_event(crtc,
+		    EFIDRM_CRTC_STATE(crtc, commit_state)->event);
+	EFIDRM_CRTC_STATE(crtc, commit_state)->event = NULL;
 	spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
 	efidrm_cnt.ev_tick++;
 }
@@ -636,7 +723,11 @@ efidrm_conn_get_modes(struct drm_connector *connector)
 
 static enum drm_mode_status
 efidrm_conn_mode_valid(struct drm_connector *connector,
+#ifdef EFIDRM_CORE618
+    const struct drm_display_mode *mode)
+#else
     struct drm_display_mode *mode)
+#endif
 {
 	struct efidrm_softc *sc = connector->dev->dev_private;
 
@@ -676,6 +767,9 @@ static const struct drm_framebuffer_funcs efidrm_fb_funcs = {
 
 static struct drm_framebuffer *
 efidrm_fb_create(struct drm_device *dev, struct drm_file *file,
+#ifdef EFIDRM_CORE618
+    const struct drm_format_info *info,
+#endif
     const struct drm_mode_fb_cmd2 *cmd)
 {
 	if (cmd->pixel_format != DRM_FORMAT_XRGB8888 &&
@@ -683,7 +777,12 @@ efidrm_fb_create(struct drm_device *dev, struct drm_file *file,
 		return ERR_PTR(-EINVAL);
 	if (cmd->modifier[0] != 0 && (cmd->flags & DRM_MODE_FB_MODIFIERS))
 		return ERR_PTR(-EINVAL);
+#ifdef EFIDRM_CORE618
+	return drm_gem_fb_create_with_funcs(dev, file, info, cmd,
+	    &efidrm_fb_funcs);
+#else
 	return drm_gem_fb_create_with_funcs(dev, file, cmd, &efidrm_fb_funcs);
+#endif
 }
 
 /* sync=1: make every commit blocking, so the copy happens inside the ioctl. */
@@ -748,22 +847,43 @@ efidrm_lastclose(struct drm_device *dev)
 
 /* ------------------------------------------------------- DRM driver */
 
+#ifdef EFIDRM_CORE618
+static void
+efidrm_postclose(struct drm_device *dev, struct drm_file *file)
+{
+	/* The core removes this file from the list before postclose. */
+	mutex_lock(&dev->filelist_mutex);
+	if (list_empty(&dev->filelist))
+		efidrm_lastclose(dev);
+	mutex_unlock(&dev->filelist_mutex);
+}
+
+DEFINE_DRM_GEM_FOPS(efidrm_fops);
+#endif
+
 static struct drm_driver efidrm_driver = {
 	.driver_features = DRIVER_MODESET | DRIVER_GEM | DRIVER_RENDER |
 	    DRIVER_ATOMIC,
+#ifdef EFIDRM_CORE618
+	.postclose		= efidrm_postclose,
+	.fops			= &efidrm_fops,
+	.name			= __UNCONST(EFIDRM_NAME),
+	.desc			= __UNCONST(EFIDRM_DESC),
+#else
 	.lastclose		= efidrm_lastclose,
-	.dumb_create		= efidrm_dumb_create,
 	.dumb_map_offset	= drm_gem_dumb_map_offset,
 	.dumb_destroy		= drm_gem_dumb_destroy,
 	.prime_handle_to_fd	= drm_gem_prime_handle_to_fd,
 	.prime_fd_to_handle	= drm_gem_prime_fd_to_handle,
 	.gem_prime_mmap		= drm_gem_shmem_prime_mmap,
-	.gem_create_object	= efidrm_gem_create_object,
 	.mmap_object		= drm_gem_mmap_object,
 	.gem_uvm_ops		= &drm_gem_shmem_uvm_ops,
-	.name	= EFIDRM_NAME,
-	.desc	= EFIDRM_DESC,
-	.date	= "20261112",
+	.name			= EFIDRM_NAME,
+	.desc			= EFIDRM_DESC,
+	.date			= "20261112",
+#endif
+	.dumb_create		= efidrm_dumb_create,
+	.gem_create_object	= efidrm_gem_create_object,
 	.major	= 1,
 	.minor	= 0,
 	.patchlevel = 0,
@@ -775,9 +895,11 @@ efidrm_drm_init(struct efidrm_softc *sc, device_t self)
 	struct drm_device *dev;
 	int ret;
 
+#ifndef EFIDRM_CORE618
 	ret = -drm_guarantee_initialized();
 	if (ret)
 		return ret;
+#endif
 	if (!efidrm_want_render)
 		efidrm_driver.driver_features &= ~DRIVER_RENDER;
 	dev = drm_dev_alloc(&efidrm_driver, self);
@@ -796,11 +918,18 @@ efidrm_drm_init(struct efidrm_softc *sc, device_t self)
 	strlcpy(dev->native_platform.compatible, "oxvision,efidrm",
 	    sizeof(dev->native_platform.compatible));
 
+#ifdef EFIDRM_CORE618
+	drm618_dma_set_tags(self, &pci_bus_dma64_tag, &pci_bus_dma_tag);
+	ret = drmm_mode_config_init(dev);
+	if (ret)
+		goto put;
+#else
 	ret = drm_dev_set_unique(dev, device_xname(self));
 	if (ret)
 		goto put;
 
 	drm_mode_config_init(dev);
+#endif
 	dev->mode_config.funcs = &efidrm_mode_funcs;
 	dev->mode_config.helper_private = &efidrm_mode_helpers;
 	dev->mode_config.min_width = 32;
@@ -861,9 +990,17 @@ efidrm_drm_init(struct efidrm_softc *sc, device_t self)
 	return 0;
 
 cleanup:
+#ifndef EFIDRM_CORE618
 	drm_mode_config_cleanup(dev);
+#else
+	callout_halt(&sc->sc_vbl_co, NULL);
+	callout_destroy(&sc->sc_vbl_co);
+#endif
 put:
 	drm_dev_put(dev);
+#ifdef EFIDRM_CORE618
+	drm618_dma_release(self);
+#endif
 	sc->sc_drm = NULL;
 	return ret;
 }
@@ -1081,7 +1218,12 @@ efidrm_detach(device_t self, int flags)
 
 /* ----------------------------------------------------------- module */
 
+#ifdef EFIDRM_CORE618
+MODULE(MODULE_CLASS_DRIVER, efidrm618, "drmkms618");
+#define efidrm_modcmd efidrm618_modcmd
+#else
 MODULE(MODULE_CLASS_DRIVER, efidrm, "drmkms");
+#endif
 
 CFDRIVER_DECL(efidrm, DV_DULL, NULL);
 extern struct cfattach efidrm_ca;
