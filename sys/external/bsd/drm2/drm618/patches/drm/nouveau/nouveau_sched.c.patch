@@ -1,12 +1,22 @@
 --- a/drm/nouveau/nouveau_sched.c
 +++ b/drm/nouveau/nouveau_sched.c
-@@ -416,8 +416,7 @@
- 	int ret;
- 
- 	if (!wq) {
+@@ -419,2 +419 @@
 -		wq = alloc_workqueue("nouveau_sched_wq_%d", 0, WQ_MAX_ACTIVE,
 -				     current->pid);
 +		wq = alloc_workqueue("nouveau_sched_wq", 0, 0);
- 		if (!wq)
- 			return -ENOMEM;
- 
+@@ -496,0 +496,10 @@
++/* The owner serializes scheduler teardown. */
++void
++nouveau_sched_entity_fini(struct nouveau_sched *sched)
++{
++	if (!sched->entity_finalized) {
++		drm_sched_entity_fini(&sched->entity);
++		sched->entity_finalized = true;
++	}
++}
++
+@@ -501 +509,0 @@
+-	struct drm_sched_entity *entity = &sched->entity;
+@@ -505 +513 @@
+-	drm_sched_entity_fini(entity);
++	nouveau_sched_entity_fini(sched);

@@ -1,0 +1,6 @@
+--- a/drm/nouveau/nouveau_sched.h
++++ b/drm/nouveau/nouveau_sched.h
+@@ -102,0 +103 @@
++	bool entity_finalized;
+@@ -116,0 +118 @@
++void nouveau_sched_entity_fini(struct nouveau_sched *sched);

@@ -1,0 +1,7 @@
+--- a/drm/nouveau/nvkm/engine/device/user.c
++++ b/drm/nouveau/nvkm/engine/device/user.c
+@@ -284 +284,3 @@
+-	for (; i = __ffs64(mask), mask && !sclass; mask &= ~(1ULL << i)) {
++	while (mask && !sclass) {
++		i = __ffs64(mask);
++		mask &= mask - 1;

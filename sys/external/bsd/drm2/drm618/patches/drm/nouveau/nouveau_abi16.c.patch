@@ -1,0 +1,5 @@
+--- a/drm/nouveau/nouveau_abi16.c
++++ b/drm/nouveau/nouveau_abi16.c
+@@ -179 +179 @@
+-		drm_sched_entity_fini(&chan->sched->entity);
++		nouveau_sched_entity_fini(chan->sched);

@@ -47,15 +47,9 @@
  static u64
  nouveau_pci_name(struct pci_dev *pdev)
  {
-@@ -153,6 +163,8 @@
- 		return nouveau_platform_name(to_platform_device(dev->dev));
- }
- 
+@@ -155,0 +166,2 @@
 +#endif
 +
- static inline bool
- nouveau_cli_work_ready(struct dma_fence *fence)
- {
 @@ -593,15 +605,22 @@
  	nouveau_hwmon_fini(dev);
  	nouveau_debugfs_fini(drm);
@@ -199,10 +193,7 @@
  void
  nouveau_drm_device_remove(struct nouveau_drm *drm)
  {
-@@ -927,6 +976,93 @@
- 	nvkm_device_del(&device);
- }
- 
+@@ -929,0 +979,87 @@
 +#if defined(__NetBSD__)
 +int
 +nouveau_drm_pci_attach(struct pci_dev *pdev)
@@ -290,9 +281,6 @@
 +	return 0;
 +}
 +#else
- static void
- nouveau_drm_remove(struct pci_dev *pdev)
- {
 @@ -939,6 +1075,8 @@
  	pci_disable_device(pdev);
  }
@@ -373,15 +361,9 @@
  int
  nouveau_pmops_suspend(struct device *dev)
  {
-@@ -1184,6 +1349,8 @@
- 	return 1;
- }
- 
+@@ -1186,0 +1352,2 @@
 +#endif
 +
- static int
- nouveau_drm_open(struct drm_device *dev, struct drm_file *fpriv)
- {
 @@ -1331,7 +1498,9 @@
  	.driver_features = DRIVER_GEM |
  			   DRIVER_SYNCOBJ | DRIVER_SYNCOBJ_TIMELINE |
