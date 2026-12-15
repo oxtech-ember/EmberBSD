@@ -1495,9 +1495,11 @@ nouveau_uvmm_bind_job_run(struct nouveau_job *job)
 	}
 
 out:
-	if (ret)
+	if (ret) {
 		NV_PRINTK(err, job->cli, "bind job failed: %d\n", ret);
-	return ERR_PTR(ret);
+		return ERR_PTR(ret);
+	}
+	return NULL;
 }
 
 static void
