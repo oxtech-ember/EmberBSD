@@ -76,6 +76,9 @@ struct nvkm_device {
 		bool armed;
 		bool legacy_done;
 	} intr;
+#if defined(__NetBSD__)
+	bool gsp_dma32;
+#endif
 };
 
 struct nvkm_subdev *nvkm_device_subdev(struct nvkm_device *, int type, int inst);

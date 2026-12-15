@@ -1614,7 +1614,13 @@ nvkm_gsp_sg(struct nvkm_device *device, u64 size, struct sg_table *sgt)
 {
 	const u64 pages = size / PAGE_SIZE + (size % PAGE_SIZE != 0);
 	struct scatterlist *sgl;
+	gfp_t flags = GFP_KERNEL;
 	int ret, i;
+
+#if defined(__NetBSD__)
+	if (device->gsp_dma32)
+		flags |= GFP_DMA32 | __GFP_NORETRY;
+#endif
 
 	if (pages == 0 || pages > UINT_MAX)
 		return -EINVAL;
@@ -1623,7 +1629,7 @@ nvkm_gsp_sg(struct nvkm_device *device, u64 size, struct sg_table *sgt)
 		return ret;
 
 	for_each_sgtable_sg(sgt, sgl, i) {
-		struct page *page = alloc_page(GFP_KERNEL);
+		struct page *page = alloc_page(flags);
 
 		if (!page) {
 			nvkm_gsp_sg_free_pages(sgt);

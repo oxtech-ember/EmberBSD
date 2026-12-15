@@ -268,7 +268,7 @@
  
  	return nvkm_gsp_rpc_wr(gsp, info, NVKM_GSP_RPC_REPLY_NOSEQ);
  }
-@@ -1565,30 +1584,40 @@
+@@ -1565,39 +1584,55 @@
  	return 0;
  }
  
@@ -314,15 +314,23 @@
 -	const u64 pages = DIV_ROUND_UP(size, PAGE_SIZE);
 +	const u64 pages = size / PAGE_SIZE + (size % PAGE_SIZE != 0);
  	struct scatterlist *sgl;
++	gfp_t flags = GFP_KERNEL;
  	int ret, i;
  
++#if defined(__NetBSD__)
++	if (device->gsp_dma32)
++		flags |= GFP_DMA32 | __GFP_NORETRY;
++#endif
++
 +	if (pages == 0 || pages > UINT_MAX)
 +		return -EINVAL;
  	ret = sg_alloc_table(sgt, pages, GFP_KERNEL);
  	if (ret)
  		return ret;
-@@ -1597,7 +1626,7 @@
- 		struct page *page = alloc_page(GFP_KERNEL);
+ 
+ 	for_each_sgtable_sg(sgt, sgl, i) {
+-		struct page *page = alloc_page(GFP_KERNEL);
++		struct page *page = alloc_page(flags);
  
  		if (!page) {
 -			nvkm_gsp_sg_free(device, sgt);
@@ -330,7 +338,7 @@
  			return -ENOMEM;
  		}
  
-@@ -1606,7 +1635,7 @@
+@@ -1606,7 +1641,7 @@
  
  	ret = dma_map_sgtable(device->dev, sgt, DMA_BIDIRECTIONAL, 0);
  	if (ret)
@@ -339,7 +347,7 @@
  
  	return ret;
  }
-@@ -1656,11 +1685,19 @@
+@@ -1656,11 +1691,19 @@
  nvkm_gsp_radix3_sg(struct nvkm_gsp *gsp, struct sg_table *sgt, u64 size,
  		   struct nvkm_gsp_radix3 *rx3)
  {
@@ -360,7 +368,7 @@
  
  	ret = nvkm_gsp_mem_ctor(gsp, GSP_PAGE_SIZE, &rx3->lvl0);
  	if (ret)
-@@ -1671,8 +1708,8 @@
+@@ -1671,8 +1714,8 @@
  		goto lvl1_fail;
  
  	// Allocate level 2
@@ -371,7 +379,7 @@
  	if (ret)
  		goto lvl2_fail;
  
-@@ -1686,29 +1723,30 @@
+@@ -1686,29 +1729,30 @@
  		*pte++ = sg_page_iter_dma_address(&sg_dma_iter);
  
  	// Finally, write the bus address of each page in sgt to level 2
@@ -419,7 +427,7 @@
  	return ret;
  }
  
-@@ -1852,17 +1890,59 @@
+@@ -1852,17 +1896,59 @@
  static int
  r535_gsp_elf_section(struct nvkm_gsp *gsp, const char *name, const u8 **pdata, u64 *psize)
  {

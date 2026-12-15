@@ -191,6 +191,65 @@ nvkm_firmware_mem = {
 	.map = nvkm_firmware_mem_map,
 };
 
+
+#if defined(__NetBSD__)
+static void
+nvkm_firmware_dma32_free_pages(struct nvkm_firmware *fw, unsigned int count)
+{
+	unsigned int i;
+
+	for (i = 0; i < count; ++i)
+		__free_page(fw->dma32_pages[i]);
+	kfree(fw->dma32_pages);
+	fw->dma32_pages = NULL;
+}
+
+static void *
+nvkm_firmware_dma32_valloc(struct nvkm_firmware *fw, unsigned int count)
+{
+	unsigned int i;
+	void *address;
+
+	fw->dma32_pages = kcalloc(count, sizeof(*fw->dma32_pages), GFP_KERNEL);
+	if (fw->dma32_pages == NULL)
+		return NULL;
+	for (i = 0; i < count; ++i) {
+		fw->dma32_pages[i] = alloc_page(GFP_KERNEL | GFP_DMA32 | __GFP_NORETRY);
+		if (fw->dma32_pages[i] == NULL) {
+			nvkm_firmware_dma32_free_pages(fw, i);
+			return NULL;
+		}
+	}
+	address = vmap(fw->dma32_pages, count, 0, PAGE_KERNEL);
+	if (address == NULL)
+		nvkm_firmware_dma32_free_pages(fw, count);
+	return address;
+}
+#endif
+
+static void *
+nvkm_firmware_sgt_valloc(struct nvkm_firmware *fw, unsigned int len)
+{
+#if defined(__NetBSD__)
+	if (fw->device->gsp_dma32)
+		return nvkm_firmware_dma32_valloc(fw, len >> PAGE_SHIFT);
+#endif
+	return vmalloc(len);
+}
+
+static void
+nvkm_firmware_sgt_vfree(struct nvkm_firmware *fw)
+{
+#if defined(__NetBSD__)
+	if (fw->dma32_pages != NULL) {
+		vunmap(fw->img);
+		nvkm_firmware_dma32_free_pages(fw, DIV_ROUND_UP(fw->len, PAGE_SIZE));
+		return;
+	}
+#endif
+	vfree(fw->img);
+}
+
 void
 nvkm_firmware_dtor(struct nvkm_firmware *fw)
 {
@@ -212,7 +271,7 @@ nvkm_firmware_dtor(struct nvkm_firmware *fw)
 		nvkm_memory_unref(&memory);
 		dma_unmap_sgtable(fw->device->dev, &fw->mem.sgt, DMA_TO_DEVICE, 0);
 		sg_free_table(&fw->mem.sgt);
-		vfree(fw->img);
+		nvkm_firmware_sgt_vfree(fw);
 		break;
 	default:
 		WARN_ON(1);
@@ -230,6 +289,9 @@ nvkm_firmware_ctor(const struct nvkm_firmware_func *func, const char *name,
 	fw->name = name;
 	fw->device = device;
 	fw->len = len;
+#if defined(__NetBSD__)
+	fw->dma32_pages = NULL;
+#endif
 
 	switch (fw->func->type) {
 	case NVKM_FIRMWARE_IMG_RAM:
@@ -256,7 +318,7 @@ nvkm_firmware_ctor(const struct nvkm_firmware_func *func, const char *name,
 	case NVKM_FIRMWARE_IMG_SGT:
 		len = ALIGN(fw->len, PAGE_SIZE);
 
-		fw->img = vmalloc(len);
+		fw->img = nvkm_firmware_sgt_valloc(fw, len);
 		if (fw->img) {
 			int pages = len >> PAGE_SHIFT;
 			int ret = 0;
@@ -291,7 +353,7 @@ nvkm_firmware_ctor(const struct nvkm_firmware_func *func, const char *name,
 			}
 
 			if (ret) {
-				vfree(fw->img);
+				nvkm_firmware_sgt_vfree(fw);
 				fw->img = NULL;
 			}
 		}

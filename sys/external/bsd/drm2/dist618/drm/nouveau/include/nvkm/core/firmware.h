@@ -27,6 +27,9 @@ struct nvkm_firmware {
 			struct sg_table sgt;	/* SGT */
 		};
 	} mem;
+#if defined(__NetBSD__)
+	struct page **dma32_pages;
+#endif
 };
 
 int nvkm_firmware_ctor(const struct nvkm_firmware_func *, const char *name, struct nvkm_device *,

@@ -1787,6 +1787,16 @@ nvkm_device_pci_new(struct pci_dev *pci_dev, const char *cfg, const char *dbg,
 	if (ret)
 		goto fail_device;
 
+#if defined(__NetBSD__)
+	/* The RTX 5090 Laptop GSP boot buffers require DMA32. */
+	if (pci_dev->vendor == 0x10de && pci_dev->device == 0x2c18) {
+		ret = nvkm_pci_set_dma_mask(dev, DMA_BIT_MASK(32));
+		if (ret)
+			goto fail_device;
+		device->gsp_dma32 = true;
+	}
+#endif
+
 	*pdevice = device;
 	return 0;
 
