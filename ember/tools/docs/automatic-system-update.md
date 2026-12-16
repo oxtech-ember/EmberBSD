@@ -7,7 +7,7 @@ A two-slot profile needs independent bootable roots, one-time selection and a re
 ## Build an image with automatic updates
 
 Select the board with `-h` and pass its trusted update profile with `-U`.
-A profile that describes an SoC family takes the board's own profile name, model, kernel tag and trees from the board's mkimage configuration.
+One update profile describes one hardware group: its profile id, the list of supported models, the kernel tag and the trees of every board in the group.
 Use a matching signed release for the kernel, modules, base, etc and optional comp sets.
 Use the original etc archive and its authenticated SHA-256 to initialize the three-way merge.
 Provide a site overlay with `-c` if required for networking, supported firmware or local services.

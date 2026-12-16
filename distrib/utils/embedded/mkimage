@@ -252,10 +252,6 @@ gpt_hybrid=false
 gpt_peer_label=
 stage_output=false
 os_update_adapter=
-os_update_profile=
-os_update_model=
-os_update_kernel=
-os_update_trees=
 os_update_boot_script=
 update_profile=
 fsize=8192
@@ -350,11 +346,8 @@ if [ -n "$update_profile" ]; then
 	esac
 	provisioner="$src/ember/image/provision-ffs-image.py"
 	cp "$update_profile" "$tmp/update-profile.json"
-	# The profile describes the SoC family. The board's configuration names the rest.
-	update_hardware=
-	[ -z "$os_update_profile" ] ||
-	    update_hardware="--profile-id $os_update_profile --model $os_update_model --kernel-tag $os_update_kernel --trees $os_update_trees"
-	"$OS_UPDATE_PYTHON" -IB "$provisioner" --profile "$tmp/update-profile.json" $update_hardware \
+	# The profile describes the whole hardware group: profile id, models, kernel tag and trees.
+	"$OS_UPDATE_PYTHON" -IB "$provisioner" --profile "$tmp/update-profile.json" \
 	    --adapter "$os_update_adapter" --check-image --sets $selected_sets > "$tmp/update-layout"
 	{
 		read -r gpt_label_ffs gpt_peer_label gpt_label_boot
@@ -404,7 +397,7 @@ if [ -n "$update_profile" ]; then
 	[ -z "$os_update_boot_script" ] || set -- "$@" --boot-script "$os_update_boot_script"
 	[ -z "$OS_UPDATE_RELEASE" ] || set -- "$@" --release "$OS_UPDATE_RELEASE"
 	[ -z "$OS_UPDATE_RELEASE_SHA256" ] || set -- "$@" --release-sha256 "$OS_UPDATE_RELEASE_SHA256"
-	"$OS_UPDATE_PYTHON" -IB "$provisioner" --profile "$tmp/update-profile.json" $update_hardware \
+	"$OS_UPDATE_PYTHON" -IB "$provisioner" --profile "$tmp/update-profile.json" \
 	    --adapter "$os_update_adapter" --image-root "$mnt" --kernel "$kernel" \
 	    --base-root "$release" --policy-layer "$tmp/update-policy" \
 	    --mtree "$tmp/selected_sets" --os-commit "$OS_UPDATE_OS_COMMIT" \

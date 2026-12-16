@@ -322,13 +322,34 @@ uboot_trial(void)
 }
 
 static void
+read_machine(const char *key, char *value, size_t size)
+{
+	size_t n = size;
+	if (sysctlbyname(key, value, &n, NULL, 0) || !n || value[n - 1] != 0)
+		errx(1, "cannot read %s", key);
+}
+
+static void
 check_machine(const char *key, const char *expected)
 {
 	char value[256];
-	size_t n = sizeof(value);
-	if (sysctlbyname(key, value, &n, NULL, 0) || !n || value[n - 1] != 0 ||
-	    strcmp(value, expected))
+	read_machine(key, value, sizeof(value));
+	if (strcmp(value, expected))
 		errx(1, "hardware profile mismatch: %s", key);
+}
+
+/* A profile of a hardware group lists every model that the group serves. */
+static void
+check_models(const struct eu_json *models)
+{
+	char value[256];
+	if (models == NULL || models->type != EU_ARRAY || models->child == NULL)
+		errx(1, "hardware profile mismatch: hw.model");
+	read_machine("hw.model", value, sizeof(value));
+	for (const struct eu_json *m = models->child; m; m = m->next)
+		if (eu_string(m) != NULL && !strcmp(value, eu_string(m)))
+			return;
+	errx(1, "hardware profile mismatch: hw.model");
 }
 
 struct eu_json *
@@ -357,7 +378,7 @@ slot_layout(struct slot *s)
 	if (adapter != EU_ADAPTER_UBOOT && adapter != EU_ADAPTER_EFI)
 		errx(1, "unsupported slot adapter or storage");
 	s->efi = adapter == EU_ADAPTER_EFI;
-	check_machine("hw.model", field(s->profile, "model"));
+	check_models(eu_get(s->profile, "model"));
 	const struct eu_json *dmi = eu_get(s->profile, "dmi");
 	if (dmi) {
 		check_machine("machdep.dmi.system-product", field(dmi, "product"));

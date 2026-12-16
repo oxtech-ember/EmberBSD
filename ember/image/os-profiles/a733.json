@@ -1,6 +1,12 @@
 {
   "health": "ember/image/ssh-route-health",
   "slots": {
+    "profile": "a733-ember64-minimal-noldap-comp",
+    "model": [
+      "xunlong,orangepi-zero3w",
+      "xunlong,orangepi-zero4"
+    ],
+    "kernel": "(EMBER64)",
     "watchdog": "sunxiwdt0",
     "module_directory": "stand/evbarm/11.1/modules",
     "modules": [
@@ -10,6 +16,11 @@
       "rpi5button"
     ],
     "tree_directory": "dtb/allwinner",
+    "trees": [
+      "sun60i-a733-orangepi-zero3w.dtb",
+      "sun60i-a733-orangepi-zero4.dtb",
+      "sun60i-a733-orangepi-zero4-graphics.dtb"
+    ],
     "sets": [
       "boot",
       "base",

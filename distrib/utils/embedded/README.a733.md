@@ -115,24 +115,25 @@ It is not a filesystem integrity check or physical startup acceptance.
 ## Orange Pi Zero 4 image
 
 Use `-h orangepi-zero4` for a new Zero 4 card. Pass the output directory
-from `sh ember/build-orangepi-zero4-kernel.sh /absolute/output` via `-K`.
-The profile takes `netbsd-EMBER64_ORANGEPI_ZERO4`,
-`netbsd-EMBER64_ORANGEPI_ZERO4.img` and
-`sun60i-a733-orangepi-zero4-graphics.dtb` from that directory. It installs the ELF
+of the universal AArch64 kernel, `sh ember/build-kernel.sh /absolute/output EMBER64`,
+via `-K`.
+The board takes `netbsd-EMBER64`, `netbsd-EMBER64.img` and the A733 device
+trees, including `sun60i-a733-orangepi-zero4-graphics.dtb`, from that directory. It installs the ELF
 as `/netbsd` and the raw image as `/boot/netbsd.img`. The vendor inputs and
 layout are those of the family profile, including boot0 at byte 8192.
 The generated `boot.scr` sets `ember_boot_mode=graphics` before the
 shared selector. The selector verifies Zero 4 identity before it loads
-the graphics DTB. This profile enables native HDMI and on-demand NPU
+the graphics DTB. This board enables native HDMI and on-demand NPU
 preparation with matching kernel and firmware. It includes one boot
-script and one tree. Keep a separate verified recovery card. The family
-A733 and Zero 3W profiles retain their kernel names, mode and layout.
+script. It stages the A733 device trees, including the diagnostic tree,
+like the Zero 3W image. Keep a separate verified recovery card. The family
+A733 and Zero 3W images keep their kernel names, mode and layout.
 
 To enable OS updates, pass `-U ember/image/os-profiles/a733.json` to mkimage.
-The board configuration names the Zero 4 profile, model, kernel tag and tree.
+The A733 description names the group profile, the supported models, the kernel tag and the trees.
 Put the four modules under `modules/` in the same kernel directory.
 Use the [common image procedure](../../../ember/tools/docs/automatic-system-update.md#build-an-image-with-automatic-updates) for the native release, original configuration baseline and optional health check.
-The two-slot loader runs the same boot script with the graphics mode, so both slots start the graphics tree and board kernel.
+The two-slot loader runs the same boot script with the graphics mode, so both slots start the graphics tree and the `EMBER64` kernel.
 The generated `boot.scr` remains the recovery entry for slot A.
 
 ## Zero 3W two-slot image
@@ -142,7 +143,8 @@ The family image `-h a733` retains its 8 KiB boot0 offset.
 Use the normal board boot bundle, with the two normal DTBs and the four modules under `modules/` in the selected kernel directory.
 
 To enable OS updates, pass `-U ember/image/os-profiles/a733.json` to mkimage.
-The board configuration names its profile, model, kernel tag and trees; the installed profile of a Zero 3W is unchanged.
+The A733 description names the group profile, the supported models, the kernel tag and the trees.
+A two-slot image of either A733 board stages the group's trees, so one signed release serves both boards.
 Use the [common image procedure](../../../ember/tools/docs/automatic-system-update.md#build-an-image-with-automatic-updates) for the native release, original configuration baseline and optional health check.
 
 ### Enable an already provisioned card

@@ -2,7 +2,9 @@
   "health": "ember/image/ssh-route-health",
   "slots": {
     "profile": "bcm2712-cm5-ember64",
-    "model": "netbsd,generic-acpi",
+    "model": [
+      "netbsd,generic-acpi"
+    ],
     "kernel": "(EMBER64)",
     "watchdog": "bcmpmwdog0",
     "module_directory": "stand/evbarm/11.1/modules",

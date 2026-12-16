@@ -11,38 +11,46 @@ import unittest
 HERE = Path(__file__).resolve().parent
 
 
-# A description of an SoC family takes the board's own facts from its image configuration.
-A733 = ['--profile-id', 'a733-test-board', '--model', 'vendor,test-board', '--kernel-tag', '(TEST_BOARD)',
-        '--trees', 'sun60i-a733-test-board.dtb']
-
-
 class ProvisionTest(unittest.TestCase):
-    def test_family_description_needs_the_board_facts(self):
-        command = [sys.executable, '-IB', str(HERE / 'provision-ffs-image.py'), '--adapter', 'uboot-ffs',
-                   '--profile', str(HERE / 'os-profiles' / 'a733.json'), '--check-image']
-        complete = subprocess.run([*command, *A733], capture_output=True, text=True)
-        self.assertEqual(complete.returncode, 0, complete.stderr)
-        self.assertEqual(complete.stdout.splitlines()[1], 'sun60i-a733-test-board.dtb')
-        bare = subprocess.run(command, capture_output=True, text=True)
-        self.assertEqual(bare.returncode, 1)
-        self.assertIn('Cannot provision image', bare.stderr)
-        # A complete description is not overridden by the configuration.
-        cm5 = [sys.executable, '-IB', str(HERE / 'provision-ffs-image.py'), '--adapter', 'efiboot',
-               '--profile', str(HERE / 'os-profiles' / 'bcm2712-cm5.json'), '--check-image']
-        self.assertEqual(subprocess.run(cm5, capture_output=True, text=True).returncode, 0)
-        named = subprocess.run([*cm5, '--model', 'other'], capture_output=True, text=True)
-        self.assertEqual(named.returncode, 1)
-        self.assertIn('already names model', named.stderr)
+    def test_group_description_is_complete(self):
+        # One description names the profile, models, kernel tag and trees of its hardware group.
+        for name, adapter, trees in (('a733', 'uboot-ffs',
+                                      'sun60i-a733-orangepi-zero3w.dtb sun60i-a733-orangepi-zero4.dtb '
+                                      'sun60i-a733-orangepi-zero4-graphics.dtb'),
+                                     ('bcm2712-cm5', 'efiboot', '')):
+            with self.subTest(description=name):
+                command = [sys.executable, '-IB', str(HERE / 'provision-ffs-image.py'), '--adapter', adapter,
+                           '--profile', str(HERE / 'os-profiles' / f'{name}.json'), '--check-image']
+                complete = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(complete.returncode, 0, complete.stderr)
+                self.assertEqual(complete.stdout.splitlines()[1], trees)
+        description = json.loads((HERE / 'os-profiles' / 'a733.json').read_text())
+        self.assertEqual(description['slots']['profile'], 'a733-ember64-minimal-noldap-comp')
+        self.assertEqual(description['slots']['model'], ['xunlong,orangepi-zero3w', 'xunlong,orangepi-zero4'])
+        self.assertEqual(description['slots']['kernel'], '(EMBER64)')
+
+    def test_models_must_be_a_nonempty_list(self):
+        for models in ('xunlong,orangepi-zero4', [], ['xunlong,orangepi-zero4', 'xunlong,orangepi-zero4'], ['']):
+            with self.subTest(models=models), TemporaryDirectory() as temporary:
+                description = json.loads((HERE / 'os-profiles' / 'a733.json').read_text())
+                description['slots']['model'] = models
+                profile = Path(temporary) / 'profile.json'
+                profile.write_text(json.dumps(description))
+                rejected = subprocess.run([sys.executable, '-IB', str(HERE / 'provision-ffs-image.py'),
+                                           '--adapter', 'uboot-ffs', '--profile', str(profile), '--check-image'],
+                                          capture_output=True, text=True)
+                self.assertEqual(rejected.returncode, 1)
+                self.assertIn('invalid hardware models', rejected.stderr)
 
     def test_shared_data_requires_a_different_builder(self):
-        for name, hardware in (('bcm2712-cm5', []), ('a733', A733)):
+        for name in ('bcm2712-cm5', 'a733'):
             with self.subTest(description=name), TemporaryDirectory() as temporary:
                 profile = Path(temporary) / 'profile.json'
                 root = Path(temporary) / 'root'
                 description = json.loads((HERE / 'os-profiles' / f'{name}.json').read_text())
                 slots = description['slots']
                 command = [sys.executable, '-IB', str(HERE / 'provision-ffs-image.py'),
-                           '--adapter', slots['adapter'], '--profile', str(profile), *hardware]
+                           '--adapter', slots['adapter'], '--profile', str(profile)]
                 profile.write_text(json.dumps(description))
                 preflight = subprocess.run([*command, '--check-image'], capture_output=True, text=True)
                 self.assertEqual(preflight.returncode, 0, preflight.stderr)

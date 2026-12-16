@@ -64,7 +64,13 @@ if ARGV.first == '--tool'
         abort 'wrong installed Zero 4 Image' unless File.binread(File.join(boot, 'netbsd.img')) ==
           File.binread(config + '.img')
         trees = Dir.children(File.join(boot, 'dtb/allwinner'))
-        abort 'unexpected Zero 4 DTBs' unless trees == ['sun60i-a733-orangepi-zero4-graphics.dtb']
+        expected_trees = if ENV['SLOT_TEST_PROFILE']
+                           JSON.parse(File.read(ENV.fetch('SLOT_TEST_PROFILE'))).fetch('slots').fetch('trees')
+                         else
+                           %w[sun60i-a733-orangepi-zero3w.dtb sun60i-a733-orangepi-zero3w-diagnostic.dtb
+                              sun60i-a733-orangepi-zero4.dtb sun60i-a733-orangepi-zero4-graphics.dtb]
+                         end
+        abort 'unexpected Zero 4 DTBs' unless trees.sort == expected_trees.sort
         abort 'unexpected Zero 4 slots' if !ENV['SLOT_TEST_PROFILE'] && %w[slotboot.scr boot.scr.uimg osgood.dat].any? do |file|
           File.exist?(File.join(boot, file))
         end
@@ -265,15 +271,15 @@ Dir.mktmpdir('a733-image-test-') do |work|
   zero4_image = File.join(work, 'orangepi-zero4.img')
   zero4_command = command.map { |arg| arg == 'a733' ? 'orangepi-zero4' : arg }
   zero4_command[-1] = zero4_image
-  zero4_elf = File.join(kernel, 'netbsd-EMBER64_ORANGEPI_ZERO4')
+  zero4_elf = File.join(kernel, 'netbsd-EMBER64')
   script = File.join(source, 'ember/boot/orangepi-zero4-boot.cmd')
   zero4_env = env.merge('ZERO4_TEST_KERNEL' => zero4_elf, 'A733_TEST_BOOT_SCRIPT' => script)
   File.write(zero4_image, 'keep previous Zero 4 image')
   File.chmod(0644, zero4_image)
   previous = File.binread(log)
   result, state = Open3.capture2e(zero4_env, *zero4_command)
-  check(!state.success? && result.include?('netbsd-EMBER64_ORANGEPI_ZERO4'),
-        'Zero 4 unexpectedly selected the generic kernel')
+  check(!state.success? && result.include?('netbsd-EMBER64'),
+        'Zero 4 unexpectedly selected the family kernel names')
   check(File.binread(zero4_image) == 'keep previous Zero 4 image' &&
         File.stat(zero4_image).mode & 0777 == 0644 && File.binread(log) == previous,
         'rejected Zero 4 image changed output or called tools')
@@ -325,13 +331,9 @@ Dir.mktmpdir('a733-image-test-') do |work|
     FileUtils.cp(File.join(source, 'etc/emberbsd-release-root.pem'), File.join(dest, 'etc/openssl'))
     archive = File.join(work, 'etc.tar.xz')
     File.write(archive, 'verified etc fixture')
-    # The family description and the board configuration must give the profile that the
-    # installed Zero 3W devices already carry.
+    # One family description gives both A733 boards the same profile, models, kernel tag and trees.
     family = File.join(source, 'ember/image/os-profiles/a733.json')
     description = JSON.parse(File.read(family))
-    description.fetch('slots').merge!('profile' => 'a733-zero3w-ember64-minimal-noldap-comp',
-                                      'model' => 'xunlong,orangepi-zero3w', 'kernel' => '(EMBER64)',
-                                      'trees' => %w[sun60i-a733-orangepi-zero3w.dtb sun60i-a733-orangepi-zero4.dtb])
     profile = File.join(work, 'zero3w-profile.json')
     File.write(profile, JSON.generate(description))
     update_env = env.merge('OS_UPDATE_PYTHON' => options[:update_python], 'OS_UPDATE_OS_COMMIT' => revision,
@@ -355,17 +357,10 @@ Dir.mktmpdir('a733-image-test-') do |work|
        var/db/ember-update/os-release.json var/db/ember-update/etc.tar.xz].each do |path|
       check(meta.include?("./#{path} "), "two-slot root omits #{path}")
     end
-    # The Zero 4 uses the same family description with its board kernel, graphics tree and 8 KiB boot0.
-    zero4_description = JSON.parse(File.read(family))
-    zero4_description.fetch('slots').merge!('profile' => 'a733-zero4-ember64-minimal-noldap-comp',
-                                            'model' => 'xunlong,orangepi-zero4',
-                                            'kernel' => '(EMBER64_ORANGEPI_ZERO4)',
-                                            'trees' => %w[sun60i-a733-orangepi-zero4-graphics.dtb])
-    zero4_profile = File.join(work, 'zero4-profile.json')
-    File.write(zero4_profile, JSON.generate(zero4_description))
-    zero4_tag = "EmberBSD:#{revision}\n\0NetBSD 11.1 (EMBER64_ORANGEPI_ZERO4)".b
-    File.binwrite(zero4_elf, File.binread(File.join(kernel, 'netbsd')) + zero4_tag)
-    File.binwrite(zero4_elf + '.img', File.binread(File.join(kernel, 'netbsd.img')) + zero4_tag)
+    # The Zero 4 uses the same family description and EMBER64 kernel, with its graphics mode and 8 KiB boot0.
+    zero4_profile = profile
+    FileUtils.cp(File.join(kernel, 'netbsd'), zero4_elf)
+    FileUtils.cp(File.join(kernel, 'netbsd.img'), zero4_elf + '.img')
     zero4_slots = File.join(work, 'orangepi-zero4-slots.img')
     zero4_update = zero4_command.dup
     zero4_update[-1] = zero4_slots
@@ -407,7 +402,7 @@ Dir.mktmpdir('a733-image-test-') do |work|
     boot_script = File.join(fixture, 'launch.cmd')
     File.write(boot_script, "echo fixture board boot\n")
     alternate.merge!('marker_address' => '0x100000', 'script_address' => '0x110000')
-    alternate.fetch('slots').merge!('profile' => 'fixture-stock', 'model' => 'fixture,board',
+    alternate.fetch('slots').merge!('profile' => 'fixture-stock', 'model' => ['fixture,board'],
                                     'roots' => {'A' => 'fixture-a', 'B' => 'fixture-b'}, 'esp' => 'fixture-esp',
                                     'watchdog' => 'fixturewdt0', 'tree_directory' => 'dtb/fixture',
                                     'trees' => ['fixture.dtb'], 'modules' => [])
@@ -439,9 +434,10 @@ Dir.mktmpdir('a733-image-test-') do |work|
     check(!state.success? && result.include?('duplicate OS descriptor field'), 'duplicate generation accepted')
     check(File.read(alt_command.last) == 'existing image', 'wrong generation changed the published image')
     File.write(image, 'previous image')
-    wrong = update_command.map { |arg| arg == family ? second : arg }
+    cm5 = File.join(source, 'ember/image/os-profiles/bcm2712-cm5.json')
+    wrong = update_command.map { |arg| arg == family ? cm5 : arg }
     result, state = Open3.capture2e(update_env, *wrong)
-    check(!state.success? && result.include?('already names profile') &&
+    check(!state.success? && result.include?('profile differs from the boot adapter') &&
           File.binread(image) == 'previous image', 'foreign profile replaced the image')
     module_dir = File.join(overlay, 'stand/evbarm/11.1/modules/rpi5button')
     FileUtils.mkdir_p(module_dir)

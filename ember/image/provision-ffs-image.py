@@ -55,16 +55,6 @@ def installed_release(args, profile):
     return data
 
 
-def hardware(description, args):
-    """Add the board's own facts to the description of the SoC family."""
-    p = description['slots']
-    for key, value in (('profile', args.profile_id), ('model', args.model),
-                       ('kernel', args.kernel_tag), ('trees', args.trees)):
-        if value is not None:
-            check(key not in p, f'the family description already names {key}')
-            p[key] = value
-
-
 def validate(description, adapter, sets=None):
     p = description['slots']
     check(p['adapter'] == adapter and p['storage'] == 'ffs', 'profile differs from the boot adapter')
@@ -78,7 +68,9 @@ def validate(description, adapter, sets=None):
     word(p['kernel'], r'\([A-Za-z0-9_]+\)')
     word(p['watchdog'], r'[a-z][a-z0-9]*')
     word(p['module_directory'], r'stand/[A-Za-z0-9_-]+/[0-9.]+/modules')
-    check(isinstance(p['model'], str) and p['model'].strip(), 'missing hardware model')
+    models = p['model']
+    check(isinstance(models, list) and models and len(set(map(str, models))) == len(models) and
+          all(isinstance(m, str) and m.strip() for m in models), 'invalid hardware models')
     for k in ('arch', 'abi', 'runtime', 'triplet'):
         word(p['target'][k], r'[A-Za-z0-9_+.-]+')
     for k, pattern in [('trees', r'[A-Za-z0-9_-]+\.dtb'), ('modules', r'[A-Za-z0-9_]+')]:
@@ -194,10 +186,6 @@ def provision(args, description, p):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--profile-id')
-    parser.add_argument('--model')
-    parser.add_argument('--kernel-tag')
-    parser.add_argument('--trees', nargs='+')
     parser.add_argument('--adapter', required=True)
     parser.add_argument('--profile', required=True, type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -215,7 +203,6 @@ def main():
     args = parser.parse_args()
     try:
         description = json.loads(args.profile.read_bytes())
-        hardware(description, args)
         p = validate(description, args.adapter, args.sets)
         if args.check_image:
             print(p['roots']['A'], p['roots']['B'], p['esp'])
