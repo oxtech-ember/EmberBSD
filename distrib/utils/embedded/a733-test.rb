@@ -171,7 +171,7 @@ abort 'supply both vendor blobs' unless !!options[:boot0] == !!options[:package]
 here = File.expand_path(__dir__)
 source = File.expand_path('../../..', here)
 dtbs = %w[sun60i-a733-orangepi-zero4.dtb sun60i-a733-orangepi-zero3w.dtb
-          sun60i-a733-orangepi-zero3w-diagnostic.dtb]
+          sun60i-a733-orangepi-zero3w-diagnostic.dtb sun60i-a733-orangepi-zero4-graphics.dtb]
 
 def check(value, message)
   raise message unless value
@@ -288,7 +288,10 @@ Dir.mktmpdir('a733-image-test-') do |work|
         'rejected Zero 4 image changed output or called tools')
   File.binwrite(zero4_elf, "\x7fELF" + "Zero 4 board config")
   File.binwrite(zero4_elf + '.img', native + "Zero 4 board image")
+  graphics = File.join(kernel, 'sun60i-a733-orangepi-zero4-graphics.dtb')
+  File.rename(graphics, graphics + '.saved')
   result, state = Open3.capture2e(zero4_env, *zero4_command)
+  File.rename(graphics + '.saved', graphics)
   check(!state.success? && result.include?('sun60i-a733-orangepi-zero4-graphics.dtb'),
         'Zero 4 accepted a non-graphics DTB')
   check(File.binread(zero4_image) == 'keep previous Zero 4 image' &&
