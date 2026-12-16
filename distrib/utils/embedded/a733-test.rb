@@ -96,8 +96,11 @@ if ARGV.first == '--tool'
         %w[marker_address script_address].each { |key| abort 'wrong RAM address' unless selector.include?(profile.fetch(key)) }
         names += %w[slotboot.scr boot.scr.uimg]
         if ENV['ZERO4_TEST_KERNEL']
-          abort 'wrong Zero 4 slot mode' unless
-            File.binread(File.join(boot, 'slotboot.scr')).start_with?("setenv ember_boot_mode graphics\n")
+          # A compiled U-Boot script starts with its 64-byte header and an 8-byte
+          # entry length; the mock compiler copies the script text unchanged.
+          slotboot = File.binread(File.join(boot, 'slotboot.scr'))
+          slotboot = slotboot.byteslice(72..) if slotboot.start_with?([0x27051956].pack('N'))
+          abort 'wrong Zero 4 slot mode' unless slotboot.start_with?("setenv ember_boot_mode graphics\n")
         end
         {'osgood.dat' => 'A', 'osback.dat' => 'A', 'osnext.dat' => '-'}.each do |file, value|
           abort "wrong initial #{file}" unless File.binread(File.join(boot, file)) == value
