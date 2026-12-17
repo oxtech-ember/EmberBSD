@@ -87,6 +87,7 @@ python=${NETBSD2_PYTHON:-$(command -v python3 || true)}
     echo 'set NETBSD2_PYTHON to the host Python 3 executable' >&2; exit 1;
 }
 run "$python" "$src/ember/tests/efi-runtime-copy-contract.py" "$src"
+run sh "$src/ember/tools/dma-memory-contract.sh"
 run "$python" "$src/ember/tests/amdgpio-optional-aei-contract.py" "$src"
 run "$python" "$src/ember/tools/bluetooth-uart-contract.py" "$src/sys/dev/ic/bcm2712btcom.c"
 run "$python" "$src/ember/tools/bluetooth-rc-contract.py"

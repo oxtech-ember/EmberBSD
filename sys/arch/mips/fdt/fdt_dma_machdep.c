@@ -55,17 +55,16 @@ fdtbus_dma_tag_create(int phandle, const struct fdt_dma_range *ranges,
 	bus_addr_t min_addr, max_addr;
 	int error;
 
+	(void)phandle;
 	if (nranges == 0)
 		return &fdtbus_dma_tag;
 
-	KASSERT(nranges == 1);
-	KASSERT(ranges[0].dr_sysbase == ranges[0].dr_busbase);
+	if (nranges != 1 || ranges[0].dr_sysbase != ranges[0].dr_busbase)
+		return NULL;
 
 	min_addr = ranges[0].dr_sysbase;
 	max_addr = min_addr + ranges[0].dr_len - 1;
 	error = bus_dmatag_subregion(&fdtbus_dma_tag, min_addr, max_addr,
 	    &newtag, 0);
-	KASSERT(error == 0);
-
-	return newtag;
+	return error == 0 ? newtag : NULL;
 }

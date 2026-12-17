@@ -112,7 +112,7 @@ static int
 uvm_pglistalloc_c_ps(uvm_physseg_t psi, int num, paddr_t low, paddr_t high,
     paddr_t alignment, paddr_t boundary, struct pglist *rlist)
 {
-	long candidate, limit, candidateidx, end, idx;
+	long candidate, limit, first, candidateidx, end, idx;
 	int skip;
 	long pagemask;
 	bool second_pass;
@@ -139,8 +139,9 @@ uvm_pglistalloc_c_ps(uvm_physseg_t psi, int num, paddr_t low, paddr_t high,
 	 * succeeded.
 	 */
 	alignment = atop(alignment);
-	candidate = roundup2(ulmax(low, uvm_physseg_get_avail_start(psi) +
+	first = roundup2(ulmax(low, uvm_physseg_get_avail_start(psi) +
 		uvm_physseg_get_start_hint(psi)), alignment);
+	candidate = first;
 	limit = ulmin(high, uvm_physseg_get_avail_end(psi));
 	pagemask = ~((boundary >> PAGE_SHIFT) - 1);
 	skip = 0;
@@ -150,7 +151,8 @@ uvm_pglistalloc_c_ps(uvm_physseg_t psi, int num, paddr_t low, paddr_t high,
 		bool ok = true;
 		signed int cnt;
 
-		if (candidate + num > limit) {
+		if (candidate > limit - num ||
+		    (second_pass && candidate >= first)) {
 			if (uvm_physseg_get_start_hint(psi) == 0 || second_pass) {
 				/*
 				 * We've run past the allowable range.
@@ -158,14 +160,11 @@ uvm_pglistalloc_c_ps(uvm_physseg_t psi, int num, paddr_t low, paddr_t high,
 				return 0; /* FAIL = 0 pages*/
 			}
 			/*
-			 * We've wrapped around the end of this segment
-			 * so restart at the beginning but now our limit
-			 * is were we started.
+			 * A run can straddle the hint. Limit only its
+			 * starting page on the second pass.
 			 */
 			second_pass = true;
 			candidate = roundup2(ulmax(low, uvm_physseg_get_avail_start(psi)), alignment);
-			limit = ulmin(limit, uvm_physseg_get_avail_start(psi) +
-			    uvm_physseg_get_start_hint(psi));
 			skip = 0;
 			continue;
 		}
@@ -251,7 +250,7 @@ uvm_pglistalloc_c_ps(uvm_physseg_t psi, int num, paddr_t low, paddr_t high,
 		}
 
 #ifdef PGALLOC_VERBOSE
-		printf(": non-free at %#x\n", idx - candidateidx);
+		printf(": non-free at %#lx\n", (unsigned long)(idx - candidateidx));
 #endif
 		/*
 		 * count the number of pages we can advance
@@ -266,7 +265,7 @@ uvm_pglistalloc_c_ps(uvm_physseg_t psi, int num, paddr_t low, paddr_t high,
 		 * The number of pages we can skip checking
 		 * (might be 0 if cnt > num).
 		 */
-		skip = uimax(num - cnt, 0);
+		skip = MAX(num - cnt, 0);
 		candidate += cnt;
 	}
 
@@ -457,7 +456,6 @@ uvm_pglistalloc_contig(int num, paddr_t low, paddr_t high, paddr_t alignment,
 
 	/* Default to "lose". */
 	error = ENOMEM;
-	bool valid = false;
 
 	/*
 	 * Block all memory allocation and lock the free list.
@@ -481,10 +479,8 @@ uvm_pglistalloc_contig(int num, paddr_t low, paddr_t high, paddr_t alignment,
 
 			int done = uvm_pglistalloc_c_ps(psi, num, low, high,
 			    alignment, boundary, rlist);
-			if (done >= 0) {
-				valid = true;
+			if (done >= 0)
 				num -= done;
-			}
 			if (num == 0) {
 #ifdef PGALLOC_VERBOSE
 				printf("pgalloc: %"PRIxMAX"-%"PRIxMAX"\n",
@@ -496,11 +492,6 @@ uvm_pglistalloc_contig(int num, paddr_t low, paddr_t high, paddr_t alignment,
 			}
 		}
 	}
-	if (!valid) {
-		uvm_pgfl_unlock();
-		return EINVAL;
-	}
-
 out:
 	uvm_pgfl_unlock();
 
@@ -620,7 +611,6 @@ uvm_pglistalloc_simple(int num, paddr_t low, paddr_t high,
 
 	/* Default to "lose". */
 	error = ENOMEM;
-	bool valid = false;
 
 again:
 	/*
@@ -645,10 +635,8 @@ again:
 
 			int done = uvm_pglistalloc_s_ps(psi, num, low, high,
                             rlist);
-			if (done >= 0) {
-				valid = true;
+			if (done >= 0)
 				num -= done;
-			}
 			if (num == 0) {
 				error = 0;
 				goto out;
@@ -656,11 +644,6 @@ again:
 		}
 
 	}
-	if (!valid) {
-		uvm_pgfl_unlock();
-		return EINVAL;
-	}
-
 out:
 	/*
 	 * check to see if we need to generate some free pages waking
@@ -690,12 +673,15 @@ int
 uvm_pglistalloc(psize_t size, paddr_t low, paddr_t high, paddr_t alignment,
     paddr_t boundary, struct pglist *rlist, int nsegs, int waitok)
 {
+	uvm_physseg_t psi;
 	int num, res;
 
 	KASSERT(!cpu_intr_p());
 	KASSERT(!cpu_softintr_p());
 	KASSERT((alignment & (alignment - 1)) == 0);
 	KASSERT((boundary & (boundary - 1)) == 0);
+
+	TAILQ_INIT(rlist);
 
 	/*
 	 * Our allocations are always page granularity, so our alignment
@@ -706,9 +692,21 @@ uvm_pglistalloc(psize_t size, paddr_t low, paddr_t high, paddr_t alignment,
 	if (boundary != 0 && boundary < size)
 		return (EINVAL);
 	num = atop(round_page(size));
+	if (low > (paddr_t)-1 - (alignment - 1))
+		return EINVAL;
 	low = roundup2(low, alignment);
 
-	TAILQ_INIT(rlist);
+	/* Reject an empty address window even when free pages are reserved. */
+	if (atop(low) >= atop(high))
+		return EINVAL;
+	for (psi = uvm_physseg_get_first(); uvm_physseg_valid_p(psi);
+	     psi = uvm_physseg_get_next(psi)) {
+		if (atop(high) > uvm_physseg_get_avail_start(psi) &&
+		    atop(low) < uvm_physseg_get_avail_end(psi))
+			break;
+	}
+	if (!uvm_physseg_valid_p(psi))
+		return EINVAL;
 
 	/*
 	 * Turn off the caching of free pages - we need everything to be on

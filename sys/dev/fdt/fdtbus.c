@@ -238,6 +238,7 @@ fdt_add_bus_match(device_t bus, const int phandle, struct fdt_attach_args *faa,
 	}
 }
 
+/* Return 0 to continue at the parent, 1 to stop, or -1 for invalid data. */
 static int
 fdt_dma_translate(int phandle, struct fdt_dma_range **ranges, u_int *nranges)
 {
@@ -258,10 +259,15 @@ fdt_dma_translate(int phandle, struct fdt_dma_range **ranges, u_int *nranges)
 	const int addr_cells = fdtbus_get_addr_cells(phandle);
 	const int size_cells = fdtbus_get_size_cells(phandle);
 	const int paddr_cells = fdtbus_get_addr_cells(parent);
-	if (addr_cells == -1 || size_cells == -1 || paddr_cells == -1)
-		return 1;
+	if (addr_cells < 0 || addr_cells > 2 ||
+	    paddr_cells < 0 || paddr_cells > 2 ||
+	    size_cells < 1 || size_cells > 2)
+		return -1;
 
 	const int entry_size = (addr_cells + paddr_cells + size_cells) * 4;
+	if (len < entry_size || len % entry_size != 0 ||
+	    (size_t)(len / entry_size) > SIZE_MAX / sizeof(**ranges))
+		return -1;
 
 	*nranges = len / entry_size;
 	*ranges = kmem_alloc(sizeof(struct fdt_dma_range) * *nranges, KM_SLEEP);
@@ -272,6 +278,12 @@ fdt_dma_translate(int phandle, struct fdt_dma_range **ranges, u_int *nranges)
 		data += paddr_cells * 4;
 		const uint64_t cl = fdtbus_get_cells(data, size_cells);
 		data += size_cells * 4;
+
+		if (cl == 0 || (bus_size_t)cl != cl ||
+		    (bus_addr_t)cba != cba || (paddr_t)pba != pba ||
+		    cl - 1 > (bus_addr_t)-1 - cba ||
+		    cl - 1 > (paddr_t)-1 - pba)
+			return -1;
 
 		(*ranges)[n].dr_sysbase = pba;
 		(*ranges)[n].dr_busbase = cba;
@@ -285,17 +297,25 @@ static bus_dma_tag_t
 fdt_get_dma_tag(struct fdt_node *node)
 {
 	struct fdt_dma_range *ranges = NULL;
+	bus_dma_tag_t tag = NULL;
 	u_int nranges = 0;
-	int parent;
+	int parent, status;
 
 	parent = OF_parent(node->n_phandle);
 	while (parent != -1) {
-		if (fdt_dma_translate(parent, &ranges, &nranges) != 0)
+		status = fdt_dma_translate(parent, &ranges, &nranges);
+		if (status < 0)
+			goto out;
+		if (status > 0)
 			break;
 		parent = OF_parent(parent);
 	}
 
-	return fdtbus_dma_tag_create(node->n_phandle, ranges, nranges);
+	tag = fdtbus_dma_tag_create(node->n_phandle, ranges, nranges);
+out:
+	if (ranges != NULL)
+		kmem_free(ranges, nranges * sizeof(*ranges));
+	return tag;
 }
 
 static uint32_t
@@ -344,8 +364,14 @@ fdt_add_child(device_t bus, const int child, struct fdt_attach_args *faa,
 	node->n_faa = *faa;
 	node->n_faa.faa_phandle = child;
 	node->n_faa.faa_name = node->n_name;
-	node->n_faa.faa_bst = fdt_get_bus_tag(node);
 	node->n_faa.faa_dmat = fdt_get_dma_tag(node);
+	if (node->n_faa.faa_dmat == NULL) {
+		aprint_error_dev(bus, "cannot create DMA tag for node %#x"
+		    " (check dma-ranges)\n", child);
+		kmem_free(node, sizeof(*node));
+		return;
+	}
+	node->n_faa.faa_bst = fdt_get_bus_tag(node);
 
 	fdt_add_node(node);
 	fdt_need_rescan = true;

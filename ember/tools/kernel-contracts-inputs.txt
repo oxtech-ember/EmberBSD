@@ -8,6 +8,10 @@
 # portable contract reads. Run it again when a contract reads other files.
 # The record does not see a file that a contract only looks for, and it does
 # not see a recursive walk of a directory. Add such inputs by hand.
+ember/tools/dma-memory-contract.sh ember/tools/dma-memory-contract.c
+ember/tools/dma-memory-contract.sh sys/arch/mips/fdt/fdt_dma_machdep.c
+ember/tools/dma-memory-contract.sh sys/dev/fdt/fdtbus.c
+ember/tools/dma-memory-contract.sh sys/uvm/uvm_pglist.c
 ember/tests/a733-npu-observe.py ember/tools/a733-npu-dma-contract.c
 ember/tests/a733-npu-observe.py ember/tools/a733-npu-dma-contract.py
 ember/tests/a733-npu-observe.py ember/tools/a733-npu-engine-contract.c
