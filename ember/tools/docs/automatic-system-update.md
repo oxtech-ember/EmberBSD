@@ -4,9 +4,14 @@ The native [base service](../../../usr.sbin/ember-update/README.md) selects a si
 It can prepare OS and package updates in the same inactive root.
 A two-slot profile needs independent bootable roots, one-time selection and a reset provider that survives kernel entry.
 
+The installed profile can specify one model as a nonempty string in `model`.
+For a hardware group, use a nonempty array of nonempty strings.
+`ember-os-slot` requires an exact match with `hw.model` and rejects an array with any invalid entry.
+
 ## Build an image with automatic updates
 
 Select the board with `-h` and pass its trusted update profile with `-U`.
+For image provisioning, supply `model` as an array even for one board model.
 One update profile describes one hardware group: its profile id, the list of supported models, the kernel tag and the trees of every board in the group.
 Use a matching signed release for the kernel, modules, base, etc and optional comp sets.
 Use the original etc archive and its authenticated SHA-256 to initialize the three-way merge.

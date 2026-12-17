@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
-/* Fixture for the live mount and wedge checks. No mounts or devices are used. */
+/* Test model, mount and wedge checks without live hardware. */
 #include <sys/param.h>
 #include <sys/disk.h>
 #include <sys/file.h>
@@ -96,6 +96,21 @@ fixture_ioctl(int fd, unsigned long req, ...)
 	return 0;
 }
 
+static int
+fixture_sysctlbyname(const char *name, void *value, size_t *size,
+    const void *newval, size_t newlen)
+{
+	static const char model[] = "Test machine";
+
+	if (strcmp(name, "hw.model") != 0 || newval != NULL || newlen != 0 ||
+	    *size < sizeof(model))
+		return -1;
+	memcpy(value, model, sizeof(model));
+	*size = sizeof(model);
+	return 0;
+}
+
+#define sysctlbyname fixture_sysctlbyname
 #define getmntinfo fixture_mounts
 #define getdiskrawname fixture_rawname
 #define ioctl fixture_ioctl
@@ -109,6 +124,14 @@ main(int argc, char **argv)
 {
 	char profile[96];
 
+	if (argc == 3 && !strcmp(argv[1], "model")) {
+		struct eu_json *obj = eu_json_parse(argv[2], strlen(argv[2]));
+		if (obj == NULL)
+			return 2;
+		check_models(eu_get(obj, "model"));
+		eu_json_free(obj);
+		return 0;
+	}
 	if (argc != 2)
 		return 2;
 	scenario = argv[1];

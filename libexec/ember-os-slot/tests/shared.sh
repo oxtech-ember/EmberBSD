@@ -17,6 +17,19 @@ if [ "$#" -eq 0 ]; then
 	set -- "$tmp/shared"
 fi
 [ "$#" -eq 1 ]
+"$1" model '{"model":"Test machine"}'
+"$1" model '{"model":["Test machine"]}'
+"$1" model '{"model":["Other","Test machine"]}'
+for profile in '{}' '{"model":""}' '{"model":false}' '{"model":[]}' \
+    '{"model":"Test","vendor":"Test machine"}' '{"model":["Other"]}' \
+    '{"model":["Test machine",null]}' '{"model":["","Test machine"]}'; do
+	rc=0
+	"$1" model "$profile" >/dev/null 2>&1 || rc=$?
+	if [ "$rc" -ne 1 ]; then
+		echo "expected model rejection for $profile, got exit $rc" >&2
+		exit 1
+	fi
+done
 "$1" disabled
 test "$("$1" primary)" = /data/pkg
 test "$("$1" alternate)" = /data/pkg.alt

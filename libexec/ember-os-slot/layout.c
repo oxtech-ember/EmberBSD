@@ -338,18 +338,30 @@ check_machine(const char *key, const char *expected)
 		errx(1, "hardware profile mismatch: %s", key);
 }
 
-/* A profile of a hardware group lists every model that the group serves. */
+/* An installed profile can name one model or a group of models. */
 static void
 check_models(const struct eu_json *models)
 {
 	char value[256];
+	const char *name = eu_string(models);
+	int match = 0;
+
+	if (name != NULL && *name != '\0') {
+		check_machine("hw.model", name);
+		return;
+	}
 	if (models == NULL || models->type != EU_ARRAY || models->child == NULL)
 		errx(1, "hardware profile mismatch: hw.model");
 	read_machine("hw.model", value, sizeof(value));
-	for (const struct eu_json *m = models->child; m; m = m->next)
-		if (eu_string(m) != NULL && !strcmp(value, eu_string(m)))
-			return;
-	errx(1, "hardware profile mismatch: hw.model");
+	for (const struct eu_json *m = models->child; m; m = m->next) {
+		name = eu_string(m);
+		if (name == NULL || *name == '\0')
+			errx(1, "hardware profile mismatch: hw.model");
+		if (strcmp(value, name) == 0)
+			match = 1;
+	}
+	if (!match)
+		errx(1, "hardware profile mismatch: hw.model");
 }
 
 struct eu_json *
