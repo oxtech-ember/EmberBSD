@@ -15,8 +15,11 @@ cat > "$work/test.c" <<'EOF'
 #include <stdio.h>
 #include <string.h>
 #define __BIT(n) (1U << (n))
-#define SPI_F_DONE 1
-#define SPI_F_ERROR 2
+EOF
+# Use the controller capabilities and transfer flags from the real header.
+awk '/^#define[[:space:]]+SPI_(CAP_|XFER_|F_DONE|F_ERROR)/ { print }' \
+    "$(dirname -- "$source")/spivar.h" >> "$work/test.c"
+cat >> "$work/test.c" <<'EOF'
 #define SPIC_BUSY 1
 #define IPL_VM 1
 #define MUTEX_DEFAULT 0
@@ -88,9 +91,6 @@ static int transfer(void *p, struct spi_transfer *st)
 	return reject_transfer ? EIO : 0;
 }
 EOF
-# Use capability definitions from the real public header.
-awk '/^#define[[:space:]]+SPI_CAP_/ { print }' \
-    "$(dirname -- "$source")/spivar.h" >> "$work/test.c"
 extract()
 {
 	awk -v name="$1" -v type="$2" '

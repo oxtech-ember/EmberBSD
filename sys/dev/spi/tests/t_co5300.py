@@ -95,8 +95,8 @@ struct call { uint8_t op,cmd; size_t len, wire_len; unsigned int width;
     int flags, chunks; uint8_t data[8], wire[4096]; };
 static struct call calls[8]; static int ncalls, fail_call, fail_errno, delays, last_ms;
 static uint16_t *mutate_fb;
-#define SPI_F_ERROR 1
-#define SPI_F_3WIRE 4
+#define SPI_F_ERROR 2
+#define SPI_XFER_3WIRE 4
 #define SPI_MODE_0 0
 struct spi_chunk { struct spi_chunk *chunk_next; const uint8_t *chunk_write;
     uint8_t *chunk_read; int chunk_count; unsigned int chunk_bus_width; };
@@ -294,7 +294,7 @@ int main(void) {
     const size_t lengths[]={3,1,1,1};
     for (int i=0;i<4;i++) {
         assert(calls[i+2].op==0x03 && calls[i+2].cmd==regs[i] &&
-            calls[i+2].flags==SPI_F_3WIRE &&
+            calls[i+2].flags==SPI_XFER_3WIRE &&
             calls[i+2].len==lengths[i]);
     }
     assert(strstr(status_log,"post-init status"));

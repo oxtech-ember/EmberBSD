@@ -181,7 +181,7 @@ co5300_read_reg(struct co5300_softc *sc, uint8_t command, uint8_t *data,
 	if (data == NULL || len == 0 || len > INT_MAX)
 		return EINVAL;
 	spi_transfer_init(&transfer);
-	transfer.st_flags |= SPI_F_3WIRE;
+	transfer.st_flags |= SPI_XFER_3WIRE;
 	spi_chunk_init(&header_chunk, sizeof(header), header, NULL);
 	spi_transfer_add(&transfer, &header_chunk);
 	spi_chunk_init(&data_chunk, (int)len, NULL, data);

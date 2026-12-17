@@ -716,7 +716,7 @@ esp_spi_transfer(void *cookie, struct spi_transfer *st)
 				memset(block, 0, sizeof(*block));
 			error = esp_spi_block(sc, chunk->chunk_wptr,
 			    chunk->chunk_rptr, count, chunk->chunk_bus_width, more,
-			    (st->st_flags & SPI_F_3WIRE) != 0, block,
+			    (st->st_flags & SPI_XFER_3WIRE) != 0, block,
 			    &error_trace, block_index);
 			if (block != NULL) {
 				if (block_index == 0)

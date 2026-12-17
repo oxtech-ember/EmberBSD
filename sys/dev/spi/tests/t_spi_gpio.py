@@ -46,7 +46,7 @@ typedef unsigned int u_int;
 #define SPI_MODE_3 (SPI_MODE_CPHA | SPI_MODE_CPOL)
 #define SPI_F_DONE 1
 #define SPI_F_ERROR 2
-#define SPI_F_3WIRE 4
+#define SPI_XFER_3WIRE 4
 #define SPIGPIO_MAX_FREQUENCY 100000
 struct fdtbus_gpio_pin { int id, value, active_low; };
 struct spi_chunk {
@@ -222,7 +222,7 @@ int main(void) {
     expected_tx=tx; expected_tx_len=1;
     reset_events(); assert(spigpio_transfer(&sc,&st)==0);
     assert((st.st_flags & SPI_F_DONE) && pins[3].value==1);
-    reset_events(); st=(struct spi_transfer){.st_chunks=&valid,.st_flags=SPI_F_3WIRE};
+    reset_events(); st=(struct spi_transfer){.st_chunks=&valid,.st_flags=SPI_XFER_3WIRE};
     assert(spigpio_transfer(&sc,&st)==0);
     assert((st.st_flags & SPI_F_ERROR) && st.st_errno==EOPNOTSUPP);
     assert(event_count==0 && pins[3].value==1);

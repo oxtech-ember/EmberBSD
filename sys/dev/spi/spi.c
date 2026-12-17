@@ -549,7 +549,7 @@ spi_transfer(struct spi_handle *sh, struct spi_transfer *st)
 	st->st_spiprivate = (void *)sh;
 
 	/* Reject unsupported phases before configuring or touching the bus. */
-	if (st->st_flags & SPI_F_3WIRE) {
+	if (st->st_flags & SPI_XFER_3WIRE) {
 		if ((tag->sct_caps & SPI_CAP_3WIRE) == 0) {
 			spi_done(st, EOPNOTSUPP);
 			return 0;

@@ -162,7 +162,8 @@ SIMPLEQ_HEAD(spi_transq, spi_transfer);
 
 #define	SPI_F_DONE		0x0001
 #define	SPI_F_ERROR		0x0002
-#define	SPI_F_3WIRE		0x0004	/* shared MOSI/MISO; half duplex */
+/* st_flags requests share the word with completion bits. */
+#define	SPI_XFER_3WIRE		0x0004	/* half-duplex on one data line */
 
 int spi_compatible_match(const struct spi_attach_args *, const cfdata_t,
 			  const struct device_compatible_entry *);

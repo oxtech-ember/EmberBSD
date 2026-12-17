@@ -55,7 +55,7 @@ typedef unsigned int bus_size_t;
 #define SPI_MODE_2 2
 #define SPI_MODE_3 3
 #define SPI_MODE_CPOL 2
-#define SPI_F_3WIRE 0x0004
+#define SPI_XFER_3WIRE 0x0004
 #define ESPSPI_SIO __BIT(17)
 #define ESPSPI_TRACE_COMMANDS 24
 #define ESPSPI_TRACE_SAMPLE 8
@@ -313,7 +313,7 @@ int main(void) {
     struct spi_chunk command_chunk=chunk(4,command,NULL,1);
     struct spi_chunk result_chunk=chunk(3,NULL,result,1);
     command_chunk.chunk_next=&result_chunk;
-    st=(struct spi_transfer){.st_chunks=&command_chunk,.st_flags=SPI_F_3WIRE};
+    st=(struct spi_transfer){.st_chunks=&command_chunk,.st_flags=SPI_XFER_3WIRE};
     clear_events(); assert(esp_spi_transfer(&sc,&st)==0 && st.error==0 &&
         st.completions==1 && clocks==2);
     assert((events[0].user & ESPSPI_SIO) &&

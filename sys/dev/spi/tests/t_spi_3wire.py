@@ -22,6 +22,10 @@ src = (a.source / 'sys/dev/spi/spi.c').read_text()
 start = src.index('\nint\nspi_transfer(struct spi_handle *sh, struct spi_transfer *st)')
 end = src.index('\n}', start) + 2
 transfer = src[start:end]
+header = (a.source / 'sys/dev/spi/spivar.h').read_text()
+flags = {'SPI_F_DONE', 'SPI_F_ERROR', 'SPI_XFER_3WIRE'}
+definitions = '\n'.join(line for line in header.splitlines()
+                        if line.startswith('#define') and line.split()[1] in flags)
 
 prefix = r'''
 #include <assert.h>
@@ -36,9 +40,9 @@ typedef unsigned int u_int;
 #define SPI_CAP_QUAD_TX 0x04
 #define SPI_CAP_QUAD_RX 0x08
 #define SPI_CAP_3WIRE   0x10
-#define SPI_F_DONE      0x01
-#define SPI_F_ERROR     0x02
-#define SPI_F_3WIRE     0x04
+''' + definitions + r'''
+_Static_assert((SPI_XFER_3WIRE & (SPI_F_DONE | SPI_F_ERROR)) == 0,
+    "A three-wire request must start without a completion or error");
 struct spi_chunk {
     struct spi_chunk *chunk_next;
     int chunk_count, chunk_wresid, chunk_rresid;
@@ -102,7 +106,7 @@ int main(void) {
         .chunk_bus_width=1 };
     struct spi_chunk recv = { .chunk_count=sizeof(rx), .chunk_read=rx,
         .chunk_bus_width=1 };
-    struct spi_transfer st = { .st_chunks=&send, .st_flags=SPI_F_3WIRE };
+    struct spi_transfer st = { .st_chunks=&send, .st_flags=SPI_XFER_3WIRE };
 
     reset(&sc, &sh, SPI_CAP_3WIRE);
     send.chunk_next = &recv;
@@ -113,13 +117,13 @@ int main(void) {
     struct spi_chunk zero_width = { .chunk_count=1, .chunk_write=tx,
         .chunk_bus_width=0 };
     st = (struct spi_transfer){ .st_chunks=&zero_width,
-        .st_flags=SPI_F_3WIRE };
+        .st_flags=SPI_XFER_3WIRE };
     assert(spi_transfer(&sh, &st) == 0);
     assert(!(st.st_flags & SPI_F_ERROR));
     assert(sc.configure_calls == 1 && sc.transfer_calls == 1);
 
     reset(&sc, &sh, 0);
-    st = (struct spi_transfer){ .st_chunks=&send, .st_flags=SPI_F_3WIRE };
+    st = (struct spi_transfer){ .st_chunks=&send, .st_flags=SPI_XFER_3WIRE };
     assert(spi_transfer(&sh, &st) == 0);
     assert((st.st_flags & SPI_F_ERROR) && st.st_errno == EOPNOTSUPP);
     assert(sc.configure_calls == 0 && sc.transfer_calls == 0);
@@ -127,7 +131,7 @@ int main(void) {
     reset(&sc, &sh, SPI_CAP_3WIRE);
     struct spi_chunk full = { .chunk_count=1, .chunk_write=tx,
         .chunk_read=rx, .chunk_bus_width=1 };
-    st = (struct spi_transfer){ .st_chunks=&full, .st_flags=SPI_F_3WIRE };
+    st = (struct spi_transfer){ .st_chunks=&full, .st_flags=SPI_XFER_3WIRE };
     assert(spi_transfer(&sh, &st) == 0);
     assert((st.st_flags & SPI_F_ERROR) && st.st_errno == EINVAL);
     assert(sc.configure_calls == 0 && sc.transfer_calls == 0);
@@ -135,7 +139,7 @@ int main(void) {
     reset(&sc, &sh, SPI_CAP_3WIRE);
     struct spi_chunk multiline = { .chunk_count=1, .chunk_write=tx,
         .chunk_bus_width=2 };
-    st = (struct spi_transfer){ .st_chunks=&multiline, .st_flags=SPI_F_3WIRE };
+    st = (struct spi_transfer){ .st_chunks=&multiline, .st_flags=SPI_XFER_3WIRE };
     assert(spi_transfer(&sh, &st) == 0);
     assert((st.st_flags & SPI_F_ERROR) && st.st_errno == EINVAL);
     assert(sc.configure_calls == 0 && sc.transfer_calls == 0);
