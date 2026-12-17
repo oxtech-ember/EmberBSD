@@ -4,10 +4,11 @@
 # Origin: EmberBSD (AI-assisted).
 """Check selected libarchive source and native configuration version.
 
-The AArch64 compiler and preprocessor check is syntax-only; it does not emit
+The target compiler and preprocessor check is syntax-only; it does not emit
 an object, execute target code, or qualify the target library.
 """
 import argparse
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -16,12 +17,43 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 for name in ('source', 'bmake', 'clang', 'sysroot', 'work-dir'):
     parser.add_argument('--' + name, type=Path, required=True)
+parser.add_argument('--target', choices=('aarch64--netbsd', 'x86_64--netbsd'),
+                    default='aarch64--netbsd')
 args = parser.parse_args()
-for path in vars(args).values():
+for path in (args.source, args.bmake, args.clang, args.sysroot, args.work_dir):
     if not path.is_absolute() or not path.exists():
         parser.error('all paths must exist and be absolute')
 osroot = Path(__file__).resolve().parents[2]
 lib = osroot / 'external/bsd/libarchive'
+
+# A distribution archive can include a list for a different test suite.
+with tempfile.TemporaryDirectory(prefix='libarchive-list-', dir=args.work_dir) as tmp:
+    root = Path(tmp)
+    obj = root / 'obj'
+    obj.mkdir()
+    source = root / 'source'
+    tests = source / 'libarchive/test'
+    tests.mkdir(parents=True)
+    (source / 'libarchive/archive.h').touch()
+    (source / 'tar').mkdir()
+    (source / 'tar/bsdtar.c').touch()
+    selected = 'DEFINE_TEST(test_selected)\n'
+    upstream = 'DEFINE_TEST(test_upstream)\n'
+    (tests / 'test_selected.c').write_text(selected)
+    (tests / 'list.h').write_text(upstream)
+    command = [str(args.bmake), '-m', str(osroot / 'share/mk'),
+               '-C', str(osroot / 'tests/lib/libarchive'),
+               'NETBSDSRCDIR=' + str(osroot), 'EMBER_LIBARCHIVE_SOURCE=' + str(source),
+               'SRCS.h_libarchive=test_selected.c', 'USETOOLS=no']
+    env = dict(os.environ, MAKEOBJDIR=str(obj))
+    env.pop('MAKEOBJDIRPREFIX', None)
+    objdir = subprocess.check_output([*command, '-V', '.OBJDIR'], env=env, text=True)
+    assert Path(objdir.strip()).samefile(obj), 'unexpected object directory'
+    subprocess.run([*command, 'list.h'], env=env, check=True)
+    assert (tests / 'list.h').read_text() == upstream, 'modified the common source'
+    assert (obj / 'list.h').is_file(), 'missing local test list'
+    assert (obj / 'list.h').read_text() == selected, 'wrong test list'
+
 make = [str(args.bmake), '-m', str(osroot / 'share/mk'), '-C', str(lib / 'lib/libarchive'),
         'NETBSDSRCDIR=' + str(osroot), '-V', '${LIBARCHIVEDIR}']
 for value in ('', 'relative/path', '/nonexistent/ember-libarchive-source',
@@ -59,7 +91,7 @@ with tempfile.TemporaryDirectory(prefix='libarchive-version-', dir=args.work_dir
     temp = Path(temp)
     test = temp / 'version.c'
     test.write_text(source)
-    flags = [str(args.clang), '--target=aarch64--netbsd', '--sysroot=' + str(args.sysroot),
+    flags = [str(args.clang), '--target=' + args.target, '--sysroot=' + str(args.sysroot),
              '-std=c11', '-Wall', '-Werror', '-I' + str(lib / 'include'),
              '-I' + str(args.source / 'libarchive'), '-fsyntax-only', str(test)]
     subprocess.run(flags, check=True)

@@ -625,6 +625,8 @@ test_write_disk_no_hfs_compression.tgz.uu
 
 .include <bsd.test.mk>
 
+# The source archive has a list for a different set of tests.
+.NOPATH: list.h
 test_main.o test_main.d: list.h
 
 CLEANFILES+=list.h
