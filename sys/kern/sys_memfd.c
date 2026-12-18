@@ -400,6 +400,17 @@ memfd_seek(file_t *fp, off_t delta, int whence, off_t *newoffp,
 		newoff = delta;
 		break;
 
+	case SEEK_DATA:
+	case SEEK_HOLE:
+		/* All data, then the virtual hole at the end. */
+		if (delta < 0 || (uint64_t)delta >= fp->f_memfd->mfd_size) {
+			error = ENXIO;
+			goto leave;
+		}
+		newoff = whence == SEEK_DATA ? delta :
+		    (off_t)fp->f_memfd->mfd_size;
+		break;
+
 	default:
 		error = EINVAL;
 		goto leave;

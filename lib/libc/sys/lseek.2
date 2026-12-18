@@ -29,7 +29,7 @@
 .\"
 .\"     @(#)lseek.2	8.3 (Berkeley) 4/19/94
 .\"
-.Dd September 2, 2019
+.Dd December 18, 2026
 .Dt LSEEK 2
 .Os
 .Sh NAME
@@ -86,7 +86,28 @@ the offset is set to the size of the
 file plus
 .Fa offset
 bytes.
+.It
+If
+.Fa whence
+is
+.Dv SEEK_DATA ,
+the offset is set to the start of the next region of data at or after
+.Fa offset .
+.It
+If
+.Fa whence
+is
+.Dv SEEK_HOLE ,
+the offset is set to the start of the next hole at or after
+.Fa offset .
+Every file ends with a hole at its end-of-file, so this always succeeds for
+an
+.Fa offset
+inside the file.
 .El
+.Pp
+File systems that do not track holes report the whole file as data, with
+the only hole at its end.
 .Pp
 The
 .Fn lseek
@@ -118,6 +139,20 @@ is not an open file descriptor.
 .It Bq Er EINVAL
 .Fa whence
 is not a proper value, or the resulting file offset would be invalid.
+.It Bq Er ENXIO
+.Fa whence
+is
+.Dv SEEK_DATA
+or
+.Dv SEEK_HOLE
+and
+.Fa offset
+is negative or at or past the end of the file, or
+.Fa whence
+is
+.Dv SEEK_DATA
+and there is no data after
+.Fa offset .
 .It Bq Er ESPIPE
 .Fa fildes
 is associated with a pipe, socket, or FIFO.
@@ -130,6 +165,12 @@ The
 .Fn lseek
 function conforms to
 .St -p1003.1-90 .
+.Pp
+.Dv SEEK_DATA
+and
+.Dv SEEK_HOLE
+conform to
+.St -p1003.1-2024 .
 .Sh HISTORY
 A
 .Fn seek

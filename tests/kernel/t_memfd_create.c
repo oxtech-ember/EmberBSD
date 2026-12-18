@@ -124,6 +124,10 @@ ATF_TC_BODY(read_write, tc)
 	    "File offset not set after write (%jd != %zu)", (intmax_t)offset,
 	    rwbuf_size);
 
+	ATF_CHECK_EQ(lseek(fd, 1, SEEK_DATA), 1);
+	ATF_CHECK_EQ(lseek(fd, 1, SEEK_HOLE), (off_t)rwbuf_size);
+	ATF_CHECK_ERRNO(ENXIO, lseek(fd, rwbuf_size, SEEK_DATA) == -1);
+
 	RL(lseek(fd, 0, SEEK_SET));
 
 	RL(read(fd, read_buf, rwbuf_size));

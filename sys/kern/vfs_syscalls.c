@@ -2997,6 +2997,8 @@ sys_lseek(struct lwp *l, const struct sys_lseek_args *uap, register_t *retval)
 	case SEEK_CUR:
 	case SEEK_END:
 	case SEEK_SET:
+	case SEEK_DATA:
+	case SEEK_HOLE:
 		break;
 	default:
 		return SET_ERROR(EINVAL);

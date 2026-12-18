@@ -1156,10 +1156,30 @@ vn_seek(struct file *fp, off_t delta, int whence, off_t *newoffp, int flags)
 	off_t oldoff, newoff;
 	struct vnode *vp = fp->f_vnode;
 	struct vattr vattr;
+	off_t holeoff = -1;
 	int error;
 
 	if (vp->v_type == VFIFO)
 		return SET_ERROR(ESPIPE);
+
+	/*
+	 * SEEK_DATA and SEEK_HOLE: a file system that knows its holes
+	 * answers FIOSEEKDATA/FIOSEEKHOLE (ZFS); it is asked first,
+	 * unlocked as ioctls are.  Others get the generic answer below.
+	 */
+	if ((whence == SEEK_DATA || whence == SEEK_HOLE) &&
+	    vp->v_type == VREG && delta >= 0) {
+		off_t off = delta;
+
+		error = VOP_IOCTL(vp,
+		    whence == SEEK_DATA ? FIOSEEKDATA : FIOSEEKHOLE,
+		    &off, 0, cred);
+		if (error == 0 && off >= 0)
+			holeoff = off;
+		else if (error != 0 && error != EPASSTHROUGH &&
+		    error != ENOTTY && error != EOPNOTSUPP && error != ENOSYS)
+			return error;
+	}
 
 	if (flags & FOF_UPDATE_OFFSET)
 		vn_lock(vp, LK_EXCLUSIVE | LK_RETRY);
@@ -1200,6 +1220,25 @@ vn_seek(struct file *fp, off_t delta, int whence, off_t *newoffp, int flags)
 		break;
 	case SEEK_SET:
 		newoff = delta;
+		break;
+	case SEEK_DATA:
+	case SEEK_HOLE:
+		if (holeoff >= 0) {
+			newoff = holeoff;
+			break;
+		}
+		/*
+		 * The whole file is data, followed by the virtual hole
+		 * at its end: a legal answer for any file system.
+		 */
+		error = VOP_GETATTR(vp, &vattr, cred);
+		if (error)
+			goto out;
+		if (delta < 0 || (uint64_t)delta >= vattr.va_size) {
+			error = SET_ERROR(ENXIO);
+			goto out;
+		}
+		newoff = whence == SEEK_DATA ? delta : (off_t)vattr.va_size;
 		break;
 	default:
 		error = SET_ERROR(EINVAL);
