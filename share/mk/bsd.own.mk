@@ -219,6 +219,13 @@ HAVE_OPENSSL?=	41
 HAVE_OPENSSL?=	35
 .endif
 
+#
+# Which diff is installed?
+# EmberBSD builds diff and diff3 from the common Ports diffutils source.
+# Set MKBSDDIFF=yes to install the BSD implementation instead.
+#
+MKBSDDIFF?=	no
+
 .if ${HAVE_OPENSSL} == 35 || ${HAVE_OPENSSL} == 41
 EXTERNAL_OPENSSL_SUBDIR=apache2/openssl
 .elif ${HAVE_OPENSSL} == 30
