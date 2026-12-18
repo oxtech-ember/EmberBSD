@@ -75,6 +75,11 @@ EXPSYM_SRC_MD=	m.${LIBC_MACHINE_CPU}.expsym
 LIB_EXPSYM=	m.expsym
 
 COPTS+=	${${ACTIVE_CC} == "gcc":? -frounding-math :}
+# No contraction of a * b + c into a fused multiply-add: the code relies
+# on each operation rounding once (exact splits, error terms) and uses
+# fma() where it wants one.  GNU C modes default to contracting across
+# statements wherever the target has fma (aarch64, x86-64-v3 builds).
+COPTS+=	-ffp-contract=off
 
 .if (${LIBC_MACHINE_CPU} == "aarch64")
 .PATH: ${.CURDIR}/arch/aarch64
