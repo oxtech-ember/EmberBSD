@@ -198,6 +198,12 @@ static unsigned fixture_load(const unsigned *p)
 	return value;
 }
 #include "early-api.h"
+static bool (*console_test)(dev_t);
+static void
+cn_set_isconsole_func(bool (*test)(dev_t))
+{
+	console_test = test;
+}
 #include "display.h"
 #include "issuer.c"
 static void fixture_stored(const void *p)
@@ -284,8 +290,10 @@ static void initialize(void)
 	old_cons.cn_putc = old_putc; old_cons.cn_pollc = old_poll; old_cons.cn_getc = old_getc;
 	wsdisplay_cons_kbd_getc = kbd_getc; wsdisplay_cons_kbd_pollc = kbd_poll;
 	wsdisplay_multicons_enable = true; wsdisplay_multicons_suspended = false;
+	console_test = NULL;
 	CHECK(wsdisplay_early_preattach(&screen, &cookie, 0, 0, 0, replay, &v) == 0);
 	CHECK(wsdisplay_console_generation == 1 && replay_calls != 0);
+	CHECK(console_test != NULL && console_test(wsdisplay_ocn->cn_dev));
 	CHECK(read_depth == 0 && atomic_load(&readers) == 0 && cn_publication == 0);
 	device.private = &softc; device.driver = "genfb"; device.attachment.ca_name = "simplefb";
 	softc.sc_gen.sc_dev = &device; softc.sc_bst = &tag; softc.sc_phandle = 7;

@@ -54,7 +54,7 @@ MAN=	aac.4 ac97.4 acardide.4 aceride.4 acphy.4 \
 	oak.4 oosiop.4 opl.4 options.4 optiide.4 osiop.4 otus.4 ov3640s.4 \
 	pad.4 pas.4 pcagpio.4 pcdisplay.4 pcf8563rtc.4 pcf8574io.4 pcfrtc.4 \
 	pchtemp.4 \
-	pciide.4 pckbc.4 pckbd.4  pcn.4 pcppi.4 pcscp.4 pcweasel.4 \
+	pciide.4 pckbc.4 pckbd.4 pcn.4 pcppi.4 pcscp.4 pcweasel.4 \
 	pdcide.4 pdcsata.4 piixide.4 piixpcib.4 \
 	piixpm.4 pim.4 plip.4 pm3fb.4 pms.4 pmu.4 pnaphy.4 ppbus.4 ppp.4 \
 	pppoe.4 \
@@ -62,8 +62,8 @@ MAN=	aac.4 ac97.4 acardide.4 aceride.4 acphy.4 \
 	pxagpio.4 pxaip.4 pxg.4 qat.4 qe.4 qec.4 qemufwcfg.4 qsphy.4 \
 	r128fb.4 radeonfb.4 \
 	raid.4 ral.4 ray.4 rcons.4 rdcphy.4 re.4 rge.4 rgephy.4 rlphy.4 \
-	rnd.4 route.4 rs5c372rtc.4 rtk.4 rtsx.4 rtw.4 rtwn.4 rtwsdio.4 rum.4 run.4 \ sc101iots.4
-	s390rtc.4 satalink.4 sbus.4 sc16is7xx.4 schide.4 \
+	rnd.4 route.4 rs5c372rtc.4 rtk.4 rtsx.4 rtw.4 rtwn.4 rtwsdio.4 rum.4 run.4 \
+	s390rtc.4 satalink.4 sbus.4 sc101iots.4 sc16is7xx.4 schide.4 \
 	scmd.4 scmdi2c.4 scmdspi.4 scsi.4 sctp.4 sd.4 se.4 seeprom.4 sem.4 \
 	ses.4 sf.4 sfb.4 sgp40mox.4 sgsmix.4 shb.4 shmif.4 shpcic.4 sht3xtemp.4 \
 	sht4xtemp.4 si70xxtemp.4 siisata.4 siop.4 sip.4 siside.4 sk.4 sl.4 \
@@ -81,10 +81,9 @@ MAN=	aac.4 ac97.4 acardide.4 aceride.4 acphy.4 \
 	virtio.4 vether.4 vlan.4 vmmon.4 vmnet.4 vmt.4 vmx.4 vnd.4 voodoofb.4 \
 	vr.4 vte.4 \
 	wapbl.4 wb.4 wbsio.4 wd.4 wdc.4 wg.4 wi.4 wm.4 wpi.4 \
-	wsbell.4 wscons.4 wsdisplay.4 wsfont.4 wskbd.4 wsmouse.4 wsmux.4 \
+	wsbell.4 wscons.4 wsdisplay.4 wsfont.4 wskbd.4 wsmouse.4 wsmux.4 wwanc.4 \
 	xbox.4 xge.4 \
 	yds.4 ym.4 \
-	wwanc.4 \
 	zero.4 zstty.4 zyd.4
 
 # USB devices

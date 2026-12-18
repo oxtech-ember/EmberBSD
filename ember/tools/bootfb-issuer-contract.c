@@ -206,6 +206,7 @@ static int aprint_get_error_count(void) { return 0; }
 struct pdevinit { void (*pdev_attach)(int); int pdev_count; };
 /* This private service table remains an immutable sentinel in this fixture. */
 static struct pdevinit pdevinit[] = {{ NULL, 0 }};
+#define SET_ERROR(error) (error)
 #include "finalizer-functions.h"
 #include "bootfb-core.c"
 static int wsdisplay_bootfb_test_phase(void) { return wsdisplay_bootfb.phase; }
