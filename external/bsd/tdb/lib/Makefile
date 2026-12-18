@@ -20,7 +20,7 @@ WAF_CONFIGURE_ARGS+= --enable-static-archive
 .endif
 .if defined(EMBER_TDB_CROSS_ANSWERS)
 WAF_ANSWERS_SOURCE= ${EMBER_TDB_CROSS_ANSWERS}
-.elif (${MACHINE} == "evbarm" && ${MACHINE_ARCH} == "aarch64") || \
+.elif (${MACHINE} == "evbarm" && (${MACHINE_ARCH} == "aarch64" || ${MACHINE_ARCH} == "earmv7hf")) || \
     ${MACHINE} == "amd64"
 # The answers describe NetBSD libc and file interfaces, not the CPU.
 WAF_ANSWERS_SOURCE= ${.CURDIR}/../answers/netbsd
