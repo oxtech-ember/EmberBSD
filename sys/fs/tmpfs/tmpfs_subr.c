@@ -914,8 +914,12 @@ done:
 	tmpfs_update(node->tn_vnode, TMPFS_UPDATE_ATIME);
 
 	if (error == EJUSTRETURN) {
-		/* Exhausted UIO space - just return. */
-		error = 0;
+		/*
+		 * Exhausted UIO space.  With no entry returned at all the
+		 * buffer cannot hold the next one: an empty transfer would
+		 * read as the end of the directory.
+		 */
+		error = (*cntp == 0) ? EINVAL : 0;
 	}
 	KASSERT(error >= 0);
 	return error;

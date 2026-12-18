@@ -38,6 +38,7 @@ dots_head() {
 dots_body() {
 	test_mount
 
+	atf_check -s exit:0 -o empty -e empty "$(atf_get_srcdir)/h_tools" smallbuf
 	atf_check -s exit:0 -o save:stdout -e empty /bin/ls -a
 	atf_check -s exit:0 -o ignore -e empty grep '^\.$' stdout
 	atf_check -s exit:0 -o ignore -e empty grep '^\..$' stdout

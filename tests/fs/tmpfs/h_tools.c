@@ -42,6 +42,7 @@
 #include <sys/un.h>
 
 #include <assert.h>
+#include <dirent.h>
 #include <err.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -273,6 +274,25 @@ statvfs_main(int argc, char **argv)
 
 /* --------------------------------------------------------------------- */
 
+static int
+smallbuf(void)
+{
+	struct dirent de;
+	const size_t len = _DIRENT_RECLEN(&de, 1);
+	int fd;
+
+	fd = open(".", O_RDONLY | O_DIRECTORY);
+	if (fd == -1)
+		err(EXIT_FAILURE, "open");
+	if (getdents(fd, (char *)&de, len - 1) != -1 || errno != EINVAL)
+		errx(EXIT_FAILURE, "short getdents did not return EINVAL");
+	if (getdents(fd, (char *)&de, len) != (int)len ||
+	    strcmp(de.d_name, ".") != 0)
+		errx(EXIT_FAILURE, "getdents did not return the first entry");
+	close(fd);
+	return EXIT_SUCCESS;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -290,6 +310,8 @@ main(int argc, char **argv)
 		error = kqueue_main(argc, argv);
 	else if (strcmp(argv[0], "rename") == 0)
 		error = rename_main(argc, argv);
+	else if (strcmp(argv[0], "smallbuf") == 0)
+		error = smallbuf();
 	else if (strcmp(argv[0], "sockets") == 0)
 		error = sockets_main(argc, argv);
 	else if (strcmp(argv[0], "statvfs") == 0)
