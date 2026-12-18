@@ -41,6 +41,7 @@ __KERNEL_RCSID(0, "$NetBSD: sys_memfd.c,v 1.13 2025/11/15 19:02:26 gutteridge Ex
 #include <sys/memfd.h>
 #include <sys/mman.h>
 #include <sys/syscallargs.h>
+#include <sys/unistd.h>
 
 #include <uvm/uvm_extern.h>
 #include <uvm/uvm_object.h>
@@ -56,6 +57,7 @@ static int memfd_write(file_t *, off_t *, struct uio *, kauth_cred_t, int);
 static int memfd_ioctl(file_t *, u_long, void *);
 static int memfd_fcntl(file_t *, u_int, void *);
 static int memfd_stat(file_t *, struct stat *);
+static int memfd_fpathconf(file_t *, int, register_t *);
 static int memfd_close(file_t *);
 static int memfd_mmap(file_t *, off_t *, size_t, int, int *, int *,
     struct uvm_object **, int *);
@@ -76,7 +78,7 @@ static const struct fileops memfd_fileops = {
 	.fo_restart = fnullop_restart,
 	.fo_mmap = memfd_mmap,
 	.fo_seek = memfd_seek,
-	.fo_fpathconf = (void *)eopnotsupp,
+	.fo_fpathconf = memfd_fpathconf,
 	.fo_posix_fadvise = (void *)eopnotsupp,
 	.fo_truncate = memfd_truncate,
 };
@@ -319,6 +321,19 @@ memfd_stat(file_t *fp, struct stat *st)
 }
 
 static int
+memfd_fpathconf(file_t *fp, int name, register_t *retval)
+{
+
+	switch (name) {
+	case _PC_FALLOC:
+		*retval = 1;
+		return 0;
+	default:
+		return EOPNOTSUPP;
+	}
+}
+
+static int
 memfd_close(file_t *fp)
 {
 	struct memfd *mfd = fp->f_memfd;
@@ -465,6 +480,21 @@ memfd_truncate_locked(file_t *fp, off_t length)
 	getnanotime(&mfd->mfd_mtime);
 	mfd->mfd_size = length;
 
+	return error;
+}
+
+/* Test and extend under one lock. Never shrink a concurrent write. */
+int
+memfd_fallocate(file_t *fp, off_t end)
+{
+	int error = 0;
+
+	if ((uint64_t)end > SIZE_MAX)
+		return EFBIG;
+	mutex_enter(&fp->f_lock);
+	if (end > fp->f_memfd->mfd_size)
+		error = memfd_truncate_locked(fp, end);
+	mutex_exit(&fp->f_lock);
 	return error;
 }
 

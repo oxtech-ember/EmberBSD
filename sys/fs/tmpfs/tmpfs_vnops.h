@@ -56,6 +56,7 @@ int	tmpfs_setattr		(void *);
 int	tmpfs_read		(void *);
 int	tmpfs_write		(void *);
 int	tmpfs_fsync		(void *);
+int	tmpfs_fallocate		(void *);
 int	tmpfs_remove		(void *);
 int	tmpfs_link		(void *);
 int	tmpfs_rename		(void *);

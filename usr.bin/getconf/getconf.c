@@ -175,6 +175,9 @@ static const struct conf_variable conf_table[] =
   { "GETGR_R_SIZE_MAX",		SYSCONF,	_SC_GETGR_R_SIZE_MAX	},
   { "GETPW_R_SIZE_MAX",		SYSCONF,	_SC_GETPW_R_SIZE_MAX	},
 
+  /* POSIX.1-2024 */
+  { "_POSIX_FALLOC",		PATHCONF,	_PC_FALLOC		},
+
   /* Extensions found in Solaris and Linux. */
   { "SC_PHYS_PAGES",		SYSCONF,	_SC_PHYS_PAGES		},
   { "SC_AVPHYS_PAGES",		SYSCONF,	_SC_AVPHYS_PAGES	},

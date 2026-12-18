@@ -113,6 +113,10 @@ When referring to a directory the system supports the creation of symbolic
 links within that directory; for nondirectory files, the meaning of
 .Dv {_PC_2_SYMLINKS}
 is undefined.
+.It Li _PC_FALLOC
+Returns 1 if
+.Xr posix_fallocate 2
+can reserve space for the file, otherwise 0.
 .El
 .Sh RETURN VALUES
 If the call to

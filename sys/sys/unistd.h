@@ -227,6 +227,11 @@
 #define _PC_ACL_NFS4            17
 #endif
 
+#if (_POSIX_C_SOURCE - 0) >= 202405L || (_XOPEN_SOURCE - 0) >= 800 || \
+    defined(_NETBSD_SOURCE)
+#define	_PC_FALLOC		3002
+#endif
+
 /* configurable system variables; use as argument to sysconf(3) */
 /*
  * XXX The value of _SC_CLK_TCK is embedded in <time.h>.

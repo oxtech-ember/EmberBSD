@@ -76,7 +76,7 @@ const struct vnodeopv_entry_desc tmpfs_vnodeop_entries[] = {
 	{ &vop_setattr_desc,		tmpfs_setattr },
 	{ &vop_read_desc,		tmpfs_read },
 	{ &vop_write_desc,		tmpfs_write },
-	{ &vop_fallocate_desc,		genfs_eopnotsupp },
+	{ &vop_fallocate_desc,		tmpfs_fallocate },
 	{ &vop_fdiscard_desc,		genfs_eopnotsupp },
 	{ &vop_ioctl_desc,		genfs_enoioctl },
 	{ &vop_fcntl_desc,		genfs_fcntl },
@@ -659,6 +659,40 @@ out:
 	return error;
 }
 
+/*
+ * tmpfs charges every page up to the file size against the mount's
+ * limit when the size grows, holes included, so the space for a range
+ * inside the file is already reserved and extending reserves the rest.
+ */
+int
+tmpfs_fallocate(void *v)
+{
+	struct vop_fallocate_args /* {
+		struct vnode *a_vp;
+		off_t a_pos;
+		off_t a_len;
+	} */ *ap = v;
+	vnode_t *vp = ap->a_vp;
+	tmpfs_node_t *node = VP_TO_TMPFS_NODE(vp);
+	off_t end = ap->a_pos + ap->a_len;
+	int error;
+
+	KASSERT(VOP_ISLOCKED(vp) == LK_EXCLUSIVE);
+
+	if (vp->v_type != VREG)
+		return ENODEV;
+	if (node->tn_flags & IMMUTABLE)
+		return EPERM;
+	if (end <= node->tn_size)
+		return 0;
+
+	/* tmpfs_reg_resize() raises NOTE_EXTEND and NOTE_ATTRIB. */
+	if ((error = tmpfs_reg_resize(vp, end)) != 0)
+		return error;
+	tmpfs_update(vp, TMPFS_UPDATE_CTIME | TMPFS_UPDATE_MTIME);
+	return 0;
+}
+
 int
 tmpfs_fsync(void *v)
 {
@@ -1165,6 +1199,9 @@ tmpfs_pathconf(void *v)
 		*retval = 1;
 		return 0;
 	case _PC_SYNC_IO:
+		*retval = 1;
+		return 0;
+	case _PC_FALLOC:
 		*retval = 1;
 		return 0;
 	case _PC_FILESIZEBITS:

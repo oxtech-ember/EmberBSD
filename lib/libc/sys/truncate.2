@@ -29,7 +29,7 @@
 .\"
 .\"     @(#)truncate.2	8.1 (Berkeley) 6/4/93
 .\"
-.Dd July 23, 2014
+.Dd December 18, 2026
 .Dt TRUNCATE 2
 .Os
 .Sh NAME
@@ -76,6 +76,14 @@ and
 .Fn ftruncate
 are:
 .Bl -tag -width Er
+.It Bq Er EFBIG
+The
+.Fa length
+argument exceeds the process's file size limit
+.Pq Dv RLIMIT_FSIZE ;
+a
+.Dv SIGXFSZ
+signal is also sent to the process.
 .It Bq Er EINVAL
 The
 .Fa length

@@ -98,6 +98,7 @@ __KERNEL_RCSID(0, "$NetBSD: vfs_syscalls.c,v 1.572 2026/01/03 23:08:53 riastradh
 #include <sys/kmem.h>
 #include <sys/ktrace.h>
 #include <sys/module.h>
+#include <sys/memfd.h>
 #include <sys/mount.h>
 #include <sys/namei.h>
 #include <sys/proc.h>
@@ -3362,7 +3363,7 @@ kern_pathconf(register_t *retval, const char *path, int name, int flag)
 		pathbuf_destroy(pb);
 		return error;
 	}
-	error = VOP_PATHCONF(nd.ni_vp, name, retval);
+	error = vn_pathconf(nd.ni_vp, name, retval);
 	vput(nd.ni_vp);
 	pathbuf_destroy(pb);
 	return error;
@@ -4204,7 +4205,8 @@ sys_truncate(struct lwp *l, const struct sys_truncate_args *uap,
 	if (vp->v_type == VDIR)
 		error = SET_ERROR(EISDIR);
 	else if ((error = vn_writechk(vp)) == 0 &&
-	    (error = VOP_ACCESS(vp, VWRITE, l->l_cred)) == 0) {
+	    (error = VOP_ACCESS(vp, VWRITE, l->l_cred)) == 0 &&
+	    (error = vn_fsizechk(vp, SCARG(uap, length))) == 0) {
 		vattr_null(&vattr);
 		vattr.va_size = SCARG(uap, length);
 		error = VOP_SETATTR(vp, &vattr, l->l_cred);
@@ -5002,31 +5004,41 @@ sys_posix_fallocate(struct lwp *l, const struct sys_posix_fallocate_args *uap,
 	pos = SCARG(uap, pos);
 	len = SCARG(uap, len);
 
-	if (pos < 0 || len < 0 || len > OFF_T_MAX - pos) {
+	if (pos < 0 || len <= 0) {
 		*retval = SET_ERROR(EINVAL);
 		return 0;
 	}
-
-	error = fd_getvnode(fd, &fp);
-	if (error) {
-		*retval = error;
+	if (len > OFF_T_MAX - pos) {
+		*retval = SET_ERROR(EFBIG);
 		return 0;
 	}
-	if ((fp->f_flag & FWRITE) == 0) {
+	if ((fp = fd_getfile(fd)) == NULL) {
+		*retval = SET_ERROR(EBADF);
+		return 0;
+	}
+
+	if (fp->f_type == DTYPE_PIPE ||
+	    (fp->f_type == DTYPE_VNODE && fp->f_vnode->v_type == VFIFO)) {
+		error = SET_ERROR(ESPIPE);
+	} else if ((fp->f_flag & FWRITE) == 0) {
 		error = SET_ERROR(EBADF);
-		goto fail;
-	}
-	vp = fp->f_vnode;
-
-	vn_lock(vp, LK_EXCLUSIVE | LK_RETRY);
-	if (vp->v_type == VDIR) {
-		error = SET_ERROR(EISDIR);
+#ifndef _RUMPKERNEL
+	} else if (fp->f_type == DTYPE_MEMFD) {
+		error = memfd_fallocate(fp, pos + len);
+#endif
+	} else if (fp->f_type != DTYPE_VNODE || fp->f_vnode->v_type != VREG) {
+		error = SET_ERROR(ENODEV);
 	} else {
-		error = VOP_FALLOCATE(vp, pos, len);
+		vp = fp->f_vnode;
+		vn_lock(vp, LK_EXCLUSIVE | LK_RETRY);
+		if ((error = vn_writechk(vp)) == 0 &&
+		    (error = vn_fsizechk(vp, pos + len)) == 0)
+			error = VOP_FALLOCATE(vp, pos, len);
+		VOP_UNLOCK(vp);
+		if (error == EOPNOTSUPP)
+			error = SET_ERROR(ENOTSUP);
 	}
-	VOP_UNLOCK(vp);
 
-fail:
 	fd_putfile(fd);
 	*retval = error;
 	return 0;

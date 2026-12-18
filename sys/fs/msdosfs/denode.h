@@ -286,6 +286,7 @@ int	msdosfs_setattr		(void *);
 int	msdosfs_read		(void *);
 int	msdosfs_write		(void *);
 int	msdosfs_fsync		(void *);
+int	msdosfs_fallocate	(void *);
 int	msdosfs_remove		(void *);
 int	msdosfs_rename		(void *);
 int	msdosfs_mkdir		(void *);

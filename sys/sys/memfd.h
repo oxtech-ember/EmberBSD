@@ -46,4 +46,9 @@ struct memfd {
 	struct timespec		mfd_mtime;
 };
 
+#ifdef _KERNEL
+struct file;
+int	memfd_fallocate(struct file *, off_t);
+#endif
+
 #endif	/* _SYS_MEMFD_H_ */

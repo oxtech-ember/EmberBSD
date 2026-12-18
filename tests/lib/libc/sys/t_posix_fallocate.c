@@ -32,6 +32,9 @@
 #include <sys/cdefs.h>
 __RCSID("$NetBSD: t_posix_fallocate.c,v 1.1 2015/01/31 23:06:57 christos Exp $");
 
+#include <sys/mman.h>
+#include <sys/stat.h>
+
 #include <atf-c.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -56,8 +59,45 @@ ATF_TC_BODY(ebadf, tc)
 		    1111, saved);
 }
 
+ATF_TC_WITHOUT_HEAD(reserve);
+ATF_TC_BODY(reserve, tc)
+{
+	struct stat st;
+	int fd;
+	long can;
+
+	ATF_REQUIRE((fd = open("file", O_RDWR | O_CREAT | O_TRUNC, 0600)) >= 0);
+	ATF_REQUIRE(write(fd, "x", 1) == 1);
+	can = fpathconf(fd, _PC_FALLOC);
+	ATF_REQUIRE(can == 0 || can == 1);
+	ATF_CHECK_EQ(pathconf("file", _PC_FALLOC), can);
+	ATF_CHECK_EQ(posix_fallocate(fd, 0, 0), EINVAL);
+	ATF_CHECK_EQ(posix_fallocate(fd, 4096, 8192), can ? 0 : ENOTSUP);
+	ATF_REQUIRE(fstat(fd, &st) == 0);
+	ATF_CHECK_EQ(st.st_size, can ? 12288 : 1);
+	ATF_CHECK_EQ(lseek(fd, 0, SEEK_CUR), 1);
+	ATF_REQUIRE(close(fd) == 0);
+}
+
+ATF_TC_WITHOUT_HEAD(sealed);
+ATF_TC_BODY(sealed, tc)
+{
+	int fd;
+
+	ATF_REQUIRE((fd = memfd_create("reserve", MFD_ALLOW_SEALING)) >= 0);
+	ATF_CHECK_EQ(fpathconf(fd, _PC_FALLOC), 1);
+	ATF_REQUIRE(posix_fallocate(fd, 0, 8192) == 0);
+	ATF_REQUIRE(fcntl(fd, F_ADD_SEALS, F_SEAL_GROW) == 0);
+	ATF_CHECK_EQ(posix_fallocate(fd, 0, 4096), 0);
+	ATF_CHECK_EQ(posix_fallocate(fd, 8192, 1), EPERM);
+	ATF_CHECK_EQ(lseek(fd, 0, SEEK_END), 8192);
+	ATF_REQUIRE(close(fd) == 0);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
+	ATF_TP_ADD_TC(tp, reserve);
+	ATF_TP_ADD_TC(tp, sealed);
 	ATF_TP_ADD_TC(tp, ebadf);
 	return atf_no_error();
 }
