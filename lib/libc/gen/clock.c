@@ -42,6 +42,8 @@ __RCSID("$NetBSD: clock.c,v 1.10 2009/01/11 02:46:27 christos Exp $");
 #include <sys/time.h>
 #include <sys/resource.h>
 
+#include <errno.h>
+#include <stdint.h>
 #include <time.h>
 
 /*
@@ -59,11 +61,22 @@ clock_t
 clock(void)
 {
 	struct rusage ru;
-	clock_t hz = CLOCKS_PER_SEC;
+	uint64_t sec, usec, ticks;
 
 	if (getrusage(RUSAGE_SELF, &ru))
 		return ((clock_t) -1);
-	return (clock_t)((ru.ru_utime.tv_sec + ru.ru_stime.tv_sec) * hz +
-	    (ru.ru_utime.tv_usec + ru.ru_stime.tv_usec + 50)
-	    / 100 * hz / 10000);
+	sec = (uint64_t)ru.ru_utime.tv_sec + (uint64_t)ru.ru_stime.tv_sec;
+	if (sec > (uint64_t)(clock_t)-1 / CLOCKS_PER_SEC) {
+		errno = EOVERFLOW;
+		return (clock_t)-1;
+	}
+	usec = ru.ru_utime.tv_usec + ru.ru_stime.tv_usec;
+	ticks = sec * CLOCKS_PER_SEC +
+	    (usec * CLOCKS_PER_SEC + 500000) / 1000000;
+	/* (clock_t)-1 is the error value, so it cannot be a result */
+	if ((clock_t)ticks != ticks || (clock_t)ticks == (clock_t)-1) {
+		errno = EOVERFLOW;
+		return ((clock_t) -1);
+	}
+	return ((clock_t)ticks);
 }
