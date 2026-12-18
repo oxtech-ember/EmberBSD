@@ -186,7 +186,7 @@ main(int argc, char *argv[])
 		warnx("Incompatible options -%s and -r", which_flag);
 		usage();
 	}
-	if (doimmediate && (nosync || dofast || killflg ||
+	if (doimmediate && (nosync || dofast || kidding ||
 	    (!dohalt && !doreboot) || strcasecmp(*argv, "now") != 0)) {
 		warnx("-i requires an immediate orderly halt, poweroff or reboot");
 		usage();
