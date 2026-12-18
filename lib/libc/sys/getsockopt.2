@@ -29,7 +29,7 @@
 .\"
 .\"     @(#)getsockopt.2	8.4 (Berkeley) 5/2/95
 .\"
-.Dd August 7, 2021
+.Dd December 18, 2026
 .Dt GETSOCKOPT 2
 .Os
 .Sh NAME
@@ -191,6 +191,8 @@ controls generation of
 .Dv SIGPIPE
 for the socket
 .It Dv SO_TYPE Ta "get the type of the socket (get only)"
+.It Dv SO_DOMAIN Ta "get the address family of the socket (get only)"
+.It Dv SO_PROTOCOL Ta "get the protocol of the socket (get only)"
 .It Dv SO_ERROR Ta "get and clear error on the socket (get only)"
 .El
 .Pp
@@ -407,7 +409,9 @@ of
 will remove the filter.
 .Pp
 Finally,
-.Dv SO_TYPE
+.Dv SO_TYPE ,
+.Dv SO_DOMAIN ,
+.Dv SO_PROTOCOL
 and
 .Dv SO_ERROR
 are options used only with
@@ -418,6 +422,16 @@ or
 returns the type of the socket, such as
 .Dv SOCK_STREAM ;
 it is useful for servers that inherit sockets on startup.
+.Dv SO_DOMAIN
+returns the address family the socket was created with, such as
+.Dv AF_INET6 ,
+and
+.Dv SO_PROTOCOL
+its protocol, such as
+.Dv IPPROTO_TCP
+for a stream socket of
+.Dv AF_INET
+created with protocol 0; it is 0 for local sockets.
 .Dv SO_ERROR
 returns any pending error on the socket and clears
 the error status.

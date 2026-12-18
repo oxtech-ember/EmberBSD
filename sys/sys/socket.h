@@ -177,6 +177,8 @@ typedef	_BSD_SSIZE_T_	ssize_t;
 					 */
 #define SO_SNDTIMEO	0x100b		/* send timeout */
 #define SO_RCVTIMEO	0x100c		/* receive timeout */
+#define	SO_PROTOCOL	0x1016		/* get socket protocol */
+#define	SO_DOMAIN	0x1019		/* get socket domain */
 /*
  * Structure used for manipulating linger option.
  */

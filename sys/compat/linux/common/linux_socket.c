@@ -1011,6 +1011,11 @@ linux_to_bsd_so_sockopt(int lopt)
 	case LINUX_SO_TIMESTAMP:
 		return SO_TIMESTAMP;
 	case LINUX_SO_ACCEPTCONN:
+		return SO_ACCEPTCONN;
+	case LINUX_SO_PROTOCOL:
+		return SO_PROTOCOL;
+	case LINUX_SO_DOMAIN:
+		return SO_DOMAIN;
 	case LINUX_SO_PEERSEC:
 	case LINUX_SO_SNDBUFFORCE:
 	case LINUX_SO_RCVBUFFORCE:
@@ -1018,8 +1023,6 @@ linux_to_bsd_so_sockopt(int lopt)
 	case LINUX_SO_TIMESTAMPNS:
 	case LINUX_SO_MARK:
 	case LINUX_SO_TIMESTAMPING:
-	case LINUX_SO_PROTOCOL:
-	case LINUX_SO_DOMAIN:
 	case LINUX_SO_RXQ_OVFL:
 	case LINUX_SO_WIFI_STATUS:
 	case LINUX_SO_PEEK_OFF:
@@ -1212,7 +1215,7 @@ linux_sys_getsockopt(struct lwp *l, const struct linux_sys_getsockopt_args *uap,
 		syscallarg(int *) optlen;
 	} */
 	struct sys_getsockopt_args bga;
-	int name;
+	int name, error;
 
 	memset(&bga, 0, sizeof(bga));
 	SCARG(&bga, s) = SCARG(uap, s);
@@ -1251,6 +1254,29 @@ linux_sys_getsockopt(struct lwp *l, const struct linux_sys_getsockopt_args *uap,
 	}
 	SCARG(&bga, name) = name;
 
+	if (SCARG(&bga, level) == SOL_SOCKET && name == SO_DOMAIN) {
+		struct socket *so;
+		int dom, len;
+
+		/* Translate before copying even a partial result. */
+		error = copyin(SCARG(uap, optlen), &len, sizeof(len));
+		if (error)
+			return error;
+		if (len < 0)
+			return EINVAL;
+		error = fd_getsock(SCARG(uap, s), &so);
+		if (error)
+			return error;
+		dom = bsd_to_linux_domain(so->so_proto->pr_domain->dom_family);
+		fd_putfile(SCARG(uap, s));
+		len = uimin(len, sizeof(dom));
+		if (len != 0) {
+			error = copyout(&dom, SCARG(uap, optval), len);
+			if (error)
+				return error;
+		}
+		return copyout(&len, SCARG(uap, optlen), sizeof(len));
+	}
 	return sys_getsockopt(l, &bga, retval);
 }
 

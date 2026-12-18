@@ -1984,6 +1984,14 @@ sogetopt1(struct socket *so, struct sockopt *sopt)
 		error = sockopt_setint(sopt, so->so_type);
 		break;
 
+	case SO_DOMAIN:
+		error = sockopt_setint(sopt, so->so_proto->pr_domain->dom_family);
+		break;
+
+	case SO_PROTOCOL:
+		error = sockopt_setint(sopt, so->so_proto->pr_protocol);
+		break;
+
 	case SO_ERROR:
 		if (so->so_error == 0) {
 			so->so_error = so->so_rerror;
