@@ -60,6 +60,9 @@ CPPFLAGS.t_ctype.c+=	\
 CPPFLAGS.t_siginfo.c+=-D__TEST_FENV
 COPTS.t_fpsetround.c+=${${ACTIVE_CC} == "gcc":? -frounding-math :}
 CPPFLAGS.t_fpclassify.c+=-D__TEST_FENV
+# The LLVM 23 float.h does not include the system float.h on NetBSD.
+# t_fpclassify.c needs _FLOAT_IEEE754 from it.
+CPPFLAGS.t_fpclassify.c+=-include sys/float_ieee754.h
 
 LDADD.t_siginfo+=	-lm
 DPADD.t_siginfo+=	${LIBM}
