@@ -147,7 +147,6 @@ SRCS=		archive_acl.c \
 		archive_write_set_format_zip.c \
 		archive_write_set_options.c \
 		archive_write_set_passphrase.c \
-		archive_time.c \
 		archive_umask.c \
 		filter_fork_posix.c \
 		xxhash.c
