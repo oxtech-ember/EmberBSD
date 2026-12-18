@@ -523,6 +523,36 @@ sys_fcntl(struct lwp *l, const struct sys_fcntl_args *uap, register_t *retval)
 		error = (*fp->f_ops->fo_ioctl)(fp, FIOSETOWN, &tmp);
 		break;
 
+	case F_GETOWN_EX: {
+		struct f_owner_ex owner;
+
+		error = (*fp->f_ops->fo_ioctl)(fp, FIOGETOWN, &tmp);
+		if (error)
+			break;
+		memset(&owner, 0, sizeof(owner));
+		/* the owner is a process if positive, a group if negative */
+		owner.type = tmp < 0 ? F_OWNER_PGRP : F_OWNER_PID;
+		owner.pid = tmp < 0 ? -tmp : tmp;
+		error = copyout(&owner, SCARG(uap, arg), sizeof(owner));
+		break;
+	}
+
+	case F_SETOWN_EX: {
+		struct f_owner_ex owner;
+
+		error = copyin(SCARG(uap, arg), &owner, sizeof(owner));
+		if (error)
+			break;
+		if ((owner.type != F_OWNER_PID &&
+		    owner.type != F_OWNER_PGRP) || owner.pid < 0) {
+			error = SET_ERROR(EINVAL);
+			break;
+		}
+		tmp = owner.type == F_OWNER_PGRP ? -owner.pid : owner.pid;
+		error = (*fp->f_ops->fo_ioctl)(fp, FIOSETOWN, &tmp);
+		break;
+	}
+
 	case F_GETPATH:
 		kpath = PNBUF_GET();
 

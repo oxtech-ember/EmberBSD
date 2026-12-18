@@ -202,8 +202,27 @@ ATF_TC_BODY(ofd_locks, tc)
 	ATF_REQUIRE(close(other) == 0);
 }
 
+ATF_TC_WITHOUT_HEAD(owner_ex);
+ATF_TC_BODY(owner_ex, tc)
+{
+	struct f_owner_ex owner = { .type = F_OWNER_PGRP, .pid = getpgrp() };
+	int fd = socket(AF_INET, SOCK_STREAM, 0);
+
+	ATF_REQUIRE(fd != -1);
+	ATF_REQUIRE(fcntl(fd, F_SETOWN_EX, &owner) == 0);
+	ATF_CHECK_EQ(fcntl(fd, F_GETOWN), -getpgrp());
+	ATF_REQUIRE(fcntl(fd, F_SETOWN, getpid()) == 0);
+	ATF_REQUIRE(fcntl(fd, F_GETOWN_EX, &owner) == 0);
+	ATF_CHECK_EQ(owner.type, F_OWNER_PID);
+	ATF_CHECK_EQ(owner.pid, getpid());
+	owner.pid = -1;
+	ATF_REQUIRE_ERRNO(EINVAL, fcntl(fd, F_SETOWN_EX, &owner) == -1);
+	ATF_REQUIRE(close(fd) == 0);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
+	ATF_TP_ADD_TC(tp, owner_ex);
 	ATF_TP_ADD_TC(tp, ofd_locks);
 	ATF_TP_ADD_TC(tp, getpath_vnode);
 	ATF_TP_ADD_TC(tp, getpath_memfd);

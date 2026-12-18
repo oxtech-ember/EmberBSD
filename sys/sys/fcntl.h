@@ -224,6 +224,17 @@
 #define	F_OFD_GETLK	21		/* F_GETLK, open file description owner */
 #define	F_OFD_SETLK	22		/* F_SETLK, open file description owner */
 #define	F_OFD_SETLKW	23		/* F_SETLKW, open file description owner */
+#define	F_GETOWN_EX	3005		/* get SIGIO/SIGURG owner, f_owner_ex */
+#define	F_SETOWN_EX	3006		/* set SIGIO/SIGURG owner, f_owner_ex */
+
+/* f_owner_ex types (F_GETOWN_EX, F_SETOWN_EX) */
+#define	F_OWNER_PID	1		/* pid is a process ID */
+#define	F_OWNER_PGRP	2		/* pid is a process group ID */
+
+struct f_owner_ex {
+	int	type;			/* F_OWNER_PID or F_OWNER_PGRP */
+	pid_t	pid;			/* process or process group ID */
+};
 #endif
 
 /* file descriptor flags (F_GETFD, F_SETFD) */

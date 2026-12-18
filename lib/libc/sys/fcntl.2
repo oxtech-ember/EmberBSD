@@ -160,6 +160,40 @@ is interpreted as a process ID.
 The argument
 .Fa arg
 is interpreted as an int.
+.It Dv F_GETOWN_EX
+Like
+.Dv F_GETOWN ,
+storing the owner in the
+.Vt "struct f_owner_ex"
+pointed to by
+.Fa arg :
+.Bd -literal
+struct f_owner_ex {
+	int	type;	/* F_OWNER_PID or F_OWNER_PGRP */
+	pid_t	pid;	/* process or process group ID */
+};
+.Ed
+.Pp
+.Fa type
+is
+.Dv F_OWNER_PID
+for a process and
+.Dv F_OWNER_PGRP
+for a process group;
+.Fa pid
+is zero if no signals are sent.
+.It Dv F_SETOWN_EX
+Like
+.Dv F_SETOWN ,
+taking the owner from the
+.Vt "struct f_owner_ex"
+pointed to by
+.Fa arg ,
+with the process group ID given as a positive
+.Fa pid .
+A
+.Fa pid
+of zero removes the owner.
 .It Dv F_CLOSEM
 Close all file descriptors greater than or equal to
 .Fa fd ,
