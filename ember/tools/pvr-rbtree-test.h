@@ -5,7 +5,7 @@
 #include <sys/types.h>
 #include <sys/queue.h>
 #include <stdint.h>
-#define RBTEST 1
+#define RBLOCAL 1
 #define RBDEBUG 1
 #ifndef __RCSID
 #define __RCSID(s)

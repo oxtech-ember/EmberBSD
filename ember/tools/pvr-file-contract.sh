@@ -41,7 +41,7 @@ cat > "$work/host-shim.h" <<'SHIM'
 SHIM
 # shellcheck disable=SC2086
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter \
-    ${CFLAGS:-} -DRBTEST -DRBDEBUG -D'__unused=__attribute__((unused))' \
+    ${CFLAGS:-} -DRBLOCAL -DRBDEBUG -D'__unused=__attribute__((unused))' \
     -D'__predict_false(x)=__builtin_expect((x) != 0, 0)' -include "$work/host-shim.h" -I"$work" \
     -c "$src/common/lib/libc/gen/rbtree.c" -o "$work/rb.o"
 for shift in 12 14; do

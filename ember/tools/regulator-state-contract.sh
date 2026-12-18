@@ -11,9 +11,9 @@ fdt="$src/sys/dev/fdt/fdt_regulator.c"
 axp="$src/sys/dev/i2c/axp8191.c"
 pmic="$src/sys/dev/i2c/axppmic.c"
 # Retain upstream notices while compiling the actual functions and tables.
-sed -n '1,/^#include /p' "$fdt" | sed '/^#include /d' > "$work/fdt.h"
+sed -n '1,/^#include /p' "$fdt" | sed '/^#include /d' > "$work/regulator-fdt.h"
 sed -n '/^struct fdtbus_regulator_controller_func {/,/^};/p' \
-    "$src/sys/dev/fdt/fdt_regulator.h" >> "$work/fdt.h"
+    "$src/sys/dev/fdt/fdt_regulator.h" >> "$work/regulator-fdt.h"
 for name in enable disable is_enabled; do
     printf 'int\n' >> "$work/fdt-functions.h"
     sed -n "/^fdtbus_regulator_$name(/,/^}/p" "$fdt" \

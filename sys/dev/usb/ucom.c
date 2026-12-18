@@ -50,6 +50,7 @@ __KERNEL_RCSID(0, "$NetBSD: ucom.c,v 1.155 2026/11/10 03:43:27 thorpej Exp $");
 #include <sys/ioctl.h>
 #include <sys/kauth.h>
 #include <sys/kernel.h>
+#include <sys/kprintf.h>
 #include <sys/poll.h>
 #include <sys/proc.h>
 #include <sys/queue.h>
@@ -493,7 +494,11 @@ ucom_cnput_bytes(struct ucom_softc *sc)
 	else
 		memcpy(ub_out, out, cnt);
 
-	KASSERT(ucom_xfer_done(cn->cn_xfer_out));
+	/* A submission rejected during close can leave NOT_STARTED. */
+#ifdef DIAGNOSTIC
+	usbd_get_xfer_status(cn->cn_xfer_out, NULL, NULL, NULL, &err);
+	KASSERT(err != USBD_IN_PROGRESS);
+#endif
 
 	/*
 	 * cn->cn_cons_out is increased after output succeeds,
@@ -653,7 +658,9 @@ ucom_cninit(struct ucom_softc *sc)
 	}
 	mutex_exit(&sc->sc_lock);
 
+	kprintf_lock();
 	cn_tab = &ucom_cnops;
+	kprintf_unlock();
 	aprint_normal_dev(sc->sc_dev, "console\n");
 	return;
 
@@ -2945,8 +2952,10 @@ ucom_cnstop(struct ucom_softc *sc)
 {
 	struct ucom_cnstate * const cn = sc->sc_cn;
 
+	kprintf_lock();
 	if (cn_tab == &ucom_cnops)
 		cn_tab = NULL;
+	kprintf_unlock();
 
 	/* Drain both callbacks while their buffers and pipes still exist. */
 	atomic_store_release(&cn->cn_stopping, 1);
@@ -2966,10 +2975,9 @@ static void
 ucom_cncheckmagic(struct ucom_softc *sc, struct ucom_buffer *ub)
 {
 	struct ucom_cnstate *cn = sc->sc_cn;
-	struct cnm_state *s = &cn->cn_magic_state;
-
 	if (cn == NULL || db_active)
 		return;
+	struct cnm_state *s = &cn->cn_magic_state;
 
 	for (size_t i = ub->ub_index; i < ub->ub_len; i++) {
 		if (cn_check_magic_impl(ub->ub_data[i], s)) {

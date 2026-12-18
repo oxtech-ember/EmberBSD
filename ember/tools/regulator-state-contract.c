@@ -26,7 +26,7 @@ struct sysmon_pswitch { int unused; };
 #define howmany(x, y) (((x) + (y) - 1) / (y))
 #define device_private(d) (d)
 
-#include "fdt.h"
+#include "regulator-fdt.h"
 #include "axp.h"
 struct fdtbus_regulator_controller;
 struct fdtbus_regulator { struct fdtbus_regulator_controller *reg_rc; };
