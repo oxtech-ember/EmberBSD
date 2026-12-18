@@ -36,6 +36,6 @@ RCSID("$NetBSD: s_fminf.S,v 1.1 2014/08/10 05:47:37 matt Exp $")
 WEAK_ALIAS(fminf, _fminf)
 
 ENTRY(_fminf)
-	fmin	s0, s0, s1
+	fminnm	s0, s0, s1		/* NaN operand: the other one */
 	ret
 END(_fminf)

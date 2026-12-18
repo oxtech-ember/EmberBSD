@@ -31,32 +31,25 @@ __FBSDID("$FreeBSD: src/lib/msun/src/s_fminl.c,v 1.1 2004/06/30 07:04:01 das Exp
 #endif
 
 #include <math.h>
-#include <string.h>
 
-#include <machine/ieee.h>
 #ifdef __HAVE_LONG_DOUBLE
 long double
 fminl(long double x, long double y)
 {
-	union ieee_ext_u u[2];
 
-	memset(&u, 0, sizeof u);
-	u[0].extu_ld = x;
-	u[0].extu_ext.ext_frach &= ~0x80000000;
-	u[1].extu_ld = y;
-	u[1].extu_ext.ext_frach &= ~0x80000000;
-
-	/* Check for NaNs to avoid raising spurious exceptions. */
-	if (u[0].extu_ext.ext_exp == EXT_EXP_INFNAN &&
-	    (u[0].extu_ext.ext_frach | u[0].extu_ext.ext_fracl) != 0)
+	/*
+	 * isnan and signbit classify without raising exceptions, on the
+	 * x87 format and on binary128 alike (the old code masked the x87
+	 * explicit integer bit and so cleared binary128's quiet bit).
+	 */
+	if (isnan(x))
 		return (y);
-	if (u[1].extu_ext.ext_exp == EXT_EXP_INFNAN &&
-	    (u[1].extu_ext.ext_frach | u[1].extu_ext.ext_fracl) != 0)
+	if (isnan(y))
 		return (x);
 
-	/* Handle comparisons of ext_signed zeroes. */
-	if (u[0].extu_ext.ext_sign != u[1].extu_ext.ext_sign)
-		return (u[1].extu_ext.ext_sign ? y : x);
+	/* Signed zeroes */
+	if (!!signbit(x) != !!signbit(y))
+		return (signbit(y) ? y : x);
 
 	return (x < y ? x : y);
 }

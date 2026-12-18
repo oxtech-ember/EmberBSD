@@ -36,6 +36,6 @@ RCSID("$NetBSD: s_fmax.S,v 1.1 2014/08/10 05:47:37 matt Exp $")
 WEAK_ALIAS(fmax, _fmax)
 
 ENTRY(_fmax)
-	fmax	d0, d0, d1
+	fmaxnm	d0, d0, d1		/* NaN operand: the other one */
 	ret
 END(_fmax)

@@ -102,8 +102,30 @@ ATF_TC_BODY(infinity_long_double, tc)
 	ATF_REQUIRE(fpclassify(v) == FP_INFINITE);
 }
 
+ATF_TC_WITHOUT_HEAD(minmax_nan);
+ATF_TC_BODY(minmax_nan, tc)
+{
+	float (*volatile maxf)(float, float) = fmaxf;
+	float (*volatile minf)(float, float) = fminf;
+	double (*volatile maxd)(double, double) = fmax;
+	double (*volatile mind)(double, double) = fmin;
+
+	ATF_CHECK_EQ(maxf(NAN, -INFINITY), -INFINITY);
+	ATF_CHECK_EQ(minf(INFINITY, NAN), INFINITY);
+	ATF_CHECK_EQ(maxd(-INFINITY, NAN), -INFINITY);
+	ATF_CHECK_EQ(mind(NAN, INFINITY), INFINITY);
+#ifdef __HAVE_LONG_DOUBLE
+	long double (*volatile maxl)(long double, long double) = fmaxl;
+	long double (*volatile minl)(long double, long double) = fminl;
+
+	ATF_CHECK_EQ(maxl(-1.0L, NAN), -1.0L);
+	ATF_CHECK_EQ(minl(1.0L, NAN), 1.0L);
+#endif
+}
+
 ATF_TP_ADD_TCS(tp)
 {
+	ATF_TP_ADD_TC(tp, minmax_nan);
 
 	ATF_TP_ADD_TC(tp, infinity_float);
 	ATF_TP_ADD_TC(tp, infinity_double);
