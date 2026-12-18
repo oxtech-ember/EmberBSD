@@ -394,6 +394,8 @@ axp8191_match(device_t parent, cfdata_t match, void *aux)
 	struct i2c_attach_args * const ia = aux;
 	int match_result;
 
+	if (devhandle_type(ia->ia_devhandle) != DEVHANDLE_TYPE_OF)
+		return 0;
 	if (iic_use_direct_match(ia, match, compat_data, &match_result))
 		return match_result;
 
@@ -424,7 +426,8 @@ axp8191_attach(device_t parent, device_t self, void *aux)
 	aprint_normal(": AXP8191, type 0x%02x, ID 0x%02x, version 0x%02x\n",
 	    type, id, ver);
 
-	regulators = of_find_firstchild_byname(ia->ia_cookie, "regulators");
+	regulators = of_find_firstchild_byname(devhandle_to_of(device_handle(self)),
+	    "regulators");
 	for (i = 0; regulators > 0 && i < __arraycount(axp8191_ctrls); i++) {
 		child = of_find_firstchild_byname(regulators,
 		    axp8191_ctrls[i].c_name);

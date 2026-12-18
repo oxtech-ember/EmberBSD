@@ -87,6 +87,8 @@ sc101iot_match(device_t parent, cfdata_t match, void *aux)
 {
 	const struct i2c_attach_args *ia = aux;
 
+	if (devhandle_type(ia->ia_devhandle) != DEVHANDLE_TYPE_OF)
+		return 0;
 	return iic_compatible_match(ia, sc101iot_compat);
 }
 
@@ -99,7 +101,7 @@ sc101iot_attach(device_t parent, device_t self, void *aux)
 	sc->sc_dev = self;
 	sc->sc_tag = ia->ia_tag;
 	sc->sc_addr = ia->ia_addr;
-	sc->sc_phandle = ia->ia_cookie;
+	sc->sc_phandle = devhandle_to_of(device_handle(self));
 	mutex_init(&sc->sc_lock, MUTEX_DEFAULT, IPL_NONE);
 	/* Publish mode metadata before deferred sensor identification. */
 	if (sc101iot_default_format(&sc->sc_format) != 0) {

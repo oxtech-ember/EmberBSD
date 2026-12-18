@@ -294,7 +294,7 @@ static void initialize(void)
 	console_test = NULL;
 	CHECK(wsdisplay_early_preattach(&screen, &cookie, 0, 0, 0, replay, &v) == 0);
 	CHECK(wsdisplay_console_generation == 1 && replay_calls != 0);
-	CHECK(console_test != NULL && console_test(wsdisplay_ocn->cn_dev));
+	CHECK(console_test == NULL);
 	CHECK(read_depth == 0 && atomic_load(&readers) == 0 && cn_publication == 0);
 	device.private = &softc; device.driver = "genfb"; device.attachment.ca_name = "simplefb";
 	softc.sc_gen.sc_dev = &device; softc.sc_bst = &tag; softc.sc_phandle = 7;
@@ -448,6 +448,11 @@ int main(void)
 	pthread_mutexattr_t a; CHECK(pthread_mutexattr_init(&a) == 0);
 	CHECK(pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE) == 0);
 	CHECK(pthread_mutex_init(&giant_mutex, &a) == 0); CHECK(pthread_mutexattr_destroy(&a) == 0);
+	initialize();
+	CHECK(wsdisplay_cnattach_checked(&screen, &cookie, 0, 0, 0) == 0);
+	CHECK(console_test != NULL && console_test(wsdisplay_ocn->cn_dev));
+	wsdisplay_multicons_suspended = true;
+	CHECK(!console_test(wsdisplay_ocn->cn_dev));
 	tests(); CHECK(giant == 0 && read_depth == 0 && atomic_load(&readers) == 0);
 	CHECK(pthread_mutex_destroy(&giant_mutex) == 0);
 	printf("console close actual-source checks: %u PASS\n", atomic_load(&checks));

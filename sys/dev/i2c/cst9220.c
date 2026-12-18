@@ -148,6 +148,9 @@ static int
 cst_match(device_t parent, cfdata_t match, void *aux)
 {
 	const struct i2c_attach_args *ia = aux;
+
+	if (devhandle_type(ia->ia_devhandle) != DEVHANDLE_TYPE_OF)
+		return 0;
 	return iic_compatible_match(ia, cst_compat);
 }
 static void
@@ -203,7 +206,7 @@ cst_attach(device_t parent, device_t self, void *aux)
 	sc->dev = self;
 	sc->tag = ia->ia_tag;
 	sc->addr = ia->ia_addr;
-	sc->phandle = ia->ia_cookie;
+	sc->phandle = devhandle_to_of(device_handle(self));
 	aprint_naive("\n");
 	aprint_normal(": CST9220 touch controller\n");
 	config_interrupts(self, cst_init);

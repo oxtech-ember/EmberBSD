@@ -20,7 +20,8 @@ run = lambda do |name, argv, env = {}|
   Open3.popen3(env, *argv, pgroup: true) do |i,o,e,w|
     i.close; a = Thread.new { o.read }; b = Thread.new { e.read }
     begin
-      Timeout.timeout(45) { status = w.value }
+      # An export builds several programs. Each program has its own limit.
+      Timeout.timeout(name.start_with?('export-') ? 180 : 45) { status = w.value }
     rescue Timeout::Error
       Process.kill('KILL', -w.pid); status = w.value
     end

@@ -514,6 +514,8 @@ es8311_match(device_t parent, cfdata_t cf, void *aux)
 	struct i2c_attach_args *ia = aux;
 	int match_result;
 
+	if (devhandle_type(ia->ia_devhandle) != DEVHANDLE_TYPE_OF)
+		return 0;
 	if (iic_use_direct_match(ia, cf, es8311_compat, &match_result))
 		return match_result;
 	return 0;
@@ -524,7 +526,7 @@ es8311_attach(device_t parent, device_t self, void *aux)
 {
 	struct es8311_softc *sc = device_private(self);
 	struct i2c_attach_args *ia = aux;
-	const int phandle = ia->ia_cookie;
+	const int phandle = devhandle_to_of(device_handle(self));
 
 	sc->sc_dev = self;
 	sc->sc_i2c = ia->ia_tag;

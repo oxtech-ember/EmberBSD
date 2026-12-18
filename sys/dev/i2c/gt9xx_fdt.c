@@ -29,16 +29,18 @@ gt9xx_fdt_match(struct i2c_attach_args *ia, cfdata_t cf)
 {
 	int result;
 
-	if (ia->ia_cookietype == I2C_COOKIE_OF && ia->ia_addr == 0x5d &&
+	if (devhandle_type(ia->ia_devhandle) == DEVHANDLE_TYPE_OF &&
+	    ia->ia_addr == 0x5d &&
 	    iic_use_direct_match(ia, cf, gt9xx_compat, &result) &&
-	    result != 0 && gt9xx_ys_m33_wiring(ia->ia_cookie))
+	    result != 0 &&
+	    gt9xx_ys_m33_wiring(devhandle_to_of(ia->ia_devhandle)))
 		return (result);
 	return (0);
 }
 int
 gt9xx_fdt_prepare(struct i2c_attach_args *ia)
 {
-	int phandle = ia->ia_cookie, error;
+	int phandle = devhandle_to_of(ia->ia_devhandle), error;
 	bus_space_tag_t bst;
 
 	if (!gt9xx_ys_m33_wiring(phandle))

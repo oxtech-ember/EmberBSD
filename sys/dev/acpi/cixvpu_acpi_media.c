@@ -7,6 +7,7 @@
 #include <sys/kernel.h>
 #include <sys/kmem.h>
 #include <sys/mutex.h>
+#include <sys/proc.h>
 #include <sys/queue.h>
 #include <sys/systm.h>
 #include <sys/time.h>

@@ -155,7 +155,7 @@ gt9xx_match(device_t parent, cfdata_t cf, void *aux)
 	struct i2c_attach_args *ia = aux;
 	int result;
 
-	if (ia->ia_cookietype == I2C_COOKIE_ACPI &&
+	if (devhandle_type(ia->ia_devhandle) == DEVHANDLE_TYPE_ACPI &&
 	    (ia->ia_addr == 0x14 || ia->ia_addr == 0x5d) &&
 	    iic_use_direct_match(ia, cf, gt9110_acpi, &result))
 		return (result);
@@ -182,7 +182,7 @@ gt9xx_attach(device_t parent, device_t self, void *aux)
 	aprint_naive("\n");
 	aprint_normal(": Goodix touchscreen\n");
 #ifdef FDT
-	if (ia->ia_cookietype == I2C_COOKIE_OF) {
+	if (devhandle_type(ia->ia_devhandle) == DEVHANDLE_TYPE_OF) {
 		error = gt9xx_fdt_prepare(ia);
 		if (error != 0 || gt9xx_read(sc, 0x8140, id, sizeof(id)) != 0 ||
 		    memcmp(id, "9271", 4) != 0) {
@@ -194,7 +194,7 @@ gt9xx_attach(device_t parent, device_t self, void *aux)
 		sc->sc_contacts = 5;
 	} else
 #endif
-	if (ia->ia_cookietype == I2C_COOKIE_ACPI) {
+	if (devhandle_type(ia->ia_devhandle) == DEVHANDLE_TYPE_ACPI) {
 		if (gt9xx_read(sc, 0x8140, id, sizeof(id)) != 0 ||
 		    memcmp(id, "9110", 4) != 0 ||
 		    gt9xx_read(sc, 0x8047, cfg, sizeof(cfg)) != 0) {
