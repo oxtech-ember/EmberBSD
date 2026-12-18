@@ -134,10 +134,12 @@ GENERIC_SRCS+=	\
 	floatdidf.c \
 	floatdisf.c \
 	floatundidf.c \
-	floatundisf.c \
 	powidf2.c \
 	powisf2.c \
 	powitf2.c
+.if ${LIBC_MACHINE_CPU} != "arm"
+GENERIC_SRCS+=	floatundisf.c
+.endif
 
 .  if ${MKLIBCSOFTFLOAT} != "no" || ${MKSOFTFLOAT} == "no"
 GENERIC_SRCS+=	\
