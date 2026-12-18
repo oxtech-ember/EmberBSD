@@ -55,7 +55,7 @@ int main(int, char *[]);
 static void
 usage(void)
 {
-	fprintf(stderr, "usage: test [-f family] [-s socktype] [-p proto] [-DPRSv46] host serv\n");
+	fprintf(stderr, "usage: test [-f family] [-s socktype] [-p proto] [-ADmPRSv46] host serv\n");
 }
 
 static void
@@ -116,8 +116,14 @@ main(int argc, char *argv[])
 	memset(&ai, 0, sizeof(ai));
 	ai.ai_family = PF_UNSPEC;
 	ai.ai_flags |= AI_CANONNAME;
-	while ((c = getopt(argc, argv, "Df:p:PRs:Sv46")) != -1) {
+	while ((c = getopt(argc, argv, "ADf:mp:PRs:Sv46")) != -1) {
 		switch (c) {
+		case 'A':
+			ai.ai_flags |= AI_ALL;
+			break;
+		case 'm':
+			ai.ai_flags |= AI_V4MAPPED;
+			break;
 		case 'D':
 			ai.ai_socktype = SOCK_DGRAM;
 			break;

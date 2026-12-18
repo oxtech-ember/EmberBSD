@@ -186,9 +186,20 @@ scopeaddr_body()
 	check_output scoped none
 }
 
+atf_test_case mapped
+mapped_body()
+{
+	TEST=$(atf_get_srcdir)/h_gai
+	atf_check -o match:'host ::ffff:192[.]0[.]2[.]1 serv ' \
+	    "$TEST" -6mS 192.0.2.1 80
+	atf_check -o match:'host ::1 serv ' \
+	    -o match:'host ::ffff:127[.]0[.]0[.]1 serv ' "$TEST" -6mAS "" 80
+}
+
 atf_init_test_cases()
 {
 	atf_add_test_case basic
+	atf_add_test_case mapped
 	atf_add_test_case specific
 	atf_add_test_case empty_hostname
 	atf_add_test_case empty_servname

@@ -264,17 +264,19 @@ struct addrinfo {
 #define	AI_CANONNAME	0x00000002 /* fill ai_canonname */
 #define	AI_NUMERICHOST	0x00000004 /* prevent host name resolution */
 #define	AI_NUMERICSERV	0x00000008 /* prevent service name resolution */
+#define	AI_ALL		0x00000100 /* with AI_V4MAPPED: IPv6 and mapped IPv4 */
 #define	AI_ADDRCONFIG	0x00000400 /* only if any address is assigned */
+#define	AI_V4MAPPED	0x00001000 /* AF_INET6: IPv4 as mapped, if no IPv6 */
 /* valid flags for addrinfo (not a standard def, apps should not use it) */
 #ifdef _NETBSD_SOURCE
 #define	AI_SRV		0x00000800 /* do _srv lookups */
 #define	AI_MASK	\
     (AI_PASSIVE | AI_CANONNAME | AI_NUMERICHOST | AI_NUMERICSERV | \
-    AI_ADDRCONFIG | AI_SRV)
+    AI_ADDRCONFIG | AI_ALL | AI_V4MAPPED | AI_SRV)
 #else
 #define	AI_MASK	\
     (AI_PASSIVE | AI_CANONNAME | AI_NUMERICHOST | AI_NUMERICSERV | \
-    AI_ADDRCONFIG)
+    AI_ADDRCONFIG | AI_ALL | AI_V4MAPPED)
 #endif
 #endif
 
