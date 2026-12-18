@@ -177,7 +177,7 @@ read_object(const char *path, int elfclass)
 	    (unsigned char)ident[EI_DATA] != ELFDATA2LSB)
 		fail("read ELF identification class and encoding");
 	if (gelf_getehdr(elf, &ehdr) == NULL || ehdr.e_type != ET_REL ||
-	    ehdr.e_version != EV_CURRENT)
+	    ehdr.e_version != EV_CURRENT || elf_getversion(elf) != EV_CURRENT)
 		fail("read ELF header through GElf");
 	scn = elf_getscn(elf, 1);
 	if (scn == NULL || gelf_getshdr(scn, &shdr) == NULL ||

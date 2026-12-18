@@ -18,7 +18,7 @@ import tempfile
 
 SOURCE = Path(__file__).with_name("libelf-abi.c")
 BASE_PAYLOADS = {
-    "usr/lib/libelf.so.2.0",
+    "usr/lib/libelf.so.2.1",
     "usr/lib/libelf.a",
     "usr/include/libelf.h",
     "usr/include/gelf.h",

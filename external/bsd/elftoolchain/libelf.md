@@ -24,11 +24,10 @@ same validated structure and remain unchanged for the complete build. Validate
 external inputs before and after the producer. Build objects separately from
 the source root. No target architecture or host path is fixed by this choice.
 
-The native `lib/libelf` source list and exports remain unchanged. The existing
-headers declare `elf_getversion`, but the native source list does not include
-its implementation and the inspected base library does not export the symbol.
-This API remains pre-existing and unqualified for native use. The Ports
-`Version.map` applies to the Ports library and does not qualify native exports.
+The native build installs `libelf.so.2.1` with the `libelf.so.2` SONAME.
+It builds and exports `elf_getversion`. The ABI probe calls this function and
+reads back packed relative relocations in both ELF classes.
+The Ports `Version.map` applies to the portable library only.
 
 The library installs `ports.distinfo` as
 `/usr/share/emberbsd/ports/elftoolchain.distinfo`. Consumers use this marker to

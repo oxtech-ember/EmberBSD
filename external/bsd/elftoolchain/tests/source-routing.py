@@ -51,7 +51,7 @@ CONSUMERS = (
         "EMBER_LIBELF_SOURCE": "prepared",
         "SRCDIR": "libelf",
         "SHLIB_MAJOR": "2",
-        "SHLIB_MINOR": "0",
+        "SHLIB_MINOR": "1",
     }),
     ("external/bsd/elftoolchain/lib/libdwarf/Makefile", "external", {
         "EMBER_LIBELF_SOURCE": "prepared",
