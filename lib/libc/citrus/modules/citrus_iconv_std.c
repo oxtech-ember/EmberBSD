@@ -599,7 +599,7 @@ _citrus_iconv_std_iconv_convert(struct _citrus_iconv * __restrict cv,
 			goto err;
 next:
 		_DIAGASSERT(tmpin >= *in);
-		_DIAGASSERT(*inbytes >= tmpin - *in);
+		_DIAGASSERT(*inbytes >= (size_t)(tmpin - *in));
 		_DIAGASSERT(*outbytes >= szrout);
 		*inbytes -= tmpin - *in;  /* szrin is insufficient on \0. */
 		*in = tmpin;
