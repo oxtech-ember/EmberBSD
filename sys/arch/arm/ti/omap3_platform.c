@@ -393,13 +393,11 @@ omap4_platform_mpstart(void)
 	dsb(sy);
 	sev();
 
-	u_int hatched = 0;
 	for (u_int cpuindex = 1; cpuindex < arm_cpu_max; cpuindex++) {
 		/* Wait for AP to start */
 		u_int i;
 		for (i = 1500000; i > 0; i--) {
 			if (cpu_hatched_p(cpuindex)) {
-				hatched |= __BIT(cpuindex);
 				break;
 			}
 		}
