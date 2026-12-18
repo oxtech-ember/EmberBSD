@@ -314,7 +314,7 @@ vcmbox_rtc_reg(struct vcmbox_softc *sc, uint32_t tag, uint32_t reg,
 static int
 vcmbox_rtc_gettime(todr_chip_handle_t tch, struct timeval *tv)
 {
-	struct vcmbox_softc *sc = tch->cookie;
+	struct vcmbox_softc *sc = device_private(tch->todr_dev);
 	uint32_t secs = 0;
 	int error;
 
@@ -331,7 +331,7 @@ vcmbox_rtc_gettime(todr_chip_handle_t tch, struct timeval *tv)
 static int
 vcmbox_rtc_settime(todr_chip_handle_t tch, struct timeval *tv)
 {
-	struct vcmbox_softc *sc = tch->cookie;
+	struct vcmbox_softc *sc = device_private(tch->todr_dev);
 	uint32_t secs = (uint32_t)tv->tv_sec;
 
 	return vcmbox_rtc_reg(sc, VCPROPTAG_SET_RTC_REG, VCPROP_RTC_TIME,
@@ -352,7 +352,7 @@ vcmbox_rtc_init(struct vcmbox_softc *sc)
 	if (vcmbox_rtc_reg(sc, VCPROPTAG_GET_RTC_REG, VCPROP_RTC_TIME,
 	    &secs) != 0)
 		return;
-	sc->sc_todr.cookie = sc;
+	sc->sc_todr.todr_dev = sc->sc_dev;
 	sc->sc_todr.todr_gettime = vcmbox_rtc_gettime;
 	sc->sc_todr.todr_settime = vcmbox_rtc_settime;
 	todr_attach(&sc->sc_todr);
