@@ -136,3 +136,7 @@
 	dr_mode = "host";
 	status = "okay";
 };
+
+&wdt0 {
+	status = "okay";
+};

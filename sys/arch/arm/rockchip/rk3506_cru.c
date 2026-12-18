@@ -45,6 +45,10 @@ static struct rk_cru_clk rk3506_clks[] = {
 	    RK3506_CLKGATE(1), 4),
 	RK_GATE(PCLK_GPIO1, "pclk_gpio1", "aclk_core_root", RK3506_CLKGATE(3), 8),
 	RK_GATE(DBCLK_GPIO1, "dbclk_gpio1", "xin24m_gate", RK3506_CLKGATE(3), 9),
+	RK_GATE(PCLK_WDT0, "pclk_wdt0", "pclk_bus_root",
+	    RK3506_CLKGATE(6), 9),
+	RK_GATE(TCLK_WDT0, "tclk_wdt0", "xin24m_gate",
+	    RK3506_CLKGATE(6), 10),
 	RK_GATE(HCLK_USBOTG1, "hclk_usbotg1", "hclk_bus_root",
 	    RK3506_CLKGATE(7), 8),
 	RK_GATE(PCLK_USBPHY, "pclk_usbphy", "pclk_bus_root",
@@ -58,9 +62,16 @@ static struct rk_cru_clk rk3506_clks[] = {
 static int
 rk3506_cru_reset_index(u_int id)
 {
-	if (id == SRST_H_SDMMC)
+	switch (id) {
+	case SRST_P_WDT0:
+		return 6 * 16 + 9;
+	case SRST_T_WDT0:
+		return 6 * 16 + 10;
+	case SRST_H_SDMMC:
 		return 17 * 16 + 7;
-	return -1;
+	default:
+		return -1;
+	}
 }
 
 static int

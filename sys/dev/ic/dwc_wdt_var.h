@@ -35,6 +35,7 @@ struct dwcwdt_softc {
 	bus_space_handle_t sc_bsh;
 	struct sysmon_wdog sc_smw;
 	u_int sc_clkrate;
+	int (*sc_disarm)(struct dwcwdt_softc *);
 };
 
 void dwcwdt_init(struct dwcwdt_softc *);

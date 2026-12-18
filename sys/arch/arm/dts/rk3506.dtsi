@@ -95,6 +95,16 @@
 			status = "disabled";
 		};
 
+		wdt0: watchdog@ff260000 {
+			compatible = "snps,dw-wdt";
+			reg = <0xff260000 0x100>;
+			interrupts = <GIC_SPI 107 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cru TCLK_WDT0>, <&cru PCLK_WDT0>;
+			clock-names = "tclk", "pclk";
+			resets = <&cru SRST_P_WDT0>, <&cru SRST_T_WDT0>;
+			status = "disabled";
+		};
+
 		sdmmc: mmc@ff480000 {
 			compatible = "rockchip,rk3506-dw-mshc", "rockchip,rk3288-dw-mshc";
 			reg = <0xff480000 0x4000>;

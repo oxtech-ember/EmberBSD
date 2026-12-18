@@ -126,6 +126,8 @@ dwcwdt_setmode(struct sysmon_wdog *smw)
 	int intv;
 
 	if ((smw->smw_mode & WDOG_MODE_MASK) == WDOG_MODE_DISARMED) {
+		if (sc->sc_disarm != NULL)
+			return sc->sc_disarm(sc);
 		/* Watchdog can only be disarmed by a reset */
 		return EIO;
 	}

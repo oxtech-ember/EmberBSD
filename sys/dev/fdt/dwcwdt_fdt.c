@@ -42,10 +42,40 @@ __KERNEL_RCSID(0, "$NetBSD: dwcwdt_fdt.c,v 1.6 2023/04/16 16:51:38 jmcneill Exp 
 
 #include <dev/fdt/fdtvar.h>
 
+#define	DWCWDT_CR		0x00
+#define	 DWCWDT_CR_WDT_EN	__BIT(0)
+
+struct dwcwdt_fdt_softc {
+	struct dwcwdt_softc	sc_dwc;
+	struct fdtbus_reset	*sc_rst[2];
+};
+
 static const struct device_compatible_entry compat_data[] = {
 	{ .compat = "snps,dw-wdt" },
 	DEVICE_COMPAT_EOL
 };
+
+static int
+dwcwdt_fdt_reset(struct dwcwdt_fdt_softc *fsc)
+{
+	for (size_t i = 0; i < __arraycount(fsc->sc_rst); i++) {
+		if (fsc->sc_rst[i] != NULL &&
+		    fdtbus_reset_assert(fsc->sc_rst[i]) != 0)
+			return EIO;
+	}
+	for (size_t i = 0; i < __arraycount(fsc->sc_rst); i++) {
+		if (fsc->sc_rst[i] != NULL &&
+		    fdtbus_reset_deassert(fsc->sc_rst[i]) != 0)
+			return EIO;
+	}
+	return 0;
+}
+
+static int
+dwcwdt_fdt_disarm(struct dwcwdt_softc *sc)
+{
+	return dwcwdt_fdt_reset((struct dwcwdt_fdt_softc *)sc);
+}
 
 static int
 dwcwdt_fdt_match(device_t parent, cfdata_t cf, void *aux)
@@ -58,13 +88,15 @@ dwcwdt_fdt_match(device_t parent, cfdata_t cf, void *aux)
 static void
 dwcwdt_fdt_attach(device_t parent, device_t self, void *aux)
 {
-	struct dwcwdt_softc * const sc = device_private(self);
+	struct dwcwdt_fdt_softc * const fsc = device_private(self);
+	struct dwcwdt_softc * const sc = &fsc->sc_dwc;
 	struct fdt_attach_args * const faa = aux;
 	const int phandle = faa->faa_phandle;
-	struct fdtbus_reset *rst;
-	struct clk *clk;
+	struct clk *clk, *pclk;
 	bus_addr_t addr;
 	bus_size_t size;
+	const bool trial = OF_getproplen(OF_finddevice("/chosen"),
+	    "emberbsd,trial-watchdog") == 0;
 
 	if (fdtbus_get_reg(phandle, 0, &addr, &size) != 0) {
 		aprint_error(": couldn't get registers\n");
@@ -76,13 +108,15 @@ dwcwdt_fdt_attach(device_t parent, device_t self, void *aux)
 		aprint_error(": couldn't enable clock\n");
 		return;
 	}
-	rst = fdtbus_reset_get_index(phandle, 0);
-	if (rst && fdtbus_reset_assert(rst) != 0) {
-		aprint_error(": couldn't assert reset\n");
+	pclk = fdtbus_clock_get_index(phandle, 1);
+	if (pclk != NULL && clk_enable(pclk) != 0) {
+		aprint_error(": couldn't enable bus clock\n");
 		return;
 	}
-	if (rst && fdtbus_reset_deassert(rst) != 0) {
-		aprint_error(": couldn't de-assert reset\n");
+	fsc->sc_rst[0] = fdtbus_reset_get_index(phandle, 0);
+	fsc->sc_rst[1] = fdtbus_reset_get_index(phandle, 1);
+	if (!trial && dwcwdt_fdt_reset(fsc) != 0) {
+		aprint_error(": couldn't reset watchdog\n");
 		return;
 	}
 
@@ -93,12 +127,21 @@ dwcwdt_fdt_attach(device_t parent, device_t self, void *aux)
 		return;
 	}
 	sc->sc_clkrate = clk_get_rate(clk);
+	if (fsc->sc_rst[0] != NULL)
+		sc->sc_disarm = dwcwdt_fdt_disarm;
 
 	aprint_naive("\n");
 	aprint_normal(": DesignWare Watchdog Timer\n");
 
 	dwcwdt_init(sc);
+
+	if (trial) {
+		uint32_t cr = bus_space_read_4(sc->sc_bst, sc->sc_bsh, DWCWDT_CR);
+		if ((cr & DWCWDT_CR_WDT_EN) == 0 ||
+		    sysmon_wdog_boot_handoff(&sc->sc_smw) != 0)
+			aprint_error_dev(self, "trial watchdog handoff failed\n");
+	}
 }
 
-CFATTACH_DECL_NEW(dwcwdt_fdt, sizeof(struct dwcwdt_softc),
+CFATTACH_DECL_NEW(dwcwdt_fdt, sizeof(struct dwcwdt_fdt_softc),
 	dwcwdt_fdt_match, dwcwdt_fdt_attach, NULL, NULL);
