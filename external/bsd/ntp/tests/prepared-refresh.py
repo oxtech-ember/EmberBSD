@@ -34,6 +34,11 @@ with tempfile.TemporaryDirectory(prefix='ntp-refresh-', dir=a.work_dir) as tmp:
     for name in generated:
         (ntpd / name).write_text('old')
     with mock.patch.object(prepared_refresh.os, 'walk', side_effect=AssertionError('unexpected global object scan')):
+        # Empty object directories need no cleanup.
+        assert prepared_refresh.plan(root, objects, {'ntp'}) == ['external/bsd/ntp/bin/ntpd']
+        for name in expected:
+            if objects / name != ntpd:
+                (objects / name / '.depend').touch()
         actual = prepared_refresh.plan(root, objects, {'ntp'})
     assert set(actual) == expected, (actual, expected)
     assert unrelated.read_text() == 'keep'

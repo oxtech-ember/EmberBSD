@@ -94,8 +94,8 @@ YHEADER=1
 CLEANFILES+= ntp-keyword-gen ntp_keyword.h ntp_keyword.h.tmp
 .NOPATH: ntp_keyword.h ntp-keyword-gen
 ntp-keyword-gen: ${DIST}/keyword-gen.c ${DIST}/ntp_scanner_types.h ntp_parser.h
-	${HOST_CC} ${HOST_CPPFLAGS} ${HOST_CFLAGS} -I${.OBJDIR:Q} -I${DIST:Q} \
-	    ${HOST_LDFLAGS} -o ${.TARGET:Q} ${DIST:Q}/keyword-gen.c
+	${HOST_LINK.c} -I${.OBJDIR:Q} -I${DIST:Q} -o ${.TARGET:Q} \
+	    ${DIST:Q}/keyword-gen.c
 ntp_keyword.h: ntp-keyword-gen ntp_parser.h
 	${.OBJDIR:Q}/ntp-keyword-gen ${.OBJDIR:Q}/ntp_parser.h > ${.TARGET:Q}.tmp && \
 	    mv ${.TARGET:Q}.tmp ${.TARGET:Q}
