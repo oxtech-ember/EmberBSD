@@ -17,7 +17,7 @@ setenv() {
     if [ "$#" -eq 1 ]; then unset "$1"; else export "$1=$2"; fi
 }
 mw_b() { memory=$2; }
-setexpr_b() { export "$1=$memory"; }
+itest_b() { [ "$1" = "*0x1000" ] && [ "$2" = "==" ] && [ "0x$memory" = "$3" ]; }
 fatload() {
     case "${4##*/}" in
         osgood.dat) memory=$good ;;
@@ -56,7 +56,7 @@ distro_bootpart=1
 
     def execute(self, *, good='41', back='41', next='42', fault='', handoff='boot', board=False, zero4=False):
         script = (BOOT / 'uboot-ffs-slots.cmd').read_text()
-        script = script.replace('setexpr.b ', 'setexpr_b ').replace('mw.b ', 'mw_b ')
+        script = script.replace('itest.b ', 'itest_b ').replace('mw.b ', 'mw_b ')
         script = script.replace('@MARKER_ADDRESS@', '0x1000').replace('@SCRIPT_ADDRESS@', '0x2000')
         script = script.replace('source 0x2000', 'launch 0x2000')
         script = script.replace('@ROOT_A@', 'netbsd-root').replace('@ROOT_B@', 'ember-root-b')
