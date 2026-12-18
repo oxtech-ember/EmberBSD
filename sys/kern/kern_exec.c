@@ -2287,6 +2287,13 @@ handle_posix_spawn_attrs(struct posix_spawnattr *attrs, struct proc *parent)
 			goto out;
 	}
 
+	/* New session, as setsid(2) in the child */
+	if (attrs->sa_flags & POSIX_SPAWN_SETSID) {
+		error = proc_enterpgrp(p, p->p_pid, p->p_pid, true);
+		if (error)
+			goto out;
+	}
+
 	/* Set scheduler policy */
 	if (attrs->sa_flags & POSIX_SPAWN_SETSCHEDULER)
 		error = do_sched_setparam(p->p_pid, 0, attrs->sa_schedpolicy,
@@ -2375,7 +2382,8 @@ spawn_return(void *arg)
 	 */
 	struct posix_spawnattr *attrs = spawn_data->sed_attrs;
 	if ((!attrs || (attrs->sa_flags
-		& (POSIX_SPAWN_RETURNERROR|POSIX_SPAWN_SETPGROUP)) == 0)
+		& (POSIX_SPAWN_RETURNERROR | POSIX_SPAWN_SETPGROUP |
+		    POSIX_SPAWN_SETSID)) == 0)
 	    && rw_tryenter(&exec_lock, RW_READER)) {
 		parent_is_waiting = false;
 		mutex_enter(&spawn_data->sed_mtx_child);
@@ -2612,6 +2620,10 @@ do_posix_spawn(struct lwp *l1, pid_t *pid_res, bool *child_ok, const char *path,
 	vaddr_t uaddr = 0;
 	pid_t pid;
 	bool have_exec_lock = false;
+
+	if (sa != NULL && (sa->sa_flags & POSIX_SPAWN_SETSID) &&
+	    (sa->sa_flags & POSIX_SPAWN_SETPGROUP))
+		return SET_ERROR(EINVAL);
 
 	p1 = l1->l_proc;
 

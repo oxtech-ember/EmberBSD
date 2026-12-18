@@ -87,6 +87,10 @@ typedef struct posix_spawn_file_actions	posix_spawn_file_actions_t;
 #define POSIX_SPAWN_SETSCHEDULER	0x08
 #define POSIX_SPAWN_SETSIGDEF		0x10
 #define POSIX_SPAWN_SETSIGMASK		0x20
+#if (_POSIX_C_SOURCE - 0) >= 202405L || (_XOPEN_SOURCE - 0) >= 800 || \
+    defined(_NETBSD_SOURCE)
+#define POSIX_SPAWN_SETSID		0x80
+#endif
 
 #ifdef _NETBSD_SOURCE
 /*

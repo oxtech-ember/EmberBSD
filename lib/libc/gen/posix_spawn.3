@@ -36,7 +36,7 @@
 .\"
 .\" $FreeBSD: src/lib/libc/gen/posix_spawn.3,v 1.2.2.1.4.1 2010/06/14 02:09:06 kensmith Exp $
 .\"
-.Dd June 11, 2019
+.Dd December 18, 2026
 .Dt POSIX_SPAWN 3
 .Os
 .Sh NAME
@@ -212,8 +212,25 @@ the child is in a new process group with a process group ID equal
 to its process ID.
 .Pp
 If the
+.Dv POSIX_SPAWN_SETSID
+flag is set in the spawn-flags attribute of the object referenced by
+.Fa attrp ,
+the child is the leader of a new session and of a new process group,
+both with an ID equal to its process ID, and has no controlling terminal,
+as after
+.Xr setsid 2 .
+Setting both
+.Dv POSIX_SPAWN_SETSID
+and
 .Dv POSIX_SPAWN_SETPGROUP
-flag is not set in the spawn-flags attribute of the object referenced by
+fails with
+.Er EINVAL .
+.Pp
+If neither the
+.Dv POSIX_SPAWN_SETPGROUP
+nor the
+.Dv POSIX_SPAWN_SETSID
+flag is set in the spawn-flags attribute of the object referenced by
 .Fa attrp ,
 the new child process inherits the parent's process group.
 .Pp
@@ -369,6 +386,23 @@ described by
 the child process exits with exit status 127).
 .It
 If
+.Nm POSIX_SPAWN_SETSID
+is set in the spawn-flags attribute of the object referenced by attrp, and
+.Fn posix_spawn
+or
+.Fn posix_spawnp
+fails while creating the new session, an error value is returned as
+described by
+.Fn setsid
+(or, if the error occurs after the calling process successfully returns,
+the child process exits with exit status 127).
+If
+.Nm POSIX_SPAWN_SETPGROUP
+is set as well,
+.Er EINVAL
+is returned.
+.It
+If
 .Nm POSIX_SPAWN_SETSCHEDPARAM
 is set and
 .Nm POSIX_SPAWN_SETSCHEDULER
@@ -472,6 +506,9 @@ and
 .Fn posix_spawnp
 functions conform to
 .St -p1003.1-2001 .
+.Dv POSIX_SPAWN_SETSID
+is from
+.St -p1003.1-2024 .
 .Sh HISTORY
 The
 .Fn posix_spawn
