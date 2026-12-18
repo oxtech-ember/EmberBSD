@@ -74,7 +74,10 @@ EXPSYM_SRC_MD=	m.${LIBC_MACHINE_CPU}.expsym
 # determined.)
 LIB_EXPSYM=	m.expsym
 
-COPTS+=	${${ACTIVE_CC} == "gcc":? -frounding-math :}
+# The rounding mode is dynamic: without -frounding-math, GCC and clang
+# alike may fold or move arithmetic and math calls across fesetround()
+# and treat results as independent of the mode.
+COPTS+=	-frounding-math
 # No contraction of a * b + c into a fused multiply-add: the code relies
 # on each operation rounding once (exact splits, error terms) and uses
 # fma() where it wants one.  GNU C modes default to contracting across

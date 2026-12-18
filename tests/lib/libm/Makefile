@@ -8,6 +8,8 @@ TESTSDIR=	${TESTSBASE}/lib/libm
 COPTS+=	-mfloat-ieee -mieee-with-inexact -mfp-trap-mode=sui -mtrap-precision=i
 .endif
 COPTS+=	-fno-builtin
+# The tests switch rounding modes and read the flags (see lib/libm).
+COPTS+=	-frounding-math
 
 CPPFLAGS.t_fenv.c+=	-D__TEST_FENV
 CPPFLAGS.t_fe_round.c+=	-D__TEST_FENV
