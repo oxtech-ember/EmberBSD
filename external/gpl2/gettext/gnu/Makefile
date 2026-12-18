@@ -28,7 +28,7 @@ GNU_HOST_TRIPLE= ${MACHINE_GNU_PLATFORM}
 GNU_CONFIGURE_ARGS= --prefix=/usr --disable-shared --enable-static \
     --disable-csharp --disable-java --disable-openmp --with-included-libcroco \
     --without-included-libxml --with-xz --without-git --without-emacs \
-    --without-included-gettext
+    --without-included-gettext --without-libxml2-prefix
 GNU_CONFIGURE_CFLAGS= ${CFLAGS:N-Werror}
 GNU_CONFIGURE_ENV= EMBER_GETTEXT_PLAIN_STYLE=yes \
     MSGFMT=${HOST_MSGFMT:Q} GMSGFMT=${HOST_MSGFMT:Q} \
