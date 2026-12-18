@@ -98,8 +98,24 @@ ATF_TC_BODY(binary, tc)
 	ATF_CHECK_EQ(n, 7);
 }
 
+ATF_TC_WITHOUT_HEAD(scanset);
+ATF_TC_BODY(scanset, tc)
+{
+	char s[6];
+	wchar_t ws[6];
+
+	ATF_REQUIRE_EQ(sscanf("abcde!", "%5[a-c-e]", s), 1);
+	ATF_CHECK_STREQ(s, "abcde");
+	ATF_CHECK_EQ(sscanf("b", "%5[a-a]", s), 0);
+	ATF_REQUIRE_EQ(swscanf(L"abcde!", L"%5l[a-c-e]", ws), 1);
+	ATF_CHECK_EQ(wcscmp(ws, L"abcde"), 0);
+	ATF_REQUIRE_EQ(swscanf(L"^a", L"%5l[^a-z]", ws), 1);
+	ATF_CHECK_EQ(wcscmp(ws, L"^"), 0);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
+	ATF_TP_ADD_TC(tp, scanset);
 	ATF_TP_ADD_TC(tp, binary);
 
 	ATF_TP_ADD_TC(tp, sscanf_neghex);

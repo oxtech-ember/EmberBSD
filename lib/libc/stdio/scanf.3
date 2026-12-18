@@ -33,7 +33,7 @@
 .\"
 .\"     @(#)scanf.3	8.2 (Berkeley) 12/11/93
 .\"
-.Dd December 15, 2026
+.Dd December 19, 2026
 .Dt SCANF 3
 .Os
 .Sh NAME
@@ -400,7 +400,8 @@ The hyphen character
 .Cm -
 is also special;
 when placed between two other characters,
-it adds all intervening characters to the set.
+it adds the intervening characters in order of character value.
+The locale collation order does not change this range.
 To include a hyphen,
 make it the last character before the final close bracket.
 For instance,

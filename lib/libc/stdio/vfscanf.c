@@ -126,24 +126,12 @@ __strip_0b(char *buf, char *end, int flags)
 		memmove(q, q + 2, (size_t)(end - q - 1) * sizeof(*q));
 }
 
-static const u_char *__sccl(char *, const u_char *, locale_t);
+static const u_char *__sccl(char *, const u_char *);
 #ifndef NO_FLOATING_POINT
 static size_t parsefloat(FILE *, char *, char *, locale_t);
 #endif
 
 int __scanfdebug = 0;
-
-#define __collate_load_error /*CONSTCOND*/0
-static int
-__collate_range_cmp(int c1, int c2, locale_t loc)
-{
-	static char s1[2], s2[2];
-
-	s1[0] = c1;
-	s2[0] = c2;
-	return strcoll_l(s1, s2, loc);
-}
-
 
 /*
  * __svfscanf - MT-safe version
@@ -359,7 +347,7 @@ literal:
 			break;
 
 		case '[':
-			fmt = __sccl(ccltab, fmt, loc);
+			fmt = __sccl(ccltab, fmt);
 			flags |= NOSKIP;
 			c = CT_CCL;
 			break;
@@ -905,9 +893,9 @@ match_failure:
  * considered part of the scanset.
  */
 static const u_char *
-__sccl(char *tab, const u_char *fmt, locale_t loc)
+__sccl(char *tab, const u_char *fmt)
 {
-	int c, n, v, i;
+	int c, n, v;
 
 	_DIAGASSERT(tab != NULL);
 	_DIAGASSERT(fmt != NULL);
@@ -952,33 +940,23 @@ doswitch:
 			 *	[a-zA-Z0-9]
 			 * is implementation defined.  The V7 Unix
 			 * scanf treats `a-z' as `the letters a through
-			 * z', but treats `a-a' as `the letter a, the
-			 * character -, and the letter a'.
+			 * z'.  An equal pair matches one character.
 			 *
 			 * For compatibility, the `-' is not considered
 			 * to define a range if the character following
 			 * it is either a close bracket (required by ANSI)
-			 * or is not numerically greater than the character
+			 * or is numerically less than the character
 			 * we just stored in the table (c).
 			 */
 			n = *fmt;
-			if (n == ']' || (__collate_load_error ? n < c :
-			    __collate_range_cmp(n, c, loc) < 0)) {
+			if (n == ']' || n < c) {
 				c = '-';
-				break;	/* resume the for(;;) */
+				break;
 			}
 			fmt++;
-			/* fill in the range */
-			if (__collate_load_error) {
-				do
-					tab[++c] = v;
-				while (c < n);
-			} else {
-				for (i = 0; i < 256; i ++)
-					if (__collate_range_cmp(c, i, loc) < 0 &&
-					    __collate_range_cmp(i, n, loc) <= 0)
-						tab[i] = v;
-			}
+			/* Match byte values in every locale. */
+			while (c < n)
+				tab[++c] = v;
 #if 1	/* XXX another disgusting compatibility hack */
 			c = n;
 			/*

@@ -125,9 +125,30 @@ __strip_0b(wchar_t *buf, wchar_t *end, int flags)
 static int parsefloat(FILE *, wchar_t *, wchar_t *, locale_t);
 #endif
 
-#define	INCCL(_c)	\
-	(cclcompl ? (wmemchr(ccls, (_c), (size_t)(ccle - ccls)) == NULL) : \
-	(wmemchr(ccls, (_c), (size_t)(ccle - ccls)) != NULL))
+#define	INCCL(_c)	(in_ccl(ccls, ccle, (_c)) != cclcompl)
+
+/*
+ * Whether c is in the scanset ccls..ccle (after any '^'): as in the
+ * narrow scanf, "a-z" is the range of values from a to z, "a-c-e" is
+ * a to e, and a '-' first, last or before a smaller character stands
+ * for itself.
+ */
+static int
+in_ccl(const wchar_t *ccls, const wchar_t *ccle, wint_t c)
+{
+	const wchar_t *p;
+
+	for (p = ccls; p < ccle; p++) {
+		if (ccle - p >= 3 && p[1] == L'-' && p[2] >= p[0]) {
+			if ((wint_t)p[0] <= c && c <= (wint_t)p[2])
+				return 1;
+			/* the end may start another range: "a-c-e" */
+			p++;
+		} else if ((wint_t)*p == c)
+			return 1;
+	}
+	return 0;
+}
 
 /*
  * MT-safe version.
@@ -355,12 +376,12 @@ literal:
 			break;
 
 		case '[':
-			ccls = fmt;
 			if (*fmt == '^') {
 				cclcompl = 1;
 				fmt++;
 			} else
 				cclcompl = 0;
+			ccls = fmt;
 			if (*fmt == ']')
 				fmt++;
 			while (*fmt != '\0' && *fmt != ']')
