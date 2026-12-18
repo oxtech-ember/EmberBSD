@@ -276,6 +276,10 @@ ATF_TC_BODY(fopen_mode, tc)
 		f = fopen(path, mode[i]);
 
 		if (f != NULL) {
+			if (mode[i][0] == 'r' && strchr(mode[i], '+') == NULL) {
+				ATF_CHECK_EQ(fputc('x', f), EOF);
+				ATF_CHECK(ferror(f));
+			}
 			ATF_REQUIRE(fclose(f) == 0);
 			continue;
 		}
