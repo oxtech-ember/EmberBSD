@@ -33,8 +33,9 @@ with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
     conflict = run('EMBER_OPENSSH_SOURCE=' + source, 'SSHDIST=/unrelated', 'all')
     assert conflict.returncode and 'must match' in conflict.stderr
     config = selector.with_name('config.mk')
-    makefile.write_text('NETBSDSRCDIR=/example/os\n_SRC_TOP_OBJ_=/example/obj\n'
-                        '.include "' + str(config) + '"\nall obj clean cleandir includes install:\n\t@:\n')
+    makefile.write_text(f'NETBSDSRCDIR={selector.parents[4]}\n_SRC_TOP_OBJ_=/example/obj\n'
+                        f'MKPIC=yes\n.include "{selector}"\n.include "{config}"\n'
+                        'all obj clean cleandir includes install:\n\t@:\n')
     selected_arg = 'EMBER_OPENSSH_SOURCE=' + source
     assert run(selected_arg, 'obj').returncode == 0
     assert run(selected_arg, 'clean').returncode == 0

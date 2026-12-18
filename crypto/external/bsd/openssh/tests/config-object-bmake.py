@@ -11,12 +11,13 @@ helper = Path(__file__).resolve().parents[1] / 'source.mk'
 root = helper.parents[4]
 
 
-def run(*assignments):
+def run(*assignments, private=False, pic='yes'):
     # -v expands the library paths. source.mk accepts -v only with a prepared
     # source, so give one.
     result = subprocess.run([str(args.bmake), '-f', str(helper),
                              '-f', str(helper.with_name('config.mk')),
-                             '-v', 'OPENSSH_OS_CONFIG_NAME',
+                             'MKPIC=' + pic,
+                             'OPENSSH_CONFIG_ROLE=' + ('private-libssh' if private else 'os'),
                              '-v', 'OPENSSH_KRB5_CONFIG_LIBS',
                              '-v', 'OPENSSH_CONFIG_HEADER', '-v', 'CPPFLAGS', '-v', 'DPSRCS',
                              'HOST_AUTOCONF=/autoconf', '_SRC_TOP_OBJ_=/obj',
@@ -25,7 +26,8 @@ def run(*assignments):
                              *assignments], cwd=root,
                             text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
-    name, libraries, header, cppflags, generated = result.stdout.splitlines()
+    libraries, header, cppflags, generated = result.stdout.splitlines()
+    name = Path(header).parent.name
     config = Path('/obj/crypto/external/bsd/openssh/config') / name
     assert Path(header) == config / 'config.h'
     assert str(config / 'compat-headers.json') in generated.split()
@@ -49,5 +51,15 @@ assert '/dest/usr/lib/libkrb5.a' in dynamic[1]
 # the programs with Kerberos.
 rescue = run('USE_KERBEROS=no', 'LDSTATIC=-static')
 assert rescue == ('generated-no-kerberos', [])
+
+# Static PAM probes the prepared OpenSSL archive with -lpthread.
+# A shared libssh build must not replace that configuration.
+openssl = 'EMBER_OPENSSL_SOURCE=/openssl'
+pic = run(openssl, private=True)
+archive = run(openssl, private=True, pic='no')
+assert pic[0] == 'private-libssh'
+assert archive[0] == 'private-libssh-pthread'
+assert run(private=True, pic='no') == pic
+assert run(openssl, 'LDSTATIC=-static', private=True) == pic
 
 print('OpenSSH OS configuration inputs PASS')

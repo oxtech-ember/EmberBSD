@@ -29,8 +29,13 @@ The helper also publishes the headers selected by configure in `compat-include`.
 Changing a shim updates the native objects that include it. Adding or removing
 a shim rechecks the include paths, since a new shim can replace a system header
 in a retained object directory. The helper removes obsolete shims after
-configure succeeds. Programs with and without Kerberos
-and the private library keep their existing configuration selection.
+configure succeeds.
+
+Programs with and without Kerberos use separate configurations.
+The private library and PAM share a configuration when the link probes match.
+Static PAM uses `private-libssh-pthread` when the prepared OpenSSL archive needs
+`-lpthread`. Other private consumers use `private-libssh`. This keeps one
+consumer from replacing the headers of another during a parallel build.
 
 When `EMBER_OPENSSH_SOURCE` changes to a different prepared directory in an
 existing object tree, generated `.depend` and compiler `.d` files may still

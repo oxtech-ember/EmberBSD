@@ -4,7 +4,7 @@
 .include "${NETBSDSRCDIR}/crypto/external/bsd/openssh/crypto.mk"
 OPENSSH_CONFIG_ROLE?= os
 OPENSSH_OS_CONFIG_OBJECT?= ${.OBJDIR}/${OPENSSH_OS_CONFIG_NAME}
-OPENSSH_PRIVATE_LIBSSH_CONFIG_OBJECT?= ${.OBJDIR}/private-libssh
+OPENSSH_PRIVATE_LIBSSH_CONFIG_OBJECT?= ${.OBJDIR}/${OPENSSH_PRIVATE_CONFIG_NAME}
 .if ${OPENSSH_CONFIG_ROLE} == "private-libssh"
 OPENSSH_CONFIG_OBJECT?= ${OPENSSH_PRIVATE_LIBSSH_CONFIG_OBJECT}
 .else
@@ -50,7 +50,8 @@ GNU_CONFIGURE_ARGS+= --with-kerberos5=${DESTDIR}/usr
 .endif
 
 .include <bsd.gnutarget.mk>
-all depend dependall: .PHONY
+# bsd.own.mk runs realall for both all and dependall.
+realall depend: .PHONY
 	${HOST_PYTHON:Q} -B ${NETBSDSRCDIR:Q}/crypto/external/bsd/openssh/tools/configure-source.py \
 	    --source ${EMBER_OPENSSH_SOURCE:Q} --os-source ${NETBSDSRCDIR:Q} \
 	    --object ${OPENSSH_CONFIG_OBJECT:Q} --autoconf ${HOST_AUTOCONF:Q} \
@@ -64,11 +65,13 @@ openssh-target-config: ${GNU_OBJDIR}/Makefile
 .endif
 
 includes install: .PHONY
-# Clean each configuration, also the one for the other Kerberos choice.
+# Clean all Kerberos and private library configurations.
 _OPENSSH_CONFIG_OBJECTS= ${OPENSSH_CONFIG_OBJECT} ${OPENSSH_OS_CONFIG_OBJECT} \
     ${.OBJDIR}/generated ${.OBJDIR}/generated-no-kerberos \
-    ${OPENSSH_PRIVATE_LIBSSH_CONFIG_OBJECT}
-clean cleandir: .PHONY
+    ${OPENSSH_PRIVATE_LIBSSH_CONFIG_OBJECT} \
+    ${.OBJDIR}/private-libssh ${.OBJDIR}/private-libssh-pthread
+# bsd.own.mk makes cleandir depend on clean.
+clean: .PHONY
 .for _object in ${_OPENSSH_CONFIG_OBJECTS:O:u}
 	${HOST_PYTHON:Q} -B ${NETBSDSRCDIR:Q}/crypto/external/bsd/openssh/tools/configure-source.py \
 	    --clean --objdir ${.OBJDIR:Q} --object ${_object:Q} \

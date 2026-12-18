@@ -10,7 +10,7 @@ _EMBER_OPENSSH_CONFIG_MK_= 1
 .endif
 OPENSSH_CONFIG_ROLE?= os
 OPENSSH_OS_CONFIG_OBJECT?= ${_SRC_TOP_OBJ_}/crypto/external/bsd/openssh/config/${OPENSSH_OS_CONFIG_NAME}
-OPENSSH_PRIVATE_LIBSSH_CONFIG_OBJECT?= ${_SRC_TOP_OBJ_}/crypto/external/bsd/openssh/config/private-libssh
+OPENSSH_PRIVATE_LIBSSH_CONFIG_OBJECT?= ${_SRC_TOP_OBJ_}/crypto/external/bsd/openssh/config/${OPENSSH_PRIVATE_CONFIG_NAME}
 .if ${OPENSSH_CONFIG_ROLE} == "private-libssh"
 OPENSSH_CONFIG_OBJECT?= ${OPENSSH_PRIVATE_LIBSSH_CONFIG_OBJECT}
 .else

@@ -21,6 +21,10 @@ OPENSSH_CRYPTO_MODE= openssl
 OPENSSH_STATIC_CRYPTO_PTHREAD= yes
 .endif
 
+# Static PAM and PIC consumers can run configure in the same object tree.
+# Only probes that link the prepared OpenSSL archive need -lpthread.
+OPENSSH_PRIVATE_CONFIG_NAME= private-libssh${OPENSSH_STATIC_CRYPTO_PTHREAD:D-pthread}
+
 .if defined(EMBER_OPENSSH_CRYPTO) && ${OPENSSH_CRYPTO_MODE} == "builtin" && \
     defined(WITH_OPENSSL)
 .error EMBER_OPENSSH_CRYPTO=builtin conflicts with WITH_OPENSSL
