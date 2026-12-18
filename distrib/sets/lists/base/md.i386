@@ -26,7 +26,8 @@
 ./usr/lib/libm387.so.0				base-sys-shlib		pic
 ./usr/lib/libm387.so.0.1			base-sys-shlib		pic
 ./usr/lib/libpmc.so				base-obsolete		obsolete
-./usr/lib/openssl/engines/padlock.so		base-crypto-usr		pic
+./usr/lib/openssl/engines/padlock.so		base-crypto-usr		pic,openssl=30
+./usr/lib/openssl/engines/padlock.so		base-crypto-usr		pic,openssl=35
 ./usr/libexec/ld.so				base-sys-shlib
 ./usr/lkm/aps.o					base-obsolete		obsolete
 ./usr/lkm/compat_freebsd.o			base-obsolete		obsolete

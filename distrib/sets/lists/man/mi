@@ -421,7 +421,7 @@
 ./usr/share/man/cat1/openssl-engine.0		man-crypto-catman	.cat
 ./usr/share/man/cat1/openssl-errstr.0		man-crypto-catman	.cat
 ./usr/share/man/cat1/openssl-fipsinstall.0	man-crypto-catman	.cat
-./usr/share/man/cat1/openssl-format-options.0	man-obsolete	obsolete
+./usr/share/man/cat1/openssl-format-options.0	man-obsolete	obsolete,openssl=30
 ./usr/share/man/cat1/openssl-gendsa.0		man-crypto-catman	.cat
 ./usr/share/man/cat1/openssl-genpkey.0		man-crypto-catman	.cat
 ./usr/share/man/cat1/openssl-genrsa.0		man-crypto-catman	.cat
@@ -429,10 +429,10 @@
 ./usr/share/man/cat1/openssl-kdf.0		man-crypto-catman	.cat
 ./usr/share/man/cat1/openssl-list.0		man-crypto-catman	.cat
 ./usr/share/man/cat1/openssl-mac.0		man-crypto-catman	.cat
-./usr/share/man/cat1/openssl-namedisplay-options.0	man-obsolete	obsolete
+./usr/share/man/cat1/openssl-namedisplay-options.0	man-obsolete	obsolete,openssl=30
 ./usr/share/man/cat1/openssl-nseq.0		man-crypto-catman	.cat
 ./usr/share/man/cat1/openssl-ocsp.0		man-crypto-catman	.cat
-./usr/share/man/cat1/openssl-passphrase-options.0	man-obsolete	obsolete
+./usr/share/man/cat1/openssl-passphrase-options.0	man-obsolete	obsolete,openssl=30
 ./usr/share/man/cat1/openssl-passwd.0		man-crypto-catman	.cat
 ./usr/share/man/cat1/openssl-pkcs12.0		man-crypto-catman	.cat
 ./usr/share/man/cat1/openssl-pkcs7.0		man-crypto-catman	.cat
@@ -457,7 +457,7 @@
 ./usr/share/man/cat1/openssl-storeutl.0		man-crypto-catman	.cat
 ./usr/share/man/cat1/openssl-ts.0		man-crypto-catman	.cat
 ./usr/share/man/cat1/openssl-tsget.0		man-crypto-catman	.cat
-./usr/share/man/cat1/openssl-verification-options.0	man-obsolete	obsolete
+./usr/share/man/cat1/openssl-verification-options.0	man-obsolete	obsolete,openssl=30
 ./usr/share/man/cat1/openssl-verify.0		man-crypto-catman	.cat
 ./usr/share/man/cat1/openssl-version.0		man-crypto-catman	.cat
 ./usr/share/man/cat1/openssl-x509.0		man-crypto-catman	.cat
@@ -2347,7 +2347,7 @@
 ./usr/share/man/cat5/envsys.conf.0		man-sys-catman		.cat
 ./usr/share/man/cat5/ethers.0			man-net-catman		.cat
 ./usr/share/man/cat5/exports.0			man-nfsserver-catman	nfs,.cat
-./usr/share/man/cat5/fips_config.0		man-obsolete	obsolete
+./usr/share/man/cat5/fips_config.0		man-obsolete	obsolete,openssl=30
 ./usr/share/man/cat5/floppytab.0		man-sys-catman		.cat
 ./usr/share/man/cat5/forward.0			man-sys-catman		.cat
 ./usr/share/man/cat5/fs.0			man-sys-catman		.cat

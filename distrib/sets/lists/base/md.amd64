@@ -14,7 +14,8 @@
 ./usr/lib/libx86_64.so				base-sys-shlib		pic
 ./usr/lib/libx86_64.so.0			base-sys-shlib		pic
 ./usr/lib/libx86_64.so.0.0			base-sys-shlib		pic
-./usr/lib/openssl/engines/padlock.so		base-crypto-usr		pic
+./usr/lib/openssl/engines/padlock.so		base-crypto-usr		pic,openssl=30
+./usr/lib/openssl/engines/padlock.so		base-crypto-usr		pic,openssl=35
 ./usr/lkm/aps.o					base-obsolete		obsolete
 ./usr/lkm/compat_linux.o			base-obsolete		obsolete
 ./usr/lkm/exec_linux_elf.o			base-obsolete		obsolete
