@@ -2,13 +2,13 @@
   "format": "emberbsd-libelf-source",
   "version": 1,
   "recipe": {
-    "ports_commit": "2d5e67532cd4cbf8a0e6a868377542525e76b494",
+    "ports_commit": "bdb91c09a13b92a0c29e11240852ec2aee7d6e2e",
     "recipe": "pkgsrc/devel/elftoolchain",
     "distname": "elftoolchain-0.7.1",
     "url": "https://downloads.sourceforge.net/project/elftoolchain/Sources/elftoolchain-0.7.1/elftoolchain-0.7.1.tar.bz2",
-    "makefile_sha256": "e3122320c87d051c3198fb25c4a0cb98ade6544b575512d768f39fa0fa4cb158",
-    "distinfo_sha256": "d9542c52e67e973f9459508b71f7c1128185309e96fd8b93102bb965c5049e4b",
-    "base_source_sha256": "95a1af0dac7822ac2c3a7640b700a7510028b20729b612cedcf52bb63bda48bf",
+    "makefile_sha256": "f9d608e5640966ca3fa19969ae3be4124d2d9ec625457e6178b640519d2fc47c",
+    "distinfo_sha256": "275a917d716fb7c5fd9a55023bf1af5debe5d03a40303e0cfac3fb3b02860c2d",
+    "base_source_sha256": "457297fe0c59203d2d644608c444791d3dc46d129284b8d96336a7fadd3ef40b",
     "upstream_svn_revision": 3417,
     "upstream_archive": {
       "size": 5361427,
@@ -37,9 +37,14 @@
         "sha256": "54a1c7f23342db5fc0a3915aa26f1e8dee19d84f6808a5c9a1c2a6925d3b602c"
       },
       {
+        "name": "patch-01-netbsd-relr",
+        "sha1": "03512f2a439d1679835afae463e7807fa45c8a95",
+        "sha256": "2d399a9a35578cdec52a6888e1ada77f938e1f6b87fe7a7433f6918597fcfa0e"
+      },
+      {
         "name": "patch-02-symbol-table-indices",
-        "sha1": "97f44a1960ad86f161d27054e58ff1202209f47f",
-        "sha256": "2577471b490b20ab33c6a365cc87c66b057677fcd2fbe392beac97b61d699229"
+        "sha1": "0395950b76661f64de5d4a109f1ecaa304a1f967",
+        "sha256": "32fcb7900670bd1f645c4a2e9681244473fbd91aab29031327a63515abba23d7"
       },
       {
         "name": "patch-am",
@@ -101,14 +106,14 @@
       "sha256": "5dc0239cd53ba69df30f8625b2433a2be3bd23f0e76e4ff8a89279dfbe5ae434"
     },
     "common/sys/elfconstants.m4": {
-      "size": 103866,
+      "size": 104294,
       "mode": 420,
-      "sha256": "8fe4accc51adeedc049ffd818ad34a12779e19c664ec851b3817b13752e58eec"
+      "sha256": "0d14e5c3bc08089f90b95c50461282a897264fd838568ae00cf500782858332d"
     },
     "common/sys/elfdefinitions.m4": {
-      "size": 20900,
+      "size": 21053,
       "mode": 420,
-      "sha256": "c5570203f5132e6ca98dd57617d96d34d142e69363b2dd3e496560bdce56dc05"
+      "sha256": "754e7429afa1eaf82518982770783d9bbbc583621d7ea5d592f1f4f80ff18ddf"
     },
     "common/utarray.h": {
       "mode": 420,
@@ -721,5 +726,5 @@
       "sha256": "1ae772e44e79022bac43852afba69dbb4ce35b973a79519e3d0728f0059e2fb6"
     }
   },
-  "tree_sha256": "786de16158aedb742c57ad7fee1c7e78981f142044b33cac075f7ea15dfa5e7d"
+  "tree_sha256": "aa707141a67dc339916d9fac4df69d0309605ef3b56a29a5885038a6e29060db"
 }

@@ -77,8 +77,11 @@ divert(0)dnl
 patsubst(defn(`COMPATIBILITY_NOTICE'), `^#', ` * ')
  */
 
-#ifndef _SYS_ELFDEFINITIONS_H_
+#if !defined(_SYS_ELFDEFINITIONS_H_) && \
+    (!defined(__NetBSD__) || !defined(_SYS_EXEC_ELF_H_))
 #define _SYS_ELFDEFINITIONS_H_
+
+#include <stdint.h>
 
 /*
  * Types of capabilities.
@@ -656,6 +659,9 @@ typedef struct {
 	Elf64_Xword	r_info;      /* type+section for relocation */
 	Elf64_Sxword	r_addend;    /* constant addend */
 } Elf64_Rela;
+
+typedef Elf32_Word	Elf32_Relr;
+typedef Elf64_Xword	Elf64_Relr;
 
 
 #define ELF32_R_SYM(I)		((I) >> 8)
