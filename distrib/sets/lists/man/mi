@@ -15,7 +15,8 @@
 ./usr/share/info/dc.info			man-obsolete		obsolete
 ./usr/share/info/diff.info			man-obsolete		obsolete,bsddiff
 ./usr/share/info/diff.info			man-util-info		info,!bsddiff
-./usr/share/info/diffutils.info		man-util-info		info
+./usr/share/info/diffutils.info		man-obsolete		obsolete,bsddiff
+./usr/share/info/diffutils.info		man-util-info		info,!bsddiff
 ./usr/share/info/dir				man-info-share		info
 ./usr/share/info/flex.info			man-computil-info	info
 ./usr/share/info/g++FAQ.info			man-obsolete		obsolete
