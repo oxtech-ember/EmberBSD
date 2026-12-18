@@ -1387,6 +1387,35 @@ message clone_src_done
 message network_ok
 {Сеть работает. Использовать её без дополнительной настройки?}
 
+message todr_old
+{Часы показывают неверное время!}
+
+message setdatetime
+{Установить дату и время}
+
+message time_ok
+{Сохранить выбранные дату и время}
+
+/* Called with:				Example
+ *  $0 = header message			The clock is off!
+ *  $1 = current date/time string	Sun, 12 Apr 2026 21:04:50
+ */
+message date_and_time_hdr
+{$0
+
+Введите дату и время.
+
+Текущий выбор: $1
+
+
+}
+
+message year {Год}
+message month {Месяц (1-12)}
+message day {День (1-31)}
+message hour {Час (0-23)}
+message minute {Минута (0-59)}
+
 .if HAVE_GPT
 message resize_gpt
 {Диск больше размера, указанного в GPT. Исправить?}
