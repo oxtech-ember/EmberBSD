@@ -30,7 +30,7 @@ SRCS+=	alarm.c alphasort.c arc4random.c assert.c asysctl.c \
 	sethostname.c setjmperr.c setmode.c setproctitle.c setprogname.c \
 	shquote.c shquotev.c sighold.c sigignore.c siginterrupt.c \
 	siglist.c signal.c signalname.c signalnext.c signalnumber.c \
-	sig2str.c signame.c sigrelse.c sigset.c sigsetops.c sleep.c \
+	posix_close.c posix_getdents.c sig2str.c signame.c sigrelse.c sigset.c sigsetops.c sleep.c \
 	stringlist.c sysconf.c sysctl.c sysctlbyname.c sysctlgetmibinfo.c \
 	sysctlnametomib.c syslog.c syslog_ss.c telldir.c time.c timespec_get.c \
 	timespec_getres.c \
@@ -84,7 +84,7 @@ MAN+=	alarm.3 arc4random.3 basename.3 bsd_signal.3 bswap.3 \
 	psignal.3 pwcache.3 pthread_atfork.3 \
 	raise.3 randomid.3 realpath.3 scandir.3 setjmp.3 setmode.3 \
 	setproctitle.3 shquote.3 sighold.3 sigignore.3 siginterrupt.3 \
-	sig2str.3 signal.3 signalname.3 signbit.3 sigrelse.3 sigset.3 sigsetops.3 \
+	posix_getdents.3 sig2str.3 signal.3 signalname.3 signbit.3 sigrelse.3 sigset.3 sigsetops.3 \
 	sleep.3 stringlist.3 sysconf.3 sysctl.3 syslog.3 \
 	time.3 timespec_get.3 times.3 timezone.3 toascii.3 \
 	tolower.3 toupper.3 ttyname.3 \

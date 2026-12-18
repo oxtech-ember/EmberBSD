@@ -111,6 +111,9 @@ int	 execvp(const char *, char * const *);
 pid_t	 fork(void);
 #if (_POSIX_C_SOURCE - 0) >= 202405L || defined(_NETBSD_SOURCE)
 pid_t	 _Fork(void);
+/* close() always releases the descriptor; there is nothing to restart. */
+#define	POSIX_CLOSE_RESTART	0
+int	 posix_close(int, int);
 #endif
 long	 fpathconf(int, int);
 #if __SSP_FORTIFY_LEVEL == 0

@@ -187,6 +187,7 @@ typedef	__accmode_t	accmode_t;	/* access permissions */
 #endif
 
 typedef	uint32_t	nlink_t;	/* link count */
+typedef	uint16_t	reclen_t;	/* directory entry length */
 
 #ifndef	off_t
 typedef	__off_t		off_t;		/* file offset */

@@ -770,6 +770,15 @@ soclose(struct socket *so)
 				if (error)
 					break;
 			}
+			/*
+			 * The descriptor is gone already: a linger time that
+			 * ran out is no error, and a wait a signal cut short
+			 * cannot be restarted.
+			 */
+			if (error == EWOULDBLOCK)
+				error = 0;
+			else if (error == ERESTART)
+				error = EINTR;
 		}
 	}
  drop:

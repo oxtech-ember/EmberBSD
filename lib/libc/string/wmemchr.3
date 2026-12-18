@@ -43,6 +43,8 @@
 .Nm wmemmove ,
 .Nm wmempcpy ,
 .Nm wmemset ,
+.Nm wcpcpy ,
+.Nm wcpncpy ,
 .Nm wcscat ,
 .Nm wcschr ,
 .Nm wcscmp ,
@@ -83,6 +85,10 @@
 .Fn wcschr "const wchar_t *s" "wchar_t c"
 .Ft int
 .Fn wcscmp "const wchar_t *s1" "const wchar_t *s2"
+.Ft wchar_t *
+.Fn wcpcpy "wchar_t * restrict s1" "const wchar_t * restrict s2"
+.Ft wchar_t *
+.Fn wcpncpy "wchar_t * restrict s1" "const wchar_t * restrict s2" "size_t n"
 .Ft wchar_t *
 .Fn wcscpy "wchar_t * restrict s1" "const wchar_t * restrict s2"
 .Ft size_t
@@ -126,6 +132,34 @@ and
 the
 .Fn wcsstr
 function is strongly recommended to be used.
+.Pp
+The
+.Fn wcpcpy
+and
+.Fn wcpncpy
+functions conform to
+.St -p1003.1-2008 .
+.Pp
+The
+.Fn wcpcpy
+and
+.Fn wcpncpy
+functions copy like
+.Fn wcscpy
+and
+.Fn wcsncpy
+and return a pointer to the terminating null wide character written,
+or for
+.Fn wcpncpy
+when none was written,
+.Fa s1
++
+.Fa n ,
+as
+.Xr stpcpy 3
+and
+.Xr stpncpy 3
+do.
 .Sh SEE ALSO
 .Xr memchr 3 ,
 .Xr memcmp 3 ,

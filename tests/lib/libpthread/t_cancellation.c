@@ -478,17 +478,11 @@ cancelpoint_poll(void)
 static void
 cancelpoint_posix_close(void)
 {
-#if 0
 	int fd;
 
 	RL(fd = open("file", O_RDWR|O_CREAT, 0666));
 	cancelpointready();
 	RL(posix_close(fd, POSIX_CLOSE_RESTART));
-#else
-	atf_tc_expect_fail("PR kern/58929: POSIX.1-2024 compliance:"
-	    " posix_close, POSIX_CLOSE_RESTART");
-	atf_tc_fail("no posix_close");
-#endif
 }
 
 static void

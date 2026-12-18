@@ -48,6 +48,13 @@ typedef	_BSD_SIZE_T_	size_t;
 
 #include <machine/int_types.h>
 
+#if (_POSIX_C_SOURCE - 0) >= 200809L || defined(_NETBSD_SOURCE)
+#  ifndef __LOCALE_T_DECLARED
+typedef struct _locale		*locale_t;
+#  define __LOCALE_T_DECLARED
+#  endif
+#endif
+
 __BEGIN_DECLS
 #if defined(_NETBSD_SOURCE) || \
     (defined(_XOPEN_SOURCE) && _XOPEN_SOURCE - 0 < 700)
@@ -76,6 +83,10 @@ char	*rindex(const char *, int);
 #endif
 int	 strcasecmp(const char *, const char *);
 int	 strncasecmp(const char *, const char *, size_t);
+#if (_POSIX_C_SOURCE - 0) >= 200809L || defined(_NETBSD_SOURCE)
+int	 strcasecmp_l(const char *, const char *, locale_t);
+int	 strncasecmp_l(const char *, const char *, size_t, locale_t);
+#endif
 __END_DECLS
 
 #if defined(_NETBSD_SOURCE)

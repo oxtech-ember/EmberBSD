@@ -1,0 +1,122 @@
+.\" Copyright (c) 2026 The aiBSD contributors
+.\" All rights reserved.
+.\"
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Redistribution and use in source and binary forms, with or without
+.\" modification, are permitted provided that the following conditions
+.\" are met:
+.\" 1. Redistributions of source code must retain the above copyright
+.\"    notice, this list of conditions and the following disclaimer.
+.\" 2. Redistributions in binary form must reproduce the above copyright
+.\"    notice, this list of conditions and the following disclaimer in the
+.\"    documentation and/or other materials provided with the distribution.
+.\"
+.\" THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+.\" ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+.\" IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+.\" ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+.\" FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+.\" DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+.\" OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+.\" HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+.\" LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+.\" OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+.\" SUCH DAMAGE.
+.\"
+.Dd December 17, 2026
+.Dt POSIX_GETDENTS 3
+.Os
+.Sh NAME
+.Nm posix_getdents
+.Nd read directory entries
+.Sh LIBRARY
+.Lb libc
+.Sh SYNOPSIS
+.In dirent.h
+.Ft ssize_t
+.Fn posix_getdents "int fildes" "void *buf" "size_t nbyte" "int flags"
+.Sh DESCRIPTION
+The
+.Fn posix_getdents
+function reads entries of the directory open on
+.Fa fildes ,
+from its current offset, into
+.Fa buf ,
+at most
+.Fa nbyte
+bytes of them.
+Each entry is a
+.Vt struct posix_dent :
+.Bd -literal -offset indent
+ino_t		d_ino;		/* file serial number */
+reclen_t	d_reclen;	/* bytes to the next entry */
+unsigned char	d_type;		/* DT_* file type */
+char		d_name[];	/* name, NUL-terminated */
+.Ed
+.Pp
+Entries are aligned for the structure, and
+.Fa buf
+must be too, as
+.Xr malloc 3
+memory is.
+.Fa d_type
+is one of the
+.Dv DT_
+values of
+.Xr getdents 2 ,
+.Dv DT_UNKNOWN
+where the file system does not know the type.
+The offset moves past the entries returned and can be saved and
+restored with
+.Xr lseek 2 .
+A buffer of
+.Ql sizeof(struct posix_dent) + NAME_MAX
+bytes holds at least one entry.
+.Pp
+.Fa flags
+must be 0.
+.Pp
+The structure has the layout of
+.Vt struct dirent ,
+so the records are those
+.Xr getdents 2
+returns.
+.Sh RETURN VALUES
+The number of bytes placed in
+.Fa buf ,
+0 at the end of the directory, or \-1 with
+.Va errno
+set.
+.Sh ERRORS
+.Bl -tag -width Er
+.It Bq Er EBADF
+.Fa fildes
+is not open for reading.
+.It Bq Er EINVAL
+.Fa nbyte
+cannot hold the entry at the current offset, or
+.Fa flags
+is not 0.
+.It Bq Er ENOENT
+The current offset is not at an entry.
+.It Bq Er ENOTDIR
+.Fa fildes
+is not a directory.
+.It Bq Er EIO
+An I/O error occurred.
+.El
+.Sh SEE ALSO
+.Xr getdents 2 ,
+.Xr lseek 2 ,
+.Xr opendir 3 ,
+.Xr dirent 5
+.Sh STANDARDS
+The
+.Fn posix_getdents
+function conforms to
+.St -p1003.1-2024 .
+.Sh BUGS
+On NFS the offset is a cookie of the server; a value not returned by
+.Xr lseek 2
+is not detected.

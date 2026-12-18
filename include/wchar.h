@@ -216,6 +216,10 @@ int vswscanf(const wchar_t * __restrict, const wchar_t * __restrict,
 int vwscanf(const wchar_t * __restrict, __va_list)
 	    __ISOC23_RENAME(__isoc23_vwscanf);
 #endif
+#if (_POSIX_C_SOURCE - 0) >= 200809L || defined(_NETBSD_SOURCE)
+wchar_t	*wcpcpy(wchar_t * __restrict, const wchar_t * __restrict);
+wchar_t	*wcpncpy(wchar_t * __restrict, const wchar_t * __restrict, size_t);
+#endif
 #if defined(_NETBSD_SOURCE)
 struct tinfo;
 int t_putws(struct tinfo *, const wchar_t *, int, void (*)(wchar_t, void *),

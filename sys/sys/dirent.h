@@ -60,7 +60,7 @@ struct dirent {
 #endif
 };
 
-#if defined(_NETBSD_SOURCE)
+#if (_POSIX_C_SOURCE - 0) >= 202405L || defined(_NETBSD_SOURCE)
 /*
  * File types
  */
@@ -72,6 +72,17 @@ struct dirent {
 #define	DT_REG		 8
 #define	DT_LNK		10
 #define	DT_SOCK		12
+/*
+ * Message queues, semaphores and shared memory objects are not
+ * distinct file types here: these values are never returned.
+ */
+#define	DT_MQ		16
+#define	DT_SEM		18
+#define	DT_SHM		20
+#define	DT_TMO		22
+#endif
+
+#if defined(_NETBSD_SOURCE)
 #define	DT_WHT		14
 
 /*

@@ -30,12 +30,14 @@
 .\"     from: @(#)strcasecmp.3	8.1 (Berkeley) 6/9/93
 .\"	$NetBSD: strcasecmp.3,v 1.21 2016/07/13 09:05:16 abhinav Exp $
 .\"
-.Dd July 11, 2016
+.Dd December 17, 2026
 .Dt STRCASECMP 3
 .Os
 .Sh NAME
 .Nm strcasecmp ,
-.Nm strncasecmp
+.Nm strncasecmp ,
+.Nm strcasecmp_l ,
+.Nm strncasecmp_l
 .Nd compare strings, ignoring case
 .Sh LIBRARY
 .Lb libc
@@ -45,6 +47,10 @@
 .Fn strcasecmp "const char *s1" "const char *s2"
 .Ft int
 .Fn strncasecmp "const char *s1" "const char *s2" "size_t len"
+.Ft int
+.Fn strcasecmp_l "const char *s1" "const char *s2" "locale_t loc"
+.Ft int
+.Fn strncasecmp_l "const char *s1" "const char *s2" "size_t len" "locale_t loc"
 .Sh DESCRIPTION
 The
 .Fn strcasecmp
@@ -73,12 +79,21 @@ function
 compares at most
 .Fa len
 characters.
+.Pp
+The
+.Fn strcasecmp_l
+and
+.Fn strncasecmp_l
+functions do the same, translating characters to lower case in the locale
+.Fa loc
+instead of the current locale.
 .Sh SEE ALSO
 .Xr bcmp 3 ,
 .Xr memcmp 3 ,
 .Xr strcmp 3 ,
 .Xr strcoll 3 ,
-.Xr strxfrm 3
+.Xr strxfrm 3 ,
+.Xr tolower 3
 .Sh STANDARDS
 The
 .Fn strcasecmp
@@ -86,6 +101,12 @@ and
 .Fn strncasecmp
 functions conform to
 .St -p1003.1-2001 .
+The
+.Fn strcasecmp_l
+and
+.Fn strncasecmp_l
+functions conform to
+.St -p1003.1-2008 .
 .Sh HISTORY
 The
 .Fn strcasecmp

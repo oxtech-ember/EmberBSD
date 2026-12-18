@@ -604,14 +604,15 @@ sys_close(struct lwp *l, const struct sys_close_args *uap, register_t *retval)
 		return SET_ERROR(EBADF);
 	}
 
+	/*
+	 * The descriptor is released whatever fd_close() returns
+	 * (POSIX_CLOSE_RESTART is 0): a close a signal cut short is
+	 * reported as EINPROGRESS, never as EINTR, which would tell the
+	 * caller the descriptor is still open.
+	 */
 	error = fd_close(fd);
-	if (error == ERESTART) {
-#ifdef DIAGNOSTIC
-		printf("%s[%d]: close(%d) returned ERESTART\n",
-		    l->l_proc->p_comm, (int)l->l_proc->p_pid, fd);
-#endif
-		error = SET_ERROR(EINTR);
-	}
+	if (error == ERESTART || error == EINTR)
+		error = SET_ERROR(EINPROGRESS);
 
 	return error;
 }

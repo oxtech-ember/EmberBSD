@@ -43,8 +43,20 @@
  */
 #include <sys/dirent.h>
 
-#if defined(_XOPEN_SOURCE) || defined(_NETBSD_SOURCE)
-#define	d_ino		d_fileno	/* backward compatibility */
+#define	d_ino		d_fileno	/* POSIX name */
+
+#if (_POSIX_C_SOURCE - 0) >= 202405L || defined(_NETBSD_SOURCE)
+/*
+ * POSIX posix_getdents() entry: the layout of struct dirent, so the
+ * kernel's records are returned as they are.
+ */
+struct posix_dent {
+	ino_t		d_ino;
+	reclen_t	d_reclen;
+	__uint16_t	__d_namlen;
+	unsigned char	d_type;
+	char		d_name[511 + 1];
+};
 #endif
 
 typedef struct _dirdesc DIR;
@@ -115,6 +127,9 @@ int scandir(const char *, struct dirent ***,
 int alphasort(const struct dirent **, const struct dirent **)
     __RENAME(__alphasort30);
 #endif
+#endif
+#if (_POSIX_C_SOURCE - 0) >= 202405L || defined(_NETBSD_SOURCE)
+ssize_t posix_getdents(int, void *, size_t, int);
 #endif
 #if defined(_NETBSD_SOURCE)
 #ifndef __LIBC12_SOURCE__

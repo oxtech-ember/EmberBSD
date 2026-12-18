@@ -5226,6 +5226,7 @@
 ./usr/share/man/cat2/pmc_get_info.0		comp-obsolete		obsolete
 ./usr/share/man/cat2/poll.0			comp-c-catman		.cat
 ./usr/share/man/cat2/pollts.0			comp-c-catman		.cat
+./usr/share/man/cat2/posix_close.0			comp-c-catman		.cat
 ./usr/share/man/cat2/posix_fadvise.0		comp-c-catman		.cat
 ./usr/share/man/cat2/posix_fallocate.0		comp-c-catman		.cat
 ./usr/share/man/cat2/posix_madvise.0		comp-c-catman		.cat
@@ -9944,6 +9945,7 @@
 ./usr/share/man/cat3/posix1e.0			comp-c-catman		.cat
 ./usr/share/man/cat3/posix2time.0		comp-c-catman		.cat
 ./usr/share/man/cat3/posix2time_z.0		comp-c-catman		.cat
+./usr/share/man/cat3/posix_getdents.0			comp-c-catman		.cat
 ./usr/share/man/cat3/posix_memalign.0		comp-c-catman		.cat
 ./usr/share/man/cat3/posix_openpt.0		comp-c-catman		.cat
 ./usr/share/man/cat3/posix_spawn.0		comp-c-catman		.cat
@@ -11325,6 +11327,7 @@
 ./usr/share/man/cat3/str2sig.0				comp-c-catman		.cat
 ./usr/share/man/cat3/stravis.0			comp-c-catman		.cat
 ./usr/share/man/cat3/strcasecmp.0		comp-c-catman		.cat
+./usr/share/man/cat3/strcasecmp_l.0		comp-c-catman		.cat
 ./usr/share/man/cat3/strcasestr.0		comp-c-catman		.cat
 ./usr/share/man/cat3/strcat.0			comp-c-catman		.cat
 ./usr/share/man/cat3/strchr.0			comp-c-catman		.cat
@@ -11356,6 +11359,7 @@
 ./usr/share/man/cat3/strlen.0			comp-c-catman		.cat
 ./usr/share/man/cat3/strmode.0			comp-c-catman		.cat
 ./usr/share/man/cat3/strncasecmp.0		comp-c-catman		.cat
+./usr/share/man/cat3/strncasecmp_l.0		comp-c-catman		.cat
 ./usr/share/man/cat3/strncat.0			comp-c-catman		.cat
 ./usr/share/man/cat3/strncmp.0			comp-c-catman		.cat
 ./usr/share/man/cat3/strncpy.0			comp-c-catman		.cat
@@ -11747,6 +11751,8 @@
 ./usr/share/man/cat3/wclrtobot.0		comp-c-catman		.cat
 ./usr/share/man/cat3/wclrtoeol.0		comp-c-catman		.cat
 ./usr/share/man/cat3/wcolor_set.0		comp-c-catman		.cat
+./usr/share/man/cat3/wcpcpy.0			comp-c-catman		.cat
+./usr/share/man/cat3/wcpncpy.0			comp-c-catman		.cat
 ./usr/share/man/cat3/wcrtomb.0			comp-c-catman		.cat
 ./usr/share/man/cat3/wcscasecmp.0		comp-c-catman		.cat
 ./usr/share/man/cat3/wcscat.0			comp-c-catman		.cat
@@ -14205,6 +14211,7 @@
 ./usr/share/man/html2/pmc_get_info.html		comp-obsolete		obsolete
 ./usr/share/man/html2/poll.html			comp-c-htmlman		html
 ./usr/share/man/html2/pollts.html		comp-c-htmlman		html
+./usr/share/man/html2/posix_close.html			comp-c-htmlman		html
 ./usr/share/man/html2/posix_fadvise.html	comp-c-htmlman		html
 ./usr/share/man/html2/posix_fallocate.html	comp-c-htmlman		html
 ./usr/share/man/html2/posix_madvise.html	comp-c-htmlman		html
@@ -20403,6 +20410,7 @@
 ./usr/share/man/html3/posix1e.html		comp-c-htmlman		html
 ./usr/share/man/html3/posix2time.html		comp-c-htmlman		html
 ./usr/share/man/html3/posix2time_z.html		comp-c-htmlman		html
+./usr/share/man/html3/posix_getdents.html		comp-c-htmlman		html
 ./usr/share/man/html3/posix_memalign.html	comp-c-htmlman		html
 ./usr/share/man/html3/posix_openpt.html		comp-c-htmlman		html
 ./usr/share/man/html3/posix_spawn.html		comp-c-htmlman		html
@@ -21760,6 +21768,7 @@
 ./usr/share/man/html3/str2sig.html			comp-c-htmlman		html
 ./usr/share/man/html3/stravis.html		comp-c-htmlman		html
 ./usr/share/man/html3/strcasecmp.html		comp-c-htmlman		html
+./usr/share/man/html3/strcasecmp_l.html		comp-c-htmlman		html
 ./usr/share/man/html3/strcasestr.html		comp-c-htmlman		html
 ./usr/share/man/html3/strcat.html		comp-c-htmlman		html
 ./usr/share/man/html3/strchr.html		comp-c-htmlman		html
@@ -21791,6 +21800,7 @@
 ./usr/share/man/html3/strlen.html		comp-c-htmlman		html
 ./usr/share/man/html3/strmode.html		comp-c-htmlman		html
 ./usr/share/man/html3/strncasecmp.html		comp-c-htmlman		html
+./usr/share/man/html3/strncasecmp_l.html	comp-c-htmlman		html
 ./usr/share/man/html3/strncat.html		comp-c-htmlman		html
 ./usr/share/man/html3/strncmp.html		comp-c-htmlman		html
 ./usr/share/man/html3/strncpy.html		comp-c-htmlman		html
@@ -22165,6 +22175,8 @@
 ./usr/share/man/html3/wclrtobot.html		comp-c-htmlman		html
 ./usr/share/man/html3/wclrtoeol.html		comp-c-htmlman		html
 ./usr/share/man/html3/wcolor_set.html		comp-c-htmlman		html
+./usr/share/man/html3/wcpcpy.html		comp-c-htmlman		html
+./usr/share/man/html3/wcpncpy.html		comp-c-htmlman		html
 ./usr/share/man/html3/wcrtomb.html		comp-c-htmlman		html
 ./usr/share/man/html3/wcscasecmp.html		comp-c-htmlman		html
 ./usr/share/man/html3/wcscat.html		comp-c-htmlman		html
@@ -24598,6 +24610,7 @@
 ./usr/share/man/man2/pmc_get_info.2		comp-obsolete		obsolete
 ./usr/share/man/man2/poll.2			comp-c-man		.man
 ./usr/share/man/man2/pollts.2			comp-c-man		.man
+./usr/share/man/man2/posix_close.2			comp-c-man		.man
 ./usr/share/man/man2/posix_fadvise.2		comp-c-man		.man
 ./usr/share/man/man2/posix_fallocate.2		comp-c-man		.man
 ./usr/share/man/man2/posix_madvise.2		comp-c-man		.man
@@ -30900,6 +30913,7 @@
 ./usr/share/man/man3/posix1e.3			comp-c-man		.man
 ./usr/share/man/man3/posix2time.3		comp-c-man		.man
 ./usr/share/man/man3/posix2time_z.3		comp-c-man		.man
+./usr/share/man/man3/posix_getdents.3			comp-c-man		.man
 ./usr/share/man/man3/posix_memalign.3		comp-c-man		.man
 ./usr/share/man/man3/posix_openpt.3		comp-c-man		.man
 ./usr/share/man/man3/posix_spawn.3		comp-c-man		.man
@@ -32277,6 +32291,7 @@
 ./usr/share/man/man3/str2sig.3				comp-c-man		.man
 ./usr/share/man/man3/stravis.3			comp-c-man		.man
 ./usr/share/man/man3/strcasecmp.3		comp-c-man		.man
+./usr/share/man/man3/strcasecmp_l.3		comp-c-man		.man
 ./usr/share/man/man3/strcasestr.3		comp-c-man		.man
 ./usr/share/man/man3/strcat.3			comp-c-man		.man
 ./usr/share/man/man3/strchr.3			comp-c-man		.man
@@ -32308,6 +32323,7 @@
 ./usr/share/man/man3/strlen.3			comp-c-man		.man
 ./usr/share/man/man3/strmode.3			comp-c-man		.man
 ./usr/share/man/man3/strncasecmp.3		comp-c-man		.man
+./usr/share/man/man3/strncasecmp_l.3		comp-c-man		.man
 ./usr/share/man/man3/strncat.3			comp-c-man		.man
 ./usr/share/man/man3/strncmp.3			comp-c-man		.man
 ./usr/share/man/man3/strncpy.3			comp-c-man		.man
@@ -32699,6 +32715,8 @@
 ./usr/share/man/man3/wclrtobot.3		comp-c-man		.man
 ./usr/share/man/man3/wclrtoeol.3		comp-c-man		.man
 ./usr/share/man/man3/wcolor_set.3		comp-c-man		.man
+./usr/share/man/man3/wcpcpy.3			comp-c-man		.man
+./usr/share/man/man3/wcpncpy.3			comp-c-man		.man
 ./usr/share/man/man3/wcrtomb.3			comp-c-man		.man
 ./usr/share/man/man3/wcscasecmp.3		comp-c-man		.man
 ./usr/share/man/man3/wcscat.3			comp-c-man		.man
