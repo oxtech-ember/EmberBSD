@@ -149,16 +149,10 @@ MLINKS+=	ldap_url.3 ldap_is_ldap_url.3 \
 
 MAN+=		ldap.conf.5 ldif.5
 
-EXPSYM_SRCS+=	ldap.common.expsym
-.if ${MKKERBEROS:Uno} != "no"
-EXPSYM_SRCS+=	ldap.kerberos.expsym
-.endif
-
+# The threaded common OpenLDAP source exports one symbol list, ldap.expsym.
+# It includes the ldap_pvt_thread interfaces. Do not generate it from the
+# split upstream lists: a generated target found through .PATH replaces the
+# committed file in the source tree.
 LIB_EXPSYM=	ldap.expsym
-ldap.expsym: ${EXPSYM_SRCS}
-	${_MKTARGET_CREATE}
-	LC_ALL=C sort -m ${.ALLSRC} > ${.TARGET}.tmp && \
-	${MV} ${.TARGET}.tmp ${.TARGET}
-CLEANFILES+=	ldap.expsym ldap.expsym.tmp
 
 .include <bsd.lib.mk>
