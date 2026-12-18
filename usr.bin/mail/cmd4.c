@@ -257,7 +257,7 @@ free_name(struct name *np)
 static void
 delsmopts(char *name)
 {
-	struct smopts_s *sp, *next;
+	struct smopts_s *sp;
 	struct smopts_s **last_link;
 
 	last_link = &smoptstbl[hashcase(name)];
