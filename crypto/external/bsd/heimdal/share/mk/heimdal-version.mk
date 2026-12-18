@@ -8,8 +8,8 @@ HOST_CPPFLAGS:= -I${.OBJDIR} ${HOST_CPPFLAGS}
 
 .NOPATH: version.h
 
-version.h: ${HEIMDIST}/configure ${HEIMBASE}/share/mk/heimdal-version.awk
-	${TOOL_AWK} -f ${HEIMBASE}/share/mk/heimdal-version.awk ${HEIMDIST}/configure > ${.TARGET}.tmp && mv ${.TARGET}.tmp ${.TARGET}
+version.h: ${HEIMDIST}/configure.ac ${HEIMBASE}/share/mk/heimdal-version.awk
+	${TOOL_AWK} -f ${HEIMBASE}/share/mk/heimdal-version.awk ${HEIMDIST}/configure.ac > ${.TARGET}.tmp && mv ${.TARGET}.tmp ${.TARGET}
 
 CLEANFILES+= version.h version.h.tmp
 

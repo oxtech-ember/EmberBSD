@@ -13,7 +13,7 @@ p.add_argument('--awk', required=True, type=Path)
 p.add_argument('--source', required=True, type=Path)
 p.add_argument('--work-dir', required=True, type=Path)
 a = p.parse_args()
-for path in (a.awk, a.source / 'configure', a.source / 'configure.ac', a.work_dir):
+for path in (a.awk, a.source / 'configure.ac', a.work_dir):
     if not path.exists():
         p.error('selected input does not exist: ' + str(path))
 
@@ -26,14 +26,10 @@ match = re.search(r'^AC_INIT\(\[([^\]]+)\],\[([^\]]+)\],', source_ac, re.M)
 if match is None:
     raise SystemExit('selected configure.ac has no literal AC_INIT package/version')
 package, version = match.groups()
-configure = (a.source / 'configure').read_text()
-for key, value in (('PACKAGE_NAME', package), ('PACKAGE_VERSION', version)):
-    if f"{key}='{value}'" not in configure.splitlines():
-        raise SystemExit(f'{key} in selected configure does not match configure.ac')
 
 def render(text):
     with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=a.work_dir,
-                                     prefix='heimdal-configure-', delete=False) as source:
+                                     prefix='heimdal-configure-ac-', delete=False) as source:
         source.write(text)
         input_path = Path(source.name)
     try:
@@ -42,7 +38,7 @@ def render(text):
     finally:
         input_path.unlink()
 
-current = render(configure)
+current = render(source_ac)
 expected = (
     '#ifndef VERSION_HIDDEN\n'
     '#define VERSION_HIDDEN\n'
@@ -54,19 +50,19 @@ if current.returncode != 0 or current.stdout != expected:
     raise SystemExit('version header differs from selected upstream package/version')
 
 synthetic_version = 'test-' + version
-updated = render(configure.replace(f"PACKAGE_VERSION='{version}'",
-                                   f"PACKAGE_VERSION='{synthetic_version}'", 1))
+updated = render(source_ac.replace(f'AC_INIT([{package}],[{version}],',
+                                   f'AC_INIT([{package}],[{synthetic_version}],', 1))
 expected_updated = expected.replace(f'{package} {version}',
                                     f'{package} {synthetic_version}')
 if updated.returncode != 0 or updated.stdout != expected_updated:
     raise SystemExit('version header did not follow a changed package version')
 
 for malformed in (
-        "PACKAGE_NAME='Heimdal'\n",
-        "PACKAGE_NAME='Heimdal'\nPACKAGE_VERSION='7.8.0/dirty'\n",
-        "PACKAGE_NAME='Heimdal'\nPACKAGE_VERSION='7.8.0'\nPACKAGE_VERSION='7.8.1'\n"):
+        'AC_INIT([Heimdal],[],[bugs])\n',
+        'AC_INIT([Heimdal],[7.9.0/dirty],[bugs])\n',
+        'AC_INIT([Heimdal],[7.9.0],[bugs])\nAC_INIT([Heimdal],[7.9.1],[bugs])\n'):
     result = render(malformed)
     if result.returncode == 0 or result.stdout:
-        raise SystemExit('malformed configure metadata was accepted')
+        raise SystemExit('malformed configure.ac metadata was accepted')
 
 print(f'Heimdal version header matches {package} {version}; version changes and malformed metadata handled')
