@@ -3861,8 +3861,8 @@ static void
 check_lossy_floating_to_integer_conversion(
     op_t op, int arg, const type_t *tp, const tnode_t *tn)
 {
-	integer_constraints ic = ic_any(tp);
 #ifdef FLOAT128_SIZE
+	integer_constraints ic = ic_any(tp);
 	lint_fp_t x = tn->u.value.u.floating;
 	int64_t si;
 	uint64_t ui;
@@ -3874,6 +3874,8 @@ check_lossy_floating_to_integer_conversion(
 		return;
 #else
 	long double x = tn->u.value.u.floating;
+	long double oob = powl(2.0L,
+	    width_in_bits(tp) - (is_uinteger(tp->t_tspec) ? 0 : 1));
 	if (is_uinteger(tp->t_tspec)
 	    ? x >= 0.0L && x < oob && x == (uint64_t)x
 	    : x >= -oob && x < oob && x == (int64_t)x)

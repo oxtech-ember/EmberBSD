@@ -184,6 +184,7 @@ static unsigned fallback_calls;
 #ifndef BOOTFB_SERIAL_CONTRACT
 static int config_finalize_register(device_t d, int (*f)(device_t)) { CHECK(d != NULL); finalizer = f; return 0; }
 #else
+#define SET_ERROR(error) (error)
 #include "native-config.h"
 #endif
 static int fallback(device_t d) { CHECK(d != NULL); fallback_calls++; return 0; }
