@@ -289,5 +289,6 @@ tss_create
 tss_delete
 tss_get
 tss_set
+wait6
 write
 writev

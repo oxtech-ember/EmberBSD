@@ -144,6 +144,9 @@ __typeof(sendmsg) _sys_sendmsg;
 __typeof(sendto) _sys_sendto;
 __typeof(__sigsuspend14) _sys___sigsuspend14;
 __typeof(__wait450) _sys___wait450;
+/* <sys/wait.h> hides wait6 under __LIBC12_SOURCE__ */
+pid_t	wait6(idtype_t, id_t, int *, int, struct wrusage *, siginfo_t *);
+__typeof(wait6) _sys_wait6;
 __typeof(write) _sys_write;
 __typeof(writev) _sys_writev;
 
@@ -756,6 +759,22 @@ __wait450(pid_t wpid, int *status, int options, struct rusage *rusage)
 	self = pthread__self();
 	TESTCANCEL(self);
 	retval = _sys___wait450(wpid, status, options, rusage);
+	TESTCANCEL(self);
+
+	return retval;
+}
+
+/* waitid(2) calls wait6(2).  Check for cancellation as in wait4(2). */
+pid_t
+wait6(idtype_t idtype, id_t id, int *status, int options,
+    struct wrusage *wru, siginfo_t *info)
+{
+	pid_t retval;
+	pthread_t self;
+
+	self = pthread__self();
+	TESTCANCEL(self);
+	retval = _sys_wait6(idtype, id, status, options, wru, info);
 	TESTCANCEL(self);
 
 	return retval;

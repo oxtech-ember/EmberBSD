@@ -73,8 +73,10 @@ c11thrd_err(int error)
 #define	RT(x) do							      \
 {									      \
 	int RT_rv = (x);						      \
-	ATF_REQUIRE_MSG(RT_rv == 0, "%s: %d (%s)",			      \
-	    #x, RT_rv, c11thrd_err(RT_rv));				      \
+									      \
+	if (RT_rv != 0)							      \
+		CANCELPOINT_FAIL("%s: %d (%s)",				      \
+		    #x, RT_rv, c11thrd_err(RT_rv));			      \
 } while (0)
 
 pthread_barrier_t bar;
@@ -838,6 +840,28 @@ cancelpoint_thrd_sleep(void)
 	RT(thrd_sleep(&t, NULL));
 }
 
+/* The child blocks until the test finishes or the parent exits. */
+static pid_t wait_child;
+
+static void
+test_waitpoint(void (*fn)(void))
+{
+	int fd[2], status;
+	char c;
+
+	RL(pipe(fd));
+	RL(wait_child = fork());
+	if (wait_child == 0) {
+		(void)close(fd[1]);
+		_exit(read(fd[0], &c, 1) == 0 ? 0 : 1);
+	}
+	RL(close(fd[0]));
+	test_cancelpoint_before(fn);
+	RL(close(fd[1]));
+	RL(waitpid(wait_child, &status, 0));
+	ATF_CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
 static void
 cancelpoint_wait(void)
 {
@@ -849,9 +873,10 @@ cancelpoint_wait(void)
 static void
 cancelpoint_waitid(void)
 {
+	siginfo_t si;
 
 	cancelpointready();
-	RL(waitid(P_ALL, 0, NULL, 0));
+	RL(waitid(P_PID, wait_child, &si, WEXITED));
 }
 
 static void
@@ -859,7 +884,7 @@ cancelpoint_waitpid(void)
 {
 
 	cancelpointready();
-	RL(waitpid(-1, NULL, 0));
+	RL(waitpid(wait_child, NULL, 0));
 }
 
 static void
@@ -884,6 +909,17 @@ cancelpoint_writev(void)
 	cancelpointready();
 	RL(writev(fd, &iov, 1));
 }
+
+#define TEST_WAITPOINT(name)						\
+ATF_TC_WITHOUT_HEAD(name);						\
+ATF_TC_BODY(name, tc)							\
+{									\
+	test_waitpoint(&name);						\
+}
+
+TEST_WAITPOINT(cancelpoint_wait)
+TEST_WAITPOINT(cancelpoint_waitid)
+TEST_WAITPOINT(cancelpoint_waitpid)
 
 TEST_CANCELPOINT(cancelpoint_accept, __nothing)
 TEST_CANCELPOINT(cancelpoint_accept4, __nothing)
@@ -939,9 +975,6 @@ TEST_CANCELPOINT(cancelpoint_sleep, __nothing)
 TEST_CANCELPOINT(cancelpoint_tcdrain, __nothing)
 TEST_CANCELPOINT(cancelpoint_thrd_join, __nothing)
 TEST_CANCELPOINT(cancelpoint_thrd_sleep, __nothing)
-TEST_CANCELPOINT(cancelpoint_wait, __nothing)
-TEST_CANCELPOINT(cancelpoint_waitid, __nothing)
-TEST_CANCELPOINT(cancelpoint_waitpid, __nothing)
 TEST_CANCELPOINT(cancelpoint_write, __nothing)
 TEST_CANCELPOINT(cancelpoint_writev, __nothing)
 

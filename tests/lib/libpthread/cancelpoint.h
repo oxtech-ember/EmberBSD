@@ -29,11 +29,46 @@
 #ifndef	TESTS_LIB_LIBPTHREAD_CANCELPOINT_H
 #define	TESTS_LIB_LIBPTHREAD_CANCELPOINT_H
 
+#include <atf-c.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <string.h>
 
 #include "h_macros.h"
+
+/*
+ * Report failures with cancellation disabled.  The failure report
+ * writes to the results file, and write(2) is itself a cancellation
+ * point: a call under test that fails at once without acting on the
+ * pending cancellation would otherwise be cancelled in its own
+ * failure report, and the test would pass whatever the call does.
+ */
+#define	CANCELPOINT_FAIL(...) do					      \
+{									      \
+	(void)pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);	      \
+	atf_tc_fail(__VA_ARGS__);					      \
+} while (0)
+
+#undef	RL
+#define	RL(x) do							      \
+{									      \
+	if ((x) == -1) {						      \
+		int RL_errno = errno;					      \
+									      \
+		CANCELPOINT_FAIL("%s: %s", #x, strerror(RL_errno));	      \
+	}								      \
+} while (0)
+
+#undef	RZ
+#define	RZ(x) do							      \
+{									      \
+	int RZ_rv = (x);						      \
+									      \
+	if (RZ_rv != 0)							      \
+		CANCELPOINT_FAIL("%s: %s", #x, strerror(RZ_rv));	      \
+} while (0)
 
 extern pthread_barrier_t bar;
 extern bool cleanup_done;
@@ -55,7 +90,7 @@ cancelpointready(void)
 {
 
 	(void)pthread_barrier_wait(&bar);
-	RL(pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, NULL));
+	RZ(pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, NULL));
 #if 0
 	atomic_store_release(&cancelpointreadydone, true);
 #endif
@@ -66,7 +101,7 @@ thread_cancelpoint(void *cookie)
 {
 	void (*cancelpoint)(void) = cookie;
 
-	RL(pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL));
+	RZ(pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL));
 	(void)pthread_barrier_wait(&bar);
 
 	pthread_cleanup_push(&cleanup, &cleanup_done);
@@ -92,6 +127,7 @@ test_cancelpoint_before(void (*cancelpoint)(void))
 
 	alarm(1);
 	RZ(pthread_join(t, &result));
+	(void)alarm(0);
 	ATF_CHECK_MSG(result == PTHREAD_CANCELED,
 	    "result=%p PTHREAD_CANCELED=%p", result, PTHREAD_CANCELED);
 	ATF_CHECK(cleanup_done);
