@@ -1,4 +1,4 @@
-/*	$NetBSD: mac.c,v 1.16.12.3 2026/10/24 17:33:06 martin Exp $	*/
+/*	$NetBSD: mac.c,v 1.19 2026/09/21 21:30:59 christos Exp $	*/
 /* $OpenBSD: mac.c,v 1.39 2026/05/13 05:58:58 djm Exp $ */
 
 /*
@@ -26,7 +26,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: mac.c,v 1.16.12.3 2026/10/24 17:33:06 martin Exp $");
+__RCSID("$NetBSD: mac.c,v 1.19 2026/09/21 21:30:59 christos Exp $");
 #include <sys/types.h>
 
 #include <stdio.h>

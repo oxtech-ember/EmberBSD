@@ -1,4 +1,4 @@
-/* $NetBSD: exec_multiboot2.c,v 1.8 2025/06/28 18:52:04 joe Exp $ */
+/* $NetBSD: exec_multiboot2.c,v 1.11 2026/11/11 21:59:41 andvar Exp $ */
 
 /*
  * Copyright (c) 2019 The NetBSD Foundation, Inc.
@@ -461,7 +461,7 @@ mbi_cmdline(struct multiboot_package *mbp, void *buf)
 	const char fmt[] = "%s %s";
 
 	/* +1 for trailing \0 */
-	cmdlen = snprintf(NULL, SIZE_T_MAX, fmt, mbp->mbp_file, mbp->mbp_args)
+	cmdlen = snprintf(NULL, SIZE_MAX, fmt, mbp->mbp_file, mbp->mbp_args)
 	       + 1;
 	len = sizeof(*mbt) + cmdlen;
 
@@ -485,7 +485,7 @@ mbi_boot_loader_name(struct multiboot_package *mbp, void *buf)
 
 
 	/* +1 for trailing \0 */
-	strlen = snprintf(NULL, SIZE_T_MAX, fmt,
+	strlen = snprintf(NULL, SIZE_MAX, fmt,
 			  bootprog_name, bootprog_rev, bootprog_kernrev)
 	       + 1;
 	len = sizeof(*mbt) + strlen;
@@ -514,7 +514,7 @@ mbi_modules(struct multiboot_package *mbp, void *buf)
 	len = 0;
 
 	bim = (struct bi_modulelist_entry *)(btinfo_modulelist + 1);
-	for (i = 0; i < btinfo_modulelist->num; i++) {
+	for (i = 0; i < btinfo_modulelist->num; i++, bim++) {
 		size_t pathlen = strlen(bim->path) + 1;
 		size_t mbt_len = sizeof(*mbt) + pathlen;
 		size_t mbt_len_align = roundup(mbt_len, MULTIBOOT_TAG_ALIGN);
@@ -1351,7 +1351,7 @@ exec_multiboot2(struct multiboot_package *mbp)
 		 * catch page allocation made for other tags.
 		 */
 		MULTIBOOT_TAG_TYPE_EFI_MMAP,
-#endif /* EFIGOOT */
+#endif /* EFIBOOT */
 		MULTIBOOT_TAG_TYPE_MMAP,
 		MULTIBOOT_TAG_TYPE_END, /* Must be last */
 	};

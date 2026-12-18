@@ -1,5 +1,5 @@
 #
-#	$NetBSD: GENERIC64,v 1.226.2.2 2026/05/07 13:46:47 martin Exp $
+#	$NetBSD: GENERIC64,v 1.237 2026/11/22 14:29:22 jmcneill Exp $
 #
 #	GENERIC ARM (aarch64) kernel
 #
@@ -24,6 +24,7 @@ options 	SOC_SUN50I_A64
 options 	SOC_SUN50I_H5
 options 	SOC_SUN50I_H6
 options 	SOC_SUN50I_A100
+options 	SOC_SUN60I_A733
 options 	SOC_TEGRA210
 options 	MULTIPROCESSOR
 
@@ -33,10 +34,10 @@ pseudo-device 	openfirm	# /dev/openfirm
 #options 	DEBUG
 #options 	LOCKDEBUG
 #options 	VERBOSE_INIT_ARM # verbose bootstrapping messages
-options 	INCLUDE_CONFIG_FILE
 #options 	UVMHIST		# kernhist for uvm/pmap subsystems
 #options 	UVMHIST_PRINT,KERNHIST_DELAY=0
 #options 	PCI_CONFIG_DUMP	# verbosely dump PCI config space
+#options 	PMAP_DEBUG
 
 # Heartbeat checks
 options 	HEARTBEAT
@@ -140,6 +141,7 @@ vmt0		at cpu0			# VMware Tools
 # Performance monitors
 armpmu* 	at fdt?
 pseudo-device	tprof
+pseudo-device	lockstat		# lock profiling
 
 # CPU frequency scaling
 cpufreqdt*	at cpu?
@@ -248,6 +250,7 @@ sun60ipck*	at fdt? pass 3		# Allwinner A733 power domains
 sun60igpuid*	at fdt?			# No rendering or power transitions
 sun60inpuid*	at fdt?			# NPU staged identification
 sun60icpupll*	at fdt? pass 2		# Allwinner A733 processor clocks
+sun60ia733rtc*	at fdt? pass 2		# Allwinner A733 CCU (RTC)
 sunxide2ccu*	at fdt? pass 3		# Allwinner DE2 clock controller
 sunxiresets*	at fdt? pass 1		# Allwinner misc. resets
 sunxigates*	at fdt? pass 1		# Allwinner misc. gates
@@ -375,6 +378,7 @@ bsciic* 	at acpi?
 dwiic*		at fdt?			# Designware I2C
 dwiic*		at acpi?
 imxi2c* 	at fdt? pass 4		# IMX I2C
+mesoniic* 	at fdt?			# Amlogic Meson I2C
 nxpiic* 	at acpi?		# NXP Layerscape I2C
 qcomiic*	at acpi?		# Qualcomm I2C
 rkiic*		at fdt? pass 4		# Rockchip I2C
@@ -415,6 +419,7 @@ wskbd*		at ikbd? mux 1
 
 # Power Domain controllers
 applepmgr* 	at fdt? pass 0
+sun60ia733ppu*	at fdt? pass 0		# Allwinner A733 PPU
 
 # Random number generators and security devices
 amdccp* 	at fdt?			# AMD Cryptographic Coprocessor RNG
@@ -505,6 +510,7 @@ hdmicec*	at hdmicecbus?
 # Display
 anxdp*		at fdt?			# Analogix-based (e)DP
 anxedp* 	at iic?			# Analogix eDP TX
+bochsfb*	at pci? dev ? function ?	# Bochs framebuffer (QEMU)
 dispcon*	at fdt?			# Display connector devices
 panel*		at fdt?			# Display panels
 dwhdmi* 	at fdt?			# Designware HDMI TX

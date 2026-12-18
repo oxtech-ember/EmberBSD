@@ -1,4 +1,4 @@
-/*        $NetBSD: device-mapper.c,v 1.64.12.1 2025/12/18 18:31:00 martin Exp $ */
+/*        $NetBSD: device-mapper.c,v 1.65 2025/09/29 12:50:27 mlelstv Exp $ */
 
 /*
  * Copyright (c) 2010 The NetBSD Foundation, Inc.

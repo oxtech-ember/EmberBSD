@@ -1,4 +1,4 @@
-/*	$NetBSD: arc4random.c,v 1.50.2.1 2026/06/27 19:17:28 martin Exp $	*/
+/*	$NetBSD: arc4random.c,v 1.51 2026/04/28 13:01:25 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2014 The NetBSD Foundation, Inc.
@@ -51,7 +51,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: arc4random.c,v 1.50.2.1 2026/06/27 19:17:28 martin Exp $");
+__RCSID("$NetBSD: arc4random.c,v 1.51 2026/04/28 13:01:25 riastradh Exp $");
 
 #include "namespace.h"
 #include "reentrant.h"

@@ -1,4 +1,4 @@
-/*	$NetBSD: message.h,v 1.16.2.1 2026/05/07 16:18:41 martin Exp $	*/
+/*	$NetBSD: message.h,v 1.18 2026/04/08 00:16:14 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

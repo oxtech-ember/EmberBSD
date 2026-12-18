@@ -1,4 +1,4 @@
-/*	$NetBSD: kvm_proc.c,v 1.100.2.2 2026/04/03 13:40:16 martin Exp $	*/
+/*	$NetBSD: kvm_proc.c,v 1.104 2026/03/31 04:11:13 yamt Exp $	*/
 
 /*-
  * Copyright (c) 1998 The NetBSD Foundation, Inc.
@@ -67,7 +67,7 @@
 #if 0
 static char sccsid[] = "@(#)kvm_proc.c	8.3 (Berkeley) 9/23/93";
 #else
-__RCSID("$NetBSD: kvm_proc.c,v 1.100.2.2 2026/04/03 13:40:16 martin Exp $");
+__RCSID("$NetBSD: kvm_proc.c,v 1.104 2026/03/31 04:11:13 yamt Exp $");
 #endif
 #endif /* LIBC_SCCS and not lint */
 

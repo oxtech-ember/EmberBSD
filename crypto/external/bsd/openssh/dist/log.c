@@ -1,4 +1,4 @@
-/*	$NetBSD: log.c,v 1.32.2.2 2026/05/07 17:49:24 martin Exp $	*/
+/*	$NetBSD: log.c,v 1.34 2026/04/08 18:58:40 christos Exp $	*/
 /* $OpenBSD: log.c,v 1.67 2026/02/14 00:18:34 jsg Exp $ */
 
 /*
@@ -37,7 +37,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: log.c,v 1.32.2.2 2026/05/07 17:49:24 martin Exp $");
+__RCSID("$NetBSD: log.c,v 1.34 2026/04/08 18:58:40 christos Exp $");
 #include <sys/types.h>
 #include <sys/uio.h>
 

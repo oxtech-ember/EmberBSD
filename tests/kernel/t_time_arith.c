@@ -1,4 +1,4 @@
-/*	$NetBSD: t_time_arith.c,v 1.3.2.1 2025/10/19 09:41:05 martin Exp $	*/
+/*	$NetBSD: t_time_arith.c,v 1.10 2026/03/20 10:50:11 yamt Exp $	*/
 
 /*-
  * Copyright (c) 2024-2025 The NetBSD Foundation, Inc.
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: t_time_arith.c,v 1.3.2.1 2025/10/19 09:41:05 martin Exp $");
+__RCSID("$NetBSD: t_time_arith.c,v 1.10 2026/03/20 10:50:11 yamt Exp $");
 
 #include <sys/timearith.h>
 
@@ -89,25 +89,25 @@ const struct itimer_transition {
 	 * integral multiple of it_interval starting from it_value.
 	 */
 	[0] = {{.it_value = {3,0}, .it_interval = {1,0}},
-	       {0,1}, {1,0}, 0,
+	       {0,1}, {4,0}, 0,
 	       NULL},
 	[1] = {{.it_value = {3,0}, .it_interval = {1,0}},
-	       {0,500000000}, {1,0}, 0,
+	       {0,500000000}, {4,0}, 0,
 	       NULL},
 	[2] = {{.it_value = {3,0}, .it_interval = {1,0}},
-	       {0,999999999}, {1,0}, 0,
+	       {0,999999999}, {4,0}, 0,
 	       NULL},
 	[3] = {{.it_value = {3,0}, .it_interval = {1,0}},
-	       {1,0}, {2,0}, 0,
+	       {1,0}, {4,0}, 0,
 	       NULL},
 	[4] = {{.it_value = {3,0}, .it_interval = {1,0}},
-	       {1,1}, {2,0}, 0,
+	       {1,1}, {4,0}, 0,
 	       NULL},
 	[5] = {{.it_value = {3,0}, .it_interval = {1,0}},
-	       {1,500000000}, {2,0}, 0,
+	       {1,500000000}, {4,0}, 0,
 	       NULL},
 	[6] = {{.it_value = {3,0}, .it_interval = {1,0}},
-	       {1,999999999}, {2,0}, 0,
+	       {1,999999999}, {4,0}, 0,
 	       NULL},
 
 	/*
@@ -115,7 +115,7 @@ const struct itimer_transition {
 	 * wound backwards.
 	 */
 	[7] = {{.it_value = {3,0}, .it_interval = {1,0}},
-	       {2,0}, {3,0}, 0,
+	       {2,0}, {4,0}, 0,
 	       NULL},
 
 	/*
@@ -124,13 +124,13 @@ const struct itimer_transition {
 	 * overruns.  Advance by one interval from the scheduled time.
 	 */
 	[8] = {{.it_value = {3,0}, .it_interval = {1,0}},
-	       {2,1}, {3,0}, 0,
+	       {2,1}, {4,0}, 0,
 	       NULL},
 	[9] = {{.it_value = {3,0}, .it_interval = {1,0}},
-	       {2,500000000}, {3,0}, 0,
+	       {2,500000000}, {4,0}, 0,
 	       NULL},
 	[10] = {{.it_value = {3,0}, .it_interval = {1,0}},
-		{2,999999999}, {3,0}, 0,
+		{2,999999999}, {4,0}, 0,
 		NULL},
 
 	/*
@@ -222,76 +222,19 @@ const struct itimer_transition {
 	[28] = {{.it_value = {3,0}, .it_interval = {9223372036,854775809}},
 		{3,1}, {9223372039,854775809}, 0, NULL},
 
-	/*
-	 * Overflows -- we should (XXX but currently don't) reject
-	 * intervals of at least 2^64 nanoseconds up front, since this
-	 * is more time than it is reasonable to wait (more than 584
-	 * years).
-	 */
+	/* Large intervals */
 
 	/* (2^64 - 1) ns */
 	[29] = {{.it_value = {3,0}, .it_interval = {18446744073,709551615}},
-		{2,999999999}, {0,0}, 0,
+		{2,999999999}, {18446744076,709551615}, 0,
 		NULL},
 	/* 2^64 ns */
 	[30] = {{.it_value = {3,0}, .it_interval = {18446744073,709551616}},
-		{2,999999999}, {0,0}, 0,
+		{2,999999999}, {18446744076,709551616}, 0,
 		NULL},
 	/* (2^64 + 1) ns */
 	[31] = {{.it_value = {3,0}, .it_interval = {18446744073,709551617}},
-		{2,999999999}, {0,0}, 0,
-		NULL},
-
-	/* (2^63 - 1) us */
-	[32] = {{.it_value = {3,0}, .it_interval = {9223372036854,775807}},
-		{2,999999999}, {0,0}, 0,
-		NULL},
-	/* 2^63 us */
-	[33] = {{.it_value = {3,0}, .it_interval = {9223372036854,775808}},
-		{2,999999999}, {0,0}, 0,
-		NULL},
-	/* (2^63 + 1) us */
-	[34] = {{.it_value = {3,0}, .it_interval = {9223372036854,775809}},
-		{2,999999999}, {0,0}, 0,
-		NULL},
-
-	/* (2^64 - 1) us */
-	[35] = {{.it_value = {3,0}, .it_interval = {18446744073709,551615}},
-		{2,999999999}, {0,0}, 0,
-		NULL},
-	/* 2^64 us */
-	[36] = {{.it_value = {3,0}, .it_interval = {18446744073709,551616}},
-		{2,999999999}, {0,0}, 0,
-		NULL},
-	/* (2^64 + 1) us */
-	[37] = {{.it_value = {3,0}, .it_interval = {18446744073709,551617}},
-		{2,999999999}, {0,0}, 0,
-		NULL},
-
-	/* (2^63 - 1) ms */
-	[38] = {{.it_value = {3,0}, .it_interval = {9223372036854775,807}},
-		{2,999999999}, {0,0}, 0,
-		NULL},
-	/* 2^63 ms */
-	[39] = {{.it_value = {3,0}, .it_interval = {9223372036854775,808}},
-		{2,999999999}, {0,0}, 0,
-		NULL},
-	/* (2^63 + 1) ms */
-	[40] = {{.it_value = {3,0}, .it_interval = {9223372036854775,809}},
-		{2,999999999}, {0,0}, 0,
-		NULL},
-
-	/* (2^64 - 1) ms */
-	[41] = {{.it_value = {3,0}, .it_interval = {18446744073709551,615}},
-		{2,999999999}, {0,0}, 0,
-		NULL},
-	/* 2^64 ms */
-	[42] = {{.it_value = {3,0}, .it_interval = {18446744073709551,616}},
-		{2,999999999}, {0,0}, 0,
-		NULL},
-	/* (2^64 + 1) ms */
-	[43] = {{.it_value = {3,0}, .it_interval = {18446744073709551,617}},
-		{2,999999999}, {0,0}, 0,
+		{2,999999999}, {18446744076,709551617}, 0,
 		NULL},
 
 	/* invalid intervals */
@@ -312,46 +255,41 @@ const struct itimer_transition {
 	 */
 	[47] = {{.it_value = {0,1},
 		 .it_interval = {4611686018,427387904}},
-		/* XXX needless overflow */
-		{4611686019,0}, {0,0}, 1,
+		{4611686019,0}, {9223372036,864775808}, 1,
 		NULL},
 
 	/* interval ~ 1/4 * (2^63 - 1) ns, now ~ 3/4 * (2^63 - 1) ns */
 	[48] = {{.it_value = {0,1},
 		 .it_interval = {2305843009,213693952}},
-		/* XXX needless overflow */
-		{6917529028,0}, {0,0}, 3,
+		{6917529028,0}, {9223372036,864775808}, 3,
 		NULL},
 	[49] = {{.it_value = {6917529027,0},
 		 .it_interval = {2305843009,213693952}},
 		{6917529028,0}, {9223372036,213693952}, 0, NULL},
 	[50] = {{.it_value = {6917529029,0},
 		 .it_interval = {2305843009,213693952}},
-		{6917529028,0}, {6917529029,0}, 0,
+		{6917529028,0}, {9223372038,213693952}, 0,
 		NULL},
 
 	/* interval ~ 1/2 * (2^63 - 1) ns, now ~ 3/4 * (2^63 - 1) ns */
 	[51] = {{.it_value = {0,1},
 		 .it_interval = {4611686018,427387904}},
-		/* XXX needless overflow */
-		{6917529028,0}, {0,0}, 1,
+		{6917529028,0}, {9223372036,864775808}, 1,
 		NULL},
 	[52] = {{.it_value = {2305843009,213693951}, /* ~1/4 * (2^63 - 1) */
 		 .it_interval = {4611686018,427387904}},
-		/* XXX needless overflow */
-		{6917529028,0}, {0,0}, 1,
+		{6917529028,0}, {11529215046,68469759}, 1,
 		NULL},
 	[54] = {{.it_value = {6917529027,0},
 		 .it_interval = {4611686018,427387904}},
 		{6917529028,0}, {11529215045,427387904}, 0, NULL},
 	[55] = {{.it_value = {6917529029,0},
 		 .it_interval = {4611686018,427387904}},
-		{6917529028,0}, {6917529029,0}, 0,
+		{6917529028,0}, {11529215047,427387904}, 0,
 		NULL},
 
 	[56] = {{.it_value = {INT64_MAX - 1,0}, .it_interval = {1,0}},
-		/* XXX needless overflow */
-		{INT64_MAX - 2,999999999}, {0,0}, 0,
+		{INT64_MAX - 2,999999999}, {INT64_MAX,0}, 0,
 		NULL},
 	[57] = {{.it_value = {INT64_MAX - 1,0}, .it_interval = {1,0}},
 		{INT64_MAX - 1,0}, {INT64_MAX,0}, 0, NULL},
@@ -405,6 +343,9 @@ ATF_TC_BODY(itimer_transitions, tc)
 		int overruns;
 		volatile bool aborted = true;
 		volatile bool expect_abort = false;
+
+		if (!timespecisset(&it.it_time.it_interval))
+			continue;
 
 		fprintf(stderr, "case %u\n", i);
 

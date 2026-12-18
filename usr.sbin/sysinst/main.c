@@ -1,4 +1,4 @@
-/*	$NetBSD: main.c,v 1.34.2.3 2026/07/05 13:35:35 martin Exp $	*/
+/*	$NetBSD: main.c,v 1.40 2026/08/14 17:19:04 andvar Exp $	*/
 
 /*
  * Copyright 1997 Piermont Information Systems Inc.
@@ -107,6 +107,9 @@ __dead static void miscsighandler(int);
 static void ttysighandler(int);
 static void cleanup(void);
 static void process_f_flag(char *);
+#ifdef BUILD_TIMESTAMP
+static void check_todr_sanity(void);
+#endif
 
 static int exit_cleanly = 0;	/* Did we finish nicely? */
 FILE *logfp;			/* log file */
@@ -119,7 +122,7 @@ const char *err_outofmem;
 extern int log_flip(void);
 #endif
 
-/* Definion for colors */
+/* Definition for colors */
 
 struct {
 	unsigned int bg;
@@ -289,7 +292,7 @@ main(int argc, char **argv)
 	unsetenv("FTPSSLNOVERIFY");
 #endif
 
-	/* Prevent kernel conole messages from messing up the display */
+	/* Prevent kernel console messages from messing up the display */
 	discard_console_output();
 
 #ifdef MACH_amd64
@@ -345,6 +348,10 @@ main(int argc, char **argv)
 	int entry = wizard_intro();
 	if (entry < 0)
 		goto finished;
+
+#ifdef BUILD_TIMESTAMP
+	check_todr_sanity();
+#endif
 
 	/* remove some invalid menu entries */
 	if (!has_colors())
@@ -789,3 +796,16 @@ process_f_flag(char *f_name)
 
 	fclose(fp);
 }
+#ifdef BUILD_TIMESTAMP
+static void
+check_todr_sanity(void)
+{
+	time_t now = time(NULL);
+
+	if (now >= BUILD_TIMESTAMP - 2*86400)
+		return;
+
+	do_time_and_date_setup(MSG_todr_old);
+}
+#endif
+

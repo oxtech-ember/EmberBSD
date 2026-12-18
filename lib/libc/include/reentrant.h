@@ -1,4 +1,4 @@
-/*	$NetBSD: reentrant.h,v 1.23.2.1 2025/11/20 18:46:46 martin Exp $	*/
+/*	$NetBSD: reentrant.h,v 1.24 2025/10/06 13:12:29 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 1997, 1998, 2003 The NetBSD Foundation, Inc.

@@ -1,4 +1,4 @@
-/*	$NetBSD: catz.h,v 1.9.2.1 2026/05/07 16:18:40 martin Exp $	*/
+/*	$NetBSD: catz.h,v 1.10 2026/01/29 18:37:50 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

@@ -1,4 +1,4 @@
-/*	$NetBSD: pwd_mkdb.c,v 1.61.2.1 2026/10/14 17:23:40 martin Exp $	*/
+/*	$NetBSD: pwd_mkdb.c,v 1.63 2026/10/11 13:49:52 tls Exp $	*/
 
 /*
  * Copyright (c) 2000, 2009 The NetBSD Foundation, Inc.
@@ -90,7 +90,7 @@ __COPYRIGHT("@(#) Copyright (c) 2000, 2009\
  The NetBSD Foundation, Inc.  All rights reserved.\
   Copyright (c) 1991, 1993, 1994\
  The Regents of the University of California.  All rights reserved.");
-__RCSID("$NetBSD: pwd_mkdb.c,v 1.61.2.1 2026/10/14 17:23:40 martin Exp $");
+__RCSID("$NetBSD: pwd_mkdb.c,v 1.63 2026/10/11 13:49:52 tls Exp $");
 #endif /* not lint */
 
 #if HAVE_NBTOOL_CONFIG_H
@@ -102,9 +102,8 @@ __RCSID("$NetBSD: pwd_mkdb.c,v 1.61.2.1 2026/10/14 17:23:40 martin Exp $");
 #include <sys/param.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-
-#ifndef HAVE_NBTOOL_CONFIG_H
-#include <machine/bswap.h>
+#if defined(HAVE_SYS_ENDIAN_H) || ! defined(HAVE_NBTOOL_CONFIG_H)
+#include <sys/endian.h>
 #endif
 
 #include <db.h>

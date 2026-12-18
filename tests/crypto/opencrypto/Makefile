@@ -1,4 +1,4 @@
-# $NetBSD: Makefile,v 1.5.12.1 2026/06/27 15:23:23 martin Exp $
+# $NetBSD: Makefile,v 1.6 2026/04/25 00:37:29 christos Exp $
 
 .include <bsd.own.mk>
 

@@ -1,4 +1,4 @@
-/*	$NetBSD: display.c,v 1.1.1.1.30.1 2025/10/01 17:08:00 martin Exp $	*/
+/*	$NetBSD: display.c,v 1.2 2025/09/30 12:56:02 wiz Exp $	*/
 
 /* display.c -- How to display Info windows.
    Id: display.c,v 1.7 2004/04/11 17:56:45 karl Exp 

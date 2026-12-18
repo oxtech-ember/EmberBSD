@@ -1,4 +1,4 @@
-/*	$NetBSD: sunos_machdep.c,v 1.40.4.1 2026/09/06 18:02:12 martin Exp $	*/
+/*	$NetBSD: sunos_machdep.c,v 1.41 2026/08/30 00:38:49 thorpej Exp $	*/
 
 /*
  * Copyright (c) 1988 University of Utah.
@@ -39,7 +39,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: sunos_machdep.c,v 1.40.4.1 2026/09/06 18:02:12 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: sunos_machdep.c,v 1.41 2026/08/30 00:38:49 thorpej Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

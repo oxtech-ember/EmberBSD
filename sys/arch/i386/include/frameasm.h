@@ -1,4 +1,4 @@
-/*	$NetBSD: frameasm.h,v 1.35.12.1 2026/01/25 16:36:40 martin Exp $	*/
+/*	$NetBSD: frameasm.h,v 1.36 2026/01/17 10:59:10 bouyer Exp $	*/
 
 #ifndef _I386_FRAMEASM_H_
 #define _I386_FRAMEASM_H_

@@ -1,4 +1,4 @@
-/*	$NetBSD: iommu.c,v 1.102.4.1 2026/07/19 16:06:51 martin Exp $ */
+/*	$NetBSD: iommu.c,v 1.103 2026/07/18 13:54:26 thorpej Exp $ */
 
 /*
  * Copyright (c) 1996
@@ -37,7 +37,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: iommu.c,v 1.102.4.1 2026/07/19 16:06:51 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: iommu.c,v 1.103 2026/07/18 13:54:26 thorpej Exp $");
 
 #include "opt_sparc_arch.h"
 

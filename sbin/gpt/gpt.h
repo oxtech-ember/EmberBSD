@@ -1,4 +1,4 @@
-/*	$NetBSD: gpt.h,v 1.45 2025/02/23 20:47:19 christos Exp $	*/
+/*	$NetBSD: gpt.h,v 1.47 2026/12/13 10:57:46 jnemeth Exp $	*/
 
 /*-
  * Copyright (c) 2002 Marcel Moolenaar
@@ -85,6 +85,7 @@ gpt_t	gpt_open(const char *, int, int, off_t, u_int, time_t);
 #define GPT_TIMESTAMP	0x20
 #define GPT_SYNC	0x40
 #define GPT_HYBRID	0x80
+#define GPT_SEC		0x0100
 #define GPT_OPTGPT	0x4000
 #define GPT_OPTDEV	0x8000
 
@@ -133,6 +134,7 @@ const char *gpt_attr_list(char *, size_t, uint64_t);
 void	gpt_attr_help(const char *);
 int	gpt_attr_update(gpt_t, u_int, uint64_t, uint64_t);
 int	gpt_uint_get(gpt_t, u_int *);
+int	gpt_scaled_uint_get(gpt_t, u_int *);
 int	gpt_human_get(gpt_t, off_t *);
 int	gpt_uuid_get(gpt_t, gpt_uuid_t *);
 int	gpt_name_get(gpt_t, void *);

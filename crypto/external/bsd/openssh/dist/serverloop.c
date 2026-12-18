@@ -1,4 +1,4 @@
-/*	$NetBSD: serverloop.c,v 1.38.2.3 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: serverloop.c,v 1.41 2026/09/21 21:31:00 christos Exp $	*/
 /* $OpenBSD: serverloop.c,v 1.247 2026/05/31 04:47:29 djm Exp $ */
 /* $OpenBSD: serverloop.c,v 1.248 2026/07/14 01:05:05 djm Exp $ */
 /*
@@ -38,7 +38,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: serverloop.c,v 1.38.2.3 2026/10/24 17:33:07 martin Exp $");
+__RCSID("$NetBSD: serverloop.c,v 1.41 2026/09/21 21:31:00 christos Exp $");
 
 #include <sys/param.h>	/* MIN MAX */
 #include <sys/types.h>

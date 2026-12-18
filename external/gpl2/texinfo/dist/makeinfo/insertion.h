@@ -1,4 +1,4 @@
-/*	$NetBSD: insertion.h,v 1.1.1.1.30.1 2026/09/06 17:53:30 martin Exp $	*/
+/*	$NetBSD: insertion.h,v 1.4 2025/12/31 22:18:50 oster Exp $	*/
 
 /* insertion.h -- declarations for insertion.c.
    Id: insertion.h,v 1.10 2004/04/11 17:56:47 karl Exp 

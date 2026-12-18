@@ -1,4 +1,4 @@
-/*	$NetBSD: defer.h,v 1.2.26.1 2026/05/11 17:13:47 martin Exp $	*/
+/*	$NetBSD: defer.h,v 1.3 2026/05/09 18:49:15 christos Exp $	*/
 
 #ifndef _DEFER_H_INCLUDED_
 #define _DEFER_H_INCLUDED_

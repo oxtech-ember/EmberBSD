@@ -1,4 +1,4 @@
-/*	$NetBSD: bwi.c,v 1.43.2.2 2025/10/26 12:30:39 martin Exp $	*/
+/*	$NetBSD: bwi.c,v 1.45 2025/10/23 21:19:25 jmcneill Exp $	*/
 /*	$OpenBSD: bwi.c,v 1.74 2008/02/25 21:13:30 mglocker Exp $	*/
 
 /*
@@ -48,7 +48,7 @@
 
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: bwi.c,v 1.43.2.2 2025/10/26 12:30:39 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: bwi.c,v 1.45 2025/10/23 21:19:25 jmcneill Exp $");
 
 #include <sys/param.h>
 #include <sys/callout.h>

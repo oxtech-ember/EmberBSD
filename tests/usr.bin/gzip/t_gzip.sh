@@ -1,4 +1,4 @@
-# $NetBSD: t_gzip.sh,v 1.4.2.1 2026/01/22 19:10:17 martin Exp $
+# $NetBSD: t_gzip.sh,v 1.5 2026/01/10 05:11:23 mrg Exp $
 #
 # Copyright (c) 2008 The NetBSD Foundation, Inc.
 # All rights reserved.

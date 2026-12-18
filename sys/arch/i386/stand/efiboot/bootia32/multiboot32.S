@@ -1,4 +1,4 @@
-/*	$NetBSD: multiboot32.S,v 1.2.36.1 2026/06/30 09:52:57 martin Exp $ */
+/*	$NetBSD: multiboot32.S,v 1.3 2026/05/21 16:59:03 riastradh Exp $ */
 
 #include <machine/asm.h>
 #include <machine/specialreg.h>

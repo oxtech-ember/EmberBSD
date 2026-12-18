@@ -1,4 +1,4 @@
-/*	$NetBSD: bswap.h,v 1.6.202.1 2025/12/05 13:03:52 martin Exp $	*/
+/*	$NetBSD: bswap.h,v 1.7 2025/11/30 17:48:16 nia Exp $	*/
 
 #ifndef _POWERPC_BSWAP_H_
 #define _POWERPC_BSWAP_H_

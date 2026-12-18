@@ -1,4 +1,4 @@
-/*	$NetBSD: if_otus.c,v 1.45.28.1 2026/10/24 14:33:34 martin Exp $	*/
+/*	$NetBSD: if_otus.c,v 1.46 2026/08/29 01:59:50 maya Exp $	*/
 /*	$OpenBSD: if_otus.c,v 1.18 2010/08/27 17:08:00 jsg Exp $	*/
 
 /*-
@@ -23,7 +23,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: if_otus.c,v 1.45.28.1 2026/10/24 14:33:34 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: if_otus.c,v 1.46 2026/08/29 01:59:50 maya Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_usb.h"

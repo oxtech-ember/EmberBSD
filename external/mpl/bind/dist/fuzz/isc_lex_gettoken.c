@@ -1,4 +1,4 @@
-/*	$NetBSD: isc_lex_gettoken.c,v 1.3.2.1 2026/05/07 16:18:34 martin Exp $	*/
+/*	$NetBSD: isc_lex_gettoken.c,v 1.4 2026/01/29 18:37:48 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

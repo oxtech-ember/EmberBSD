@@ -1,4 +1,4 @@
-/*	$NetBSD: getexecpath.c,v 1.2.2.2 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: getexecpath.c,v 1.2 2026/10/07 20:15:03 christos Exp $	*/
 /*-
  * Copyright (c) 2026 The NetBSD Foundation, Inc.
  * All rights reserved.

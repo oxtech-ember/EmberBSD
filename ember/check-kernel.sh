@@ -33,6 +33,16 @@ if [ -n "${EMBER_NATIVE_ASAN_RESOURCE_DIR:-}" ]; then
         *) fail 'EMBER_NATIVE_ASAN_RESOURCE_DIR must be an absolute path' ;;
     esac
 fi
+host_sysroot=${EMBER_HOST_SYSROOT:-}
+case "$host_sysroot" in
+    '') ;;
+    /*) [ -d "$host_sysroot" ] || fail 'EMBER_HOST_SYSROOT directory missing' ;;
+    *) fail 'EMBER_HOST_SYSROOT must be an absolute path' ;;
+esac
+if [ -n "$host_sysroot" ]; then
+    set -- "$@" --cppflag=-isysroot --cppflag="$host_sysroot" \
+        --ldflag=-isysroot --ldflag="$host_sysroot"
+fi
 mkdir -p "$out"
 out=$(CDPATH= cd -- "$out" && pwd -P)
 case "$out/" in //|"$src/"*) fail 'output must be outside the source tree' ;; esac
@@ -73,7 +83,7 @@ rm -f "$out/contracts.log"
 # existing contracts that accept only an executable CC and ignore CFLAGS.
 status=0
 "$python" "$native_check" --host-prefix "$host_prefix" \
-    --compiler-family "$host_family" --required-role ruby --required-role awk \
+    --compiler-family "$host_family" --required-role ruby --required-role awk --required-role hostname \
     --cppflag="-I$host_prefix/include" --ldflag="-L$host_prefix/lib" \
     --ldflag="-Wl,-rpath,$host_prefix/lib" \
     --tool sh --cwd "$src" --bindings "$out/native-check-commands" \

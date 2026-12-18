@@ -1,4 +1,4 @@
-/*	$NetBSD: readconf.h,v 1.36.2.3 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: readconf.h,v 1.40 2026/12/01 16:37:24 riastradh Exp $	*/
 /* $OpenBSD: readconf.h,v 1.164 2026/09/16 00:13:58 djm Exp $ */
 
 /*
@@ -41,9 +41,6 @@ typedef struct {
 	int     hostbased_authentication;	/* ssh2's rhosts_rsa */
 #if defined(KRB4) || defined(KRB5)
 	int     kerberos_authentication;	/* Try Kerberos authentication. */
-#endif
-#if defined(AFS) || defined(KRB5)
-	int     kerberos_tgt_passing;	/* Try Kerberos TGT passing. */
 #endif
 #ifdef AFS
 	int     afs_token_passing;	/* Try AFS token passing. */

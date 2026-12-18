@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.1.10.1 2026/01/22 19:51:55 martin Exp $
+#	$NetBSD: Makefile,v 1.3 2025/12/17 04:42:59 riastradh Exp $
 
 PROG=	wg-keygen
 MAN=	wg-keygen.8

@@ -1,4 +1,4 @@
-/*	$NetBSD: mpt_mpilib.h,v 1.6.4.1 2026/09/19 16:05:28 martin Exp $	*/
+/*	$NetBSD: mpt_mpilib.h,v 1.7 2026/07/07 12:17:03 jdc Exp $	*/
 
 /*
  * Copyright (c) 2000, 2001 by LSI Logic Corporation

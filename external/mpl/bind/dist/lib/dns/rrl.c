@@ -1,4 +1,4 @@
-/*	$NetBSD: rrl.c,v 1.12.2.1 2026/06/27 10:14:33 martin Exp $	*/
+/*	$NetBSD: rrl.c,v 1.14 2026/06/19 20:10:00 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

@@ -1,6 +1,6 @@
-/*	$NetBSD: sun50i-a100-r-ccu.h,v 1.1.1.1.12.2 2026/10/02 18:07:28 martin Exp $	*/
+/*	$NetBSD: sun50i-a100-r-ccu.h,v 1.1.1.2 2026/01/18 05:21:56 skrll Exp $	*/
 
-/* SPDX-License-Identifier: (GPL-2.0+ or MIT) */
+/* SPDX-License-Identifier: (GPL-2.0+ OR MIT) */
 /*
  * Copyright (c) 2020 Yangtao Li <frank@allwinnertech.com>
  */

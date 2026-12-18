@@ -1,4 +1,4 @@
-/*	$NetBSD: gpt.c,v 1.32.4.1 2026/06/24 07:14:09 jdc Exp $	*/
+/*	$NetBSD: gpt.c,v 1.33 2026/06/21 20:02:43 martin Exp $	*/
 
 /*
  * Copyright 2018 The NetBSD Foundation, Inc.
@@ -298,7 +298,7 @@ retry_after_fixup:
 	p_size = 0;
 	avail_start = 0;
 	avail_size = 0;
-	    disk_size = 0;
+	disk_size = 0;
 	last = NULL;
 	add_to = NULL;
 	have_target = false;
@@ -336,7 +336,7 @@ retry_after_fixup:
 				if (strcmp(tt, "Unused") == 0 && p_size > 0 && disk_size > 0)
 					gpt_needs_resize = true;
 				else
-				p_index = strtouq(tt, NULL, 10);
+					p_index = strtouq(tt, NULL, 10);
 			}
 			if (i > 2 || (i == 2 && p_index == 0)) {
 				if (p_type[0])

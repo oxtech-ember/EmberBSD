@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-pkcs11.h,v 1.9.4.2 2026/05/07 17:49:26 martin Exp $	*/
+/*	$NetBSD: ssh-pkcs11.h,v 1.11 2026/04/08 18:58:41 christos Exp $	*/
 /* $OpenBSD: ssh-pkcs11.h,v 1.11 2026/03/03 09:57:25 dtucker Exp $ */
 
 /*

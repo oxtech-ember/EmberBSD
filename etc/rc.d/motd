@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# $NetBSD: motd,v 1.11 2020/09/11 12:50:14 kim Exp $
+# $NetBSD: motd,v 1.12 2026/12/13 16:13:05 riastradh Exp $
 # Origin: EmberBSD repeatable product greeting, prepared with AI assistance.
 #
 
@@ -25,7 +25,7 @@ motd_start()
 	if [ ! -f /etc/motd ]; then
 		install -c -o root -g wheel -m 664 /dev/null /etc/motd
 	fi
-	( umask 022
+	( umask 002
 	T=/etc/_motd
 	local release t
 	# /etc/release retains full attribution; only its product header is shown.

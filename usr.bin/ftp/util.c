@@ -1,4 +1,4 @@
-/*	$NetBSD: util.c,v 1.168.2.3 2026/03/04 18:56:15 martin Exp $	*/
+/*	$NetBSD: util.c,v 1.171 2026/02/07 03:11:20 lukem Exp $	*/
 
 /*-
  * Copyright (c) 1997-2026 The NetBSD Foundation, Inc.
@@ -64,7 +64,7 @@
 
 #include <sys/cdefs.h>
 #ifndef lint
-__RCSID("$NetBSD: util.c,v 1.168.2.3 2026/03/04 18:56:15 martin Exp $");
+__RCSID("$NetBSD: util.c,v 1.171 2026/02/07 03:11:20 lukem Exp $");
 #endif /* not lint */
 
 /*

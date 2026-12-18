@@ -1,4 +1,4 @@
-/*	$NetBSD: atomic_cas_by_cas32.c,v 1.4.38.1 2026/05/07 18:21:15 martin Exp $	*/
+/*	$NetBSD: atomic_cas_by_cas32.c,v 1.5 2026/05/03 11:48:02 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2014 The NetBSD Foundation, Inc.

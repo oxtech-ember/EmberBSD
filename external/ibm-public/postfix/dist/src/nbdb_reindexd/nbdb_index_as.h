@@ -1,4 +1,4 @@
-/*	$NetBSD: nbdb_index_as.h,v 1.2.2.2 2026/05/11 17:13:51 martin Exp $	*/
+/*	$NetBSD: nbdb_index_as.h,v 1.2 2026/05/09 18:49:17 christos Exp $	*/
 
 #ifndef _NBDB_INDEX_AS_H_INCLUDED_
 #define _NBDB_INDEX_AS_H_INCLUDED_

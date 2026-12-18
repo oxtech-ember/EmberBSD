@@ -1,4 +1,4 @@
-/*	$NetBSD: param.h,v 1.76 2025/04/20 22:33:41 riastradh Exp $ */
+/*	$NetBSD: param.h,v 1.78 2026/11/04 23:21:28 rin Exp $ */
 
 /*
  * Copyright (c) 1992, 1993
@@ -72,8 +72,11 @@
 extern int nbpg, pgofset, pgshift;
 #endif
 
-#if !(defined(PROM_AT_F0) || defined(MSIIEP))
-#define	KERNBASE	0xf0000000	/* start of kernel virtual space */
+#if defined(_MODULE)
+extern const vaddr_t kernbase;
+#define	KERNBASE	kernbase	/* start of kernel virtual space */
+#elif !(defined(PROM_AT_F0) || defined(MSIIEP))
+#define	KERNBASE	0xf0000000
 #else
 /*
  * JS1/OF has prom sitting in f000.0000..f007.ffff, modify kernel VA 
@@ -86,7 +89,6 @@ extern int nbpg, pgofset, pgshift;
 #define PROM_LOADADDR	0x00004000	/* where the prom loads us */
 #define	KERNTEXTOFF	(KERNBASE+PROM_LOADADDR)/* start of kernel text */
 
-#define	SSIZE		1		/* initial stack size in pages */
 #define	USPACE		8192
 
 /*

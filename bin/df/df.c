@@ -1,4 +1,4 @@
-/*	$NetBSD: df.c,v 1.104.2.2 2026/05/06 16:58:54 martin Exp $ */
+/*	$NetBSD: df.c,v 1.107 2026/04/08 00:58:36 kim Exp $ */
 
 /*
  * Copyright (c) 1980, 1990, 1993, 1994
@@ -45,7 +45,7 @@ __COPYRIGHT(
 #if 0
 static char sccsid[] = "@(#)df.c	8.7 (Berkeley) 4/2/94";
 #else
-__RCSID("$NetBSD: df.c,v 1.104.2.2 2026/05/06 16:58:54 martin Exp $");
+__RCSID("$NetBSD: df.c,v 1.107 2026/04/08 00:58:36 kim Exp $");
 #endif
 #endif /* not lint */
 

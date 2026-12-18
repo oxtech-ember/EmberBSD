@@ -1,4 +1,4 @@
-/*	$NetBSD: amd64_trap.S,v 1.55.8.1 2026/01/25 16:36:40 martin Exp $	*/
+/*	$NetBSD: amd64_trap.S,v 1.56 2026/01/17 10:53:19 bouyer Exp $	*/
 
 /*
  * Copyright (c) 1998, 2007, 2008, 2017 The NetBSD Foundation, Inc.

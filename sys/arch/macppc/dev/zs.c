@@ -1,4 +1,4 @@
-/*	$NetBSD: zs.c,v 1.59 2023/09/24 10:59:24 andvar Exp $	*/
+/*	$NetBSD: zs.c,v 1.61 2026/11/08 15:08:19 thorpej Exp $	*/
 
 /*
  * Copyright (c) 1996, 1998 Bill Studenmund
@@ -49,7 +49,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: zs.c,v 1.59 2023/09/24 10:59:24 andvar Exp $");
+__KERNEL_RCSID(0, "$NetBSD: zs.c,v 1.61 2026/11/08 15:08:19 thorpej Exp $");
 
 #include "opt_ddb.h"
 #include "opt_kgdb.h"
@@ -867,7 +867,7 @@ static int stdin, stdout;
  * (the video, better than CN_NORMAL), and CN_REMOTE (pick me!)
  *
  * As the mac's a bit different, we do extra work here. We mainly check
- * to see if we have serial echo going on. Also chould check for default
+ * to see if we have serial echo going on. Also should check for default
  * speeds.
  */
 
@@ -956,37 +956,6 @@ zscnputc(dev_t dev, int c)
 		char ch = c;
 		OF_write(stdout, &ch, 1);
 	}
-}
-
-/*
- * Handle user request to enter kernel debugger.
- */
-void
-zs_abort(struct zs_chanstate *cs)
-{
-	volatile struct zschan *zc = zs_conschan;
-	int rr0;
-	long wait = 0;
-
-	if (zs_cons_canabort == 0)
-		return;
-
-	/* Wait for end of break to avoid PROM abort. */
-	do {
-		rr0 = in8(&zc->zc_csr);
-		ZS_DELAY();
-	} while ((rr0 & ZSRR0_BREAK) && (wait++ < ZSABORT_DELAY));
-
-	if (wait > ZSABORT_DELAY) {
-		zs_cons_canabort = 0;
-	/* If we time out, turn off the abort ability! */
-	}
-
-#if defined(KGDB)
-	kgdb_connect(1);
-#elif defined(DDB)
-	Debugger();
-#endif
 }
 
 void

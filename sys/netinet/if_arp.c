@@ -1,4 +1,4 @@
-/*	$NetBSD: if_arp.c,v 1.317.2.2 2026/06/03 18:41:36 martin Exp $	*/
+/*	$NetBSD: if_arp.c,v 1.321 2026/07/23 21:49:19 riastradh Exp $	*/
 
 /*
  * Copyright (c) 1998, 2000, 2008 The NetBSD Foundation, Inc.
@@ -68,7 +68,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: if_arp.c,v 1.317.2.2 2026/06/03 18:41:36 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: if_arp.c,v 1.321 2026/07/23 21:49:19 riastradh Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_ddb.h"
@@ -157,6 +157,7 @@ static struct nd_domain arp_nd_domain = {
 	.nd_maxretrans = MAX_RETRANS_TIMER,
 	.nd_maxnudhint = 0,	/* max # of subsequent upper layer hints */
 	.nd_maxqueuelen = 1,	/* max # of packets in unresolved ND entries */
+	.nd_gctimer = 24*60*60, /* stale neighbor GC timer duration */
 	.nd_nud_enabled = arp_nud_enabled,
 	.nd_reachable = arp_llinfo_reachable,
 	.nd_retrans = arp_llinfo_retrans,
@@ -733,6 +734,14 @@ arpintr(void *arg __unused)
 		switch (ntohs(ar->ar_pro)) {
 		case ETHERTYPE_IP:
 		case ETHERTYPE_IPTRAILERS:
+			switch (ntohs(ar->ar_op)) {
+			case ARPOP_REQUEST:
+			case ARPOP_REPLY:
+				break;
+			default:
+				ARP_STATINC(ARP_STAT_RCVBADPROTO);
+				goto free;
+			}
 			in_arpinput(m);
 			continue;
 		default:
@@ -789,6 +798,7 @@ in_arpinput(struct mbuf *m)
 		goto out;
 	ah = mtod(m, struct arphdr *);
 	op = ntohs(ah->ar_op);
+	KASSERT(op == ARPOP_REPLY || op == ARPOP_REQUEST);
 
 	if (ah->ar_pln != sizeof(struct in_addr))
 		goto out;
@@ -1111,8 +1121,8 @@ reply:
 		la = NULL;
 	}
 	if (op != ARPOP_REQUEST) {
-		if (op == ARPOP_REPLY)
-			ARP_STATINC(ARP_STAT_RCVREPLY);
+		KASSERT(op == ARPOP_REPLY);
+		ARP_STATINC(ARP_STAT_RCVREPLY);
 		goto out;
 	}
 	ARP_STATINC(ARP_STAT_RCVREQUEST);

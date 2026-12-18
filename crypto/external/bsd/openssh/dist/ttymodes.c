@@ -1,4 +1,4 @@
-/*	$NetBSD: ttymodes.c,v 1.12.10.1 2026/05/07 17:49:27 martin Exp $	*/
+/*	$NetBSD: ttymodes.c,v 1.13 2026/04/08 18:58:41 christos Exp $	*/
 /* $OpenBSD: ttymodes.c,v 1.37 2026/02/14 00:18:34 jsg Exp $ */
 
 /*
@@ -46,7 +46,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: ttymodes.c,v 1.12.10.1 2026/05/07 17:49:27 martin Exp $");
+__RCSID("$NetBSD: ttymodes.c,v 1.13 2026/04/08 18:58:41 christos Exp $");
 #include <sys/types.h>
 
 #include <errno.h>

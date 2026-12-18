@@ -1,4 +1,4 @@
-/* $NetBSD: bcm2835_vcaudio.c,v 1.20.4.2 2026/09/06 18:12:15 martin Exp $ */
+/* $NetBSD: bcm2835_vcaudio.c,v 1.23 2026/08/16 19:23:06 skrll Exp $ */
 
 /*-
  * Copyright (c) 2013 Jared D. McNeill <jmcneill@invisible.ca>
@@ -31,7 +31,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: bcm2835_vcaudio.c,v 1.20.4.2 2026/09/06 18:12:15 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: bcm2835_vcaudio.c,v 1.23 2026/08/16 19:23:06 skrll Exp $");
 
 #include <sys/param.h>
 #include <sys/types.h>
@@ -856,7 +856,7 @@ vcaudio_swvol_codec(audio_filter_arg_t *arg)
 	dst = arg->dst;
 	sample_count = arg->count * arg->srcfmt->channels;
 	for (i = 0; i < sample_count; i++) {
-		/* assume SLINEAR_NE:16 is prefered on playback */
+		/* assume SLINEAR_NE:16 is preferred on playback */
 		aint2_t v = (aint2_t)(*src++);
 		v = v * sc->sc_swvol / 255;
 		/* output vcaudio requires SLINEAR_LE:16 */

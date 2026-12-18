@@ -1,4 +1,4 @@
-/*	$NetBSD: ruptime.c,v 1.15.56.1 2026/05/18 16:43:21 martin Exp $	*/
+/*	$NetBSD: ruptime.c,v 1.16 2025/09/19 05:07:38 mrg Exp $	*/
 
 /*
  * Copyright (c) 1983, 1993, 1994
@@ -37,7 +37,7 @@ __COPYRIGHT("@(#) Copyright (c) 1983, 1993, 1994\
 
 #ifndef lint
 /*static char sccsid[] = "from: @(#)ruptime.c	8.2 (Berkeley) 4/5/94";*/
-__RCSID("$NetBSD: ruptime.c,v 1.15.56.1 2026/05/18 16:43:21 martin Exp $");
+__RCSID("$NetBSD: ruptime.c,v 1.16 2025/09/19 05:07:38 mrg Exp $");
 #endif /* not lint */
 
 #include <sys/param.h>

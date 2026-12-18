@@ -1,4 +1,4 @@
-/* $NetBSD: t_snprintb.c,v 1.37.2.1 2026/04/02 19:09:50 martin Exp $ */
+/* $NetBSD: t_snprintb.c,v 1.42 2026/03/14 14:25:46 rillig Exp $ */
 
 /*
  * Copyright (c) 2002, 2004, 2008, 2010, 2024-2026 The NetBSD Foundation, Inc.
@@ -32,7 +32,7 @@
 #include <sys/cdefs.h>
 __COPYRIGHT("@(#) Copyright (c) 2008, 2010, 2024\
  The NetBSD Foundation, inc. All rights reserved.");
-__RCSID("$NetBSD: t_snprintb.c,v 1.37.2.1 2026/04/02 19:09:50 martin Exp $");
+__RCSID("$NetBSD: t_snprintb.c,v 1.42 2026/03/14 14:25:46 rillig Exp $");
 
 #include <stdio.h>
 #include <string.h>

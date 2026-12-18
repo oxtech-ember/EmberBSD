@@ -1,4 +1,4 @@
-/*	$NetBSD: postconf_dbms.c,v 1.6.2.1 2026/05/11 17:13:53 martin Exp $	*/
+/*	$NetBSD: postconf_dbms.c,v 1.7 2026/05/09 18:49:18 christos Exp $	*/
 
 /*++
 /* NAME

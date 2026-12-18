@@ -1,4 +1,4 @@
-/*	$NetBSD: vbuf_print.c,v 1.5.2.1 2026/05/11 17:14:04 martin Exp $	*/
+/*	$NetBSD: vbuf_print.c,v 1.6 2026/05/09 18:49:23 christos Exp $	*/
 
 /*++
 /* NAME

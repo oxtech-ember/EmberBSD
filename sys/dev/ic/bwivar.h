@@ -1,4 +1,4 @@
-/*	$NetBSD: bwivar.h,v 1.11.2.1 2025/10/26 12:30:39 martin Exp $	*/
+/*	$NetBSD: bwivar.h,v 1.12 2025/10/23 21:19:25 jmcneill Exp $	*/
 /*	$OpenBSD: bwivar.h,v 1.23 2008/02/25 20:36:54 mglocker Exp $	*/
 
 /*

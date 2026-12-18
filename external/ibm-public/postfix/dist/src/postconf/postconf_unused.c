@@ -1,4 +1,4 @@
-/*	$NetBSD: postconf_unused.c,v 1.2.2.1 2026/05/11 17:13:53 martin Exp $	*/
+/*	$NetBSD: postconf_unused.c,v 1.3 2026/05/09 18:49:18 christos Exp $	*/
 
 /*++
 /* NAME

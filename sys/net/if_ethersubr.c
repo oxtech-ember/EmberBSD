@@ -1,4 +1,4 @@
-/*	$NetBSD: if_ethersubr.c,v 1.330.2.1 2026/07/03 18:22:08 martin Exp $	*/
+/*	$NetBSD: if_ethersubr.c,v 1.337 2026/11/26 09:42:38 msaitoh Exp $	*/
 
 /*
  * Copyright (C) 1995, 1996, 1997, and 1998 WIDE Project.
@@ -61,7 +61,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: if_ethersubr.c,v 1.330.2.1 2026/07/03 18:22:08 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: if_ethersubr.c,v 1.337 2026/11/26 09:42:38 msaitoh Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_inet.h"
@@ -113,6 +113,7 @@ __KERNEL_RCSID(0, "$NetBSD: if_ethersubr.c,v 1.330.2.1 2026/07/03 18:22:08 marti
 
 #include <net/if_ether.h>
 #include <net/if_vlanvar.h>
+#include <net/ether_calls.h>
 
 #if NPPPOE > 0
 #include <net/if_pppoe.h>
@@ -167,13 +168,6 @@ extern u_char	aarp_org_code[3];
 CTASSERT(sizeof(struct ether_addr) == 6);
 CTASSERT(sizeof(struct ether_header) == 14);
 
-#ifdef DIAGNOSTIC
-static struct timeval bigpktppslim_last;
-static int bigpktppslim = 2;	/* XXX */
-static int bigpktpps_count;
-static kmutex_t bigpktpps_lock __cacheline_aligned;
-#endif
-
 const uint8_t etherbroadcastaddr[ETHER_ADDR_LEN] =
     { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
 const uint8_t ethermulticastaddr_slowprotocols[ETHER_ADDR_LEN] =
@@ -182,8 +176,45 @@ const uint8_t ethermulticastaddr_slowprotocols[ETHER_ADDR_LEN] =
 
 static pktq_rps_hash_func_t ether_pktq_rps_hash_p;
 
-static int ether_output(struct ifnet *, struct mbuf *,
-    const struct sockaddr *, const struct rtentry *);
+/*
+ * Attempt to get the Ethernet address from device properties.
+ *
+ * We generally follow the Device Tree specification with regard
+ * to the property names, but that's OK because the property names
+ * are pretty generic.
+ */
+bool
+ether_getaddr(device_t dev, uint8_t enaddr[ETHER_ADDR_LEN])
+{
+	/*
+	 * First check the platform device tree; it may have specific
+	 * rules about how Ethernet addresses are assigned, separate
+	 * from properties associated with a given device.
+	 */
+	struct ether_get_mac_address_args args = {
+		.enaddr = enaddr,
+	};
+	if (device_call(dev, ETHER_GET_MAC_ADDRESS(&args)) == 0) {
+		/* Got it from the platform device tree. */
+		return true;
+	}
+
+	/*
+	 * Check first for the "mac-address" property.  The bindings
+	 * say that this would be used only if it is different then the
+	 * "local-mac-address" property.  But if it's the same, then
+	 * using it is exactly the same as using "local-mac-address". So,
+	 * we first look for "mac-address", and if that's not there, then
+	 * we look for "local-mac-address".
+	 */
+	if (device_getprop_data(dev, "mac-address", enaddr,
+				ETHER_ADDR_LEN) == ETHER_ADDR_LEN ||
+	    device_getprop_data(dev, "local-mac-address", enaddr,
+				ETHER_ADDR_LEN) == ETHER_ADDR_LEN) {
+		return true;
+	}
+	return false;
+}
 
 /*
  * Ethernet output routine.
@@ -375,8 +406,7 @@ ether_output(struct ifnet * const ifp0, struct mbuf * const m0,
 		break;
 
 	default:
-		printf("%s: can't handle af%d\n", ifp->if_xname,
-		    dst->sa_family);
+		rt_unhandled(__func__, ifp, dst);
 		senderr(EAFNOSUPPORT);
 	}
 
@@ -417,7 +447,7 @@ ether_output(struct ifnet * const ifp0, struct mbuf * const m0,
 	if (hdrcmplt) {
 		memcpy(eh->ether_shost, esrc, sizeof(eh->ether_shost));
 	} else {
-	 	memcpy(eh->ether_shost, CLLADDR(ifp->if_sadl),
+		memcpy(eh->ether_shost, CLLADDR(ifp->if_sadl),
 		    sizeof(eh->ether_shost));
 	}
 
@@ -688,15 +718,16 @@ ether_input(struct ifnet *ifp, struct mbuf *m)
 	 */
 	if (etype != ETHERTYPE_MPLS && m->m_pkthdr.len >
 	    ETHER_MAX_FRAME(ifp, etype, m->m_flags & M_HASFCS)) {
-#ifdef DIAGNOSTIC
-		mutex_enter(&bigpktpps_lock);
-		if (ppsratecheck(&bigpktppslim_last, &bigpktpps_count,
-		    bigpktppslim)) {
-			printf("%s: discarding oversize frame (len=%d)\n",
-			    ifp->if_xname, m->m_pkthdr.len);
-		}
-		mutex_exit(&bigpktpps_lock);
-#endif
+		/*
+		 * Some Ethernet controllers do not allow the maximum receive
+		 * frame size to be configured in bytes. Additionally, some
+		 * Ethernet controllers cannot automatically adjust the
+		 * maximum receive frame size setting to account for the
+		 * presence or absence of a VLAN tag. ether_input() counts the
+		 * oversized frame into ierrors. There is no need to print an
+		 * error message.
+		 */
+
 		goto error;
 	}
 
@@ -1670,7 +1701,7 @@ ether_disable_vlan_mtu(struct ifnet *ifp)
 	if (ec->ec_nvlans != 0)
 		return 0;
 
-	/* Parent does not support VLAB's, nothing to do. */
+	/* Parent does not have or never had VLANs enabled, nothing to do */
 	if ((ec->ec_capenable & ETHERCAP_VLAN_MTU) == 0)
 		return -1;
 
@@ -2015,9 +2046,6 @@ void
 etherinit(void)
 {
 
-#ifdef DIAGNOSTIC
-	mutex_init(&bigpktpps_lock, MUTEX_DEFAULT, IPL_NET);
-#endif
 	ether_pktq_rps_hash_p = pktq_rps_hash_default;
 	ether_sysctl_setup(NULL);
 }

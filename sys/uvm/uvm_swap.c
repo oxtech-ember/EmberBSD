@@ -1,4 +1,4 @@
-/*	$NetBSD: uvm_swap.c,v 1.209.2.2 2026/04/03 12:38:34 martin Exp $	*/
+/*	$NetBSD: uvm_swap.c,v 1.236 2026/08/15 14:15:52 riastradh Exp $	*/
 
 /*
  * Copyright (c) 1995, 1996, 1997, 2009 Matthew R. Green
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: uvm_swap.c,v 1.209.2.2 2026/04/03 12:38:34 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: uvm_swap.c,v 1.236 2026/08/15 14:15:52 riastradh Exp $");
 
 #include "opt_uvmhist.h"
 #include "opt_compat_netbsd.h"
@@ -66,8 +66,10 @@ __KERNEL_RCSID(0, "$NetBSD: uvm_swap.c,v 1.209.2.2 2026/04/03 12:38:34 martin Ex
 
 #include <miscfs/specfs/specdev.h>
 
+#ifdef VMSWAP_ENCRYPTION
 #include <crypto/aes/aes.h>
 #include <crypto/aes/aes_cbc.h>
+#endif /* VMSWAP_ENCRYPTION */
 
 /*
  * uvm_swap.c: manage configuration and i/o to swap space.
@@ -144,9 +146,11 @@ struct swapdev {
 	struct vnode		*swd_vp;	/* backing vnode */
 	TAILQ_ENTRY(swapdev)	swd_next;	/* priority tailq */
 
+#ifdef VMSWAP_ENCRYPTION
 	struct aesenc		swd_enckey;	/* AES key expanded for enc */
 	struct aesdec		swd_deckey;	/* AES key expanded for dec */
 	bool			swd_encinit;	/* true if keys initialized */
+#endif /* VMSWAP_ENCRYPTION */
 
 	/*
 	 * the following members are only used for swap on VREG file.
@@ -215,9 +219,11 @@ static void sw_reg_start(struct swapdev *);
 
 static int uvm_swap_io(struct vm_page **, int, int, int);
 
+#ifdef VMSWAP_ENCRYPTION
 static void uvm_swap_genkey(struct swapdev *);
 static void uvm_swap_encryptpage(struct swapdev *, void *, int);
 static void uvm_swap_decryptpage(struct swapdev *, void *, int);
+#endif /* VMSWAP_ENCRYPTION */
 
 /*
  * uvm_swap_init: init the swap system data structures and locks
@@ -229,14 +235,13 @@ void
 uvm_swap_init(void)
 {
 	UVMHIST_FUNC(__func__);
-
 	UVMHIST_CALLED(pdhist);
+
 	/*
 	 * first, init the swap list, its counter, and its lock.
 	 * then get a handle on the vnode for /dev/drum by using
 	 * the its dev_t number ("swapdev", from MD conf.c).
 	 */
-
 	LIST_INIT(&swap_priority);
 	uvmexp.nswapdev = 0;
 	rw_init(&swap_syscall_lock);
@@ -256,8 +261,9 @@ uvm_swap_init(void)
 	 * that block 0 is reserved (used to indicate an allocation
 	 * failure, or no allocation).
 	 */
-	swapmap = vmem_create("swapmap", 1, INT_MAX - 1, 1, NULL, NULL, NULL, 0,
-	    VM_NOSLEEP, IPL_NONE);
+	swapmap = vmem_create("swapmap", /*base*/1, /*size*/INT_MAX - 1,
+	    /*quantum*/1, /*alloc*/NULL, /*free*/NULL, /*arg*/NULL,
+	    /*qcache_max*/0, VM_NOSLEEP, IPL_NONE);
 	if (swapmap == 0) {
 		panic("%s: vmem_create failed", __func__);
 	}
@@ -312,7 +318,7 @@ swaplist_insert(struct swapdev *sdp, struct swappri *newspp, int priority)
 	if (spp == NULL || spp->spi_priority != priority) {
 		spp = newspp;  /* use newspp! */
 		UVMHIST_LOG(pdhist, "created new swappri = %jd",
-			    priority, 0, 0, 0);
+		    priority, 0, 0, 0);
 
 		spp->spi_priority = priority;
 		TAILQ_INIT(&spp->spi_swapdev);
@@ -355,7 +361,6 @@ swaplist_find(struct vnode *vp, bool remove)
 	/*
 	 * search the lists for the requested vp
 	 */
-
 	LIST_FOREACH(spp, &swap_priority, spi_swappri) {
 		TAILQ_FOREACH(sdp, &spp->spi_swapdev, swd_next) {
 			if (sdp->swd_vp == vp) {
@@ -445,12 +450,14 @@ swapdrum_sdp_is(int pgno, struct swapdev *sdp)
 	return result;
 }
 
-void swapsys_lock(krw_t op)
+void
+swapsys_lock(krw_t op)
 {
 	rw_enter(&swap_syscall_lock, op);
 }
 
-void swapsys_unlock(void)
+void
+swapsys_unlock(void)
 {
 	rw_exit(&swap_syscall_lock);
 }
@@ -461,6 +468,7 @@ swapent_cvt(struct swapent *se, const struct swapdev *sdp, int inuse)
 	se->se_dev = sdp->swd_dev;
 	se->se_flags = sdp->swd_flags;
 	se->se_nblks = sdp->swd_nblks;
+	se->se_npgbad = sdp->swd_npgbad;
 	se->se_inuse = inuse;
 	se->se_priority = sdp->swd_priority;
 	KASSERT(sdp->swd_pathlen < sizeof(se->se_path));
@@ -471,13 +479,16 @@ int (*uvm_swap_stats13)(const struct sys_swapctl_args *, register_t *) =
     (void *)enosys;
 int (*uvm_swap_stats50)(const struct sys_swapctl_args *, register_t *) =
     (void *)enosys;
+int (*uvm_swap_stats110)(const struct sys_swapctl_args *, register_t *) =
+    (void *)enosys;
 
 /*
  * sys_swapctl: main entry point for swapctl(2) system call
- * 	[with two helper functions: swap_on and swap_off]
+ * 	[with three helper functions: swap_on, swap_off and uvm_swap_stats]
  */
 int
-sys_swapctl(struct lwp *l, const struct sys_swapctl_args *uap, register_t *retval)
+sys_swapctl(struct lwp *l, const struct sys_swapctl_args *uap,
+    register_t *retval)
 {
 	/* {
 		syscallarg(int) cmd;
@@ -530,6 +541,9 @@ sys_swapctl(struct lwp *l, const struct sys_swapctl_args *uap, register_t *retva
 		goto out;
 	case SWAP_STATS50:
 		error = (*uvm_swap_stats50)(uap, retval);
+		goto out;
+	case SWAP_STATS110:
+		error = (*uvm_swap_stats110)(uap, retval);
 		goto out;
 	case SWAP_STATS:
 		error = uvm_swap_stats(SCARG(uap, arg), SCARG(uap, misc),
@@ -610,7 +624,7 @@ sys_swapctl(struct lwp *l, const struct sys_swapctl_args *uap, register_t *retva
 	/* note: "vp" is referenced and locked */
 
 	error = 0;		/* assume no error */
-	switch(SCARG(uap, cmd)) {
+	switch (SCARG(uap, cmd)) {
 
 	case SWAP_DUMPDEV:
 		if (vp->v_type != VBLK) {
@@ -646,14 +660,12 @@ sys_swapctl(struct lwp *l, const struct sys_swapctl_args *uap, register_t *retva
 		break;
 
 	case SWAP_ON:
-
 		/*
 		 * check for duplicates.   if none found, then insert a
 		 * dummy entry on the list to prevent someone else from
 		 * trying to enable this device while we are working on
 		 * it.
 		 */
-
 		priority = SCARG(uap, misc);
 		sdp = kmem_zalloc(sizeof(*sdp), KM_SLEEP);
 		spp = kmem_alloc(sizeof(*spp), KM_SLEEP);
@@ -687,7 +699,6 @@ sys_swapctl(struct lwp *l, const struct sys_swapctl_args *uap, register_t *retva
 		 * what we've done and kill the fake entry we just inserted.
 		 * if swap_on is a success, it will clear the SWF_FAKE flag
 		 */
-
 		if ((error = swap_on(l, sdp)) != 0) {
 			mutex_enter(&uvm_swap_data_lock);
 			(void) swaplist_find(vp, true);  /* kill fake entry */
@@ -756,9 +767,11 @@ uvm_swap_stats(char *ptr, int misc,
     register_t *retval)
 {
 	struct swappri *spp;
-	struct swapdev *sdp;
+	struct swapdev *sdp, **sdps, **sp;
 	struct swapent sep;
-	int count = 0;
+	size_t sdpsize = 0;
+	struct swapdev *stackbuf[8];	/* magic 8, any number >1 will do */
+	int count, slots;
 	int error;
 
 	KASSERT(len <= sizeof(sep));
@@ -771,34 +784,152 @@ uvm_swap_stats(char *ptr, int misc,
 	if (misc == 0 || uvmexp.nswapdev == 0)
 		return 0;
 
-	/* Make sure userland cannot exhaust kernel memory */
-	if ((size_t)misc > (size_t)uvmexp.nswapdev)
-		misc = uvmexp.nswapdev;
+	KASSERT(rw_lock_held(&swap_syscall_lock));
+
+	/*
+	 * Allocate space (slots) for pointers to all swapdevs
+	 *
+	 * This needs to be done here (not earlier) (and so needs
+	 * the unlock/lock dance) because of the way the various
+	 * compat functions work.
+	 */
+	sdps = NULL;
+	slots = uvmexp.nswapdev;
+
+	if (slots > misc)	/* we never need more than requested */
+		slots = misc;
+
+	/*
+	 * Nb: do not limit misc to <= uvmexp.nswapdev yet,
+	 * as the latter might get bigger (or smaller)
+	 */
+	if ((SIZE_MAX / sizeof sdp) <= misc)	/* unlikely */
+		return E2BIG;
+
+	/*
+	 * One slot for each currently existing swap device, but
+	 * limited (above) to no more than the request wants (misc).
+	 * Each slot needs space for a pointer to a swapdev.
+	 */
+	sdpsize = (size_t)slots * sizeof sdp;
+
+	/*
+	 * Borrow from kmem_tmpbuf_alloc(9) but don't use that
+	 * so we don't need to do the unlock dance unnecessarily
+	 */
+	if (sdpsize <= sizeof stackbuf) {
+		/* Should be the common case */
+		sdps = stackbuf;
+	} else {
+		rw_exit(&swap_syscall_lock);
+
+		sdps = kmem_alloc(sdpsize, KM_SLEEP);
+
+		rw_enter(&swap_syscall_lock, RW_READER);
+
+		/*
+		 * At this point, 3 possibilities.
+		 *
+		 * 1. uvmexp.nswapdev has increased.
+		 *
+		 * A new swap device got added.  That's OK, just ignore the
+		 * excess device(s), and return the first N (the number that
+		 * were there when we started).
+		 *
+		 * 2. uvmexp.nswapdev has decreased.
+		 *
+		 * A swap device was deleted.  In this case we will return
+		 * less devices than requested but that's OK.  We will have
+		 * more slot memory than is needed to save them all, but just
+		 * a little more, and it gets freed just below.
+		 *
+		 * 3. uvmexp.nswapdev hasn't changed.
+		 *
+		 * This will be the usual case; no swapctl operations occurred
+		 * while the lock was released, or possibly a device was
+		 * deleted and another added - that's irrelevant.  At this
+		 * point all that matters is the number of devices, we haven't
+		 * looked at the lists yet.
+		 *
+		 * So we never need to adjust this allocation.
+		 *
+		 * And we don't need to look at uvmexp.nswapdev again!
+		 */
+	}
 
 	KASSERT(rw_lock_held(&swap_syscall_lock));
 
+	/*
+	 * Collect all of the swap descriptors, while holding the data lock,
+	 * so the lists cannot change.   Then they can be used safely.
+	 *
+	 * Entries cannot be deleted, because swap_syscall_lock is held,
+	 * but the lists holding them can be reordered except in this small
+	 * loop where we lock out that kind of activity.   No processing
+	 * happens here, this is fast, with no func calls, or anything which
+	 * might perform operations which might need the lock.
+	 */
+	mutex_enter(&uvm_swap_data_lock);
+	sp = sdps;
+	count = 0;
 	LIST_FOREACH(spp, &swap_priority, spi_swappri) {
 		TAILQ_FOREACH(sdp, &spp->spi_swapdev, swd_next) {
-			int inuse;
-
-			if (misc-- <= 0)
-				break;
-
-			inuse = btodb((uint64_t)sdp->swd_npginuse <<
-			    PAGE_SHIFT);
-
-			memset(&sep, 0, sizeof(sep));
-			swapent_cvt(&sep, sdp, inuse);
-			if (f)
-				(*f)(&sep, &sep);
-			if ((error = copyout(&sep, ptr, len)) != 0)
-				return error;
-			ptr += len;
-			count++;
+			if (++count <= slots)
+				*sp++ = sdp;
+			/*
+			 * don't bother with exiting the loops early,
+			 * the lists tend to be very short, and not
+			 * exhausting them is a very rare occurrence.
+			 * So just loop and do nothing (but count) in
+			 * the odd case we could have broken out early.
+			 */
 		}
 	}
+	mutex_exit(&uvm_swap_data_lock);
+
+	/*
+	 * Now we have a stable list of devices which cannot change,
+	 * even if the swapping lists are reordered.
+	 */
+
+	if (misc > slots)		/* the number of storage slots */
+		misc = slots;
+	if (misc > count)		/* the number of devices now */
+		misc = count;
+
+	/*
+	 * This is the actual work of uvm_swap_stats() - above was bookkeeping.
+	 */
+	error = 0;
+	count = 0;
+	sp = sdps;
+	while (misc --> 0) {
+		int inuse;
+
+		sdp = *sp++;	/* The next swapdev, from the next slot */
+
+		inuse = btodb((uint64_t)sdp->swd_npginuse <<
+		    PAGE_SHIFT);
+
+		memset(&sep, 0, sizeof(sep));
+		swapent_cvt(&sep, sdp, inuse);
+		if (f)
+			(*f)(&sep, &sep);
+		if ((error = copyout(&sep, ptr, len)) != 0)
+			goto out;
+		ptr += len;
+		count++;
+	}
 	*retval = count;
-	return 0;
+   out:;
+	if (sdps != stackbuf) {
+		/*
+		 * XXX should unlock & lock again here probably,
+		 *     but for now, no...
+		 */
+		kmem_free(sdps, sdpsize);
+	}
+	return error;
 }
 
 /*
@@ -827,7 +958,6 @@ swap_on(struct lwp *l, struct swapdev *sdp)
 	 * the vnode we want (locked and ref'd), and the swd_dev
 	 * contains the dev_t of the file, if it a block device.
 	 */
-
 	vp = sdp->swd_vp;
 	dev = sdp->swd_dev;
 
@@ -844,7 +974,8 @@ swap_on(struct lwp *l, struct swapdev *sdp)
 	}
 
 	/* XXX this only works for block devices */
-	UVMHIST_LOG(pdhist, "  dev=%jd, major(dev)=%jd", dev, major(dev), 0, 0);
+	UVMHIST_LOG(pdhist, "  dev=%jd, major(dev)=%jd",
+	    dev, major(dev), 0, 0);
 
 	/*
 	 * we now need to determine the size of the swap area.   for
@@ -886,7 +1017,6 @@ swap_on(struct lwp *l, struct swapdev *sdp)
 	/*
 	 * save nblocks in a safe place and convert to pages.
 	 */
-
 	sdp->swd_nblks = nblocks;
 	npages = dbtob((uint64_t)nblocks) >> PAGE_SHIFT;
 
@@ -911,23 +1041,23 @@ swap_on(struct lwp *l, struct swapdev *sdp)
 	 * make sure we have enough blocks for a reasonable sized swap
 	 * area.   we want at least one page.
 	 */
-
 	if (size < 1) {
 		UVMHIST_LOG(pdhist, "  size <= 1!!", 0, 0, 0, 0);
 		error = EINVAL;
 		goto bad;
 	}
 
-	UVMHIST_LOG(pdhist, "  dev=%#jx: size=%jd addr=%jd", dev, size, addr, 0);
+	UVMHIST_LOG(pdhist,"  dev=%#jx: size=%jd addr=%jd",
+	    dev, size, addr, 0);
 
 	/*
 	 * now we need to allocate an extent to manage this swap device
 	 */
-
 	sdp->swd_blist = blist_create(npages);
 	/* mark all expect the `saved' region free. */
 	blist_free(sdp->swd_blist, addr, size);
 
+#ifdef VMSWAP_ENCRYPTION
 	/*
 	 * mark the keys uninitialized so we generate them lazily.
 	 *
@@ -936,6 +1066,7 @@ swap_on(struct lwp *l, struct swapdev *sdp)
 	 * for the benefit of machines without HWRNG.
 	 */
 	sdp->swd_encinit = false;
+#endif /* VMSWAP_ENCRYPTION */
 
 	/*
 	 * if the vnode we are swapping to is the root vnode
@@ -963,8 +1094,8 @@ swap_on(struct lwp *l, struct swapdev *sdp)
 		 * rootblocks estimate with an extra 5 percent.
 		 */
 		rootblocks += (rootblocks >> 5) +
-			(rootblocks >> 6) +
-			(rootblocks >> 7);
+		    (rootblocks >> 6) +
+		    (rootblocks >> 7);
 		rootpages = round_page(dbtob(rootblocks)) >> PAGE_SHIFT;
 		if (rootpages > size)
 			panic("swap_on: miniroot larger than swap?");
@@ -1017,7 +1148,6 @@ swap_on(struct lwp *l, struct swapdev *sdp)
 	/*
 	 * failure: clean up and return error.
 	 */
-
 bad:
 	if (sdp->swd_blist) {
 		blist_destroy(sdp->swd_blist);
@@ -1040,7 +1170,8 @@ swap_off(struct lwp *l, struct swapdev *sdp)
 	int error = 0;
 
 	UVMHIST_FUNC(__func__);
-	UVMHIST_CALLARGS(pdhist, "  dev=%#jx, npages=%jd", sdp->swd_dev,npages, 0, 0);
+	UVMHIST_CALLARGS(pdhist,
+	    "  dev=%#jx, npages=%jd", sdp->swd_dev,npages, 0, 0);
 
 	KASSERT(rw_write_held(&swap_syscall_lock));
 	KASSERT(mutex_owned(&uvm_swap_data_lock));
@@ -1056,11 +1187,10 @@ swap_off(struct lwp *l, struct swapdev *sdp)
 	 * memory can take two forms: aobjs and anons.  call the
 	 * swapoff hook for each subsystem to bring in pages.
 	 */
-
 	if (uao_swap_off(sdp->swd_drumoffset,
-			 sdp->swd_drumoffset + sdp->swd_drumsize) ||
+		sdp->swd_drumoffset + sdp->swd_drumsize) ||
 	    amap_swap_off(sdp->swd_drumoffset,
-			  sdp->swd_drumoffset + sdp->swd_drumsize)) {
+		sdp->swd_drumoffset + sdp->swd_drumsize)) {
 		error = ENOMEM;
 	} else if (sdp->swd_npginuse > sdp->swd_npgbad) {
 		error = EBUSY;
@@ -1101,8 +1231,8 @@ swap_off(struct lwp *l, struct swapdev *sdp)
 	mutex_enter(&uvm_swap_data_lock);
 	uvmexp.swpages -= npages;
 	KASSERTMSG(uvmexp.swpginuse >= sdp->swd_npgbad,
-		   "swpginuse %d sdp->swd_npgbad %d",
-		   uvmexp.swpginuse, sdp->swd_npgbad);
+	    "swpginuse %d sdp->swd_npgbad %d",
+	    uvmexp.swpginuse, sdp->swd_npgbad);
 	uvmexp.swpginuse -= sdp->swd_npgbad;
 
 	if (swaplist_find(sdp->swd_vp, true) == NULL)
@@ -1116,8 +1246,10 @@ swap_off(struct lwp *l, struct swapdev *sdp)
 	vmem_free(swapmap, sdp->swd_drumoffset, sdp->swd_drumsize);
 	blist_destroy(sdp->swd_blist);
 	bufq_free(sdp->swd_tab);
+#ifdef VMSWAP_ENCRYPTION
 	explicit_memset(&sdp->swd_enckey, 0, sizeof sdp->swd_enckey);
 	explicit_memset(&sdp->swd_deckey, 0, sizeof sdp->swd_deckey);
+#endif /* VMSWAP_ENCRYPTION */
 	mutex_destroy(&sdp->swd_lock);
 	kmem_free(sdp, sizeof(*sdp));
 	return (0);
@@ -1174,7 +1306,6 @@ again:
 /*
  * swopen: allow the initial open from uvm_swap_init() and reject all others.
  */
-
 static int
 swopen(dev_t dev, int flag, int mode, struct lwp *l)
 {
@@ -1190,6 +1321,7 @@ swopen(dev_t dev, int flag, int mode, struct lwp *l)
 static void
 iobuf_redirect(struct buf *bp, struct vnode *vp)
 {
+
 	if ((bp->b_flags & B_READ) == 0) {
 		mutex_enter(bp->b_objlock);
 		vwakeup(bp);
@@ -1206,6 +1338,7 @@ iobuf_redirect(struct buf *bp, struct vnode *vp)
 	bp->b_objlock = vp->v_interlock;
 }
 
+#ifdef VMSWAP_ENCRYPTION
 struct sw_physio_decrypt_context {
 	void *orig_buf;
 	void *orig_private;
@@ -1225,9 +1358,9 @@ sw_physio_decrypt_iodone(struct buf *bp)
 	if (bp->b_error == 0) {
 		if (bp->b_resid == 0) {
 			uvm_swap_decrypt_pages(ctx->swslot, bp->b_data,
-					       npages);
+			    npages);
 			memcpy(ctx->orig_buf, (uint8_t *)bp->b_data,
-			       bp->b_bcount);
+			    bp->b_bcount);
 		} else {
 			bp->b_error = EIO;
 		}
@@ -1239,8 +1372,9 @@ sw_physio_decrypt_iodone(struct buf *bp)
 	}
 	bp->b_private = ctx->orig_private;
 	kmem_intr_free(ctx, sizeof(*ctx));
-	(cb)(bp); /* call the original b_iodone callback */
+	(cb)(bp);	/* call the original b_iodone callback */
 }
+#endif /* VMSWAP_ENCRYPTION */
 
 /*
  * swstrategy: perform I/O on the drum
@@ -1256,7 +1390,7 @@ swstrategy(struct buf *bp)
 	UVMHIST_FUNC(__func__); UVMHIST_CALLED(pdhist);
 
 	KASSERT((bp->b_flags & B_RAW) == 0 ||
-		rw_read_held(&swap_syscall_lock));
+	    rw_read_held(&swap_syscall_lock));
 
 	/*
 	 * reject non page aligned i/o.
@@ -1279,7 +1413,7 @@ swstrategy(struct buf *bp)
 	mutex_enter(&uvm_swap_data_lock);
 	sdp = swapdrum_getsdp(pageno);
 	KASSERT((bp->b_flags & B_RAW) != 0 ||
-		(sdp != NULL && sdp->swd_npginuse > 0));
+	    (sdp != NULL && sdp->swd_npginuse > 0));
 	mutex_exit(&uvm_swap_data_lock);
 	if (sdp == NULL) {
 		bp->b_error = EINVAL;
@@ -1289,6 +1423,7 @@ swstrategy(struct buf *bp)
 		return;
 	}
 
+#ifdef VMSWAP_ENCRYPTION
 	/*
 	 * B_RAW here implies user i/o on /dev/drum, for which we need
 	 * to handle encryption/decryption here.
@@ -1311,9 +1446,10 @@ swstrategy(struct buf *bp)
 		}
 
 		/*
-		 * in-place decryption in the userland buffer might
-		 * have non-trivial implications. for simplicity,
-		 * we use a bounce buffer.
+		 * In-place decryption in the userland buffer might
+		 * have non-trivial implications, since the original
+		 * bp->b_data is backed by pages shared with userland.
+		 * For simplicity, we use a bounce buffer.
 		 */
 		ctx = kmem_intr_alloc(sizeof(*ctx), KM_SLEEP);
 		ctx->swslot = dbtob((int64_t)bp->b_blkno) >> PAGE_SHIFT;
@@ -1325,31 +1461,30 @@ swstrategy(struct buf *bp)
 		bp->b_private = ctx;
 		bp->b_iodone = sw_physio_decrypt_iodone;
 	}
+#endif /* VMSWAP_ENCRYPTION */
 
 	/*
 	 * convert drum page number to block number on this swapdev.
 	 */
-
 	pageno -= sdp->swd_drumoffset;	/* page # on swapdev */
 	bn = btodb((uint64_t)pageno << PAGE_SHIFT); /* convert to diskblock */
 
-	UVMHIST_LOG(pdhist, "  Rd/Wr (0/1) %jd: mapoff=%#jx bn=%#jx bcount=%jd",
-		((bp->b_flags & B_READ) == 0) ? 1 : 0,
-		sdp->swd_drumoffset, bn, bp->b_bcount);
+	UVMHIST_LOG(pdhist,
+	    "  Rd/Wr (0/1) %jd: mapoff=%#jx bn=%#jx bcount=%jd",
+	    ((bp->b_flags & B_READ) == 0) ? 1 : 0,
+	    sdp->swd_drumoffset, bn, bp->b_bcount);
 
 	/*
 	 * for block devices we finish up here.
 	 * for regular files we have to do more work which we delegate
 	 * to sw_reg_strategy().
 	 */
-
 	vp = sdp->swd_vp;		/* swapdev vnode pointer */
 	switch (vp->v_type) {
 	default:
 		panic("%s: vnode type 0x%x", __func__, vp->v_type);
 
 	case VBLK:
-
 		/*
 		 * must convert "bp" from an I/O on /dev/drum to an I/O
 		 * on the swapdev (sdp).
@@ -1375,13 +1510,14 @@ swstrategy(struct buf *bp)
 /*
  * swread: the read function for the drum (just a call to physio)
  */
-/*ARGSUSED*/
 static int
 swread(dev_t dev, struct uio *uio, int ioflag)
 {
 	int ret;
+
 	UVMHIST_FUNC(__func__);
-	UVMHIST_CALLARGS(pdhist, "  dev=%#jx offset=%#jx", dev, uio->uio_offset, 0, 0);
+	UVMHIST_CALLARGS(pdhist,
+	    "  dev=%#jx offset=%#jx", dev, uio->uio_offset, 0, 0);
 
 	rw_enter(&swap_syscall_lock, RW_READER);
 	ret = physio(swstrategy, NULL, dev, B_READ, minphys, uio);
@@ -1392,13 +1528,14 @@ swread(dev_t dev, struct uio *uio, int ioflag)
 /*
  * swwrite: the write function for the drum (just a call to physio)
  */
-/*ARGSUSED*/
 static int
 swwrite(dev_t dev, struct uio *uio, int ioflag)
 {
 	int ret;
+
 	UVMHIST_FUNC(__func__);
-	UVMHIST_CALLARGS(pdhist, "  dev=%#jx offset=%#jx", dev, uio->uio_offset, 0, 0);
+	UVMHIST_CALLARGS(pdhist,
+	    "  dev=%#jx offset=%#jx", dev, uio->uio_offset, 0, 0);
 
 	rw_enter(&swap_syscall_lock, RW_READER);
 	ret = physio(swstrategy, NULL, dev, B_WRITE, minphys, uio);
@@ -1466,7 +1603,7 @@ sw_reg_strategy(struct swapdev *sdp, struct buf *bp, int bn)
 		 */
 		nra = 0;
 		error = VOP_BMAP(sdp->swd_vp, byteoff / sdp->swd_bsize,
-				 &devvp, &nbn, &nra);
+		    &devvp, &nbn, &nra);
 
 		if (error == 0 && nbn == (daddr_t)-1) {
 			error = EIO;	/* failure */
@@ -1496,7 +1633,11 @@ sw_reg_strategy(struct swapdev *sdp, struct buf *bp, int bn)
 		    "vp %#jx/%#jx offset %#jx/%#jx",
 		    (uintptr_t)sdp->swd_vp, (uintptr_t)devvp, byteoff, nbn);
 
-		nbp = getiobuf(devvp, true);
+		nbp = getiobuf(devvp, !uvm_lwp_is_pagedaemon(curlwp));
+		if (nbp == NULL) {
+			error = ENOMEM;
+			break;
+		}
 		nestiobuf_setup(bp, nbp, offset, sz);
 		iobuf_redirect(nbp, devvp);
 		nbp->b_blkno = nbn + btodb(off);
@@ -1735,7 +1876,6 @@ uvm_swap_markbad(int startslot, int nslots)
 	 * we assume here that the range of slots will all be within
 	 * one swap device.
 	 */
-
 	KASSERT(uvmexp.swpgonly >= nslots);
 	atomic_add_int(&uvmexp.swpgonly, -nslots);
 	sdp->swd_npgbad += nslots;
@@ -1760,7 +1900,6 @@ uvm_swap_free(int startslot, int nslots)
 	/*
 	 * ignore attempts to free the "bad" slot.
 	 */
-
 	if (startslot == SWSLOT_BAD) {
 		return;
 	}
@@ -1770,7 +1909,6 @@ uvm_swap_free(int startslot, int nslots)
 	 * in the extent, and return.   must hold pri lock to do
 	 * lookup and access the extent.
 	 */
-
 	mutex_enter(&uvm_swap_data_lock);
 	sdp = swapdrum_getsdp(startslot);
 	KASSERT(uvmexp.nswapdev >= 1);
@@ -1779,8 +1917,7 @@ uvm_swap_free(int startslot, int nslots)
 	blist_free(sdp->swd_blist, startslot - sdp->swd_drumoffset, nslots);
 	sdp->swd_npginuse -= nslots;
 	KASSERTMSG(uvmexp.swpginuse >= nslots, "swpginuse %d nslots %d",
-		   uvmexp.swpginuse, nslots);
-	KASSERT(uvmexp.swpginuse >= nslots);
+	    uvmexp.swpginuse, nslots);
 	uvmexp.swpginuse -= nslots;
 	mutex_exit(&uvm_swap_data_lock);
 }
@@ -1790,7 +1927,6 @@ uvm_swap_free(int startslot, int nslots)
  *
  * => can be sync or async
  */
-
 int
 uvm_swap_put(int swslot, struct vm_page **ppsp, int npages, int flags)
 {
@@ -1806,7 +1942,6 @@ uvm_swap_put(int swslot, struct vm_page **ppsp, int npages, int flags)
  *
  * => usually a sync op (from fault)
  */
-
 int
 uvm_swap_get(struct vm_page *page, int swslot, int flags)
 {
@@ -1821,17 +1956,16 @@ uvm_swap_get(struct vm_page *page, int swslot, int flags)
 	error = uvm_swap_io(&page, swslot, 1, B_READ |
 	    ((flags & PGO_SYNCIO) ? 0 : B_ASYNC));
 	if (error == 0) {
-
 		/*
 		 * this page is no longer only in swap.
 		 */
-
 		KASSERT(uvmexp.swpgonly > 0);
 		atomic_dec_uint(&uvmexp.swpgonly);
 	}
 	return error;
 }
 
+#ifdef VMSWAP_ENCRYPTION
 static void
 uvm_swap_encrypt_pages(int startslot, void *p, int npages)
 {
@@ -1843,22 +1977,15 @@ uvm_swap_encrypt_pages(int startslot, void *p, int npages)
 	}
 
 	/*
-	 * Get the swapdev so we can discriminate on the
-	 * encryption state.  There may or may not be an
-	 * encryption key generated; we may or may not be asked
-	 * to encrypt swap.
+	 * Make sure there is a swap encryption key generated.  We
+	 * generate it at the latest possible time in order to take
+	 * advantage of as much entropy sampling as possible.
 	 *
-	 * 1. NO KEY, NO ENCRYPTION: Nothing to do.
-	 *
-	 * 2. NO KEY, BUT ENCRYPTION: Generate a key, encrypt,
-	 *    and mark the slots encrypted.
-	 *
-	 * 3. KEY, BUT NO ENCRYPTION: The slots may already be
-	 *    marked encrypted from a past life.  Mark them not
-	 *    encrypted.
-	 *
-	 * 4. KEY, ENCRYPTION: Encrypt and mark the slots
-	 *    encrypted.
+	 * We use uvm_swap_data_lock to serialize the conditional and
+	 * key generation, but once the key is generated, it is stable
+	 * until the swap device is unconfigured -- which it can't be
+	 * until after we return.  (XXX How is this enforced?  By the
+	 * page daemon's holding the page PG_BUSY?)
 	 */
 	mutex_enter(&uvm_swap_data_lock);
 	sdp = swapdrum_getsdp(startslot);
@@ -1870,6 +1997,7 @@ uvm_swap_encrypt_pages(int startslot, void *p, int npages)
 
 	for (i = 0; i < npages; i++) {
 		int s = startslot + i;
+
 		KDASSERT(swapdrum_sdp_is(s, sdp));
 		KASSERT(s >= sdp->swd_drumoffset);
 		s -= sdp->swd_drumoffset;
@@ -1891,11 +2019,10 @@ uvm_swap_decrypt_pages(int startslot, void *p, int npages)
 	}
 
 	/*
-	 * Get the sdp.  Everything about it except the encinit
-	 * bit, saying whether the encryption key is
-	 * initialized or not, and the encrypted bit for each
-	 * page, is stable until all swap pages have been
-	 * released and the device is removed.
+	 * Get the sdp.  Everything about it except the encinit bit,
+	 * saying whether the encryption key is initialized or not, is
+	 * stable until all swap pages have been released and the
+	 * device is removed.
 	 */
 	mutex_enter(&uvm_swap_data_lock);
 	sdp = swapdrum_getsdp(startslot);
@@ -1903,9 +2030,10 @@ uvm_swap_decrypt_pages(int startslot, void *p, int npages)
 	mutex_exit(&uvm_swap_data_lock);
 
 	/*
-	 * !encinit here means we are reading a swap device which has never
-	 * been written by the swap out process. this should be a user read
-	 * on /dev/drum.
+	 * The condition  uvm_swap_encrypt && !encinit  means we are
+	 * reading a swap device which has never been written by the
+	 * swapout process.  This must be a user read on /dev/drum.
+	 * Just return all-zero.
 	 */
 	if (!encinit) {
 		memset(p, 0, npages * PAGE_SIZE);
@@ -1913,6 +2041,7 @@ uvm_swap_decrypt_pages(int startslot, void *p, int npages)
 	}
 	for (i = 0; i < npages; i++) {
 		int s = startslot + i;
+
 		KDASSERT(swapdrum_sdp_is(s, sdp));
 		KASSERT(s >= sdp->swd_drumoffset);
 		s -= sdp->swd_drumoffset;
@@ -1921,11 +2050,11 @@ uvm_swap_decrypt_pages(int startslot, void *p, int npages)
 		    (void *)((uint8_t *)p + (vsize_t)i*PAGE_SIZE), s);
 	}
 }
+#endif /* VMSWAP_ENCRYPTION */
 
 /*
  * uvm_swap_io: do an i/o operation to swap
  */
-
 static int
 uvm_swap_io(struct vm_page **pps, int startslot, int npages, int flags)
 {
@@ -1933,22 +2062,24 @@ uvm_swap_io(struct vm_page **pps, int startslot, int npages, int flags)
 	struct	buf *bp;
 	vaddr_t kva;
 	int	error, mapinflags;
-	bool write, async, swap_encrypt;
+	bool write, async;
 	UVMHIST_FUNC(__func__);
-	UVMHIST_CALLARGS(pdhist, "<- called, startslot=%jd, npages=%jd, flags=%#jx",
+	UVMHIST_CALLARGS(pdhist,
+	    "<- called, startslot=%jd, npages=%jd, flags=%#jx",
 	    startslot, npages, flags, 0);
 
 	write = (flags & B_READ) == 0;
 	async = (flags & B_ASYNC) != 0;
-	swap_encrypt = atomic_load_relaxed(&uvm_swap_encrypt);
+#ifdef VMSWAP_ENCRYPTION
+	bool swap_encrypt = atomic_load_relaxed(&uvm_swap_encrypt);
+#endif
 
 	/*
 	 * allocate a buf for the i/o.
 	 */
-
-	KASSERT(curlwp != uvm.pagedaemon_lwp || write);
-	KASSERT(curlwp != uvm.pagedaemon_lwp || async);
-	bp = getiobuf(swapdev_vp, curlwp != uvm.pagedaemon_lwp);
+	KASSERT(!uvm_lwp_is_pagedaemon(curlwp) || write);
+	KASSERT(!uvm_lwp_is_pagedaemon(curlwp) || async);
+	bp = getiobuf(swapdev_vp, !uvm_lwp_is_pagedaemon(curlwp));
 	if (bp == NULL) {
 		uvm_aio_aiodone_pages(pps, npages, true, ENOMEM);
 		return ENOMEM;
@@ -1957,33 +2088,33 @@ uvm_swap_io(struct vm_page **pps, int startslot, int npages, int flags)
 	/*
 	 * convert starting drum slot to block number
 	 */
-
 	startblk = btodb((uint64_t)startslot << PAGE_SHIFT);
 
 	/*
 	 * first, map the pages into the kernel.
 	 */
-
 	mapinflags = !write ?
-		UVMPAGER_MAPIN_WAITOK|UVMPAGER_MAPIN_READ :
-		UVMPAGER_MAPIN_WAITOK|UVMPAGER_MAPIN_WRITE;
+	    UVMPAGER_MAPIN_WAITOK|UVMPAGER_MAPIN_READ :
+	    UVMPAGER_MAPIN_WAITOK|UVMPAGER_MAPIN_WRITE;
+#ifdef VMSWAP_ENCRYPTION
 	if (write && swap_encrypt)	/* need to encrypt in-place */
 		mapinflags |= UVMPAGER_MAPIN_READ;
+#endif /* VMSWAP_ENCRYPTION */
 	kva = uvm_pagermapin(pps, npages, mapinflags);
 
+#ifdef VMSWAP_ENCRYPTION
 	/*
 	 * encrypt writes in place if requested
 	 */
-
 	if (write) {
 		uvm_swap_encrypt_pages(startslot, (void *)kva, npages);
 	}
+#endif /* VMSWAP_ENCRYPTION */
 
 	/*
 	 * fill in the bp/sbp.   we currently route our i/o through
 	 * /dev/drum's vnode [swapdev_vp].
 	 */
-
 	bp->b_cflags = BC_BUSY | BC_NOCACHE;
 	bp->b_flags = (flags & (B_READ|B_ASYNC));
 	bp->b_proc = &proc0;	/* XXX */
@@ -1995,7 +2126,6 @@ uvm_swap_io(struct vm_page **pps, int startslot, int npages, int flags)
 	/*
 	 * bump v_numoutput (counter of number of active outputs).
 	 */
-
 	if (write) {
 		mutex_enter(swapdev_vp->v_interlock);
 		swapdev_vp->v_numoutput++;
@@ -2005,11 +2135,10 @@ uvm_swap_io(struct vm_page **pps, int startslot, int npages, int flags)
 	/*
 	 * for async ops we must set up the iodone handler.
 	 */
-
 	if (async) {
 		bp->b_iodone = uvm_aio_aiodone;
 		UVMHIST_LOG(pdhist, "doing async!", 0, 0, 0, 0);
-		if (curlwp == uvm.pagedaemon_lwp)
+		if (uvm_lwp_is_pagedaemon(curlwp))
 			BIO_SETPRIO(bp, BPRIO_TIMECRITICAL);
 		else
 			BIO_SETPRIO(bp, BPRIO_TIMELIMITED);
@@ -2024,7 +2153,6 @@ uvm_swap_io(struct vm_page **pps, int startslot, int npages, int flags)
 	/*
 	 * now we start the I/O, and if async, return.
 	 */
-
 	VOP_STRATEGY(swapdev_vp, bp);
 	if (async) {
 		/*
@@ -2038,29 +2166,27 @@ uvm_swap_io(struct vm_page **pps, int startslot, int npages, int flags)
 	/*
 	 * must be sync i/o.   wait for it to finish
 	 */
-
 	error = biowait(bp);
 	if (error)
 		goto out;
 
+#ifdef VMSWAP_ENCRYPTION
 	/*
 	 * decrypt reads in place if needed
 	 */
-
 	if (!write) {
 		uvm_swap_decrypt_pages(startslot, (void *)kva, npages);
 	}
+#endif /* VMSWAP_ENCRYPTION */
 out:
 	/*
 	 * kill the pager mapping
 	 */
-
 	uvm_pagermapout(kva, npages);
 
 	/*
 	 * now dispose of the buf and we're done.
 	 */
-
 	if (write) {
 		mutex_enter(swapdev_vp->v_interlock);
 		vwakeup(bp);
@@ -2072,6 +2198,7 @@ out:
 	return (error);
 }
 
+#ifdef VMSWAP_ENCRYPTION
 /*
  * uvm_swap_genkey(sdp)
  *
@@ -2137,7 +2264,7 @@ uvm_swap_decryptpage(struct swapdev *sdp, void *kva, int slot)
 }
 
 static int
-sysctl_kern_uvm_swap_encrytp(SYSCTLFN_ARGS)
+sysctl_kern_uvm_swap_encrypt(SYSCTLFN_ARGS)
 {
 	struct sysctlnode node;
 	int swap_encrypt = uvm_swap_encrypt;
@@ -2149,6 +2276,7 @@ sysctl_kern_uvm_swap_encrytp(SYSCTLFN_ARGS)
 	if (error != 0 || newp == NULL) {
 		return error;
 	}
+
 	/*
 	 * allow a change only when no swap is configured to ensure
 	 * that uvm_swap_encrypt is a constant from the POV of
@@ -2174,6 +2302,7 @@ SYSCTL_SETUP(sysctl_uvmswap_setup, "sysctl uvmswap setup")
 	sysctl_createv(clog, 0, NULL, NULL,
 	    CTLFLAG_PERMANENT|CTLFLAG_READWRITE, CTLTYPE_BOOL, "swap_encrypt",
 	    SYSCTL_DESCR("Encrypt data when swapped out to disk"),
-	    sysctl_kern_uvm_swap_encrytp, 0, NULL, 0,
+	    sysctl_kern_uvm_swap_encrypt, 0, NULL, 0,
 	    CTL_VM, CTL_CREATE, CTL_EOL);
 }
+#endif /* VMSWAP_ENCRYPTION */

@@ -1,4 +1,4 @@
-/*	$NetBSD: krl.h,v 1.6.4.1 2026/05/07 17:49:24 martin Exp $	*/
+/*	$NetBSD: krl.h,v 1.7 2026/04/08 18:58:40 christos Exp $	*/
 /*
  * Copyright (c) 2012 Damien Miller <djm@mindrot.org>
  *

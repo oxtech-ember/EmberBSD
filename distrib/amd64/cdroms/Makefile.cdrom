@@ -1,4 +1,4 @@
-# $NetBSD: Makefile.cdrom,v 1.31 2025/04/27 21:35:36 pgoyette Exp $
+# $NetBSD: Makefile.cdrom,v 1.34 2026/09/18 17:35:30 jakllsch Exp $
 
 .include <bsd.own.mk>
 .include <bsd.endian.mk>
@@ -14,7 +14,7 @@ MAKEFS_TIMESTAMP=-T "${MKREPRO_TIMESTAMP}"
 
 # Need multidot for the boot loader to read kernel modules as it doesn't
 # understand rockridge.
-CDMAKEFSOPTIONS= bootimage=i386;bootxx.${MACHINE},no-emul-boot,allow-multidot,bootimage=i386;${EFIBOOTIMG},platformid=efi,no-emul-boot
+CDMAKEFSOPTIONS= bootimage=i386;bootxx.${MACHINE},no-emul-boot,allow-multidot,bootimage=i386;${EFIBOOTIMG},platformid=efi,no-emul-boot,generic-bootimage=${DESTDIR}/usr/mdec/bootxx_hd9660
 CDINSTKERNEL=	../../instkernel
 .if ${KERNEL_DIR:Uno} == "yes"
 CDKERNELS=	netbsd-GENERIC.gz		netbsd/kernel
@@ -37,6 +37,9 @@ SPEC_EXTRA:=${.PARSEDIR}/spec.in
 ${EFIBOOTIMG}: ${DESTDIR}/usr/mdec/bootx64.efi ${DESTDIR}/usr/mdec/bootia32.efi
 	${RM} -f ${EFIBOOTIMG}
 	${RM} -rf efiboot/EFI/boot
+.for file in ${CDSETS_EXCLUDE}
+	${RM} -f cdrom/${file}
+.endfor
 	${MKDIR} ${MKDIRPERM} efiboot/EFI/boot
 	${INSTALL} ${COPY} -m 0444 ${.ALLSRC} efiboot/EFI/boot/
 .if defined(CDBOOTOPTIONS)
@@ -62,3 +65,6 @@ image_md_pre: ${EFIBOOTIMG} ${CA_BUNDLE}
 	${INSTALL} ${COPY} ${SYSINSTDIR}/sysinstmsgs.?? ${SYSINSTDIR}/sysinstmsgs.ru.KOI8-R \
 	    cdrom/usr/share/sysinst/catalog/
 	${MKDIR} ${MKDIRPERM} cdrom/var
+
+__cdromclean::
+	rm -fr efiboot

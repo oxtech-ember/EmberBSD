@@ -1,4 +1,4 @@
-# $NetBSD: shl.mi,v 1.1008.2.12 2026/10/24 17:33:04 martin Exp $
+# $NetBSD: shl.mi,v 1.1056 2026/11/07 16:17:51 wiz Exp $
 #
 # Note:	Don't delete entries from here - mark them as "obsolete" instead,
 #	unless otherwise stated below.
@@ -57,9 +57,9 @@
 ./lib/libgcc_s.so.1				base-sys-shlib		dynamicroot,llvm_libgcc_s
 ./lib/libgcc_s.so.1.0				base-sys-shlib		dynamicroot,gcc
 ./lib/libgcc_s.so.1.0				base-sys-shlib		dynamicroot,llvm_libgcc_s
-./lib/libipsec.so				base-net-shlib		dynamicroot
-./lib/libipsec.so.3				base-net-shlib		dynamicroot
-./lib/libipsec.so.3.0				base-net-shlib		dynamicroot
+./lib/libipsec.so				base-net-shlib		ipsec,dynamicroot
+./lib/libipsec.so.3				base-net-shlib		ipsec,dynamicroot
+./lib/libipsec.so.3.0				base-net-shlib		ipsec,dynamicroot
 ./lib/libisns.so				base-isns-shlib		dynamicroot
 ./lib/libisns.so.0				base-isns-shlib		dynamicroot
 ./lib/libisns.so.0.0				base-isns-shlib		dynamicroot
@@ -98,7 +98,7 @@
 ./lib/libprop.so.1.3				base-sys-shlib		dynamicroot
 ./lib/libpthread.so				base-sys-shlib		dynamicroot
 ./lib/libpthread.so.1				base-sys-shlib		dynamicroot
-./lib/libpthread.so.1.6				base-sys-shlib		dynamicroot
+./lib/libpthread.so.1.7				base-sys-shlib		dynamicroot
 ./lib/libradius.so				base-sys-shlib		dynamicroot
 ./lib/libradius.so.5				base-sys-shlib		dynamicroot
 ./lib/libradius.so.5.0				base-sys-shlib		dynamicroot
@@ -147,6 +147,9 @@
 ./lib/npf/ext_rndblock.so			base-npf-shlib		compatfile,npf
 ./lib/npf/ext_rndblock.so.0			base-npf-shlib		compatfile,npf
 ./lib/npf/ext_rndblock.so.0.0			base-npf-shlib		compatfile,npf
+./lib/npf/ext_route.so				base-npf-shlib		compatfile,npf
+./lib/npf/ext_route.so.0			base-npf-shlib		compatfile,npf
+./lib/npf/ext_route.so.0.0			base-npf-shlib		compatfile,npf
 ./libexec/ld.elf_so				base-sys-shlib		dynamicroot
 ./usr/lib/i18n/libBIG5.so			base-i18n-shlib		compatfile
 ./usr/lib/i18n/libBIG5.so.5			base-i18n-shlib		compatfile
@@ -227,6 +230,8 @@
 ./usr/lib/libasan.so.5.0			base-sys-shlib		compatfile,cxx,gcccmds,gcc=10
 ./usr/lib/libasan.so.6				base-sys-shlib		compatfile,cxx,gcccmds,gcc=12
 ./usr/lib/libasan.so.6.0			base-sys-shlib		compatfile,cxx,gcccmds,gcc=12
+./usr/lib/libasan.so.7				base-sys-shlib		compatfile,cxx,gcccmds,gcc=14
+./usr/lib/libasan.so.7.0			base-sys-shlib		compatfile,cxx,gcccmds,gcc=14
 ./usr/lib/libasn1.so				base-krb5-shlib		compatfile,kerberos
 ./usr/lib/libasn1.so.10				base-krb5-shlib		compatfile,kerberos
 ./usr/lib/libasn1.so.10.0			base-krb5-shlib		compatfile,kerberos
@@ -239,14 +244,12 @@
 ./usr/lib/libavl.so				base-zfs-shlib		compatfile,zfs
 ./usr/lib/libavl.so.0				base-zfs-shlib		compatfile,zfs
 ./usr/lib/libavl.so.0.0          		base-zfs-shlib		compatfile,zfs
-./usr/lib/libbfd.so.16				base-sys-shlib		compatfile,binutils=231
-./usr/lib/libbfd.so.16.0			base-sys-shlib		compatfile,binutils=231
-./usr/lib/libbfd.so.17				base-sys-shlib		compatfile,binutils=234
-./usr/lib/libbfd.so.17.0			base-sys-shlib		compatfile,binutils=234
-./usr/lib/libbfd.so.18				base-sys-shlib		compatfile,binutils=239
-./usr/lib/libbfd.so.18.0			base-sys-shlib		compatfile,binutils=239
 ./usr/lib/libbfd.so.19				base-sys-shlib		compatfile,binutils=242
 ./usr/lib/libbfd.so.19.0			base-sys-shlib		compatfile,binutils=242
+./usr/lib/libbfd.so.20				base-sys-shlib		compatfile,binutils=245
+./usr/lib/libbfd.so.20.0			base-sys-shlib		compatfile,binutils=245
+./usr/lib/libbfd.so.21				base-sys-shlib		compatfile,binutils=246
+./usr/lib/libbfd.so.21.0			base-sys-shlib		compatfile,binutils=246
 ./usr/lib/libbind9.so				base-obsolete		obsolete
 ./usr/lib/libbind9.so.22			base-obsolete		obsolete
 ./usr/lib/libbind9.so.22.0			base-obsolete		obsolete
@@ -254,9 +257,9 @@
 ./usr/lib/libblocklist.so			base-sys-shlib		compatfile
 ./usr/lib/libblocklist.so.0			base-sys-shlib		compatfile
 ./usr/lib/libblocklist.so.0.1			base-sys-shlib		compatfile
-./usr/lib/libbluetooth.so			base-sys-shlib		compatfile
-./usr/lib/libbluetooth.so.4			base-sys-shlib		compatfile
-./usr/lib/libbluetooth.so.4.2			base-sys-shlib		compatfile
+./usr/lib/libbluetooth.so			base-sys-shlib		compatfile,bluetooth
+./usr/lib/libbluetooth.so.4			base-sys-shlib		compatfile,bluetooth
+./usr/lib/libbluetooth.so.4.2			base-sys-shlib		compatfile,bluetooth
 ./usr/lib/libbozohttpd.so 			base-sys-shlib		compatfile
 ./usr/lib/libbozohttpd.so.1			base-sys-shlib		compatfile
 ./usr/lib/libbozohttpd.so.1.0			base-sys-shlib		compatfile
@@ -319,9 +322,9 @@
 ./usr/lib/libdm.so				base-sys-shlib		compatfile
 ./usr/lib/libdm.so.0				base-sys-shlib		compatfile
 ./usr/lib/libdm.so.0.0				base-sys-shlib		compatfile
-./usr/lib/libdns.so				base-bind-shlib		compatfile
-./usr/lib/libdns.so.26				base-bind-shlib		compatfile
-./usr/lib/libdns.so.26.0			base-bind-shlib		compatfile
+./usr/lib/libdns.so				base-bind-shlib		compatfile,bind
+./usr/lib/libdns.so.27				base-bind-shlib		compatfile,bind
+./usr/lib/libdns.so.27.0			base-bind-shlib		compatfile,bind
 ./usr/lib/libdns_sd.so				base-mdns-shlib		compatfile,mdns
 ./usr/lib/libdns_sd.so.0			base-mdns-shlib		compatfile,mdns
 ./usr/lib/libdns_sd.so.0.0			base-mdns-shlib		compatfile,mdns
@@ -336,7 +339,7 @@
 ./usr/lib/libedit.so.3.2			base-sys-shlib		compatfile
 ./usr/lib/libelf.so				base-sys-shlib		compatfile
 ./usr/lib/libelf.so.2				base-sys-shlib		compatfile
-./usr/lib/libelf.so.2.0				base-sys-shlib		compatfile
+./usr/lib/libelf.so.2.1				base-sys-shlib		compatfile
 ./usr/lib/libevent.so				base-sys-shlib		compatfile
 ./usr/lib/libevent.so.5				base-sys-shlib		compatfile
 ./usr/lib/libevent.so.5.1			base-sys-shlib		compatfile
@@ -369,6 +372,9 @@
 ./usr/lib/libgcc_s.so.1				base-sys-shlib		compatfile,llvm_libgcc_s
 ./usr/lib/libgcc_s.so.1.0			base-sys-shlib		compatfile,gcc
 ./usr/lib/libgcc_s.so.1.0			base-sys-shlib		compatfile,llvm_libgcc_s
+./usr/lib/libgfortran.so			base-sys-shlib		compatfile,gcc=14
+./usr/lib/libgfortran.so.5			base-sys-shlib		compatfile,gcc=14
+./usr/lib/libgfortran.so.5.0			base-sys-shlib		compatfile,gcc=14
 ./usr/lib/libgnumalloc.so			base-sys-shlib		compatfile
 ./usr/lib/libgnumalloc.so.1			base-sys-shlib		compatfile
 ./usr/lib/libgnumalloc.so.1.0			base-sys-shlib		compatfile
@@ -380,6 +386,9 @@
 ./usr/lib/libgomp.so.2.2			base-sys-shlib		compatfile,gcc,!machine_arch=mips64eb,!machine_arch=mips64el,gcc=12
 ./usr/lib/libgomp.so.2.2			base-sys-shlib		machine_arch=mips64eb,gcc=12
 ./usr/lib/libgomp.so.2.2			base-sys-shlib		machine_arch=mips64el,gcc=12
+./usr/lib/libgomp.so.2.3			base-sys-shlib		compatfile,gcc,!machine_arch=mips64eb,!machine_arch=mips64el,gcc=14
+./usr/lib/libgomp.so.2.3			base-sys-shlib		machine_arch=mips64eb,gcc=14
+./usr/lib/libgomp.so.2.3			base-sys-shlib		machine_arch=mips64el,gcc=14
 ./usr/lib/libgssapi.so				base-krb5-shlib		compatfile,kerberos
 ./usr/lib/libgssapi.so.12			base-krb5-shlib		compatfile,kerberos
 ./usr/lib/libgssapi.so.12.0			base-krb5-shlib		compatfile,kerberos
@@ -398,21 +407,21 @@
 ./usr/lib/libintl.so				base-sys-shlib		compatfile
 ./usr/lib/libintl.so.1				base-sys-shlib		compatfile
 ./usr/lib/libintl.so.1.1			base-sys-shlib		compatfile
-./usr/lib/libipsec.so				base-net-shlib		compatfile
-./usr/lib/libipsec.so.3				base-net-shlib		compatfile
-./usr/lib/libipsec.so.3.0			base-net-shlib		compatfile
+./usr/lib/libipsec.so				base-net-shlib		ipsec,compatfile
+./usr/lib/libipsec.so.3				base-net-shlib		ipsec,compatfile
+./usr/lib/libipsec.so.3.0			base-net-shlib		ipsec,compatfile
 ./usr/lib/libirs.so				base-obsolete		obsolete
 ./usr/lib/libirs.so.22				base-obsolete		obsolete
 ./usr/lib/libirs.so.22.0			base-obsolete		obsolete
-./usr/lib/libisc.so				base-bind-shlib		compatfile
-./usr/lib/libisc.so.23				base-bind-shlib		compatfile
-./usr/lib/libisc.so.23.0			base-bind-shlib		compatfile
-./usr/lib/libisccc.so				base-bind-shlib		compatfile
-./usr/lib/libisccc.so.23			base-bind-shlib		compatfile
-./usr/lib/libisccc.so.23.0			base-bind-shlib		compatfile
-./usr/lib/libisccfg.so				base-bind-shlib		compatfile
-./usr/lib/libisccfg.so.23			base-bind-shlib		compatfile
-./usr/lib/libisccfg.so.23.1			base-bind-shlib		compatfile
+./usr/lib/libisc.so				base-bind-shlib		compatfile,bind
+./usr/lib/libisc.so.23				base-bind-shlib		compatfile,bind
+./usr/lib/libisc.so.23.0			base-bind-shlib		compatfile,bind
+./usr/lib/libisccc.so				base-bind-shlib		compatfile,bind
+./usr/lib/libisccc.so.23			base-bind-shlib		compatfile,bind
+./usr/lib/libisccc.so.23.0			base-bind-shlib		compatfile,bind
+./usr/lib/libisccfg.so				base-bind-shlib		compatfile,bind
+./usr/lib/libisccfg.so.23			base-bind-shlib		compatfile,bind
+./usr/lib/libisccfg.so.23.1			base-bind-shlib		compatfile,bind
 ./usr/lib/libiscsi.so				base-iscsi-shlib	iscsi,compatfile
 ./usr/lib/libiscsi.so.2				base-iscsi-shlib	iscsi,compatfile
 ./usr/lib/libiscsi.so.2.0			base-iscsi-shlib	iscsi,compatfile
@@ -456,6 +465,8 @@
 ./usr/lib/liblsan.so.2.0			base-sys-shlib		compatfile,cxx,gcccmds,gcc=10
 ./usr/lib/liblsan.so.3				base-sys-shlib		compatfile,cxx,gcccmds,gcc=12
 ./usr/lib/liblsan.so.3.0			base-sys-shlib		compatfile,cxx,gcccmds,gcc=12
+./usr/lib/liblsan.so.4				base-sys-shlib		compatfile,cxx,gcccmds,gcc=14
+./usr/lib/liblsan.so.4.0			base-sys-shlib		compatfile,cxx,gcccmds,gcc=14
 ./usr/lib/liblua.so				base-sys-shlib		compatfile
 ./usr/lib/liblua.so.7				base-sys-shlib		compatfile
 ./usr/lib/liblua.so.7.0				base-sys-shlib		compatfile
@@ -473,11 +484,11 @@
 ./usr/lib/libm.so.0				base-sys-shlib		compatfile
 ./usr/lib/libm.so.0.14				base-sys-shlib		compatfile
 ./usr/lib/libmagic.so				base-sys-shlib		compatfile
-./usr/lib/libmagic.so.8				base-sys-shlib		compatfile
-./usr/lib/libmagic.so.8.0			base-sys-shlib		compatfile
+./usr/lib/libmagic.so.9				base-sys-shlib		compatfile
+./usr/lib/libmagic.so.9.0			base-sys-shlib		compatfile
 ./usr/lib/libmenu.so				base-sys-shlib		compatfile
-./usr/lib/libmenu.so.8				base-sys-shlib		compatfile
-./usr/lib/libmenu.so.8.0			base-sys-shlib		compatfile
+./usr/lib/libmenu.so.9				base-sys-shlib		compatfile
+./usr/lib/libmenu.so.9.0			base-sys-shlib		compatfile
 ./usr/lib/libmj.so				base-crypto-shlib	compatfile
 ./usr/lib/libmj.so.1				base-crypto-shlib	compatfile
 ./usr/lib/libmj.so.1.0				base-crypto-shlib	compatfile
@@ -490,9 +501,9 @@
 ./usr/lib/libnpf.so				base-npf-shlib		npf,compatfile
 ./usr/lib/libnpf.so.0				base-npf-shlib		npf,compatfile
 ./usr/lib/libnpf.so.0.1				base-npf-shlib		npf,compatfile
-./usr/lib/libns.so				base-bind-shlib		compatfile
-./usr/lib/libns.so.23				base-bind-shlib		compatfile
-./usr/lib/libns.so.23.0				base-bind-shlib		compatfile
+./usr/lib/libns.so				base-bind-shlib		compatfile,bind
+./usr/lib/libns.so.23				base-bind-shlib		compatfile,bind
+./usr/lib/libns.so.23.0				base-bind-shlib		compatfile,bind
 ./usr/lib/libnvmm.so				base-sys-shlib		nvmm,pic
 ./usr/lib/libnvmm.so.0				base-sys-shlib		nvmm,pic
 ./usr/lib/libnvmm.so.0.1			base-sys-shlib		nvmm,pic
@@ -544,11 +555,14 @@
 ./usr/lib/libprop.so.1.3			base-sys-shlib		compatfile
 ./usr/lib/libpthread.so				base-sys-shlib		compatfile
 ./usr/lib/libpthread.so.1			base-sys-shlib		compatfile
-./usr/lib/libpthread.so.1.6			base-sys-shlib		compatfile
+./usr/lib/libpthread.so.1.7			base-sys-shlib		compatfile
 ./usr/lib/libpthread_dbg.so			base-obsolete		obsolete
 ./usr/lib/libpuffs.so				base-puffs-shlib	compatfile
 ./usr/lib/libpuffs.so.2				base-puffs-shlib	compatfile
 ./usr/lib/libpuffs.so.2.0			base-puffs-shlib	compatfile
+./usr/lib/libquadmath.so			base-sys-shlib		quadmath,compatfile,gcc=14
+./usr/lib/libquadmath.so.0			base-sys-shlib		quadmath,compatfile,gcc=14
+./usr/lib/libquadmath.so.0.0			base-sys-shlib		quadmath,compatfile,gcc=14
 ./usr/lib/libquota.so				base-sys-shlib		compatfile
 ./usr/lib/libquota.so.1				base-sys-shlib		compatfile
 ./usr/lib/libquota.so.1.0			base-sys-shlib		compatfile
@@ -906,7 +920,7 @@
 ./usr/lib/libsl.so.7.0				base-krb5-shlib		compatfile,kerberos
 ./usr/lib/libsqlite3.so				base-sys-shlib		compatfile
 ./usr/lib/libsqlite3.so.1			base-sys-shlib		compatfile
-./usr/lib/libsqlite3.so.1.5			base-sys-shlib		compatfile
+./usr/lib/libsqlite3.so.1.6			base-sys-shlib		compatfile
 ./usr/lib/libss.so				base-obsolete		obsolete
 ./usr/lib/libssh.so				base-obsolete		obsolete
 ./usr/lib/libssl.so				base-crypto-shlib	compatfile
@@ -924,6 +938,7 @@
 ./usr/lib/libstdc++.so.9			base-sys-shlib		compatfile,gcc,cxx,libstdcxx
 ./usr/lib/libstdc++.so.9.0			base-sys-shlib		compatfile,gcc,cxx,libstdcxx,gcc=10
 ./usr/lib/libstdc++.so.9.1			base-sys-shlib		compatfile,gcc,cxx,libstdcxx,gcc=12
+./usr/lib/libstdc++.so.9.2			base-sys-shlib		compatfile,gcc,cxx,libstdcxx,gcc=14
 ./usr/lib/libtdb.so				base-sys-shlib		compatfile
 ./usr/lib/libtdb.so.1				base-sys-shlib		compatfile
 ./usr/lib/libtdb.so.1.4.15			base-sys-shlib		compatfile
@@ -951,6 +966,8 @@
 ./usr/lib/libubsan.so.4.0			base-sys-shlib		compatfile,cxx,gcccmds,gcc=10
 ./usr/lib/libubsan.so.5				base-sys-shlib		compatfile,cxx,gcccmds,gcc=12
 ./usr/lib/libubsan.so.5.0			base-sys-shlib		compatfile,cxx,gcccmds,gcc=12
+./usr/lib/libubsan.so.6				base-sys-shlib		compatfile,cxx,gcccmds,gcc=14
+./usr/lib/libubsan.so.6.0			base-sys-shlib		compatfile,cxx,gcccmds,gcc=14
 ./usr/lib/libukfs.so				base-sys-shlib		compatfile,rump
 ./usr/lib/libukfs.so.1				base-sys-shlib		compatfile,rump
 ./usr/lib/libukfs.so.1.0			base-sys-shlib		compatfile,rump
@@ -959,10 +976,10 @@
 ./usr/lib/libumem.so.0.0			base-zfs-shlib		compatfile,zfs
 ./usr/lib/libunbound.so				base-sys-shlib		compatfile,unbound
 ./usr/lib/libunbound.so.11			base-sys-shlib		compatfile,unbound
-./usr/lib/libunbound.so.11.2			base-sys-shlib		compatfile,unbound
-./usr/lib/libusbhid.so				base-sys-shlib		compatfile
-./usr/lib/libusbhid.so.1			base-sys-shlib		compatfile
-./usr/lib/libusbhid.so.1.0			base-sys-shlib		compatfile
+./usr/lib/libunbound.so.11.3			base-sys-shlib		compatfile,unbound
+./usr/lib/libusbhid.so				base-sys-shlib		usb,compatfile
+./usr/lib/libusbhid.so.1			base-sys-shlib		usb,compatfile
+./usr/lib/libusbhid.so.1.0			base-sys-shlib		usb,compatfile
 ./usr/lib/libutil.so				base-sys-shlib		compatfile
 ./usr/lib/libutil.so.7				base-sys-shlib		compatfile
 ./usr/lib/libutil.so.7.26			base-sys-shlib		compatfile
@@ -1003,7 +1020,7 @@
 ./usr/lib/lua/5.5/netpgp.so 			base-sys-shlib		compatfile
 ./usr/lib/lua/5.5/sqlite.so                    	base-sys-shlib		compatfile
 ./usr/lib/lua/5.5/syslog.so                    	base-sys-shlib		compatfile
-./usr/lib/named/filter-aaaa.so.0		base-sys-shlib		compatfile
+./usr/lib/named/filter-aaaa.so.0		base-sys-shlib		compatfile,bind
 ./usr/lib/npf/ext_log.so			base-obsolete		obsolete
 ./usr/lib/npf/ext_log.so.0			base-obsolete		obsolete
 ./usr/lib/npf/ext_log.so.0.0			base-obsolete		obsolete

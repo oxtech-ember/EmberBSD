@@ -1,4 +1,4 @@
-/*	$NetBSD: open_as.h,v 1.1.1.1.64.1 2026/05/11 17:14:04 martin Exp $	*/
+/*	$NetBSD: open_as.h,v 1.2 2026/05/09 18:49:23 christos Exp $	*/
 
 #ifndef _OPEN_H_INCLUDED_
 #define _OPEN_H_INCLUDED_

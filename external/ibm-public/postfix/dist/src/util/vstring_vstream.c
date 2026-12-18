@@ -1,4 +1,4 @@
-/*	$NetBSD: vstring_vstream.c,v 1.2.10.1 2026/05/11 17:14:05 martin Exp $	*/
+/*	$NetBSD: vstring_vstream.c,v 1.3 2026/05/09 18:49:23 christos Exp $	*/
 
 /*++
 /* NAME

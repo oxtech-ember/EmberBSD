@@ -1,4 +1,4 @@
-/*	$NetBSD: uvm_map.c,v 1.427.2.1 2026/10/25 10:53:50 martin Exp $	*/
+/*	$NetBSD: uvm_map.c,v 1.432 2026/08/14 03:02:41 riastradh Exp $	*/
 
 /*
  * Copyright (c) 1997 Charles D. Cranor and Washington University.
@@ -66,7 +66,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: uvm_map.c,v 1.427.2.1 2026/10/25 10:53:50 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: uvm_map.c,v 1.432 2026/08/14 03:02:41 riastradh Exp $");
 
 #include "opt_ddb.h"
 #include "opt_pax.h"
@@ -3343,7 +3343,7 @@ uvm_map_inherit(struct vm_map *map, vaddr_t start, vaddr_t end,
 	if (uvm_map_lookup_entry(map, start, &temp_entry)) {
 		entry = temp_entry;
 		UVM_MAP_CLIP_START(map, entry, start);
-	}  else {
+	} else {
 		entry = temp_entry->next;
 	}
 	while ((entry != &map->header) && (entry->start < end)) {
@@ -5132,7 +5132,7 @@ uvm_voaddr_acquire(struct vm_map * const map, vaddr_t const va,
 
 /*
  * uvm_voaddr_release: release the references held by the
- * vitual object address.
+ * virtual object address.
  */
 void
 uvm_voaddr_release(struct uvm_voaddr * const voaddr)

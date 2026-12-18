@@ -1,4 +1,4 @@
-/*	$NetBSD: xmalloc.c,v 1.13.6.1 2026/02/02 18:08:02 martin Exp $	*/
+/*	$NetBSD: xmalloc.c,v 1.14 2025/10/11 15:45:08 christos Exp $	*/
 /* $OpenBSD: xmalloc.c,v 1.38 2025/05/23 00:40:45 deraadt Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
@@ -15,7 +15,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: xmalloc.c,v 1.13.6.1 2026/02/02 18:08:02 martin Exp $");
+__RCSID("$NetBSD: xmalloc.c,v 1.14 2025/10/11 15:45:08 christos Exp $");
 #include <sys/param.h>
 #include <stdarg.h>
 #include <stdint.h>

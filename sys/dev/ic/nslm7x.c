@@ -1,4 +1,4 @@
-/*	$NetBSD: nslm7x.c,v 1.79.10.1 2026/01/22 20:33:18 martin Exp $ */
+/*	$NetBSD: nslm7x.c,v 1.80 2025/12/24 07:25:25 isaki Exp $ */
 
 /*-
  * Copyright (c) 2000 The NetBSD Foundation, Inc.
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: nslm7x.c,v 1.79.10.1 2026/01/22 20:33:18 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: nslm7x.c,v 1.80 2025/12/24 07:25:25 isaki Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

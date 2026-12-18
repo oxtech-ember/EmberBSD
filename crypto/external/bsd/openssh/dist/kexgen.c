@@ -1,4 +1,4 @@
-/*	$NetBSD: kexgen.c,v 1.8.2.3 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: kexgen.c,v 1.12 2026/10/07 17:32:07 christos Exp $	*/
 /* $OpenBSD: kexgen.c,v 1.15 2026/09/16 00:31:27 djm Exp $ */
 
 /*

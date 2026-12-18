@@ -1,4 +1,4 @@
-/*	$NetBSD: krl.c,v 1.25.2.2 2026/05/07 17:49:24 martin Exp $	*/
+/*	$NetBSD: krl.c,v 1.27 2026/04/08 18:58:40 christos Exp $	*/
 /* $OpenBSD: krl.c,v 1.64 2026/03/03 09:57:25 dtucker Exp $ */
 
 /*
@@ -18,7 +18,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: krl.c,v 1.25.2.2 2026/05/07 17:49:24 martin Exp $");
+__RCSID("$NetBSD: krl.c,v 1.27 2026/04/08 18:58:40 christos Exp $");
 
 #include <sys/types.h>
 #include <sys/tree.h>

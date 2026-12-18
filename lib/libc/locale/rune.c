@@ -1,4 +1,4 @@
-/*	$NetBSD: rune.c,v 1.49.2.1 2025/10/01 17:41:15 martin Exp $	*/
+/*	$NetBSD: rune.c,v 1.50 2025/09/15 00:11:54 riastradh Exp $	*/
 /*-
  * Copyright (c)2010 Citrus Project,
  * All rights reserved.

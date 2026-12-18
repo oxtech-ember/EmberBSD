@@ -1,4 +1,4 @@
-/*	$NetBSD: dict_ldap.c,v 1.6.2.1 2026/05/11 17:13:47 martin Exp $	*/
+/*	$NetBSD: dict_ldap.c,v 1.7 2026/05/09 18:49:16 christos Exp $	*/
 
 /*++
 /* NAME

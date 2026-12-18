@@ -1,4 +1,4 @@
-/*	$NetBSD: if_vr.c,v 1.138.4.2 2026/10/20 18:57:29 martin Exp $	*/
+/*	$NetBSD: if_vr.c,v 1.140 2026/10/15 19:46:03 andvar Exp $	*/
 
 /*-
  * Copyright (c) 1998, 1999 The NetBSD Foundation, Inc.
@@ -97,7 +97,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: if_vr.c,v 1.138.4.2 2026/10/20 18:57:29 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: if_vr.c,v 1.140 2026/10/15 19:46:03 andvar Exp $");
 
 
 

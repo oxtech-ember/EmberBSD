@@ -1,4 +1,4 @@
-/*	$NetBSD: ctype_.c,v 1.23.2.1 2025/10/01 17:41:14 martin Exp $	*/
+/*	$NetBSD: ctype_.c,v 1.24 2025/09/15 00:11:54 riastradh Exp $	*/
 
 /*
  * Copyright (c) 1989 The Regents of the University of California.
@@ -39,7 +39,7 @@
 #if 0
 /*static char *sccsid = "from: @(#)ctype_.c	5.6 (Berkeley) 6/1/90";*/
 #else
-__RCSID("$NetBSD: ctype_.c,v 1.23.2.1 2025/10/01 17:41:14 martin Exp $");
+__RCSID("$NetBSD: ctype_.c,v 1.24 2025/09/15 00:11:54 riastradh Exp $");
 #endif
 #endif /* LIBC_SCCS and not lint */
 

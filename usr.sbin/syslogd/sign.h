@@ -1,4 +1,4 @@
-/*	$NetBSD: sign.h,v 1.3.6.1 2026/07/07 13:53:36 sborrill Exp $	*/
+/*	$NetBSD: sign.h,v 1.4 2026/07/03 10:08:40 msaitoh Exp $	*/
 
 /*-
  * Copyright (c) 2008 The NetBSD Foundation, Inc.

@@ -1,4 +1,4 @@
-# $NetBSD: Makefile,v 1.2.6.1 2026/08/22 10:44:06 martin Exp $
+# $NetBSD: Makefile,v 1.3 2026/08/08 00:02:43 riastradh Exp $
 
 NOMAN=		# defined
 

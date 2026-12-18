@@ -1,4 +1,4 @@
-/*	$NetBSD: callbacks.h,v 1.7.2.1 2026/05/07 16:18:40 martin Exp $	*/
+/*	$NetBSD: callbacks.h,v 1.8 2026/04/08 00:16:14 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

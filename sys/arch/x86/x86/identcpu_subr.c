@@ -1,4 +1,4 @@
-/* $NetBSD: identcpu_subr.c,v 1.15.2.1 2026/06/03 19:11:05 martin Exp $ */
+/* $NetBSD: identcpu_subr.c,v 1.16 2026/05/27 12:43:31 yamt Exp $ */
 
 /*-
  * Copyright (c) 2020 The NetBSD Foundation, Inc.
@@ -35,7 +35,7 @@
  * See src/usr.sbin/cpuctl/{Makefile, arch/i386.c}).
  */
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: identcpu_subr.c,v 1.15.2.1 2026/06/03 19:11:05 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: identcpu_subr.c,v 1.16 2026/05/27 12:43:31 yamt Exp $");
 
 #ifdef _KERNEL_OPT
 #include "lapic.h"

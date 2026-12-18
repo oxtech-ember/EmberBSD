@@ -1,4 +1,4 @@
-/*	$NetBSD: hppa_machdep.c,v 1.33.12.1 2026/08/25 20:10:47 martin Exp $	*/
+/*	$NetBSD: hppa_machdep.c,v 1.34 2026/08/21 14:01:16 tls Exp $	*/
 
 /*-
  * Copyright (c) 1997, 2019 The NetBSD Foundation, Inc.
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: hppa_machdep.c,v 1.33.12.1 2026/08/25 20:10:47 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: hppa_machdep.c,v 1.34 2026/08/21 14:01:16 tls Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

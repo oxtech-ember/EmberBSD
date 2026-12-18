@@ -1,4 +1,4 @@
-/*	$NetBSD: t_tls_alignment.c,v 1.1.2.3 2026/03/04 18:40:42 martin Exp $	*/
+/*	$NetBSD: t_tls_alignment.c,v 1.2 2026/01/17 10:48:31 skrll Exp $	*/
 
 /*
  * Copyright (c) 2025 The NetBSD Foundation, Inc.

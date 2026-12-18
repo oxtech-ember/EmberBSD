@@ -1,4 +1,4 @@
-/*	$NetBSD: bq4802_ebus.c,v 1.3.2.3 2026/09/19 16:18:06 martin Exp $	*/
+/*	$NetBSD: bq4802_ebus.c,v 1.3 2026/07/07 12:33:39 jdc Exp $	*/
 
 /*-
  * Copyright (c) 2026 The NetBSD Foundation, Inc.
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: bq4802_ebus.c,v 1.3.2.3 2026/09/19 16:18:06 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: bq4802_ebus.c,v 1.3 2026/07/07 12:33:39 jdc Exp $");
 
 /* Clock driver for rtc/bq4802 (a Texas Instruments bq4802Y/bq4802LY). */
 
@@ -119,7 +119,7 @@ bq4802rtc_ebus_attach(device_t parent, device_t self, void *aux)
 
 	aprint_normal(": real time clock\n");
 
-	tch->cookie = sc;
+	tch->todr_dev = self;
 	tch->todr_gettime_ymdhms = bq4802_gettime_ymdhms;
 	tch->todr_settime_ymdhms = bq4802_settime_ymdhms;
 
@@ -161,7 +161,7 @@ bq4802rtc_ebus_attach(device_t parent, device_t self, void *aux)
 static int
 bq4802_gettime_ymdhms(struct todr_chip_handle *todrch, struct clock_ymdhms *dt)
 {
-	struct bq4802rtc_softc *sc = todrch->cookie;
+	struct bq4802rtc_softc *sc = device_private(todrch->todr_dev);
 	bq4802_regs regs;
 	uint64_t	val;
 	int s;
@@ -189,7 +189,7 @@ bq4802_gettime_ymdhms(struct todr_chip_handle *todrch, struct clock_ymdhms *dt)
 static int
 bq4802_settime_ymdhms(struct todr_chip_handle *todrch, struct clock_ymdhms *dt)
 {
-	struct bq4802rtc_softc *sc = todrch->cookie;
+	struct bq4802rtc_softc *sc = device_private(todrch->todr_dev);
 	bq4802_regs regs;
 	uint8_t val;
 	int s;

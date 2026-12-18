@@ -1,4 +1,4 @@
-/*	$NetBSD: map_object.c,v 1.69.2.1 2026/05/06 17:18:03 martin Exp $	 */
+/*	$NetBSD: map_object.c,v 1.71 2026/01/18 19:19:09 jmcneill Exp $	 */
 
 /*
  * Copyright 1996 John D. Polstra.
@@ -34,7 +34,7 @@
 
 #include <sys/cdefs.h>
 #ifndef lint
-__RCSID("$NetBSD: map_object.c,v 1.69.2.1 2026/05/06 17:18:03 martin Exp $");
+__RCSID("$NetBSD: map_object.c,v 1.71 2026/01/18 19:19:09 jmcneill Exp $");
 #endif /* not lint */
 
 #include <errno.h>

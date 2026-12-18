@@ -1,4 +1,4 @@
-/*	$NetBSD: sockaddr_snprintf.c,v 1.14 2016/12/29 18:30:55 christos Exp $	*/
+/*	$NetBSD: sockaddr_snprintf.c,v 1.17 2026/12/01 20:06:34 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2004, 2016 The NetBSD Foundation, Inc.
@@ -34,7 +34,7 @@
 
 #include <sys/cdefs.h>
 #if defined(LIBC_SCCS) && !defined(lint)
-__RCSID("$NetBSD: sockaddr_snprintf.c,v 1.14 2016/12/29 18:30:55 christos Exp $");
+__RCSID("$NetBSD: sockaddr_snprintf.c,v 1.17 2026/12/01 20:06:34 riastradh Exp $");
 #endif /* LIBC_SCCS and not lint */
 
 #include <sys/param.h>
@@ -50,6 +50,7 @@ __RCSID("$NetBSD: sockaddr_snprintf.c,v 1.14 2016/12/29 18:30:55 christos Exp $"
 #include <net/if_dl.h>
 #endif
 
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
@@ -141,7 +142,7 @@ sockaddr_snprintf(char * const sbuf, const size_t len, const char * const fmt,
 	char abuf[1024], nbuf[1024], *addr = NULL;
 	char Abuf[1024], pbuf[32], *name = NULL, *port = NULL;
 	char *ebuf = &sbuf[len - 1], *buf = sbuf;
-	const char *ptr, *s;
+	const char *ptr, *s, *f;
 	size_t salen;
 	int p = -1;
 #ifdef HAVE_NETATALK_AT_H
@@ -176,11 +177,22 @@ sockaddr_snprintf(char * const sbuf, const size_t len, const char * const fmt,
 		(void)snprintf(port = pbuf, sizeof(pbuf), "%d", p);
 		break;
 #endif
-	case AF_LOCAL:
-		salen = sizeof(*sun);
+	case AF_LOCAL: {
+		size_t pathlen;
+
 		sun = ((const struct sockaddr_un *)(const void *)sa);
-		(void)strlcpy(addr = abuf, sun->sun_path, sizeof(abuf));
+		if (sun->sun_len < offsetof(struct sockaddr_un, sun_path)) {
+			errno = EINVAL;
+			return -1;
+		}
+		salen = sun->sun_len;
+		pathlen = strnlen(sun->sun_path,
+		    salen - offsetof(struct sockaddr_un, sun_path));
+		pathlen = MIN(sizeof(abuf) - 1, pathlen); /* paranoia */
+		(void)memcpy(addr = abuf, sun->sun_path, pathlen);
+		addr[pathlen] = '\0';
 		break;
+	}
 	case AF_INET:
 		salen = sizeof(*sin4);
 		sin4 = ((const struct sockaddr_in *)(const void *)sa);
@@ -322,6 +334,43 @@ sockaddr_snprintf(char * const sbuf, const size_t len, const char * const fmt,
 			{
 				ADDNA();
 			}
+			break;
+		case 'm':
+			switch (sa->sa_family) {
+#ifdef HAVE_NETATALK_AT_H
+			case AF_APPLETALK:
+				ADDS("appletalk");
+				break;
+#endif
+			case AF_LOCAL:
+				ADDS("unix");
+				break;
+			case AF_INET:
+				ADDS("inet");
+				break;
+			case AF_INET6:
+				ADDS("inet6");
+				break;
+#ifdef HAVE_NET_IF_DL_H
+			case AF_LINK:
+				ADDS("link");
+				break;
+#endif
+			default:
+				abort();
+			}
+			break;
+		case 'n':
+			f = p == -1 ? "%a" : (sa->sa_family == AF_INET6
+			    ? "[%a]:%p" : "%a:%p");
+			sockaddr_snprintf(nbuf, sizeof(nbuf), f, sa);
+			ADDS(nbuf);
+			break;
+		case 'N':
+			f = p == -1 ? "%A" : (sa->sa_family == AF_INET6
+			    ? "[%A]:%P" : "%A:%P");
+			sockaddr_snprintf(nbuf, sizeof(nbuf), f, sa);
+			ADDS(nbuf);
 			break;
 		case 'D':
 			switch (sa->sa_family) {

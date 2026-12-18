@@ -1,4 +1,4 @@
-/*	$NetBSD: local.c,v 1.5.2.1 2026/05/11 17:13:50 martin Exp $	*/
+/*	$NetBSD: local.c,v 1.6 2026/05/09 18:49:17 christos Exp $	*/
 
 /*++
 /* NAME

@@ -1,4 +1,4 @@
-/*	$NetBSD: exynos_soc.c,v 1.41.10.1 2025/12/18 17:54:08 martin Exp $	*/
+/*	$NetBSD: exynos_soc.c,v 1.42 2025/12/14 19:43:35 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2014 The NetBSD Foundation, Inc.
@@ -33,7 +33,7 @@
 #include "opt_exynos.h"
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(1, "$NetBSD: exynos_soc.c,v 1.41.10.1 2025/12/18 17:54:08 martin Exp $");
+__KERNEL_RCSID(1, "$NetBSD: exynos_soc.c,v 1.42 2025/12/14 19:43:35 skrll Exp $");
 
 #include <sys/param.h>
 #include <sys/bus.h>

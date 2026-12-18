@@ -1,4 +1,4 @@
-/* $NetBSD: t_sigtimedwait.c,v 1.2.52.1 2026/02/02 19:41:51 martin Exp $ */
+/* $NetBSD: t_sigtimedwait.c,v 1.5 2025/12/19 04:41:02 riastradh Exp $ */
 
 /*-
  * Copyright (c) 2011 The NetBSD Foundation, Inc.
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: t_sigtimedwait.c,v 1.2.52.1 2026/02/02 19:41:51 martin Exp $");
+__RCSID("$NetBSD: t_sigtimedwait.c,v 1.5 2025/12/19 04:41:02 riastradh Exp $");
 
 #include <sys/time.h>
 

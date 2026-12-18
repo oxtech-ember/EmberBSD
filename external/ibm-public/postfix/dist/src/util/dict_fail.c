@@ -1,4 +1,4 @@
-/*	$NetBSD: dict_fail.c,v 1.2.6.1 2026/05/11 17:14:02 martin Exp $	*/
+/*	$NetBSD: dict_fail.c,v 1.3 2026/05/09 18:49:22 christos Exp $	*/
 
 /*++
 /* NAME

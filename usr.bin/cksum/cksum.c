@@ -1,4 +1,4 @@
-/*	$NetBSD: cksum.c,v 1.52.6.1 2026/05/04 14:06:10 snj Exp $	*/
+/*	$NetBSD: cksum.c,v 1.53 2026/04/04 14:19:48 martin Exp $	*/
 
 /*-
  * Copyright (c) 1991, 1993
@@ -81,7 +81,7 @@ __COPYRIGHT("@(#) Copyright (c) 1991, 1993\
 #if 0
 static char sccsid[] = "@(#)cksum.c	8.2 (Berkeley) 4/28/95";
 #endif
-__RCSID("$NetBSD: cksum.c,v 1.52.6.1 2026/05/04 14:06:10 snj Exp $");
+__RCSID("$NetBSD: cksum.c,v 1.53 2026/04/04 14:19:48 martin Exp $");
 #endif /* not lint */
 
 #include <sys/types.h>

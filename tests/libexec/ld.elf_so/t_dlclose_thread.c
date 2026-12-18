@@ -1,4 +1,4 @@
-/*	$NetBSD: t_dlclose_thread.c,v 1.1.2.4 2026/07/19 16:17:13 martin Exp $	*/
+/*	$NetBSD: t_dlclose_thread.c,v 1.6 2026/07/18 04:26:42 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2025 The NetBSD Foundation, Inc.
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: t_dlclose_thread.c,v 1.1.2.4 2026/07/19 16:17:13 martin Exp $");
+__RCSID("$NetBSD: t_dlclose_thread.c,v 1.6 2026/07/18 04:26:42 riastradh Exp $");
 
 #include <atf-c.h>
 #include <dlfcn.h>

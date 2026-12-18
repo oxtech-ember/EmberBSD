@@ -1,4 +1,4 @@
-/*	$NetBSD: autoconf.c,v 1.24.44.1 2025/12/14 14:14:11 martin Exp $	*/
+/*	$NetBSD: autoconf.c,v 1.25 2025/11/29 23:12:26 tsutsui Exp $	*/
 
 /*
  * Copyright (c) 1988 University of Utah.
@@ -51,7 +51,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: autoconf.c,v 1.24.44.1 2025/12/14 14:14:11 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: autoconf.c,v 1.25 2025/11/29 23:12:26 tsutsui Exp $");
 
 #include "scsibus.h"
 

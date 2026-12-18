@@ -1,4 +1,4 @@
-/*	$NetBSD: tilde-luzah-bozo.c,v 1.16.14.1 2026/05/08 19:48:27 martin Exp $	*/
+/*	$NetBSD: tilde-luzah-bozo.c,v 1.17 2026/05/06 11:38:58 shm Exp $	*/
 
 /*	$eterna: tilde-luzah-bozo.c,v 1.16 2011/11/18 09:21:15 mrg Exp $	*/
 

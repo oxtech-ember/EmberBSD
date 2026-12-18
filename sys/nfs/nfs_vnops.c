@@ -1,4 +1,4 @@
-/*	$NetBSD: nfs_vnops.c,v 1.325.4.2 2026/10/25 10:40:43 martin Exp $	*/
+/*	$NetBSD: nfs_vnops.c,v 1.329 2026/08/08 00:09:25 riastradh Exp $	*/
 
 /*
  * Copyright (c) 1989, 1993
@@ -39,7 +39,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: nfs_vnops.c,v 1.325.4.2 2026/10/25 10:40:43 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: nfs_vnops.c,v 1.329 2026/08/08 00:09:25 riastradh Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_nfs.h"

@@ -1,4 +1,4 @@
-#	$NetBSD: OPENCRYPTO.ioconf,v 1.1.60.1 2026/06/27 15:23:24 martin Exp $
+#	$NetBSD: OPENCRYPTO.ioconf,v 1.2 2026/05/19 15:58:37 riastradh Exp $
 
 ioconf		opencrypto
 

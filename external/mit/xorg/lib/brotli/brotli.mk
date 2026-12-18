@@ -1,4 +1,4 @@
-#	$NetBSD: brotli.mk,v 1.1.4.1 2026/10/30 09:26:49 martin Exp $
+#	$NetBSD: brotli.mk,v 1.2 2026/10/28 21:14:14 mrg Exp $
 
 # makefile fragment to build brotlidec for freetype2
 

@@ -1,4 +1,4 @@
-/*	$NetBSD: hhit_67.h,v 1.2.2.2 2026/05/07 16:18:44 martin Exp $	*/
+/*	$NetBSD: hhit_67.h,v 1.2 2026/01/29 18:37:52 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

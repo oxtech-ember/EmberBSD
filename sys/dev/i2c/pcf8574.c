@@ -1,4 +1,4 @@
-/* $NetBSD: pcf8574.c,v 1.10.18.1 2026/09/20 10:05:24 martin Exp $ */
+/* $NetBSD: pcf8574.c,v 1.12 2026/09/03 07:55:10 jdc Exp $ */
 
 /*-
  * Copyright (c) 2020 The NetBSD Foundation, Inc.
@@ -35,7 +35,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: pcf8574.c,v 1.10.18.1 2026/09/20 10:05:24 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: pcf8574.c,v 1.12 2026/09/03 07:55:10 jdc Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

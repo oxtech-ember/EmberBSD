@@ -1,4 +1,4 @@
-/*	$NetBSD: quote_for_json.c,v 1.2.2.1 2026/05/11 17:14:04 martin Exp $	*/
+/*	$NetBSD: quote_for_json.c,v 1.3 2026/05/09 18:49:23 christos Exp $	*/
 
 /*++
 /* NAME

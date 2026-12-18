@@ -1,4 +1,4 @@
-/* $NetBSD: ascaudio.c,v 1.18.2.5 2026/10/14 18:13:08 martin Exp $ */
+/* $NetBSD: ascaudio.c,v 1.23 2026/09/16 02:55:04 nat Exp $ */
 
 /*-
  * Copyright (c) 2017, 2023, 2025 Nathanial Sloss <nathanialsloss@yahoo.com.au>
@@ -29,7 +29,7 @@
 /* Based on pad(4) and asc(4) */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: ascaudio.c,v 1.18.2.5 2026/10/14 18:13:08 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: ascaudio.c,v 1.23 2026/09/16 02:55:04 nat Exp $");
 
 #include <sys/types.h>
 #include <sys/param.h>

@@ -1,4 +1,4 @@
-/*	$NetBSD: touchwin.c,v 1.35.2.1 2026/04/03 13:32:58 martin Exp $	*/
+/*	$NetBSD: touchwin.c,v 1.36 2026/04/01 20:32:56 hgutch Exp $	*/
 
 /*
  * Copyright (c) 1981, 1993, 1994
@@ -34,7 +34,7 @@
 #if 0
 static char sccsid[] = "@(#)touchwin.c	8.2 (Berkeley) 5/4/94";
 #else
-__RCSID("$NetBSD: touchwin.c,v 1.35.2.1 2026/04/03 13:32:58 martin Exp $");
+__RCSID("$NetBSD: touchwin.c,v 1.36 2026/04/01 20:32:56 hgutch Exp $");
 #endif
 #endif				/* not lint */
 

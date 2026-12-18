@@ -1,4 +1,4 @@
-/*	$NetBSD: monitor_wrap.h,v 1.25.2.3 2026/10/24 17:33:06 martin Exp $	*/
+/*	$NetBSD: monitor_wrap.h,v 1.28 2026/09/21 21:31:00 christos Exp $	*/
 /* $OpenBSD: monitor_wrap.h,v 1.55 2026/05/31 11:30:50 djm Exp $ */
 
 /*

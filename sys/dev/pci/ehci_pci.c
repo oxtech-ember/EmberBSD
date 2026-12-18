@@ -1,4 +1,4 @@
-/*	$NetBSD: ehci_pci.c,v 1.78.2.2 2026/05/07 18:13:20 martin Exp $	*/
+/*	$NetBSD: ehci_pci.c,v 1.80 2026/05/02 07:23:00 tsutsui Exp $	*/
 
 /*
  * Copyright (c) 2001, 2002 The NetBSD Foundation, Inc.
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: ehci_pci.c,v 1.78.2.2 2026/05/07 18:13:20 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: ehci_pci.c,v 1.80 2026/05/02 07:23:00 tsutsui Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

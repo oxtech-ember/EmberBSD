@@ -1,4 +1,4 @@
-/*	$NetBSD: ld_virtio.c,v 1.44.2.1 2026/06/27 16:12:02 martin Exp $	*/
+/*	$NetBSD: ld_virtio.c,v 1.48 2026/05/22 14:38:51 riastradh Exp $	*/
 
 /*
  * Copyright (c) 2010 Minoura Makoto.
@@ -26,7 +26,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: ld_virtio.c,v 1.44.2.1 2026/06/27 16:12:02 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: ld_virtio.c,v 1.48 2026/05/22 14:38:51 riastradh Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>
@@ -365,6 +365,16 @@ ld_virtio_attach(device_t parent, device_t self, void *aux)
 	if (features & VIRTIO_BLK_F_SIZE_MAX) {
 		sc->sc_size_max = virtio_read_device_config_4(vsc,
 		    VIRTIO_BLK_CONFIG_SIZE_MAX);
+		if (sc->sc_size_max == 0) {
+			/*
+			 * Note: qemu vhost-user-blk-server.c
+			 * has a known bug to advertize size_max=0.
+			 */
+			aprint_verbose_dev(sc->sc_dev,
+			    "Ignore zero SIZE_MAX and use %d\n",
+			    MAXPHYS);
+			sc->sc_size_max = MAXPHYS;
+		}
 		if (sc->sc_size_max < MAXPHYS/sc->sc_seg_max) {
 			aprint_error_dev(sc->sc_dev,
 			    "Too small SIZE_MAX %d minimum is %d\n",
@@ -586,7 +596,7 @@ done:
 		if (id_data[0] == '\0')
 			r = ENOENT;
 		else
-			sc->sc_typename = kmem_strndup(id_data, sizeof(id_data), KM_NOSLEEP);
+			sc->sc_typename = kmem_strndup(id_data, id_len, KM_NOSLEEP);
 	}
 
 	kmem_free(id_data, id_len);
@@ -1131,6 +1141,10 @@ ld_virtio_discard(struct ld_softc *ld, struct buf *bp)
 }
 
 MODULE(MODULE_CLASS_DRIVER, ld_virtio, "ld,virtio");
+
+#ifdef _MODULE
+#include "ioconf.c"
+#endif
 
 static int
 ld_virtio_modcmd(modcmd_t cmd, void *opaque)

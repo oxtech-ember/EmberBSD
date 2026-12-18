@@ -1,5 +1,5 @@
 #
-#	$NetBSD: GENERIC.common,v 1.22.2.1 2026/03/04 20:32:39 martin Exp $
+#	$NetBSD: GENERIC.common,v 1.23 2026/03/02 16:16:56 skrll Exp $
 #
 #	GENERIC common RISC-V kernel config items shared between 32 and 64
 #	kernels

@@ -1,4 +1,4 @@
-/*	$NetBSD: dbregs.h,v 1.8.38.1 2026/10/24 10:14:07 martin Exp $	*/
+/*	$NetBSD: dbregs.h,v 1.9 2026/08/20 16:20:54 riastradh Exp $	*/
 
 /*
  * Copyright (c) 2016 The NetBSD Foundation, Inc.

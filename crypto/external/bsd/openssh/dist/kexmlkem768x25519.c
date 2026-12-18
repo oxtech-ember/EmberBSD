@@ -1,4 +1,4 @@
-/*	$NetBSD: kexmlkem768x25519.c,v 1.4.2.1 2026/10/24 17:33:06 martin Exp $	*/
+/*	$NetBSD: kexmlkem768x25519.c,v 1.5 2026/09/21 21:30:59 christos Exp $	*/
 /* $OpenBSD: kexmlkem768x25519.c,v 1.3 2026/06/14 03:59:34 djm Exp $ */
 
 /*
@@ -25,7 +25,7 @@
  * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: kexmlkem768x25519.c,v 1.4.2.1 2026/10/24 17:33:06 martin Exp $");
+__RCSID("$NetBSD: kexmlkem768x25519.c,v 1.5 2026/09/21 21:30:59 christos Exp $");
 
 #include <sys/types.h>
 

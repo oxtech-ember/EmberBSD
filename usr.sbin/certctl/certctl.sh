@@ -1,6 +1,6 @@
 #!/bin/sh
 
-#	$NetBSD: certctl.sh,v 1.7.4.1 2026/10/25 11:52:39 martin Exp $
+#	$NetBSD: certctl.sh,v 1.8 2026/10/22 17:20:22 riastradh Exp $
 #
 # Copyright (c) 2023 The NetBSD Foundation, Inc.
 # All rights reserved.

@@ -1,4 +1,4 @@
-/*	$NetBSD: tls.h,v 1.6.2.1 2026/05/11 17:14:00 martin Exp $	*/
+/*	$NetBSD: tls.h,v 1.7 2026/05/09 18:49:21 christos Exp $	*/
 
 #ifndef _TLS_H_INCLUDED_
 #define _TLS_H_INCLUDED_

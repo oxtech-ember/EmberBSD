@@ -76,7 +76,9 @@ openpty
 parsedate
 pidfile
 pidfile_clean
+pidfile_fd
 pidfile_lock
+pidfile_path
 pidfile_read
 pidfile_unlock
 pidfile_unremoveable

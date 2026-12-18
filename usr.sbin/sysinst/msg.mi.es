@@ -1,4 +1,4 @@
-/*	$NetBSD: msg.mi.es,v 1.44.2.4 2026/06/27 20:04:21 martin Exp $	*/
+/*	$NetBSD: msg.mi.es,v 1.52 2026/07/12 20:07:45 martin Exp $	*/
 
 /*
  * Copyright 1997 Piermont Information Systems Inc.
@@ -282,6 +282,7 @@ message endoutsidedisk
 {Con este valor, el final de la partición está mas allá del final del disco.
 El tamaño de la partición se ha truncado.}
 
+.if HAVE_DISKSIZE_CHECKS
 /* Called with:				Example
  *  $0 = device name			wd0
  *  $1 = partitioning scheme name	Master Boot Record (MBR)
@@ -302,6 +303,7 @@ message cvtscheme_convert	{convert to another partitioning method}
 message cvtscheme_abort		{abort}
 message cvtscheme_error
 {Could not convert all partitions}
+.endif
 
 /* Called with:				Example
  *  $0 = device name			wd0
@@ -1579,6 +1581,7 @@ message size_ptn_not_mounted		{(Other: $0)}
 
 message running_system			{current system}
 
+.if HAVE_CLONES
 message clone_from_elsewhere		{Clone external partition(s)}
 message select_foreign_part
 {Please select an external source partition:}
@@ -1592,11 +1595,41 @@ message clone_target_hdr
 message clone_target_disp		{cloned partition(s)}
 message clone_src_done
 {Source selection OK, proceed to target selection}
+.endif
 
 message network_ok
 {Your network seems to work fine. 
 Should we skip the configuration 
 and just use the network as-is?}
+
+message todr_old
+{The clock seems to be off!}
+
+message setdatetime
+{Set date and time}
+
+message time_ok
+{Save date and time as selected}
+
+/* Called with:				Example
+ *  $0 = header message			The clock is off!
+ *  $1 = current date/time string	Sun, 12 Apr 2026 21:04:50
+ */
+message date_and_time_hdr
+{$0
+
+Please enter the date and time.
+
+Current selection: $1
+
+
+}
+
+message year {Year}
+message month {Month (1-12)}
+message day {Day (1-31)}
+message hour {Hour (0-23)}
+message minute {Minute (0-59)}
 
 .if HAVE_GPT
 message resize_gpt

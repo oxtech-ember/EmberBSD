@@ -1,4 +1,4 @@
-/*	$NetBSD: time.h,v 1.56.2.1 2026/05/07 15:43:06 martin Exp $	*/
+/*	$NetBSD: time.h,v 1.57 2026/05/01 07:19:45 kre Exp $	*/
 
 /*
  * Copyright (c) 1989, 1993

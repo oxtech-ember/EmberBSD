@@ -1,4 +1,4 @@
-/*	$NetBSD: version.h,v 1.51.2.3 2026/10/24 17:33:09 martin Exp $	*/
+/*	$NetBSD: version.h,v 1.55 2026/10/07 17:32:09 christos Exp $	*/
 /* $OpenBSD: version.h,v 1.111 2026/10/05 09:54:05 djm Exp $ */
 
 #define __OPENSSH_VERSION	"OpenSSH_10.6"

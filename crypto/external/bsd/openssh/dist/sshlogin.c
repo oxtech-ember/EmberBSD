@@ -1,4 +1,4 @@
-/*	$NetBSD: sshlogin.c,v 1.13.10.1 2026/05/07 17:49:27 martin Exp $	*/
+/*	$NetBSD: sshlogin.c,v 1.14 2026/04/08 18:58:41 christos Exp $	*/
 /* $OpenBSD: sshlogin.c,v 1.37 2026/02/16 23:47:06 jsg Exp $ */
 
 /*
@@ -42,7 +42,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: sshlogin.c,v 1.13.10.1 2026/05/07 17:49:27 martin Exp $");
+__RCSID("$NetBSD: sshlogin.c,v 1.14 2026/04/08 18:58:41 christos Exp $");
 #include <sys/param.h>
 #include <sys/types.h>
 #include <sys/socket.h>

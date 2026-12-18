@@ -1,4 +1,4 @@
-/*	$NetBSD: sshbuf-io.c,v 1.2.16.1 2026/10/24 17:33:08 martin Exp $	*/
+/*	$NetBSD: sshbuf-io.c,v 1.3 2026/09/21 21:31:00 christos Exp $	*/
 /*	$OpenBSD: sshbuf-io.c,v 1.4 2026/07/05 00:16:21 djm Exp $ */
 
 /*
@@ -17,7 +17,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: sshbuf-io.c,v 1.2.16.1 2026/10/24 17:33:08 martin Exp $");
+__RCSID("$NetBSD: sshbuf-io.c,v 1.3 2026/09/21 21:31:00 christos Exp $");
 
 #include <sys/types.h>
 #include <sys/stat.h>

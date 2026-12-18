@@ -48,6 +48,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 
 #include <dev/clk/clk_backend.h>
 #include <dev/fdt/fdtvar.h>
+#include <dev/fdt/fdt_opp.h>
 
 #include <arm/sunxi/sunxi_sid.h>
 

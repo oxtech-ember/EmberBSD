@@ -1,4 +1,4 @@
-# $NetBSD: Makefile,v 1.11.10.1 2026/06/30 09:48:45 martin Exp $
+# $NetBSD: Makefile,v 1.12 2025/09/18 03:36:00 mrg Exp $
 # Original from FreeBSD, no rcs id.
 
 LIBISPRIVATE=	yes

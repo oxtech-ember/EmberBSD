@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh_api.c,v 1.19.2.2 2026/10/24 17:33:08 martin Exp $	*/
+/*	$NetBSD: ssh_api.c,v 1.21 2026/09/21 21:31:00 christos Exp $	*/
 /* $OpenBSD: ssh_api.c,v 1.34 2026/03/03 09:57:25 dtucker Exp $ */
 /* $OpenBSD: ssh_api.c,v 1.35 2026/07/27 12:28:52 markus Exp $ */
 /*
@@ -18,7 +18,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: ssh_api.c,v 1.19.2.2 2026/10/24 17:33:08 martin Exp $");
+__RCSID("$NetBSD: ssh_api.c,v 1.21 2026/09/21 21:31:00 christos Exp $");
 
 #include <sys/types.h>
 

@@ -1,4 +1,4 @@
-/*	$NetBSD: malta_bus_mem.c,v 1.7.126.1 2026/08/25 19:57:31 martin Exp $	*/
+/*	$NetBSD: malta_bus_mem.c,v 1.10 2026/05/10 14:56:39 tls Exp $	*/
 
 /*-
  * Copyright (c) 2001 The NetBSD Foundation, Inc.
@@ -34,7 +34,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: malta_bus_mem.c,v 1.7.126.1 2026/08/25 19:57:31 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: malta_bus_mem.c,v 1.10 2026/05/10 14:56:39 tls Exp $");
 
 #include <sys/param.h>
 

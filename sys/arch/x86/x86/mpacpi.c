@@ -1,4 +1,4 @@
-/*	$NetBSD: mpacpi.c,v 1.111.2.1 2025/10/20 14:09:34 martin Exp $	*/
+/*	$NetBSD: mpacpi.c,v 1.112 2025/10/06 12:27:52 riastradh Exp $	*/
 
 /*
  * Copyright (c) 2003 Wasabi Systems, Inc.
@@ -36,7 +36,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: mpacpi.c,v 1.111.2.1 2025/10/20 14:09:34 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: mpacpi.c,v 1.112 2025/10/06 12:27:52 riastradh Exp $");
 
 #include "acpica.h"
 #include "opt_acpi.h"

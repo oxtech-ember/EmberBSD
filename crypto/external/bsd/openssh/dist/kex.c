@@ -1,4 +1,4 @@
-/*	$NetBSD: kex.c,v 1.38.2.3 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: kex.c,v 1.42 2026/10/07 17:32:07 christos Exp $	*/
 /* $OpenBSD: kex.c,v 1.196 2026/09/22 00:24:47 dtucker Exp $ */
 
 /*
@@ -26,7 +26,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: kex.c,v 1.38.2.3 2026/10/24 17:33:05 martin Exp $");
+__RCSID("$NetBSD: kex.c,v 1.42 2026/10/07 17:32:07 christos Exp $");
 
 #include <sys/param.h>	/* MAX roundup */
 #include <sys/types.h>

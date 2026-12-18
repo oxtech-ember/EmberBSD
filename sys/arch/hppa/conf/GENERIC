@@ -1,4 +1,4 @@
-# $NetBSD: GENERIC,v 1.49.2.1 2026/08/25 20:10:47 martin Exp $
+# $NetBSD: GENERIC,v 1.50 2026/08/21 14:01:16 tls Exp $
 #
 # GENERIC machine description file
 #
@@ -23,7 +23,7 @@ include 	"arch/hppa/conf/std.hppa"
 options 	INCLUDE_CONFIG_FILE	# embed config file in kernel binary
 options 	SYSCTL_INCLUDE_DESCR	# Include sysctl descriptions in kernel
 
-#ident 		"GENERIC-$Revision: 1.49.2.1 $"
+#ident 		"GENERIC-$Revision: 1.50 $"
 
 maxusers	32		# estimated number of users
 

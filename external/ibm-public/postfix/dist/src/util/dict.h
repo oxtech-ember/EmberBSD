@@ -1,4 +1,4 @@
-/*	$NetBSD: dict.h,v 1.6.2.1 2026/05/11 17:14:01 martin Exp $	*/
+/*	$NetBSD: dict.h,v 1.7 2026/05/09 18:49:22 christos Exp $	*/
 
 #ifndef _DICT_H_INCLUDED_
 #define _DICT_H_INCLUDED_

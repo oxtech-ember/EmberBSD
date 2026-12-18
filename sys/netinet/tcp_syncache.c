@@ -1,4 +1,4 @@
-/*	$NetBSD: tcp_syncache.c,v 1.7.4.1 2026/07/30 10:50:15 martin Exp $	*/
+/*	$NetBSD: tcp_syncache.c,v 1.8 2026/07/23 17:45:17 riastradh Exp $	*/
 
 /*
  * Copyright (C) 1995, 1996, 1997, and 1998 WIDE Project.
@@ -148,7 +148,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: tcp_syncache.c,v 1.7.4.1 2026/07/30 10:50:15 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: tcp_syncache.c,v 1.8 2026/07/23 17:45:17 riastradh Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_inet.h"

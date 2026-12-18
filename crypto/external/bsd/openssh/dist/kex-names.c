@@ -1,4 +1,4 @@
-/*	$NetBSD: kex-names.c,v 1.3.2.3 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: kex-names.c,v 1.6 2026/09/21 21:30:59 christos Exp $	*/
 /* $OpenBSD: kex-names.c,v 1.7 2026/02/14 00:18:34 jsg Exp $ */
 /* $OpenBSD: kex-names.c,v 1.10 2026/08/08 07:27:54 djm Exp $ */
 /*
@@ -26,7 +26,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: kex-names.c,v 1.3.2.3 2026/10/24 17:33:05 martin Exp $");
+__RCSID("$NetBSD: kex-names.c,v 1.6 2026/09/21 21:30:59 christos Exp $");
 
 #include <stdio.h>
 #include <stdlib.h>

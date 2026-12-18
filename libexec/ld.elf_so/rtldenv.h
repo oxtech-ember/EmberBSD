@@ -1,4 +1,4 @@
-/*	$NetBSD: rtldenv.h,v 1.12.42.1 2026/01/22 20:31:07 martin Exp $	 */
+/*	$NetBSD: rtldenv.h,v 1.13 2026/01/11 07:15:08 skrll Exp $	 */
 
 /*
  * Copyright 1996 Matt Thomas <matt@3am-software.com>

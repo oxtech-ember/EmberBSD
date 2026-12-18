@@ -1,4 +1,4 @@
-/*	$NetBSD: rcupdate.h,v 1.8 2021/12/19 11:49:11 riastradh Exp $	*/
+/*	$NetBSD: rcupdate.h,v 1.9 2026/11/07 10:08:16 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2018 The NetBSD Foundation, Inc.
@@ -56,13 +56,11 @@
 	(P);								      \
 })
 
-/*
- * Like Linux, P is the RCU-protected pointer lvalue itself.  Store the
- * new value in P, not in a local copy, and return the old value.
- */
-#define	rcu_replace_pointer(P, NEWPTR, C) ({				      \
-	__typeof__(P) __rrp_oldptr = rcu_dereference_protected(P, C);	      \
-	rcu_assign_pointer(P, NEWPTR);					      \
+#define	rcu_replace_pointer(PTR_LVALUE, NEWPTR, C) ({			      \
+	__typeof__(&(PTR_LVALUE)) __rrp_ptrp = &(PTR_LVALUE);		      \
+	__typeof__(*__rrp_ptrp) __rrp_oldptr =				      \
+	    rcu_dereference_protected(*__rrp_ptrp, C);			      \
+	rcu_assign_pointer(*__rrp_ptrp, NEWPTR);			      \
 	__rrp_oldptr;							      \
 })
 

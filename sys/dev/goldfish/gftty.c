@@ -1,4 +1,4 @@
-/*	$NetBSD: gftty.c,v 1.3.4.1 2026/08/25 20:07:23 martin Exp $	*/
+/*	$NetBSD: gftty.c,v 1.9 2026/11/10 03:05:01 thorpej Exp $	*/
 
 /*-     
  * Copyright (c) 2023, 2024 The NetBSD Foundation, Inc.
@@ -34,7 +34,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: gftty.c,v 1.3.4.1 2026/08/25 20:07:23 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: gftty.c,v 1.9 2026/11/10 03:05:01 thorpej Exp $");
 
 #include <sys/param.h>
 #include <sys/conf.h>
@@ -139,7 +139,7 @@ gftty_reset_rxptrs(struct gftty_softc *sc)
 
 /*
  * gftty_attach --
- *	Attach a Goldfish virual TTY.
+ *	Attach a Goldfish virtual TTY.
  */
 void
 gftty_attach(struct gftty_softc *sc)
@@ -242,12 +242,7 @@ bool
 gftty_is_console(struct gftty_softc *sc)
 {
 	if (cn_tab == &gftty_consdev) {
-		bool val;
-
-		if (prop_dictionary_get_bool(device_properties(sc->sc_dev),
-					     "is-console", &val)) {
-			return val;
-		}
+		return device_getprop_bool(sc->sc_dev, "is-console");
 	}
 	return false;
 }
@@ -374,7 +369,7 @@ gftty_rx(struct gftty_softc *sc)
 
 /*
  * gftty_softrx --
- *	Software interrupt to comple Rx processing.
+ *	Software interrupt to complete Rx processing.
  */
 static void
 gftty_softrx(void *v)
@@ -382,7 +377,7 @@ gftty_softrx(void *v)
 	struct gftty_softc *sc = v;
 	struct tty *tp = sc->sc_tty;
 	int i, len;
-	unsigned char *cp;
+	unsigned char *cp, ch;
 
 	ttylock(tp);
 	cp = sc->sc_rxbuf;
@@ -397,7 +392,11 @@ gftty_softrx(void *v)
 	ttyunlock(tp);
 
 	for (i = 0; i < len; i++) {
-		(*tp->t_linesw->l_rint)(*cp++, tp);
+		ch = *cp++;
+		if (cn_check_magic(tp->t_dev, ch, &gftty_cnmagic_state)) {
+			continue;
+		}
+		(*tp->t_linesw->l_rint)(ch, tp);
 	}
 }
 
@@ -785,6 +784,8 @@ gftty_cngetc(dev_t dev)
 
 	gftty_set_buffer(c, addr, sizeof(buf));
 	REG_WRITE0(c, GFTTY_CMD, CMD_READ_BUFFER);
+
+	cn_check_magic(dev, buf[0], &gftty_cnmagic_state);
 
 	return buf[0];
 }

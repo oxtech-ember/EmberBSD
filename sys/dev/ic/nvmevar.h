@@ -1,4 +1,4 @@
-/*	$NetBSD: nvmevar.h,v 1.28 2022/08/14 12:08:57 jmcneill Exp $	*/
+/*	$NetBSD: nvmevar.h,v 1.30 2026/11/13 14:25:16 skrll Exp $	*/
 /*	$OpenBSD: nvmevar.h,v 1.8 2016/04/14 11:18:32 dlg Exp $ */
 
 /*
@@ -147,7 +147,7 @@ struct nvme_softc {
 
 	u_int			sc_rdy_to;	/* RDY timeout */
 	size_t			sc_mps;		/* memory page size */
-	size_t			sc_mdts;	/* max data trasfer size */
+	size_t			sc_mdts;	/* max data transfer size */
 	u_int			sc_max_sgl;	/* max S/G segments */
 	u_int			sc_dstrd;
 
@@ -201,6 +201,7 @@ int	nvme_suspend(struct nvme_softc *);
 int	nvme_resume(struct nvme_softc *);
 int	nvme_intr(void *);
 void	nvme_softintr_intx(void *);
+bool	nvme_intx_pending(struct nvme_softc *);
 int	nvme_intr_msi(void *);
 void	nvme_softintr_msi(void *);
 

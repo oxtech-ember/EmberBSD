@@ -1,4 +1,4 @@
-/*	$NetBSD: support.S,v 1.8.2.1 2025/10/19 10:29:20 martin Exp $	*/
+/*	$NetBSD: support.S,v 1.9 2025/09/06 02:53:22 riastradh Exp $	*/
 
 /*	$OpenBSD: locore.S,v 1.46 2001/09/20 18:33:03 mickey Exp $	*/
 

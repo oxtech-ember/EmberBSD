@@ -1,4 +1,4 @@
-/* $NetBSD: exynos_clock.h,v 1.1.60.1 2025/12/18 17:54:08 martin Exp $ */
+/* $NetBSD: exynos_clock.h,v 1.3 2025/12/14 19:57:58 skrll Exp $ */
 
 /*-
  * Copyright (c) 2015 Jared D. McNeill <jmcneill@invisible.ca>

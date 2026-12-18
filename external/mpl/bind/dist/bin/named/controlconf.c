@@ -1,4 +1,4 @@
-/*	$NetBSD: controlconf.c,v 1.13.2.2 2026/06/27 10:13:56 martin Exp $	*/
+/*	$NetBSD: controlconf.c,v 1.15 2026/05/20 16:53:43 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

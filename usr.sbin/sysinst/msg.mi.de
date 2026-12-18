@@ -1,4 +1,4 @@
-/*	$NetBSD: msg.mi.de,v 1.53.2.3 2026/06/26 09:12:24 jdc Exp $	*/
+/*	$NetBSD: msg.mi.de,v 1.60 2026/07/12 20:07:45 martin Exp $	*/
 
 /*
  * Copyright 1997 Piermont Information Systems Inc.
@@ -292,6 +292,7 @@ message endoutsidedisk
 Festplatte.
 Die Größe Ihrer Partition wurde verringert.}
 
+.if HAVE_DISKSIZE_CHECKS
 /* Called with:				Example
  *  $0 = device name			wd0
  *  $1 = partitioning scheme name	Master Boot Record (MBR)
@@ -312,6 +313,7 @@ message cvtscheme_convert	{in ein anderes Schema konvertieren}
 message cvtscheme_abort		{abbrechen}
 message cvtscheme_error
 {Nicht alle Partitionen konnten übernommen werden}
+.endif
 
 /* Called with:				Example
  *  $0 = device name			wd0
@@ -1599,6 +1601,7 @@ message size_ptn_not_mounted		{(Sonstige: $0)}
 
 message running_system			{aktuelles System}
 
+.if HAVE_CLONES
 message clone_from_elsewhere		{Externe Partition(en) duplizieren}
 message select_foreign_part		{Wählen Sie eine Quellpartition:}
 message select_source_hdr
@@ -1611,11 +1614,42 @@ message clone_target_hdr
 message clone_target_disp		{duplizierte Partition(en)}
 message clone_src_done
 {Quellauswahl OK, weiter mit der Zielauswahl}
+.endif
 
 message network_ok
 {Ihr Netzwerk scheint bereits zu funktionieren. 
 Möchten Sie die Konfiguration überspringen 
 und die bisherigen Einstellungen verwenden?}
+
+message todr_old
+{Die Uhr scheint falsch zu gehen!}
+
+message setdatetime
+{Datum und Uhrzeit einstellen}
+
+message time_ok
+{Datum und Uhrzeit wie eingestellt übernehmen}
+
+
+/* Called with:				Example
+ *  $0 = header message			The clock is off!
+ *  $1 = current date/time string	Sun, 12 Apr 2026 21:04:50
+ */
+message date_and_time_hdr
+{$0
+
+Bitte geben sie das aktuelle Datum und Uhrzeit ein.
+
+Eingestellte Zeit: $1
+
+
+}
+
+message year {Jahr}
+message month {Monat (1-12)}
+message day {Tag (1-31)}
+message hour {Stunde (0-23)}
+message minute {Minute (0-59)}
 
 .if HAVE_GPT
 message resize_gpt

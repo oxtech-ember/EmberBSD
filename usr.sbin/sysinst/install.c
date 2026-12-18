@@ -1,4 +1,4 @@
-/*	$NetBSD: install.c,v 1.25.4.1 2026/06/26 09:13:20 jdc Exp $	*/
+/*	$NetBSD: install.c,v 1.26 2026/06/25 16:46:56 martin Exp $	*/
 
 /*
  * Copyright 1997 Piermont Information Systems Inc.

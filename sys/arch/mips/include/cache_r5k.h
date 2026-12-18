@@ -1,4 +1,4 @@
-/*	$NetBSD: cache_r5k.h,v 1.6.28.1 2025/12/14 14:18:17 martin Exp $	*/
+/*	$NetBSD: cache_r5k.h,v 1.7 2025/12/05 18:33:28 tsutsui Exp $	*/
 
 /*
  * Copyright 2001 Wasabi Systems, Inc.

@@ -1,4 +1,4 @@
-#	$NetBSD: t_arp.sh,v 1.48.2.2 2026/06/03 18:41:36 martin Exp $
+#	$NetBSD: t_arp.sh,v 1.51 2026/05/29 06:08:10 ozaki-r Exp $
 #
 # Copyright (c) 2015 The NetBSD Foundation, Inc.
 # All rights reserved.

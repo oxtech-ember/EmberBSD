@@ -1,4 +1,4 @@
-/* $NetBSD: mcommphy.c,v 1.3.2.1 2025/12/05 12:44:44 martin Exp $ */
+/* $NetBSD: mcommphy.c,v 1.6 2025/11/30 07:12:03 skrll Exp $ */
 
 /*
  * Copyright (c) 2022 Jared McNeill <jmcneill@invisible.ca>
@@ -32,7 +32,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: mcommphy.c,v 1.3.2.1 2025/12/05 12:44:44 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: mcommphy.c,v 1.6 2025/11/30 07:12:03 skrll Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

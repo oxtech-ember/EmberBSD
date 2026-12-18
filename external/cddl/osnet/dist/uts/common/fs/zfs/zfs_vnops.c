@@ -6207,7 +6207,7 @@ zfs_putapage(vnode_t *vp, page_t **pp, int count, int flags)
 	 * hopefully it can find other pages to free.
 	 */
 
-	if (curlwp == uvm.pagedaemon_lwp) {
+	if (uvm_lwp_is_pagedaemon(curlwp)) {
 		err = SET_ERROR(ENOMEM);
 		goto out;
 	}
@@ -6299,6 +6299,12 @@ zfs_netbsd_update_mctime(vnode_t *vp)
 	uint64_t	mtime[2], ctime[2];
 	int		count = 0, err;
 
+	if (vp->v_mount->mnt_flag & MNT_RDONLY)
+		return;
+	if ((vp->v_type == VBLK || vp->v_type == VCHR) &&
+	    (vp->v_mount->mnt_flag & MNT_NODEVMTIME) != 0)
+		return;
+
 	tx = dmu_tx_create(zfsvfs->z_os);
 	dmu_tx_hold_sa(tx, zp->z_sa_hdl, B_FALSE);
 	zfs_sa_upgrade_txholds(tx, zp);
@@ -6341,7 +6347,7 @@ zfs_netbsd_putpages(void *v)
 	bool cleaning = (flags & PGO_CLEANIT) != 0;
 
 	if (cleaning) {
-		bool pagedaemon = curlwp == uvm.pagedaemon_lwp;
+		bool pagedaemon = uvm_lwp_is_pagedaemon(curlwp);
 
 		ASSERT((offlo & PAGE_MASK) == 0 && (offhi & PAGE_MASK) == 0);
 		ASSERT(offlo < offhi || offhi == 0);

@@ -1,4 +1,4 @@
-/* $NetBSD: print.c,v 1.23.40.1 2026/09/13 13:38:59 martin Exp $ */
+/* $NetBSD: print.c,v 1.24 2026/09/07 18:27:09 tls Exp $ */
 
 /*-
  * Copyright (c) 1991, 1993, 1994
@@ -34,7 +34,7 @@
 #if 0
 static char sccsid[] = "@(#)print.c	8.6 (Berkeley) 4/16/94";
 #else
-__RCSID("$NetBSD: print.c,v 1.23.40.1 2026/09/13 13:38:59 martin Exp $");
+__RCSID("$NetBSD: print.c,v 1.24 2026/09/07 18:27:09 tls Exp $");
 #endif
 #endif /* not lint */
 

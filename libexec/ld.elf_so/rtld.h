@@ -1,4 +1,4 @@
-/*	$NetBSD: rtld.h,v 1.150.2.4 2026/07/19 16:17:13 martin Exp $	 */
+/*	$NetBSD: rtld.h,v 1.157 2026/07/18 04:26:42 riastradh Exp $	 */
 
 /*
  * Copyright 1996 John D. Polstra.
@@ -39,6 +39,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <sys/param.h>
+#include <sys/endian.h>
 #include <sys/types.h>
 #include <sys/queue.h>
 #include <sys/exec_elf.h>
@@ -518,7 +519,7 @@ _rtld_fetch_ventry(const Obj_Entry *obj, unsigned long symnum)
 	Elf_Half vernum;
 
 	if (obj->vertab) {
-		vernum = VER_NDX(obj->versyms[symnum].vs_vers);
+		vernum = VER_NDX(obj->versyms[symnum]);
 		if (vernum >= obj->vertabnum) {
 			_rtld_error("%s: symbol %s has wrong verneed value %d",
 			    obj->path, &obj->strtab[symnum], vernum);

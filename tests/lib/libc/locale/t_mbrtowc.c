@@ -1,4 +1,4 @@
-/* $NetBSD: t_mbrtowc.c,v 1.2.20.1 2026/07/03 17:49:19 martin Exp $ */
+/* $NetBSD: t_mbrtowc.c,v 1.5 2026/06/30 05:24:11 kre Exp $ */
 
 /*-
  * Copyright (c) 2011 The NetBSD Foundation, Inc.
@@ -58,7 +58,7 @@
 #include <sys/cdefs.h>
 __COPYRIGHT("@(#) Copyright (c) 2011\
  The NetBSD Foundation, inc. All rights reserved.");
-__RCSID("$NetBSD: t_mbrtowc.c,v 1.2.20.1 2026/07/03 17:49:19 martin Exp $");
+__RCSID("$NetBSD: t_mbrtowc.c,v 1.5 2026/06/30 05:24:11 kre Exp $");
 
 #include <errno.h>
 #include <locale.h>

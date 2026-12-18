@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile.inc,v 1.17.4.1 2025/08/27 05:56:22 martin Exp $
+#	$NetBSD: Makefile.inc,v 1.18 2025/08/26 05:08:57 imil Exp $
 # Origin: EmberBSD configurable amd64 release profile, 2026-10-13.
 #
 #	etc.amd64/Makefile.inc -- amd64-specific etc Makefile targets

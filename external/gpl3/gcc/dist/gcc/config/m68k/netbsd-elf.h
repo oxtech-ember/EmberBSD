@@ -1,7 +1,7 @@
 /* Definitions of target machine for GNU compiler,
    for m68k (including m68010) NetBSD platforms using the
    ELF object format.
-   Copyright (C) 2002-2022 Free Software Foundation, Inc.
+   Copyright (C) 2002-2024 Free Software Foundation, Inc.
    Contributed by Wasabi Systems. Inc.
 
    This file is derived from <m68k/m68kv4.h>, <m68k/m68kelf.h>,
@@ -40,19 +40,35 @@ along with GCC; see the file COPYING3.  If not see
 #define LONG_DOUBLE_TYPE_SIZE (TARGET_68020 ? 80 : 64)
 
 #undef SUBTARGET_OVERRIDE_OPTIONS
-#define SUBTARGET_OVERRIDE_OPTIONS \
-  { \
-    if (TARGET_COLDFIRE) \
-      { \
-	target_flags |= MASK_STRICT_ALIGNMENT | MASK_CF_HWDIV; \
-	if ((target_flags_explicit & MASK_HARD_FLOAT) == 0) \
-	  { \
-	    target_flags &= ~MASK_HARD_FLOAT; \
-	    m68k_fpu = FPUTYPE_NONE; \
-	  } \
-      } \
+#define SUBTARGET_OVERRIDE_OPTIONS					\
+  {									\
+    if (TARGET_COLDFIRE)						\
+      {									\
+	target_flags |= MASK_STRICT_ALIGNMENT | MASK_CF_HWDIV;		\
+	if ((target_flags_explicit & MASK_HARD_FLOAT) == 0)		\
+	  {								\
+	    target_flags &= ~MASK_HARD_FLOAT;				\
+	    m68k_fpu = FPUTYPE_NONE;					\
+	  }								\
+      }									\
+      /* NetBSD's __mcount() uses the standard m68k stack frame and	\
+         frame pointer like so:						\
+	 								\
+	 1- return address in __mcount()'s frame is used to get		\
+	    selfpc (i.e. the function being instrumented).		\
+	 								\
+	 2- __mcount() uses the saved-%fp in its own frame to get	\
+	    the frame pointer of the instrumented function, and uses	\
+	    return address in that frame to get the frompc.		\
+									\
+	 So, then profiling is enabled, ensure flag_omit_frame_pointer	\
+	 is disabled so that instrumented functions have the standard	\
+	 stack frame.  */						\
+      if (profile_flag)							\
+        {								\
+          flag_omit_frame_pointer = 0;					\
+	}								\
   }
-
 
 /* Provide a CPP_SPEC appropriate for NetBSD m68k targets.  Currently we
    deal with the GCC option '-posix', as well as an indication as to
@@ -88,18 +104,11 @@ along with GCC; see the file COPYING3.  If not see
 
 /* Output assembler code to FILE to increment profiler label # LABELNO
    for profiling a function only.  */
-
+#define NO_PROFILE_COUNTERS 1
 #undef FUNCTION_PROFILER
 #define FUNCTION_PROFILER(FILE, LABELNO)				\
 do									\
   {									\
-    if (TARGET_COLDFIRE)						\
-      {									\
-        asm_fprintf (FILE, "\tmovea.l #%LLP%d-.,%Ra1\n", (LABELNO));	\
-        asm_fprintf (FILE, "\tlea (-6,%Rpc,%Ra1),%Ra1\n");	\
-      }									\
-    else								\
-      asm_fprintf (FILE, "\tlea (%LLP%d,%Rpc),%Ra1\n", (LABELNO));	\
     if (flag_pic)							\
       fprintf (FILE, "\tbsr.l __mcount@PLTPC\n");			\
     else								\
@@ -163,12 +172,12 @@ while (0)
 	if (ADDRESS_REG_P (operands[0]))		\
 	  return "jmp %%pc@(2,%0:l)";			\
 	else if (TARGET_LONG_JUMP_TABLE_OFFSETS)	\
-	  return "jmp %%pc@(2,%0:l)";			\
+	  return "jmp %%pc@(%l1,%0:l)";			\
 	else						\
 	  return "ext%.l %0\n\tjmp %%pc@(2,%0:l)";	\
       }							\
     else if (TARGET_LONG_JUMP_TABLE_OFFSETS)		\
-      return "jmp %%pc@(2,%0:l)";			\
+      return "jmp %%pc@(%l1,%0:l)";			\
     else						\
       return "jmp %%pc@(2,%0:w)";			\
   } while (0)
@@ -241,13 +250,13 @@ while (0)
 #define M68K_STATIC_CHAIN_REG_NAME REGISTER_PREFIX "a1"
 
 
-/* Now to renumber registers for dbx and gdb.
+/* Now to renumber registers for gdb.
    We use the Sun-3 convention, which is:
    floating point registers have numbers 18 to 25, not
    16 to 23 as they do in the compiler.  */
 
-#undef DBX_REGISTER_NUMBER
-#define DBX_REGISTER_NUMBER(REGNO) ((REGNO) < 16 ? (REGNO) : (REGNO) + 2)
+#undef DEBUGGER_REGNO
+#define DEBUGGER_REGNO(REGNO) ((REGNO) < 16 ? (REGNO) : (REGNO) + 2)
 
 
 /* 1 if N is a possible register number for a function value.  For

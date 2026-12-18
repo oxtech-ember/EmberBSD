@@ -1,4 +1,4 @@
-/*	$NetBSD: daemon-bozo.c,v 1.22.10.1 2026/05/07 15:51:07 martin Exp $	*/
+/*	$NetBSD: daemon-bozo.c,v 1.23 2026/05/03 21:40:37 mrg Exp $	*/
 
 /*	$eterna: daemon-bozo.c,v 1.24 2011/11/18 09:21:15 mrg Exp $	*/
 

@@ -16,7 +16,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: bcrypt_pbkdf.c,v 1.4.32.1 2026/05/07 17:49:22 martin Exp $");
+__RCSID("$NetBSD: bcrypt_pbkdf.c,v 1.5 2026/04/09 06:36:39 christos Exp $");
 
 #ifndef HAVE_BCRYPT_PBKDF
 

@@ -1,4 +1,4 @@
-/*	$NetBSD: malloc.c,v 1.60.10.1 2026/06/27 19:17:28 martin Exp $	*/
+/*	$NetBSD: malloc.c,v 1.61 2026/04/28 13:24:49 riastradh Exp $	*/
 
 /*
  * ----------------------------------------------------------------------------
@@ -94,7 +94,7 @@ int utrace(const char *, void *, size_t);
 # include <sys/cdefs.h>
 # include "extern.h"
 # if defined(LIBC_SCCS) && !defined(lint)
-__RCSID("$NetBSD: malloc.c,v 1.60.10.1 2026/06/27 19:17:28 martin Exp $");
+__RCSID("$NetBSD: malloc.c,v 1.61 2026/04/28 13:24:49 riastradh Exp $");
 # endif /* LIBC_SCCS and not lint */
 # include <reentrant.h>
 # ifdef _REENTRANT

@@ -1,4 +1,4 @@
-/*	$NetBSD: search.c,v 1.27.10.2 2026/07/22 05:22:32 martin Exp $	 */
+/*	$NetBSD: search.c,v 1.30 2026/07/21 04:05:06 riastradh Exp $	 */
 
 /*
  * Copyright 1996 Matt Thomas <matt@3am-software.com>
@@ -38,7 +38,7 @@
 
 #include <sys/cdefs.h>
 #ifndef lint
-__RCSID("$NetBSD: search.c,v 1.27.10.2 2026/07/22 05:22:32 martin Exp $");
+__RCSID("$NetBSD: search.c,v 1.30 2026/07/21 04:05:06 riastradh Exp $");
 #endif /* not lint */
 
 #include <err.h>

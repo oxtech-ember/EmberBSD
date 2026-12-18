@@ -1,4 +1,4 @@
-/*	$NetBSD: nbdb_surrogate.c,v 1.2.2.2 2026/05/11 17:13:49 martin Exp $	*/
+/*	$NetBSD: nbdb_surrogate.c,v 1.2 2026/05/09 18:49:16 christos Exp $	*/
 
 /*++
 /* NAME

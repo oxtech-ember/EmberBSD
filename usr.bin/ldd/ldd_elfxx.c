@@ -1,4 +1,4 @@
-/*	$NetBSD: ldd_elfxx.c,v 1.8.6.1 2026/07/03 18:36:36 martin Exp $	*/
+/*	$NetBSD: ldd_elfxx.c,v 1.9 2026/07/01 19:29:58 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 1998, 2000 The NetBSD Foundation, Inc.
@@ -62,7 +62,7 @@
 
 #include <sys/cdefs.h>
 #ifndef lint
-__RCSID("$NetBSD: ldd_elfxx.c,v 1.8.6.1 2026/07/03 18:36:36 martin Exp $");
+__RCSID("$NetBSD: ldd_elfxx.c,v 1.9 2026/07/01 19:29:58 riastradh Exp $");
 #endif /* not lint */
 
 #include <sys/types.h>

@@ -1,4 +1,4 @@
-# $NetBSD: t_pubkey.sh,v 1.8.2.1 2026/07/04 15:30:04 martin Exp $
+# $NetBSD: t_pubkey.sh,v 1.11 2026/12/11 23:15:46 riastradh Exp $
 #
 # Copyright (c) 2008, 2009, 2010 The NetBSD Foundation, Inc.
 # All rights reserved.
@@ -40,6 +40,7 @@ atf_test_case dh
 dh_head()
 {
 	atf_set "descr" "Checks Diffie-Hellman key agreement protocol"
+	atf_set "timeout" "1000"
 }
 dh_body()
 {
@@ -106,6 +107,6 @@ atf_init_test_cases()
 	atf_add_test_case rsa
 	atf_add_test_case ec
 #	atf_add_test_case ecdh
-#	atf_add_test_case ecdsa
+	atf_add_test_case ecdsa
 	atf_add_test_case srp
 }

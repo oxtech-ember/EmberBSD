@@ -1,4 +1,4 @@
-/*	$NetBSD: ipsec_input.c,v 1.81.2.1 2025/08/16 16:26:21 martin Exp $	*/
+/*	$NetBSD: ipsec_input.c,v 1.82 2025/08/12 04:45:48 knakahara Exp $	*/
 /*	$FreeBSD: ipsec_input.c,v 1.2.4.2 2003/03/28 20:32:53 sam Exp $	*/
 /*	$OpenBSD: ipsec_input.c,v 1.63 2003/02/20 18:35:43 deraadt Exp $	*/
 
@@ -39,7 +39,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: ipsec_input.c,v 1.81.2.1 2025/08/16 16:26:21 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: ipsec_input.c,v 1.82 2025/08/12 04:45:48 knakahara Exp $");
 
 /*
  * IPsec input processing.

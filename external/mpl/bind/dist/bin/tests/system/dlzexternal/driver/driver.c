@@ -1,4 +1,4 @@
-/*	$NetBSD: driver.c,v 1.3.2.1 2026/05/07 16:15:47 martin Exp $	*/
+/*	$NetBSD: driver.c,v 1.4 2026/01/29 18:36:41 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

@@ -1,4 +1,4 @@
-/*	$NetBSD: sched_4bsd.c,v 1.47.2.1 2026/04/03 11:45:13 martin Exp $	*/
+/*	$NetBSD: sched_4bsd.c,v 1.48 2026/03/01 13:56:50 yamt Exp $	*/
 
 /*
  * Copyright (c) 1999, 2000, 2004, 2006, 2007, 2008, 2019, 2020
@@ -69,7 +69,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: sched_4bsd.c,v 1.47.2.1 2026/04/03 11:45:13 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: sched_4bsd.c,v 1.48 2026/03/01 13:56:50 yamt Exp $");
 
 #include "opt_ddb.h"
 #include "opt_lockdebug.h"

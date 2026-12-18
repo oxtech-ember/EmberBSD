@@ -1,4 +1,4 @@
-/*	$NetBSD: version.h,v 1.24.2.1 2026/06/30 09:48:45 martin Exp $	*/
+/*	$NetBSD: version.h,v 1.25 2026/02/28 10:40:55 bsiegert Exp $	*/
 
 /*
  * Copyright (c) 2001 Thomas Klausner.  All rights reserved.

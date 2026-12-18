@@ -1,4 +1,4 @@
-# $NetBSD: Makefile,v 1.7.2.1 2025/11/20 18:46:46 martin Exp $
+# $NetBSD: Makefile,v 1.8 2025/10/19 00:59:57 riastradh Exp $
 
 .include <bsd.own.mk>
 .include <${.CURDIR}/../../Makefile.inc>

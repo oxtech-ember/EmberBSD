@@ -1,4 +1,4 @@
-#	$NetBSD: brotli-rename.mk,v 1.1.4.1 2026/10/30 09:26:49 martin Exp $
+#	$NetBSD: brotli-rename.mk,v 1.2 2026/10/28 21:14:14 mrg Exp $
 
 #
 # functions exported by freetype's private brotli copy are renamed to have

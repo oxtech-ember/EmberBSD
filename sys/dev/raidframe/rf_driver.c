@@ -1,4 +1,4 @@
-/*	$NetBSD: rf_driver.c,v 1.144 2024/09/19 06:13:03 andvar Exp $	*/
+/*	$NetBSD: rf_driver.c,v 1.148 2026/12/09 22:53:18 tls Exp $	*/
 /*-
  * Copyright (c) 1999 The NetBSD Foundation, Inc.
  * All rights reserved.
@@ -66,7 +66,7 @@
 
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: rf_driver.c,v 1.144 2024/09/19 06:13:03 andvar Exp $");
+__KERNEL_RCSID(0, "$NetBSD: rf_driver.c,v 1.148 2026/12/09 22:53:18 tls Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_raid_diagnostic.h"
@@ -116,10 +116,6 @@ __KERNEL_RCSID(0, "$NetBSD: rf_driver.c,v 1.144 2024/09/19 06:13:03 andvar Exp $
 #define RF_ACCESS_DEBUG 0
 #endif
 
-/* rad == RF_RaidAccessDesc_t */
-#define RF_MAX_FREE_RAD 128
-#define RF_MIN_FREE_RAD  32
-
 /* main configuration routines */
 static int raidframe_booted = 0;
 
@@ -147,8 +143,9 @@ static RF_ShutdownList_t *globalShutdown;	/* non array-specific
 						 * stuff */
 
 static int rf_ConfigureRDFreeList(RF_ShutdownList_t ** listp, RF_Raid_t *raidPtr, RF_Config_t *cfgPtr);
-static int rf_AllocEmergBuffers(RF_Raid_t *);
-static void rf_FreeEmergBuffers(RF_Raid_t *);
+static void rf_ComputeOpenings(RF_Raid_t *);
+static int rf_AllocReservedBuffers(RF_Raid_t *);
+static void rf_FreeReservedBuffers(RF_Raid_t *);
 static void rf_destroy_mutex_cond(RF_Raid_t *);
 static void rf_alloc_mutex_cond(RF_Raid_t *);
 
@@ -237,7 +234,9 @@ rf_Shutdown(RF_Raid_t *raidPtr)
 
 	/* Wait for any reconstruction to stop... */
 	rf_lock_mutex2(raidPtr->mutex);
-	while (raidPtr->reconInProgress) {
+	rf_broadcast_cond2(raidPtr->waitForReconCond);
+	while (raidPtr->reconInProgress || raidPtr->recon_in_progress ||
+	    raidPtr->autorecon_pending) {
 		printf("raid%d: Waiting for reconstruction to stop...\n",
 		       raidPtr->raidid);
 		rf_wait_cond2(raidPtr->waitForReconCond, raidPtr->mutex);
@@ -253,7 +252,7 @@ rf_Shutdown(RF_Raid_t *raidPtr)
 
 	rf_UnconfigureVnodes(raidPtr);
 
-	rf_FreeEmergBuffers(raidPtr);
+	rf_FreeReservedBuffers(raidPtr);
 
 	rf_ShutdownList(&raidPtr->shutdownList);
 
@@ -279,7 +278,7 @@ rf_Shutdown(RF_Raid_t *raidPtr)
 
 #define DO_RAID_FAIL() { \
 	rf_UnconfigureVnodes(raidPtr); \
-	rf_FreeEmergBuffers(raidPtr); \
+	rf_FreeReservedBuffers(raidPtr); \
 	rf_ShutdownList(&raidPtr->shutdownList); \
 	rf_UnconfigureArray(); \
 	rf_destroy_mutex_cond(raidPtr); \
@@ -351,22 +350,15 @@ rf_Configure(RF_Raid_t *raidPtr, RF_Config_t *cfgPtr, RF_AutoConfig_t *ac)
 	raidPtr->status = rf_rs_optimal;
 	raidPtr->reconControl = NULL;
 
-	DO_RAID_INIT_CONFIGURE(rf_ConfigureMapModule);
-	DO_RAID_INIT_CONFIGURE(rf_ConfigureReconEvent);
-	DO_RAID_INIT_CONFIGURE(rf_ConfigureCallback);
-	DO_RAID_INIT_CONFIGURE(rf_ConfigureRDFreeList);
-	DO_RAID_INIT_CONFIGURE(rf_ConfigureStripeLockFreeList);
-	DO_RAID_INIT_CONFIGURE(rf_ConfigureMCPair);
-	DO_RAID_INIT_CONFIGURE(rf_ConfigureDAGs);
-	DO_RAID_INIT_CONFIGURE(rf_ConfigureReconstruction);
-	DO_RAID_INIT_CONFIGURE(rf_ConfigureDiskQueueSystem);
-	DO_RAID_INIT_CONFIGURE(rf_ConfigurePSStatus);
-	
-	DO_RAID_INIT_CONFIGURE(rf_ConfigureEngine);
-	DO_RAID_INIT_CONFIGURE(rf_ConfigureStripeLocks);
-
 	raidPtr->nAccOutstanding = 0;
 	raidPtr->waitShutdown = 0;
+
+	raidPtr->iobuf = NULL;
+	raidPtr->iobuf_count = 0;
+	raidPtr->numReservedBuffers = 0;
+	raidPtr->stripebuf = NULL;
+	raidPtr->stripebuf_count = 0;
+	raidPtr->numReservedStripeBuffers = 0;
 
 	if (ac!=NULL) {
 		/* We have an AutoConfig structure..  Don't do the
@@ -383,9 +375,32 @@ rf_Configure(RF_Raid_t *raidPtr, RF_Config_t *cfgPtr, RF_AutoConfig_t *ac)
 
 	DO_RAID_INIT_CONFIGURE(rf_ConfigureLayout);
 
+	/*
+	 * Compute openings and buffer counts before sizing per-array pools.
+	 * All per-array pools below are primed (xmin) for raidPtr->openings
+	 * concurrent MAXPHYS I/Os (plus 1 stripe for parity rewrite) because
+	 * rf_RaidIOThread and rf_EngineThread both admit/advance up to
+	 * raidPtr->openings I/Os and drain completions on the same thread;
+	 * if an admitted I/O blocked in pool_get(PR_WAITOK), in-flight I/Os
+	 * could not complete to return items to the pool.
+	 */
+	rf_ComputeOpenings(raidPtr);
+	rf_GrowAllocListPool(raidPtr);
 
+	DO_RAID_INIT_CONFIGURE(rf_ConfigureMapModule);
+	DO_RAID_INIT_CONFIGURE(rf_ConfigureReconEvent);
+	DO_RAID_INIT_CONFIGURE(rf_ConfigureCallback);
+	DO_RAID_INIT_CONFIGURE(rf_ConfigureRDFreeList);
+	DO_RAID_INIT_CONFIGURE(rf_ConfigureStripeLockFreeList);
+	DO_RAID_INIT_CONFIGURE(rf_ConfigureMCPair);
+	DO_RAID_INIT_CONFIGURE(rf_ConfigureDAGs);
+	DO_RAID_INIT_CONFIGURE(rf_ConfigureReconstruction);
+	DO_RAID_INIT_CONFIGURE(rf_ConfigureDiskQueueSystem);
+	DO_RAID_INIT_CONFIGURE(rf_ConfigurePSStatus);
 	
-	
+	DO_RAID_INIT_CONFIGURE(rf_ConfigureEngine);
+	DO_RAID_INIT_CONFIGURE(rf_ConfigureStripeLocks);
+
 	/* Initialize per-RAID PSS bits */
 	rf_InitPSStatus(raidPtr);
 
@@ -402,7 +417,7 @@ rf_Configure(RF_Raid_t *raidPtr, RF_Config_t *cfgPtr, RF_AutoConfig_t *ac)
 	raidPtr->changing_components = 0;
 	raidPtr->recon_in_progress = 0;
 
-	raidPtr->maxOutstanding = cfgPtr->maxOutstandingDiskReqs;
+	raidPtr->maxOutstanding = raidPtr->maxQueueDepth;
 
 	/* autoconfigure and root_partition will actually get filled in
 	   after the config is done */
@@ -415,12 +430,13 @@ rf_Configure(RF_Raid_t *raidPtr, RF_Config_t *cfgPtr, RF_AutoConfig_t *ac)
 		raidPtr->keep_acc_totals = 1;
 	}
 
-	/* Allocate a bunch of buffers to be used in low-memory conditions */
-	raidPtr->iobuf = NULL;
-
-	rc = rf_AllocEmergBuffers(raidPtr);
+	/*
+	 * Pre-allocate reserved I/O and stripe buffers (if needed by this
+	 * RAID layout).
+	 */
+	rc = rf_AllocReservedBuffers(raidPtr);
 	if (rc) {
-		printf("raid%d: Unable to allocate emergency buffers.\n",
+		printf("raid%d: Unable to allocate reserved buffers.\n",
 		       raidPtr->raidid);
 		DO_RAID_FAIL();
 		return(rc);
@@ -470,73 +486,158 @@ rf_Configure(RF_Raid_t *raidPtr, RF_Config_t *cfgPtr, RF_AutoConfig_t *ac)
 
 /*
 
-  Routines to allocate and free the "emergency buffers" for a given
-  RAID set.  These emergency buffers will be used when the kernel runs
-  out of kernel memory.
+  Routines to compute top-level openings and allocate/free the
+  per-set I/O and full-stripe buffers used by parity RAID layouts.
 
  */
 
+static void
+rf_ComputeOpenings(RF_Raid_t *raidPtr)
+{
+	size_t su_bytes, stripe_data_bytes, pool_bytes_per_stripe;
+	uint64_t bytes_per_opening, mem_budget, mem_openings;
+	u_int max_stripes_per_bp, max_openings, c, d, p;
+	bool need_reserved_bufs;
+
+	char pbuf[9];
+
+	c = raidPtr->numCol;
+	d = raidPtr->Layout.numDataCol;
+	p = raidPtr->Layout.numParityCol;
+	su_bytes = (size_t)raidPtr->Layout.sectorsPerStripeUnit <<
+	    raidPtr->logBytesPerSector;
+	stripe_data_bytes = (size_t)raidPtr->Layout.dataSectorsPerStripe <<
+	    raidPtr->logBytesPerSector;
+	max_stripes_per_bp = howmany(MAXPHYS, stripe_data_bytes) + 1;
+
+	/*
+	 * Non-parity layouts (RAID 0 has numParityCol == 0; RAID 1 and
+	 * mirror declustering have numDataCol == 1) never allocate
+	 * intermediate iobuf or stripebuf buffers.
+	 */
+	if (p == 0) {
+		max_openings = uimin(raidPtr->maxQueueDepth * c,
+		    RF_MAX_QUEUE_DEPTH);
+		need_reserved_bufs = false;
+	} else if (d == 1) {
+		max_openings = uimin(raidPtr->maxQueueDepth * uimax(1, c / 2),
+		    RF_MAX_QUEUE_DEPTH);
+		need_reserved_bufs = false;
+	} else {
+		max_openings = raidPtr->maxQueueDepth;
+		need_reserved_bufs = true;
+	}
+
+	/*
+	 * Approximate per-stripe pool item footprint (DAG nodes, DQDs,
+	 * buf_t's, PDAs, ASMs, etc.) plus reserved data buffers (1 iobuf
+	 * per column and 1 full-stripe buffer per stripe for parity layouts).
+	 * Bound total pre-allocated memory per array to 1% of physmem,
+	 * with a floor of RAIDOUTSTANDING openings.
+	 */
+	pool_bytes_per_stripe =
+	    (2 * d + 3 * p + 3) * sizeof(RF_DagNode_t) +
+	    2 * c * (sizeof(RF_DiskQueueData_t) + sizeof(buf_t) +
+	    sizeof(RF_PhysDiskAddr_t)) +
+	    3 * (sizeof(RF_AccessStripeMapHeader_t) +
+	    sizeof(RF_AccessStripeMap_t)) +
+	    ((2 * d + p > 6) ? 6 * RF_DAGPCACHE_SIZE : 0) +
+	    sizeof(RF_DagHeader_t) + sizeof(RF_AllocListElem_t) +
+	    sizeof(RF_StripeLockDesc_t) + sizeof(RF_FailedStripe_t);
+
+	bytes_per_opening = (uint64_t)max_stripes_per_bp *
+	    pool_bytes_per_stripe + sizeof(RF_RaidAccessDesc_t) +
+	    2 * d * (sizeof(RF_DagHeader_t) + sizeof(RF_AllocListElem_t) +
+	    sizeof(RF_AccessStripeMapHeader_t) + sizeof(RF_AccessStripeMap_t));
+	if (need_reserved_bufs) {
+		bytes_per_opening += (uint64_t)2 * max_stripes_per_bp *
+		    c * su_bytes;
+	}
+
+	mem_budget = ctob((uint64_t)physmem) / 100;
+	mem_openings = mem_budget / uimax(1, bytes_per_opening);
+	if (mem_openings < RAIDOUTSTANDING)
+		mem_openings = RAIDOUTSTANDING;
+	if (mem_openings > max_openings)
+		raidPtr->openings = max_openings;
+	else
+		raidPtr->openings = (int)mem_openings;
+
+	if (need_reserved_bufs) {
+		raidPtr->numReservedBuffers = raidPtr->openings *
+		    max_stripes_per_bp * c;
+		raidPtr->numReservedStripeBuffers = raidPtr->openings *
+		    max_stripes_per_bp;
+	}
+
+	aprint_debug("raid%d: max_stripes_per_bp %u, openings %d, "
+	    "maxQueueDepth %d, iobufs %d (%zuB), stripebufs %d (%zuB), "
+	    "bytes_per_opening %" PRIu64 "\n",
+	    raidPtr->raidid, max_stripes_per_bp, raidPtr->openings,
+	    raidPtr->maxQueueDepth, raidPtr->numReservedBuffers, su_bytes,
+	    raidPtr->numReservedStripeBuffers, c * su_bytes,
+	    bytes_per_opening);
+	humanize_number(pbuf, sizeof(pbuf),
+	    (uint64_t)raidPtr->openings * bytes_per_opening +
+	    pool_bytes_per_stripe, "B", 1024);
+	aprint_verbose("raid%d: %d openings, %s reserved\n",
+	    raidPtr->raidid, raidPtr->openings, pbuf);
+}
+
 static int
-rf_AllocEmergBuffers(RF_Raid_t *raidPtr)
+rf_AllocReservedBuffers(RF_Raid_t *raidPtr)
 {
 	void *tmpbuf;
 	RF_VoidPointerListElem_t *vple;
+	size_t su_bytes;
 	int i;
 
-	/* XXX next line needs tuning... */
-	raidPtr->numEmergencyBuffers = 10 * raidPtr->numCol;
-#if DEBUG
-	printf("raid%d: allocating %d buffers of %d bytes.\n",
-	       raidPtr->raidid,
-	       raidPtr->numEmergencyBuffers,
-	       (int)(raidPtr->Layout.sectorsPerStripeUnit <<
-	       raidPtr->logBytesPerSector));
-#endif
-	for (i = 0; i < raidPtr->numEmergencyBuffers; i++) {
-		tmpbuf = malloc( raidPtr->Layout.sectorsPerStripeUnit <<
-				 raidPtr->logBytesPerSector,
-				 M_RAIDFRAME, M_WAITOK);
+	if (raidPtr->numReservedBuffers == 0 &&
+	    raidPtr->numReservedStripeBuffers == 0)
+		return (0);
+
+	su_bytes = (size_t)raidPtr->Layout.sectorsPerStripeUnit <<
+	    raidPtr->logBytesPerSector;
+	for (i = 0; i < raidPtr->numReservedBuffers; i++) {
+		tmpbuf = malloc(su_bytes, M_RAIDFRAME, M_WAITOK);
 		if (tmpbuf) {
 			vple = rf_AllocVPListElem(raidPtr);
-			vple->p= tmpbuf;
+			vple->p = tmpbuf;
 			vple->next = raidPtr->iobuf;
 			raidPtr->iobuf = vple;
 			raidPtr->iobuf_count++;
 		} else {
-			printf("raid%d: failed to allocate emergency buffer!\n",
+			printf("raid%d: failed to allocate reserved buffer!\n",
 			       raidPtr->raidid);
 			return 1;
 		}
 	}
 
-	/* XXX next line needs tuning too... */
-	raidPtr->numEmergencyStripeBuffers = 10;
-        for (i = 0; i < raidPtr->numEmergencyStripeBuffers; i++) {
-                tmpbuf = malloc( raidPtr->numCol * (raidPtr->Layout.sectorsPerStripeUnit <<
-                                 raidPtr->logBytesPerSector),
-                                 M_RAIDFRAME, M_WAITOK);
-                if (tmpbuf) {
-                        vple = rf_AllocVPListElem(raidPtr);
-                        vple->p= tmpbuf;
-                        vple->next = raidPtr->stripebuf;
-                        raidPtr->stripebuf = vple;
-                        raidPtr->stripebuf_count++;
-                } else {
-                        printf("raid%d: failed to allocate emergency stripe buffer!\n",
-                               raidPtr->raidid);
+	for (i = 0; i < raidPtr->numReservedStripeBuffers; i++) {
+		tmpbuf = malloc(raidPtr->numCol * su_bytes,
+		    M_RAIDFRAME, M_WAITOK);
+		if (tmpbuf) {
+			vple = rf_AllocVPListElem(raidPtr);
+			vple->p = tmpbuf;
+			vple->next = raidPtr->stripebuf;
+			raidPtr->stripebuf = vple;
+			raidPtr->stripebuf_count++;
+		} else {
+			printf("raid%d: failed to allocate reserved stripe buffer!\n",
+			       raidPtr->raidid);
 			return 1;
-                }
-        }
+		}
+	}
 
 	return (0);
 }
 
 static void
-rf_FreeEmergBuffers(RF_Raid_t *raidPtr)
+rf_FreeReservedBuffers(RF_Raid_t *raidPtr)
 {
 	RF_VoidPointerListElem_t *tmp;
 
-	/* Free the emergency IO buffers */
+	/* Free the reserved I/O buffers */
 	while (raidPtr->iobuf != NULL) {
 		tmp = raidPtr->iobuf;
 		raidPtr->iobuf = raidPtr->iobuf->next;
@@ -544,7 +645,7 @@ rf_FreeEmergBuffers(RF_Raid_t *raidPtr)
 		rf_FreeVPListElem(raidPtr,tmp);
 	}
 
-	/* Free the emergency stripe buffers */
+	/* Free the reserved stripe buffers */
 	while (raidPtr->stripebuf != NULL) {
 		tmp = raidPtr->stripebuf;
 		raidPtr->stripebuf = raidPtr->stripebuf->next;
@@ -568,9 +669,14 @@ static int
 rf_ConfigureRDFreeList(RF_ShutdownList_t **listp, RF_Raid_t *raidPtr,
 		       RF_Config_t *cfgPtr)
 {
+	size_t min_rad, max_rad;
+
+	/* 1 access desc per admitted opening + 1 for parity rewrite. */
+	min_rad = raidPtr->openings + 1;
+	max_rad = 2 * min_rad;
 
 	rf_pool_init(raidPtr, raidPtr->poolNames.rad, &raidPtr->pools.rad, sizeof(RF_RaidAccessDesc_t),
-		     "rad", RF_MIN_FREE_RAD, RF_MAX_FREE_RAD);
+		     "rad", min_rad, max_rad);
 	rf_ShutdownCreate(listp, rf_ShutdownRDFreeList, raidPtr);
 	return (0);
 }
@@ -753,6 +859,8 @@ rf_FailDisk(RF_Raid_t *raidPtr, int fcol, int initRecon)
 		/* must be failing something that is valid, or else it's
 		   already marked as failed (in which case we don't
 		   want to mark it failed again!) */
+		printf("raid%d: marking %s as failed\n",
+		    raidPtr->raidid, raidPtr->Disks[fcol].devname);
 		raidPtr->numFailures++;
 		raidPtr->Disks[fcol].status = rf_ds_failed;
 		raidPtr->status = rf_rs_degraded;
@@ -761,20 +869,6 @@ rf_FailDisk(RF_Raid_t *raidPtr, int fcol, int initRecon)
 
 	rf_update_component_labels(raidPtr, RF_NORMAL_COMPONENT_UPDATE);
 
-	/* Close the component, so that it's not "locked" if someone
-	   else want's to use it! */
-
-	rf_close_component(raidPtr, raidPtr->raid_cinfo[fcol].ci_vp,
-			   raidPtr->Disks[fcol].auto_configured);
-
-	rf_lock_mutex2(raidPtr->mutex);
-	raidPtr->raid_cinfo[fcol].ci_vp = NULL;
-
-	/* Need to mark the component as not being auto_configured
-	   (in case it was previously). */
-
-	raidPtr->Disks[fcol].auto_configured = 0;
-	rf_unlock_mutex2(raidPtr->mutex);
 	/* now we can allow IO to continue -- we'll be suspending it
 	   again in rf_ReconstructFailedDisk() if we have to.. */
 
@@ -784,7 +878,7 @@ rf_FailDisk(RF_Raid_t *raidPtr, int fcol, int initRecon)
 		rf_ReconstructFailedDisk(raidPtr, fcol);
 	return (0);
 }
-/* releases a thread that is waiting for the array to become quiesced.
+/* releases threads that are waiting for the array to become quiesced.
  * access_suspend_mutex should be locked upon calling this
  */
 void
@@ -796,11 +890,7 @@ rf_SignalQuiescenceLock(RF_Raid_t *raidPtr)
 		       raidPtr->raidid);
 	}
 #endif
-	raidPtr->access_suspend_release = 1;
-
-	if (raidPtr->waiting_for_quiescence) {
-		SIGNAL_QUIESCENT_COND(raidPtr);
-	}
+	SIGNAL_QUIESCENT_COND(raidPtr);
 }
 /* suspends all new requests to the array.  No effect on accesses that are in flight.  */
 int
@@ -812,25 +902,19 @@ rf_SuspendNewRequestsAndWait(RF_Raid_t *raidPtr)
 #endif
 	rf_lock_mutex2(raidPtr->access_suspend_mutex);
 	raidPtr->accesses_suspended++;
-	raidPtr->waiting_for_quiescence = (raidPtr->accs_in_flight == 0) ? 0 : 1;
-
-	if (raidPtr->waiting_for_quiescence) {
-		raidPtr->access_suspend_release = 0;
-		while (!raidPtr->access_suspend_release) {
+	while (raidPtr->accs_in_flight > 0) {
 #if RF_DEBUG_QUIESCE
-			printf("raid%d: Suspending: Waiting for Quiescence\n",
-			       raidPtr->raidid);
+		printf("raid%d: Suspending: Waiting for Quiescence\n",
+		       raidPtr->raidid);
 #endif
-			WAIT_FOR_QUIESCENCE(raidPtr);
-			raidPtr->waiting_for_quiescence = 0;
-		}
+		WAIT_FOR_QUIESCENCE(raidPtr);
 	}
 #if RF_DEBUG_QUIESCE
 	printf("raid%d: Quiescence reached..\n", raidPtr->raidid);
 #endif
 
 	rf_unlock_mutex2(raidPtr->access_suspend_mutex);
-	return (raidPtr->waiting_for_quiescence);
+	return (0);
 }
 /* wake up everyone waiting for quiescence to be released */
 void
@@ -845,11 +929,11 @@ rf_ResumeNewRequests(RF_Raid_t *raidPtr)
 
 	rf_lock_mutex2(raidPtr->access_suspend_mutex);
 	raidPtr->accesses_suspended--;
-	if (raidPtr->accesses_suspended == 0)
+	if (raidPtr->accesses_suspended == 0) {
 		cb = raidPtr->quiesce_wait_list;
-	else
+		raidPtr->quiesce_wait_list = NULL;
+	} else
 		cb = NULL;
-	raidPtr->quiesce_wait_list = NULL;
 	rf_unlock_mutex2(raidPtr->access_suspend_mutex);
 
 	while (cb) {
@@ -950,12 +1034,14 @@ rf_alloc_mutex_cond(RF_Raid_t *raidPtr)
 	rf_init_cond2(raidPtr->waitForReconCond, "rfrcnw");
 
 	rf_init_cond2(raidPtr->changing_components_cv, "rfcc");
+	rf_init_mutex2(raidPtr->label_mutex, IPL_NONE);
 }
 
 static void
 rf_destroy_mutex_cond(RF_Raid_t *raidPtr)
 {
 
+	rf_destroy_mutex2(raidPtr->label_mutex);
 	rf_destroy_cond2(raidPtr->waitForReconCond);
 	rf_destroy_cond2(raidPtr->changing_components_cv);
 

@@ -1,4 +1,4 @@
-# $NetBSD: Makefile.inc,v 1.54 2025/04/06 23:03:05 rillig Exp $
+# $NetBSD: Makefile.inc,v 1.55 2025/09/10 23:07:39 nat Exp $
 # Origin: EmberBSD; AI-assisted source-local AArch64 binary128 FENV opt-in.
 
 COMPILER_RT_DIR=	${NETBSDSRCDIR}/sys/external/bsd/compiler_rt
@@ -135,12 +135,15 @@ GENERIC_SRCS+=	\
 	floatdisf.c \
 	floatundidf.c \
 	floatundisf.c \
-	negdf2.c \
-	negsf2.c \
 	powidf2.c \
 	powisf2.c \
 	powitf2.c
 
+.  if ${MKLIBCSOFTFLOAT} != "no" || ${MKSOFTFLOAT} == "no"
+GENERIC_SRCS+=	\
+	negdf2.c \
+	negsf2.c
+.  endif
 .endif # IEEE 754 only machines
 
 # Modern compiler-rt enables __powitf2 for amd64 __float128 even though

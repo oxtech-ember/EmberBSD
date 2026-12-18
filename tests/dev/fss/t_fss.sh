@@ -1,4 +1,4 @@
-# $NetBSD: t_fss.sh,v 1.7.2.1 2026/10/23 16:28:27 martin Exp $
+# $NetBSD: t_fss.sh,v 1.8 2026/08/24 00:17:35 riastradh Exp $
 #
 # Copyright (c) 2006, 2007, 2008 The NetBSD Foundation, Inc.
 # All rights reserved.

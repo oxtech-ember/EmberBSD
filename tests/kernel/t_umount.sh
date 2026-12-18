@@ -1,4 +1,4 @@
-# $NetBSD: t_umount.sh,v 1.8.2.1 2025/09/08 12:34:40 martin Exp $
+# $NetBSD: t_umount.sh,v 1.9 2025/08/18 14:59:51 christos Exp $
 #
 # Copyright (c) 2008, 2009 The NetBSD Foundation, Inc.
 # All rights reserved.

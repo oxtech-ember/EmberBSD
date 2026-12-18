@@ -7,7 +7,7 @@
 #ifdef _KERNEL
 #include <sys/types.h>
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: npf_rid_test.c,v 1.3.2.1 2026/06/28 15:28:05 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: npf_rid_test.c,v 1.4 2026/03/08 16:59:24 christos Exp $");
 #endif
 
 #include "npf_impl.h"

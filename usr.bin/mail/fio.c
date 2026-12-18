@@ -1,4 +1,4 @@
-/*	$NetBSD: fio.c,v 1.45.4.1 2026/06/27 16:28:36 martin Exp $	*/
+/*	$NetBSD: fio.c,v 1.46 2026/06/25 22:27:52 kre Exp $	*/
 
 /*
  * Copyright (c) 1980, 1993
@@ -34,7 +34,7 @@
 #if 0
 static char sccsid[] = "@(#)fio.c	8.2 (Berkeley) 4/20/95";
 #else
-__RCSID("$NetBSD: fio.c,v 1.45.4.1 2026/06/27 16:28:36 martin Exp $");
+__RCSID("$NetBSD: fio.c,v 1.46 2026/06/25 22:27:52 kre Exp $");
 #endif
 #endif /* not lint */
 

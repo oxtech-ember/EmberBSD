@@ -1,4 +1,4 @@
-/*	$NetBSD: sntrup761.c,v 1.4.2.1 2026/05/07 17:49:25 martin Exp $	*/
+/*	$NetBSD: sntrup761.c,v 1.5 2026/04/08 18:58:41 christos Exp $	*/
 /*  $OpenBSD: sntrup761.c,v 1.9 2026/01/20 22:56:11 dtucker Exp $ */
 
 /*
@@ -9,7 +9,7 @@
  * - Christine van Vredendaal
  */
 #include "includes.h"
-__RCSID("$NetBSD: sntrup761.c,v 1.4.2.1 2026/05/07 17:49:25 martin Exp $");
+__RCSID("$NetBSD: sntrup761.c,v 1.5 2026/04/08 18:58:41 christos Exp $");
 
 #include <string.h>
 #include "crypto_api.h"

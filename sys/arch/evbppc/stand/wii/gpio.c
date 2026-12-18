@@ -1,4 +1,4 @@
-/* $NetBSD: gpio.c,v 1.2.2.2 2025/11/20 19:14:48 martin Exp $ */
+/* $NetBSD: gpio.c,v 1.2 2025/11/16 22:37:49 jmcneill Exp $ */
 
 /*-
  * Copyright (c) 2025 Jared McNeill <jmcneill@invisible.ca>

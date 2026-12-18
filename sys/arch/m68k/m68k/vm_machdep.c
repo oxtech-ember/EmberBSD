@@ -1,4 +1,4 @@
-/*	$NetBSD: vm_machdep.c,v 1.43.4.1 2026/09/06 18:03:58 martin Exp $	*/
+/*	$NetBSD: vm_machdep.c,v 1.49 2026/11/13 23:48:34 thorpej Exp $	*/
 
 /*
  * Copyright (c) 1988 University of Utah.
@@ -39,7 +39,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: vm_machdep.c,v 1.43.4.1 2026/09/06 18:03:58 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: vm_machdep.c,v 1.49 2026/11/13 23:48:34 thorpej Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>
@@ -51,10 +51,14 @@ __KERNEL_RCSID(0, "$NetBSD: vm_machdep.c,v 1.43.4.1 2026/09/06 18:03:58 martin E
 #include <sys/exec.h>
 
 #include <machine/frame.h>
-#include <machine/pte.h>
 #include <machine/pcb.h>
 
 #include <uvm/uvm_extern.h>
+
+struct vm_map *phys_map;
+
+__CTASSERT(USPACE >= PAGE_SIZE);
+__CTASSERT((USPACE & PAGE_MASK) == 0);
 
 void
 cpu_proc_fork(struct proc *p1, struct proc *p2)
@@ -97,7 +101,7 @@ cpu_lwp_fork(struct lwp *l1, struct lwp *l2, void *stack, size_t stacksize,
 	/* Copy pcb from lwp l1 to l2. */
 	if (l1 == curlwp) {
 		/* Sync the PCB before we copy it. */
-		savectx(curpcb);
+		savectx(pcb1);
 	} else {
 		KASSERT(l1 == &lwp0);
 	}
@@ -141,6 +145,12 @@ cpu_lwp_free2(struct lwp *l)
 
 	/* Nothing to do */
 }
+
+/*
+ * Ensure phys_map is large enough for at least 2 concurrent
+ * MAXPHYS transfers.
+ */
+__CTASSERT((MAXPHYS * 2) <= VM_PHYS_SIZE);
 
 /*
  * Map a user I/O request into kernel virtual address space.

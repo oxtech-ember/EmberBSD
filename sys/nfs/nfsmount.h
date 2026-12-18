@@ -1,4 +1,4 @@
-/*	$NetBSD: nfsmount.h,v 1.54.2.1 2026/06/03 18:46:36 martin Exp $	*/
+/*	$NetBSD: nfsmount.h,v 1.55 2026/05/28 13:38:06 christos Exp $	*/
 
 /*
  * Copyright (c) 1989, 1993

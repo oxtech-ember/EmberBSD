@@ -15,7 +15,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: hmac.c,v 1.8.10.2 2026/05/07 17:49:23 martin Exp $");
+__RCSID("$NetBSD: hmac.c,v 1.10 2026/04/08 18:58:40 christos Exp $");
 
 #include <sys/types.h>
 

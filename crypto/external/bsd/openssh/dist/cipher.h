@@ -1,4 +1,4 @@
-/*	$NetBSD: cipher.h,v 1.17.4.1 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: cipher.h,v 1.18 2026/09/21 21:30:59 christos Exp $	*/
 /* $OpenBSD: cipher.h,v 1.58 2026/06/19 05:26:04 djm Exp $ */
 
 /*

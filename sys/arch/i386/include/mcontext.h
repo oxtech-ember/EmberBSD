@@ -1,4 +1,4 @@
-/*	$NetBSD: mcontext.h,v 1.19.2.1 2026/07/19 15:57:27 martin Exp $	*/
+/*	$NetBSD: mcontext.h,v 1.20 2026/07/10 15:11:25 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 1999 The NetBSD Foundation, Inc.

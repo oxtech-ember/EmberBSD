@@ -1,4 +1,4 @@
-/*	$NetBSD: mail_conf.h,v 1.3.10.1 2026/05/11 17:13:48 martin Exp $	*/
+/*	$NetBSD: mail_conf.h,v 1.4 2026/05/09 18:49:16 christos Exp $	*/
 
 #ifndef _MAIL_CONF_H_INCLUDED_
 #define _MAIL_CONF_H_INCLUDED_

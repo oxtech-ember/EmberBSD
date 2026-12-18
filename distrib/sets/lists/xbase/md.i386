@@ -1,4 +1,4 @@
-# $NetBSD: md.i386,v 1.37.2.1 2026/06/15 19:04:09 martin Exp $
+# $NetBSD: md.i386,v 1.38 2026/06/10 05:52:39 mrg Exp $
 #
 ./usr/X11R7/lib/libI810XvMC.so			xbase-libI810XvMC-lib		xorg
 ./usr/X11R7/lib/libI810XvMC.so.1		xbase-libI810XvMC-lib		xorg

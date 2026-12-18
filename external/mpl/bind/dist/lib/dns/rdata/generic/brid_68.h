@@ -1,4 +1,4 @@
-/*	$NetBSD: brid_68.h,v 1.2.2.2 2026/05/07 16:18:43 martin Exp $	*/
+/*	$NetBSD: brid_68.h,v 1.2 2026/01/29 18:37:51 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

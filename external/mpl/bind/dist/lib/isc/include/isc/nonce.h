@@ -1,4 +1,4 @@
-/*	$NetBSD: nonce.h,v 1.5.2.1 2026/05/07 16:18:50 martin Exp $	*/
+/*	$NetBSD: nonce.h,v 1.6 2026/01/29 18:37:55 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

@@ -1,4 +1,4 @@
-# $NetBSD: Makefile,v 1.1.2.2 2025/11/20 19:14:50 martin Exp $
+# $NetBSD: Makefile,v 1.1 2025/11/16 20:11:47 jmcneill Exp $
 
 .if ${MACHINE_ARCH} == "powerpc"
 SUBDIR+=	wii

@@ -1,4 +1,4 @@
-/*	$NetBSD: sys_defs.h,v 1.15.2.1 2026/05/11 17:14:04 martin Exp $	*/
+/*	$NetBSD: sys_defs.h,v 1.16 2026/05/09 18:49:23 christos Exp $	*/
 
 #ifndef _SYS_DEFS_H_INCLUDED_
 #define _SYS_DEFS_H_INCLUDED_

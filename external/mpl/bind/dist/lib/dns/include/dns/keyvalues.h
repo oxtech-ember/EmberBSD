@@ -1,4 +1,4 @@
-/*	$NetBSD: keyvalues.h,v 1.10.2.1 2026/06/27 10:14:34 martin Exp $	*/
+/*	$NetBSD: keyvalues.h,v 1.11 2026/05/20 16:53:46 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

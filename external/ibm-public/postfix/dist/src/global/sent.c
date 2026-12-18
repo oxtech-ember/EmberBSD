@@ -1,4 +1,4 @@
-/*	$NetBSD: sent.c,v 1.3.10.1 2026/05/11 17:13:50 martin Exp $	*/
+/*	$NetBSD: sent.c,v 1.4 2026/05/09 18:49:17 christos Exp $	*/
 
 /*++
 /* NAME

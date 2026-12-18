@@ -1,4 +1,4 @@
-/*	$NetBSD: telnet.c,v 1.44.6.1 2026/04/02 17:54:31 martin Exp $	*/
+/*	$NetBSD: telnet.c,v 1.45 2026/03/13 19:41:02 christos Exp $	*/
 
 /*
  * Copyright (c) 1988, 1990, 1993
@@ -34,7 +34,7 @@
 #if 0
 static char sccsid[] = "@(#)telnet.c	8.4 (Berkeley) 5/30/95";
 #else
-__RCSID("$NetBSD: telnet.c,v 1.44.6.1 2026/04/02 17:54:31 martin Exp $");
+__RCSID("$NetBSD: telnet.c,v 1.45 2026/03/13 19:41:02 christos Exp $");
 #endif
 #endif /* not lint */
 

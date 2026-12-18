@@ -1,4 +1,4 @@
-/*	$NetBSD: inetd.h,v 1.6.6.1 2026/05/18 16:58:48 martin Exp $	*/
+/*	$NetBSD: inetd.h,v 1.8 2025/12/27 08:06:38 mlelstv Exp $	*/
 
 /*-
  * Copyright (c) 1998, 2003 The NetBSD Foundation, Inc.

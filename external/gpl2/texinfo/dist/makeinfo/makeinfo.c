@@ -1,4 +1,4 @@
-/*	$NetBSD: makeinfo.c,v 1.2.30.1 2026/09/06 17:53:30 martin Exp $	*/
+/*	$NetBSD: makeinfo.c,v 1.5 2025/12/31 22:18:50 oster Exp $	*/
 
 /* makeinfo -- convert Texinfo source into other formats.
    Id: makeinfo.c,v 1.74 2004/12/19 17:15:42 karl Exp 

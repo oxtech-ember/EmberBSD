@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.16.10.1 2025/11/15 10:11:11 martin Exp $
+#	$NetBSD: Makefile,v 1.17 2025/11/13 19:53:33 mrg Exp $
 
 USE_SHLIBDIR=	yes
 REQUIRETOOLS=	yes

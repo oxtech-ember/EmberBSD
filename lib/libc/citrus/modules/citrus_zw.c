@@ -1,4 +1,4 @@
-/* $NetBSD: citrus_zw.c,v 1.6.6.1 2026/07/03 18:02:14 martin Exp $ */
+/* $NetBSD: citrus_zw.c,v 1.7 2026/06/30 23:16:34 riastradh Exp $ */
 
 /*-
  * Copyright (c)2004, 2006 Citrus Project,
@@ -29,7 +29,7 @@
  
 #include <sys/cdefs.h>
 #if defined(LIB_SCCS) && !defined(lint)
-__RCSID("$NetBSD: citrus_zw.c,v 1.6.6.1 2026/07/03 18:02:14 martin Exp $");
+__RCSID("$NetBSD: citrus_zw.c,v 1.7 2026/06/30 23:16:34 riastradh Exp $");
 #endif /* LIB_SCCS and not lint */
 
 #include <sys/types.h>

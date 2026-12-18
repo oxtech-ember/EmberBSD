@@ -1,4 +1,4 @@
-/*	$NetBSD: nsec3hash.c,v 1.9.2.1 2026/06/27 10:14:29 martin Exp $	*/
+/*	$NetBSD: nsec3hash.c,v 1.10 2026/06/19 20:09:59 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

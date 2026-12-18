@@ -1,4 +1,4 @@
-/*	$NetBSD: net.c,v 1.45.4.3 2026/06/27 06:04:44 snj Exp $	*/
+/*	$NetBSD: net.c,v 1.48 2026/06/26 19:03:49 martin Exp $	*/
 
 /*
  * Copyright 1997 Piermont Information Systems Inc.

@@ -1,4 +1,4 @@
-/*	$NetBSD: ptrace.h,v 1.77.2.1 2026/10/24 10:14:08 martin Exp $	*/
+/*	$NetBSD: ptrace.h,v 1.78 2026/08/20 16:20:54 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 1984, 1993

@@ -1,4 +1,4 @@
-/*	$NetBSD: ssherr.h,v 1.4.12.2 2026/10/24 17:33:08 martin Exp $	*/
+/*	$NetBSD: ssherr.h,v 1.7 2026/10/07 17:32:09 christos Exp $	*/
 /*	$OpenBSD: ssherr.h,v 1.11 2026/09/16 00:31:27 djm Exp $	*/
 
 /*

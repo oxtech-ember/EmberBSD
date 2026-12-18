@@ -1,4 +1,4 @@
-/*	$NetBSD: if_tun.c,v 1.177.2.1 2026/10/29 16:15:45 martin Exp $	*/
+/*	$NetBSD: if_tun.c,v 1.179 2026/10/29 11:07:18 gdt Exp $	*/
 
 /*
  * Copyright (c) 1988, Julian Onions <jpo@cs.nott.ac.uk>
@@ -19,7 +19,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: if_tun.c,v 1.177.2.1 2026/10/29 16:15:45 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: if_tun.c,v 1.179 2026/10/29 11:07:18 gdt Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_inet.h"
@@ -154,7 +154,7 @@ tundetach(void)
 #endif
 		if_clone_attach(&tun_cloner);
 		return EBUSY;
-}
+	}
 
 	mutex_destroy(&tun_softc_lock);
 

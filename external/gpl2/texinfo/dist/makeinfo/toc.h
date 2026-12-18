@@ -1,4 +1,4 @@
-/*	$NetBSD: toc.h,v 1.1.1.1.30.1 2026/09/06 17:53:31 martin Exp $	*/
+/*	$NetBSD: toc.h,v 1.4 2025/12/31 22:18:50 oster Exp $	*/
 
 /* toc.h -- table of contents handling.
    Id: toc.h,v 1.2 2004/04/11 17:56:47 karl Exp 

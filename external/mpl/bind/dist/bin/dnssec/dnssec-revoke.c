@@ -1,4 +1,4 @@
-/*	$NetBSD: dnssec-revoke.c,v 1.11.2.1 2026/05/07 16:15:10 martin Exp $	*/
+/*	$NetBSD: dnssec-revoke.c,v 1.12 2026/01/29 18:36:26 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

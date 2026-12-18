@@ -1,4 +1,4 @@
-#	$NetBSD: NetBSD.dist.base,v 1.259.4.2 2026/10/20 19:07:04 martin Exp $
+#	$NetBSD: NetBSD.dist.base,v 1.266 2026/10/28 16:29:30 kre Exp $
 #	@(#)4.4BSD.dist	8.1 (Berkeley) 6/13/93
 
 # Do not customize this file as it may be overwritten on upgrades.
@@ -288,10 +288,11 @@
 ./usr/include/g++/tr1
 ./usr/include/g++/tr1_impl
 ./usr/include/g++/tr2
-./usr/include/gcc-10
-./usr/include/gcc-10/sanitizer
 ./usr/include/gcc-12
 ./usr/include/gcc-12/sanitizer
+./usr/include/gcc-14
+./usr/include/gcc-14/finclude
+./usr/include/gcc-14/sanitizer
 ./usr/include/gssapi
 ./usr/include/isofs
 ./usr/include/isofs/cd9660
@@ -601,6 +602,7 @@
 ./usr/share/installboot
 ./usr/share/installboot/evbarm
 ./usr/share/installboot/evbmips
+./usr/share/installboot/riscv
 ./usr/share/keymaps
 ./usr/share/keymaps/amiga
 ./usr/share/keymaps/atari
@@ -971,6 +973,12 @@
 ./usr/share/locale/uk_UA.KOI8-U/LC_MESSAGES
 ./usr/share/locale/uk_UA.UTF-8
 ./usr/share/locale/uk_UA.UTF-8/LC_MESSAGES
+./usr/share/locale/x1_X1.UTF-8
+./usr/share/locale/x1_X1.UTF-8/LC_MESSAGES
+./usr/share/locale/x1_X2.UTF-8
+./usr/share/locale/x1_X2.UTF-8/LC_MESSAGES
+./usr/share/locale/x1_X3.UTF-8
+./usr/share/locale/x1_X3.UTF-8/LC_MESSAGES
 ./usr/share/locale/zh_CN
 ./usr/share/locale/zh_CN.GB18030
 ./usr/share/locale/zh_CN.GB18030/LC_MESSAGES
@@ -997,6 +1005,7 @@
 ./usr/share/man/cat1
 ./usr/share/man/cat1/atari
 ./usr/share/man/cat1/hp300
+./usr/share/man/cat1/sgimips
 ./usr/share/man/cat1/x68k
 ./usr/share/man/cat2
 ./usr/share/man/cat3
@@ -1106,6 +1115,7 @@
 ./usr/share/man/html1
 ./usr/share/man/html1/atari
 ./usr/share/man/html1/hp300
+./usr/share/man/html1/sgimips
 ./usr/share/man/html1/x68k
 ./usr/share/man/html2
 ./usr/share/man/html3
@@ -1216,6 +1226,7 @@
 ./usr/share/man/man1
 ./usr/share/man/man1/atari
 ./usr/share/man/man1/hp300
+./usr/share/man/man1/sgimips
 ./usr/share/man/man1/x68k
 ./usr/share/man/man2
 ./usr/share/man/man3

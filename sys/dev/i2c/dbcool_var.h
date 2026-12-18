@@ -1,4 +1,4 @@
-/*	$NetBSD: dbcool_var.h,v 1.17.28.1 2026/09/19 16:20:28 martin Exp $ */
+/*	$NetBSD: dbcool_var.h,v 1.19 2026/09/03 05:32:06 jdc Exp $ */
 
 /*-
  * Copyright (c) 2008 The NetBSD Foundation, Inc.
@@ -41,7 +41,7 @@
 #endif
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: dbcool_var.h,v 1.17.28.1 2026/09/19 16:20:28 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: dbcool_var.h,v 1.19 2026/09/03 05:32:06 jdc Exp $");
 
 #include <dev/i2c/i2cvar.h>
 
@@ -136,7 +136,6 @@ struct dbcool_softc {
 	int64_t sc_supply_voltage;
 	bool sc_suspend;
 	struct sysctllog *sc_sysctl_log;
-	prop_dictionary_t sc_prop;
 #ifdef DBCOOL_DEBUG
 	uint8_t sc_user_reg;
 #endif

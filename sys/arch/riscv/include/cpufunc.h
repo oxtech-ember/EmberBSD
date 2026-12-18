@@ -1,4 +1,4 @@
-/*	$NetBSD: cpufunc.h,v 1.1.8.1 2026/04/02 18:13:22 martin Exp $	*/
+/*	$NetBSD: cpufunc.h,v 1.2 2026/03/18 06:41:41 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2023 The NetBSD Foundation, Inc.
@@ -35,7 +35,7 @@
 #ifdef _KERNEL
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: cpufunc.h,v 1.1.8.1 2026/04/02 18:13:22 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: cpufunc.h,v 1.2 2026/03/18 06:41:41 skrll Exp $");
 
 #include <sys/param.h>
 

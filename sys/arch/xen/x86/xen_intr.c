@@ -1,4 +1,4 @@
-/*	$NetBSD: xen_intr.c,v 1.31.8.1 2026/01/25 16:36:40 martin Exp $	*/
+/*	$NetBSD: xen_intr.c,v 1.32 2026/01/17 10:53:19 bouyer Exp $	*/
 
 /*-
  * Copyright (c) 1998, 2001 The NetBSD Foundation, Inc.
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: xen_intr.c,v 1.31.8.1 2026/01/25 16:36:40 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: xen_intr.c,v 1.32 2026/01/17 10:53:19 bouyer Exp $");
 
 #include "opt_multiprocessor.h"
 #include "opt_pci.h"

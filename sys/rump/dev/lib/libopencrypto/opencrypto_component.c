@@ -1,4 +1,4 @@
-/*	$NetBSD: opencrypto_component.c,v 1.6.32.1 2026/06/27 15:23:24 martin Exp $ */
+/*	$NetBSD: opencrypto_component.c,v 1.7 2026/05/19 15:58:37 riastradh Exp $ */
 
 /*
  * Copyright (c) 2009 Antti Kantee.  All Rights Reserved.
@@ -26,7 +26,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: opencrypto_component.c,v 1.6.32.1 2026/06/27 15:23:24 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: opencrypto_component.c,v 1.7 2026/05/19 15:58:37 riastradh Exp $");
 
 #include <sys/param.h>
 #include <sys/conf.h>

@@ -1,4 +1,4 @@
-$NetBSD: version,v 1.6.102.1 2026/08/22 15:00:20 martin Exp $
+$NetBSD: version,v 1.7 2026/08/19 18:14:08 tsutsui Exp $
 
 NOTE ANY CHANGES YOU MAKE TO THE BOOTBLOCKS HERE.  The format of this
 file is important - make sure the entries are appended on end, last item

@@ -1,4 +1,4 @@
-/*	$NetBSD: smtp_rcpt.c,v 1.3.10.1 2026/05/11 17:13:58 martin Exp $	*/
+/*	$NetBSD: smtp_rcpt.c,v 1.4 2026/05/09 18:49:20 christos Exp $	*/
 
 /*++
 /* NAME

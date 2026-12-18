@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile.inc,v 1.70.4.1 2025/08/27 05:56:22 martin Exp $
+#	$NetBSD: Makefile.inc,v 1.71 2025/08/26 05:08:57 imil Exp $
 #
 #	etc.i386/Makefile.inc -- i386-specific etc Makefile targets
 #

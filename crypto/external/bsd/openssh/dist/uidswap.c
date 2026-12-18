@@ -1,4 +1,4 @@
-/*	$NetBSD: uidswap.c,v 1.10.12.1 2026/05/07 17:49:27 martin Exp $	*/
+/*	$NetBSD: uidswap.c,v 1.11 2026/04/08 18:58:42 christos Exp $	*/
 /* $OpenBSD: uidswap.c,v 1.43 2026/02/11 17:05:32 dtucker Exp $ */
 
 /*
@@ -15,7 +15,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: uidswap.c,v 1.10.12.1 2026/05/07 17:49:27 martin Exp $");
+__RCSID("$NetBSD: uidswap.c,v 1.11 2026/04/08 18:58:42 christos Exp $");
 #include <sys/param.h>
 #include <errno.h>
 #include <grp.h>

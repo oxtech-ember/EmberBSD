@@ -1,4 +1,4 @@
-/*	$NetBSD: mpacpi.h,v 1.11.48.1 2025/10/20 14:09:33 martin Exp $	*/
+/*	$NetBSD: mpacpi.h,v 1.12 2025/10/06 12:27:52 riastradh Exp $	*/
 
 #ifndef _X86_MPACPI_H_
 #define _X86_MPACPI_H_

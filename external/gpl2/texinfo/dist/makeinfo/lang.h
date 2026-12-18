@@ -1,4 +1,4 @@
-/*	$NetBSD: lang.h,v 1.1.1.1.30.1 2026/09/06 17:53:30 martin Exp $	*/
+/*	$NetBSD: lang.h,v 1.4 2025/12/31 22:18:50 oster Exp $	*/
 
 /* lang.h -- declarations for language codes etc.
    Id: lang.h,v 1.6 2004/04/11 17:56:47 karl Exp 

@@ -1,4 +1,4 @@
-/*	$NetBSD: intel_dp.c,v 1.7.12.1 2026/09/18 16:46:55 martin Exp $	*/
+/*	$NetBSD: intel_dp.c,v 1.8 2026/02/10 03:48:27 riastradh Exp $	*/
 
 /*
  * Copyright © 2008 Intel Corporation
@@ -28,7 +28,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: intel_dp.c,v 1.7.12.1 2026/09/18 16:46:55 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: intel_dp.c,v 1.8 2026/02/10 03:48:27 riastradh Exp $");
 
 #include <linux/export.h>
 #include <linux/i2c.h>

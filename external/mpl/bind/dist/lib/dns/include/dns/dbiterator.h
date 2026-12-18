@@ -1,4 +1,4 @@
-/*	$NetBSD: dbiterator.h,v 1.8.2.1 2026/05/07 16:18:40 martin Exp $	*/
+/*	$NetBSD: dbiterator.h,v 1.9 2026/01/29 18:37:50 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

@@ -1,4 +1,4 @@
-#	$NetBSD: files.sparc64,v 1.166.20.5 2026/09/20 10:08:25 martin Exp $
+#	$NetBSD: files.sparc64,v 1.173 2026/09/07 07:38:50 jdc Exp $
 
 # @(#)files.sparc64	8.1 (Berkeley) 7/19/93
 # sparc64-specific configuration info
@@ -44,7 +44,6 @@ file	arch/sparc64/dev/schizo.c		schizo
 file	arch/sparc64/dev/pyro.c			pyro
 file	arch/sparc64/dev/vpci.c			vpci
 file	arch/sparc64/dev/pci_machdep.c		psycho | schizo | pyro | vpci
-file	dev/ofw/ofw_pci_subr.c			pci
 
 device jbusi2c: i2cexec, i2c_bitbang, i2cbus
 attach jbusi2c at mainbus
@@ -119,9 +118,8 @@ device	tda: sysmon_envsys
 attach	tda at iic
 file	arch/sparc64/dev/tda.c			tda
 
-device pcfiic: pcf8584, i2cbus
-attach pcfiic at ebus
-file	arch/sparc64/dev/pcfiic_ebus.c		pcfiic
+attach pcfiic at ebus with pcfiic_ebus
+file	arch/sparc64/dev/pcfiic_ebus.c		pcfiic_ebus
 
 device ecadc: sysmon_envsys
 attach ecadc at iic

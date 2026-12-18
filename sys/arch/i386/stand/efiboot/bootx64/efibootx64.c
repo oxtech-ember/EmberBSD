@@ -1,4 +1,4 @@
-/*	$NetBSD: efibootx64.c,v 1.6.8.1 2026/06/30 09:52:57 martin Exp $	*/
+/*	$NetBSD: efibootx64.c,v 1.7 2026/05/21 16:59:03 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2016 Kimihiro Nonaka <nonaka@netbsd.org>

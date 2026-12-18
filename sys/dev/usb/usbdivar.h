@@ -1,4 +1,4 @@
-/*	$NetBSD: usbdivar.h,v 1.139.2.1 2025/10/19 10:08:32 martin Exp $	*/
+/*	$NetBSD: usbdivar.h,v 1.140 2025/10/05 20:04:30 riastradh Exp $	*/
 
 /*
  * Copyright (c) 1998, 2012 The NetBSD Foundation, Inc.

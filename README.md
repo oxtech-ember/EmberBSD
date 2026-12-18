@@ -2,7 +2,7 @@
 
 **Unix for intelligent devices.**
 
-EmberBSD is an independent fork of [NetBSD](https://github.com/NetBSD/src), based on NetBSD 11.
+EmberBSD is an independent fork of [NetBSD](https://github.com/NetBSD/src), based on a pinned revision of NetBSD-current.
 It targets embedded devices and computers with a modular BSD system.
 The product version is `EMBER_VERSION` in [share/mk/bsd.own.mk](share/mk/bsd.own.mk).
 NetBSD compatibility identifiers remain separate. Use the
@@ -43,7 +43,7 @@ Each owner documents implemented interfaces and remaining limits.
 A repository name or plan does not establish a released capability.
 SDK host tools exist; stable application SDK/Runtime contracts remain separate work.
 
-## What this fork adds to NetBSD 11
+## What this fork adds to NetBSD
 
 The fork develops native ARM and RISC-V support, modern cross-build integration,
 wireless networking, graphics and accelerator interfaces. Read the owning implementation:

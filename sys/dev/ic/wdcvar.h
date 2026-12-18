@@ -1,4 +1,4 @@
-/*	$NetBSD: wdcvar.h,v 1.100.28.1 2026/08/25 19:06:49 martin Exp $	*/
+/*	$NetBSD: wdcvar.h,v 1.101 2026/03/30 16:43:45 tls Exp $	*/
 
 /*-
  * Copyright (c) 1998, 2003, 2004 The NetBSD Foundation, Inc.

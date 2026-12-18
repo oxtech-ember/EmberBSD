@@ -1,4 +1,4 @@
-/*	$NetBSD: ed25519-openssl.c,v 1.1.1.1.2.3 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: ed25519-openssl.c,v 1.3 2026/10/07 17:32:07 christos Exp $	*/
 /* $OpenBSD: ed25519-openssl.c,v 1.4 2026/09/16 00:43:00 djm Exp $ */
 
 /*
@@ -22,7 +22,7 @@
  * Alternative to the internal libsodium-based implementation in ed25519.c.
  */
 #include "includes.h"
-__RCSID("$NetBSD: ed25519-openssl.c,v 1.1.1.1.2.3 2026/10/24 17:33:05 martin Exp $"):
+__RCSID("$NetBSD: ed25519-openssl.c,v 1.3 2026/10/07 17:32:07 christos Exp $"):
 
 #include <sys/types.h>
 

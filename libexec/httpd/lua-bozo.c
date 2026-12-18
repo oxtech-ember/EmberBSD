@@ -1,4 +1,4 @@
-/*	$NetBSD: lua-bozo.c,v 1.15.24.1 2026/05/07 15:51:07 martin Exp $	*/
+/*	$NetBSD: lua-bozo.c,v 1.16 2026/04/22 10:59:14 shm Exp $	*/
 
 /*
  * Copyright (c) 2013 Marc Balmer <marc@msys.ch>

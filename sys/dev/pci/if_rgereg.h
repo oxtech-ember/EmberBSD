@@ -1,4 +1,4 @@
-/*	$NetBSD: if_rgereg.h,v 1.9.2.2 2026/02/02 17:51:57 martin Exp $	*/
+/*	$NetBSD: if_rgereg.h,v 1.21 2026/03/22 09:29:22 mlelstv Exp $	*/
 /*	$OpenBSD: if_rgereg.h,v 1.16 2025/10/27 03:18:36 kevlo Exp $	*/
 
 /*
@@ -73,6 +73,10 @@
 #define RGE_RSS_CTRL		0x4500
 #define RGE_RXQUEUE_CTRL	0x4800
 #define RGE_EEE_TXIDLE_TIMER	0x6048
+#define RGE_SDS_CMD		0x2348
+#define RGE_SDS_ADDR		0x234a
+#define RGE_SDS_DATA_IN		0x234c
+#define RGE_SDS_DATA_OUT	0x234e
 
 /* Flags for register RGE_INT_CFG0 */
 #define RGE_INT_CFG0_EN			0x01
@@ -195,6 +199,10 @@
 
 /* Flags for register RGE_CPLUSCMD */
 #define RGE_CPLUSCMD_RXCSUM	0x0020
+
+/* Flags for register RGE_SDS_CMD */
+#define RGE_SDS_CMD_IN		0x0001
+#define RGE_SDS_WE_IN		0x0002
 
 #define RGE_TX_NSEGS		32
 #define	RGE_TX_LIST_CNT		1024
@@ -347,7 +355,7 @@ struct rge_rx {
 	bool			rge_rx_list_loaded;
 
 	struct mbuf		*rge_head;
-	struct mbuf		**rge_tail;
+	struct mbuf		*rge_tail;
 };
 
 struct rge_queues {
@@ -388,11 +396,7 @@ enum rge_mac_type {
 
 #define RGE_TIMEOUT		100
 
-#if 0
 #define RGE_JUMBO_FRAMELEN	9216
-#else
-#define RGE_JUMBO_FRAMELEN	(MCLBYTES - ETHER_ALIGN)
-#endif
 #define RGE_JUMBO_MTU							\
 	(RGE_JUMBO_FRAMELEN - ETHER_HDR_LEN - ETHER_CRC_LEN - 		\
 	ETHER_VLAN_ENCAP_LEN)
@@ -431,6 +435,8 @@ struct rge_softc {
 	uint16_t		rge_rcodever;
 	uint32_t		rge_flags;
 #define RGE_FLAG_MSI		0x00000001
+	uint8_t			rge_sfpmode;
+#define RGE_SFPMODE_RTL8127ATF	7
 
 	uint32_t		rge_intrs;
 	uint32_t		rge_tx_ack;
@@ -441,6 +447,9 @@ struct rge_softc {
 
 	int			sc_wol;		/* hw.<xname>.wol */
 	struct sysctllog	*sc_sysctllog;
+
+	kmutex_t		sc_lock;
+	u_short			sc_if_flags;
 };
 
 /*

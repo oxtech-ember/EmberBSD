@@ -1,4 +1,4 @@
-/*	$NetBSD: crypto_api.h,v 1.6.2.2 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: crypto_api.h,v 1.10 2026/10/07 17:32:07 christos Exp $	*/
 /* $OpenBSD: crypto_api.h,v 1.13 2026/09/16 00:43:00 djm Exp $ */
 
 /*

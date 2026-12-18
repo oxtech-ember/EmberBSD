@@ -1,4 +1,4 @@
-/* $NetBSD: hdaudio_mixer.h,v 1.1.62.1 2025/10/28 14:59:47 martin Exp $ */
+/* $NetBSD: hdaudio_mixer.h,v 1.2 2025/10/19 18:56:19 nia Exp $ */
 
 /*
  * Copyright (c) 2009 Precedence Technologies Ltd <support@precedence.co.uk>

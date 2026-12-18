@@ -1,4 +1,4 @@
-/*	$NetBSD: uhub.c,v 1.162 2024/05/04 12:49:15 mlelstv Exp $	*/
+/*	$NetBSD: uhub.c,v 1.164 2026/09/10 05:19:03 skrll Exp $	*/
 /*	$FreeBSD: src/sys/dev/usb/uhub.c,v 1.18 1999/11/17 22:33:43 n_hibma Exp $	*/
 /*	$OpenBSD: uhub.c,v 1.86 2015/06/29 18:27:40 mpi Exp $ */
 
@@ -37,7 +37,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: uhub.c,v 1.162 2024/05/04 12:49:15 mlelstv Exp $");
+__KERNEL_RCSID(0, "$NetBSD: uhub.c,v 1.164 2026/09/10 05:19:03 skrll Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_usb.h"
@@ -170,7 +170,7 @@ struct uhub_softc {
 #define UHUB_IS_SINGLE_TT(sc) ((sc)->sc_proto == UDPROTO_HSHUBSTT)
 
 #define PORTSTAT_ISSET(sc, port) \
-	((sc)->sc_status[(port) / 8] & (1 << ((port) % 8)))
+    ((sc)->sc_status[(port) / 8] & (1 << ((port) % 8)))
 
 Static usbd_status uhub_explore(struct usbd_device *);
 Static void uhub_intr(struct usbd_xfer *, void *, usbd_status);
@@ -327,8 +327,8 @@ uhub_attach(device_t parent, device_t self, void *aux)
 
 	if (dev->ud_depth > 0 && UHUB_IS_HIGH_SPEED(sc)) {
 		aprint_normal_dev(self, "%s transaction translator%s\n",
-		       UHUB_IS_SINGLE_TT(sc) ? "single" : "multiple",
-		       UHUB_IS_SINGLE_TT(sc) ? "" : "s");
+		    UHUB_IS_SINGLE_TT(sc) ? "single" : "multiple",
+		    UHUB_IS_SINGLE_TT(sc) ? "" : "s");
 	}
 
 	err = usbd_set_config_index(dev, 0, 1);
@@ -418,9 +418,9 @@ uhub_attach(device_t parent, device_t self, void *aux)
 	memset(sc->sc_statuspend, 0xff, sc->sc_statuslen);
 
 	err = usbd_open_pipe_intr(iface, ed->bEndpointAddress,
-		  USBD_SHORT_XFER_OK|USBD_MPSAFE, &sc->sc_ipipe, sc,
-		  sc->sc_statusbuf, sc->sc_statuslen,
-		  uhub_intr, USBD_DEFAULT_INTERVAL);
+	    USBD_SHORT_XFER_OK | USBD_MPSAFE, &sc->sc_ipipe, sc,
+	    sc->sc_statusbuf, sc->sc_statuslen,
+	    uhub_intr, USBD_DEFAULT_INTERVAL);
 	if (err) {
 		aprint_error_dev(self, "cannot open interrupt pipe\n");
 		cv_destroy(&sc->sc_cv);
@@ -763,8 +763,10 @@ uhub_explore(struct usbd_device *dev)
 			    device_unit(sc->sc_dev), port, 0, 0);
 			usbd_clear_port_feature(dev, port, UHF_C_PORT_ENABLE);
 			if (change & UPS_C_CONNECT_STATUS) {
-				/* Ignore the port error if the device
-				   vanished. */
+				/*
+				 * Ignore the port error if the device
+				 * vanished.
+				 */
 			} else if (status & UPS_PORT_ENABLED) {
 				aprint_error_dev(sc->sc_dev,
 				    "illegal enable change, port %d\n", port);
@@ -988,7 +990,7 @@ uhub_explore(struct usbd_device *dev)
 
 		/* Get device info and set its address. */
 		err = usbd_new_device(sc->sc_dev, dev->ud_bus,
-			  dev->ud_depth + 1, speed, port, up);
+		    dev->ud_depth + 1, speed, port, up);
 
 		if (dev->ud_bus->ub_hctype == USBHCTYPE_VHCI) {
 			kcov_remote_leave(KCOV_REMOTE_VHCI,

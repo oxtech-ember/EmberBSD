@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-agent.c,v 1.42.2.3 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: ssh-agent.c,v 1.48 2026/10/07 17:32:08 christos Exp $	*/
 /* $OpenBSD: ssh-agent.c,v 1.333 2026/09/22 22:30:27 djm Exp $ */
 
 /*
@@ -37,7 +37,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: ssh-agent.c,v 1.42.2.3 2026/10/24 17:33:07 martin Exp $");
+__RCSID("$NetBSD: ssh-agent.c,v 1.48 2026/10/07 17:32:08 christos Exp $");
 
 #include <sys/param.h>	/* MIN MAX */
 #include <sys/types.h>

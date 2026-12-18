@@ -1,4 +1,4 @@
-/*	$NetBSD: cipher-aesctr.c,v 1.2.16.1 2026/05/07 17:49:23 martin Exp $	*/
+/*	$NetBSD: cipher-aesctr.c,v 1.3 2026/04/08 18:58:40 christos Exp $	*/
 /* $OpenBSD: cipher-aesctr.c,v 1.3 2026/02/09 22:15:45 dtucker Exp $ */
 
 /*
@@ -17,7 +17,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: cipher-aesctr.c,v 1.2.16.1 2026/05/07 17:49:23 martin Exp $");
+__RCSID("$NetBSD: cipher-aesctr.c,v 1.3 2026/04/08 18:58:40 christos Exp $");
 
 #include <sys/types.h>
 #include <string.h>

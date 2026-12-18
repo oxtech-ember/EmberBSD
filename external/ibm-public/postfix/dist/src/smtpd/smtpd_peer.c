@@ -1,4 +1,4 @@
-/*	$NetBSD: smtpd_peer.c,v 1.5.4.1 2026/05/11 17:13:58 martin Exp $	*/
+/*	$NetBSD: smtpd_peer.c,v 1.6 2026/05/09 18:49:20 christos Exp $	*/
 
 /*++
 /* NAME

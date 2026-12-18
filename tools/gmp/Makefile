@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.6.2.1 2026/10/20 19:01:29 martin Exp $
+#	$NetBSD: Makefile,v 1.7 2026/10/18 23:04:41 tls Exp $
 #
 
 GNUHOSTDIST=   ${.CURDIR}/../../external/lgpl3/gmp/dist

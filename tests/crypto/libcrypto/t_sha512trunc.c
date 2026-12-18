@@ -1,4 +1,4 @@
-/*	$NetBSD: t_sha512trunc.c,v 1.2.8.1 2026/07/04 15:30:04 martin Exp $	*/
+/*	$NetBSD: t_sha512trunc.c,v 1.4 2026/04/30 23:10:23 gutteridge Exp $	*/
 
 /*-
  * Copyright (c) 2024 The NetBSD Foundation, Inc.
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: t_sha512trunc.c,v 1.2.8.1 2026/07/04 15:30:04 martin Exp $");
+__RCSID("$NetBSD: t_sha512trunc.c,v 1.4 2026/04/30 23:10:23 gutteridge Exp $");
 
 #include <stddef.h>
 

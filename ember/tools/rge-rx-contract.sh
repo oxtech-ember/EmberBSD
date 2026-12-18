@@ -12,7 +12,7 @@ fi
 ruby - "${RGE_RX_SOURCE:-$src/sys/dev/pci/if_rge.c}" "$src/sys/dev/pci/if_rgereg.h" "$work" <<'RUBY'
 s=File.read(ARGV[0]); h=File.read(ARGV[1]); out=ARGV[2]
 # KNF function bodies end with a brace at column zero. No copied algorithm.
-names=%w[rge_jumbo_free rge_jumbo_mbuf rge_unload_rxbuf rge_frame_limit rge_rx_buffer_size rge_jumbo_capabilities MCLGETL rge_allocmem rge_deallocmem rge_load_rxbuf rge_newbuf rge_rx_list_init rge_rx_list_fini rge_tx_list_init rge_rxeof rge_init rge_ioctl]
+names=%w[rge_jumbo_free rge_jumbo_mbuf rge_unload_rxbuf rge_frame_limit rge_rx_buffer_size rge_jumbo_capabilities rge_allocmem rge_deallocmem rge_load_rxbuf rge_newbuf rge_rx_list_init rge_rx_list_fini rge_tx_list_init rge_rxeof rge_init_locked rge_init rge_ioctl rge_tick]
 parts=names.map do |name|
     m=s.match(/^static [^\n]+\n#{Regexp.escape(name)}\(/)
     next if !m && %w[rge_jumbo_free rge_jumbo_mbuf rge_unload_rxbuf rge_frame_limit rge_rx_buffer_size rge_jumbo_capabilities].include?(name)

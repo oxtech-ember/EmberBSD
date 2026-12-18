@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-sk.h,v 1.1.1.2.8.1 2026/10/24 17:33:08 martin Exp $	*/
+/*	$NetBSD: ssh-sk.h,v 1.2 2026/09/21 23:01:54 christos Exp $	*/
 /* $OpenBSD: ssh-sk.h,v 1.11 2021/10/28 02:54:18 djm Exp $ */
 
 /*

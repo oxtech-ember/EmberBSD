@@ -1,4 +1,4 @@
-/*	$NetBSD: c8rtomb.c,v 1.9.4.1 2026/07/04 15:44:50 martin Exp $	*/
+/*	$NetBSD: c8rtomb.c,v 1.10 2026/07/04 13:21:05 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2024 The NetBSD Foundation, Inc.
@@ -55,7 +55,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: c8rtomb.c,v 1.9.4.1 2026/07/04 15:44:50 martin Exp $");
+__RCSID("$NetBSD: c8rtomb.c,v 1.10 2026/07/04 13:21:05 riastradh Exp $");
 
 #include "namespace.h"
 

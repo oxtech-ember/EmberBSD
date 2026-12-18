@@ -1,4 +1,4 @@
-/*    $NetBSD: compat_16_machdep.c,v 1.18.12.1 2026/09/06 18:02:12 martin Exp $   */
+/*    $NetBSD: compat_16_machdep.c,v 1.21 2026/10/31 20:59:27 thorpej Exp $   */
 
 /*
  * Copyright (c) 1988 University of Utah.
@@ -38,7 +38,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: compat_16_machdep.c,v 1.18.12.1 2026/09/06 18:02:12 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: compat_16_machdep.c,v 1.21 2026/10/31 20:59:27 thorpej Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_compat_netbsd.h"
@@ -66,8 +66,6 @@ __KERNEL_RCSID(0, "$NetBSD: compat_16_machdep.c,v 1.18.12.1 2026/09/06 18:02:12 
 #include <machine/cpu.h>
 #include <machine/reg.h>
 #include <machine/frame.h>
-
-extern  short exframesize[];
 
 #ifdef DEBUG
 extern int sigdebug;
@@ -162,7 +160,7 @@ sendsig_sigcontext(const ksiginfo_t *ksi, const sigset_t *mask)
 
 	if (fputype) {
 		kf.sf_state.ss_flags |= SS_FPSTATE;
-		m68881_save(&kf.sf_state.ss_fpstate);
+		fpu_save(&kf.sf_state.ss_fpstate);
 	}
 #ifdef DEBUG
 	if ((sigdebug & SDB_FPSTATE) && *(char *)&kf.sf_state.ss_fpstate)
@@ -345,7 +343,7 @@ compat_16_sys___sigreturn14(struct lwp *l, const struct compat_16_sys___sigretur
 	 * Restore the original FP context
 	 */
 	if (fputype && (flags & SS_FPSTATE))
-		m68881_restore(&tstate.ss_fpstate);
+		fpu_restore(&tstate.ss_fpstate);
 
  restore:
 	/*

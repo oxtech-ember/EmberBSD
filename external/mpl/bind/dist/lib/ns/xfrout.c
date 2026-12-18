@@ -1,4 +1,4 @@
-/*	$NetBSD: xfrout.c,v 1.15.2.2 2026/06/27 10:14:36 martin Exp $	*/
+/*	$NetBSD: xfrout.c,v 1.18 2026/05/20 16:53:47 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

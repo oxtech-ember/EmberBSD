@@ -1,4 +1,4 @@
-/*	$NetBSD: gt.c,v 1.17.14.1 2026/08/25 19:57:31 martin Exp $	*/
+/*	$NetBSD: gt.c,v 1.20 2026/05/10 14:56:39 tls Exp $	*/
 
 /*
  * Copyright 2002 Wasabi Systems, Inc.
@@ -36,7 +36,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: gt.c,v 1.17.14.1 2026/08/25 19:57:31 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: gt.c,v 1.20 2026/05/10 14:56:39 tls Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

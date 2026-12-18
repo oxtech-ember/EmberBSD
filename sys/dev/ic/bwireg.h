@@ -1,4 +1,4 @@
-/*	$NetBSD: bwireg.h,v 1.5.2.1 2025/10/26 12:30:39 martin Exp $	*/
+/*	$NetBSD: bwireg.h,v 1.6 2025/10/23 21:19:25 jmcneill Exp $	*/
 /*	$OpenBSD: bwireg.h,v 1.7 2007/11/17 16:50:02 mglocker Exp $	*/
 
 /*

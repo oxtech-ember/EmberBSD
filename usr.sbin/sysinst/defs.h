@@ -1,4 +1,4 @@
-/*	$NetBSD: defs.h,v 1.94.2.3 2026/07/05 13:35:35 martin Exp $	*/
+/*	$NetBSD: defs.h,v 1.99 2026/09/03 02:12:15 gutteridge Exp $	*/
 
 /*
  * Copyright 1997 Piermont Information Systems Inc.
@@ -679,7 +679,7 @@ bool	md_check_partitions(struct install_partition_desc*);
 #ifdef HAVE_GPT
 /*
  * New GPT partitions have been written, update bootloader or remember
- * data untill needed in md_post_newfs
+ * data until needed in md_post_newfs
  */
 bool	md_gpt_post_write(struct disk_partitions*, part_id root_id,
 	    bool root_is_new, part_id efi_id, bool efi_is_new);
@@ -1042,6 +1042,7 @@ void	save_kb_encoding(void);
 /* from configmenu.c */
 void	do_configmenu(struct install_partition_desc*);
 void	root_pw_setup(void);
+void	do_time_and_date_setup(const char *);
 
 /* from checkrc.c */
 int	check_rcvar(const char *);

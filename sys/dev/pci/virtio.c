@@ -1,4 +1,4 @@
-/*	$NetBSD: virtio.c,v 1.83.2.2 2026/06/27 16:00:25 martin Exp $	*/
+/*	$NetBSD: virtio.c,v 1.85 2026/05/22 14:36:37 riastradh Exp $	*/
 
 /*
  * Copyright (c) 2020 The NetBSD Foundation, Inc.
@@ -28,7 +28,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: virtio.c,v 1.83.2.2 2026/06/27 16:00:25 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: virtio.c,v 1.85 2026/05/22 14:36:37 riastradh Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

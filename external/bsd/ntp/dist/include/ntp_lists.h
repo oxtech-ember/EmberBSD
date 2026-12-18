@@ -1,4 +1,4 @@
-/*	$NetBSD: ntp_lists.h,v 1.8.2.1 2026/03/04 20:02:43 martin Exp $	*/
+/*	$NetBSD: ntp_lists.h,v 1.9 2026/02/08 13:51:12 mlelstv Exp $	*/
 
 /*
  * ntp_lists.h - linked lists common code

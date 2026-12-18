@@ -1,4 +1,4 @@
-/*	$NetBSD: dwc2.c,v 1.81.4.3 2026/08/19 11:50:50 martin Exp $	*/
+/*	$NetBSD: dwc2.c,v 1.84 2026/08/14 07:05:42 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2013 The NetBSD Foundation, Inc.
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: dwc2.c,v 1.81.4.3 2026/08/19 11:50:50 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: dwc2.c,v 1.84 2026/08/14 07:05:42 skrll Exp $");
 
 #include "opt_usb.h"
 
@@ -1335,8 +1335,8 @@ dwc2_init(struct dwc2_softc *sc)
 				dwc2_hsotg_remove(hsotg);
 			goto fail2;
 		}
-	    hsotg->hcd_enabled = 1;
-        }
+		hsotg->hcd_enabled = 1;
+	}
 #endif
 
 	uint32_t snpsid = hsotg->hw_params.snpsid;

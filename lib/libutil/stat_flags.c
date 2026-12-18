@@ -1,4 +1,4 @@
-/*	$NetBSD: stat_flags.c,v 1.3.6.1 2026/10/23 16:28:27 martin Exp $	*/
+/*	$NetBSD: stat_flags.c,v 1.5 2026/08/23 23:23:37 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 1993
@@ -40,7 +40,7 @@
 #if 0
 static char sccsid[] = "@(#)stat_flags.c	8.2 (Berkeley) 7/28/94";
 #else
-__RCSID("$NetBSD: stat_flags.c,v 1.3.6.1 2026/10/23 16:28:27 martin Exp $");
+__RCSID("$NetBSD: stat_flags.c,v 1.5 2026/08/23 23:23:37 riastradh Exp $");
 #endif
 #endif /* not lint */
 

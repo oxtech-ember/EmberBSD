@@ -1,4 +1,4 @@
-/*	$NetBSD: addrmatch.c,v 1.15.10.1 2026/05/07 17:49:22 martin Exp $	*/
+/*	$NetBSD: addrmatch.c,v 1.16 2026/04/08 18:58:40 christos Exp $	*/
 /*	$OpenBSD: addrmatch.c,v 1.19 2026/02/14 00:18:34 jsg Exp $ */
 
 /*
@@ -18,7 +18,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: addrmatch.c,v 1.15.10.1 2026/05/07 17:49:22 martin Exp $");
+__RCSID("$NetBSD: addrmatch.c,v 1.16 2026/04/08 18:58:40 christos Exp $");
 #include <sys/types.h>
 #include <netinet/in.h>
 

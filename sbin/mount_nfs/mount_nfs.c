@@ -1,4 +1,4 @@
-/*	$NetBSD: mount_nfs.c,v 1.76.2.1 2026/06/03 18:46:36 martin Exp $	*/
+/*	$NetBSD: mount_nfs.c,v 1.77 2026/05/28 13:38:06 christos Exp $	*/
 
 /*
  * Copyright (c) 1992, 1993, 1994
@@ -42,7 +42,7 @@ __COPYRIGHT("@(#) Copyright (c) 1992, 1993, 1994\
 #if 0
 static char sccsid[] = "@(#)mount_nfs.c	8.11 (Berkeley) 5/4/95";
 #else
-__RCSID("$NetBSD: mount_nfs.c,v 1.76.2.1 2026/06/03 18:46:36 martin Exp $");
+__RCSID("$NetBSD: mount_nfs.c,v 1.77 2026/05/28 13:38:06 christos Exp $");
 #endif
 #endif /* not lint */
 

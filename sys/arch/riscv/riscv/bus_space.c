@@ -1,4 +1,4 @@
-/*	$NetBSD: bus_space.c,v 1.2.8.1 2025/10/26 12:26:27 martin Exp $	*/
+/*	$NetBSD: bus_space.c,v 1.3 2025/10/12 04:08:26 thorpej Exp $	*/
 
 /*-
  * Copyright (c) 2022 The NetBSD Foundation, Inc.
@@ -32,7 +32,7 @@
 #include "opt_console.h"
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(1, "$NetBSD: bus_space.c,v 1.2.8.1 2025/10/26 12:26:27 martin Exp $");
+__KERNEL_RCSID(1, "$NetBSD: bus_space.c,v 1.3 2025/10/12 04:08:26 thorpej Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

@@ -1,4 +1,4 @@
-/*	$NetBSD: pciide_common.c,v 1.72.2.1 2026/08/25 19:06:48 martin Exp $	*/
+/*	$NetBSD: pciide_common.c,v 1.74 2026/03/30 16:43:45 tls Exp $	*/
 
 
 /*
@@ -70,7 +70,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: pciide_common.c,v 1.72.2.1 2026/08/25 19:06:48 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: pciide_common.c,v 1.74 2026/03/30 16:43:45 tls Exp $");
 
 #include <sys/param.h>
 
@@ -490,11 +490,8 @@ pciide_mapreg_dma(struct pciide_softc *sc, const struct pci_attach_args *pa)
 			    ", but unused (forced off by config file)");
 			sc->sc_dma_ok = 0;
 		} else {
-			bool disable;
-
-			if (prop_dictionary_get_bool(
-			    device_properties(sc->sc_wdcdev.sc_atac.atac_dev),
-			    "pciide-disable-dma", &disable) && disable) {
+			if (device_getprop_bool(sc->sc_wdcdev.sc_atac.atac_dev,
+						"pciide-disable-dma")) {
 				aprint_verbose(
 				    ", but unused (disabled by platform)");
 				sc->sc_dma_ok = 0;

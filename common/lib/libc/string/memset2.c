@@ -1,4 +1,4 @@
-/*	$NetBSD: memset2.c,v 1.11.10.1 2026/10/14 17:48:24 martin Exp $	*/
+/*	$NetBSD: memset2.c,v 1.12 2026/10/05 05:12:46 kre Exp $	*/
 
 /*-
  * Copyright (c) 2009 The NetBSD Foundation, Inc.
@@ -31,7 +31,7 @@
 
 #include <sys/cdefs.h>
 #if defined(LIBC_SCCS) && !defined(lint)
-__RCSID("$NetBSD: memset2.c,v 1.11.10.1 2026/10/14 17:48:24 martin Exp $");
+__RCSID("$NetBSD: memset2.c,v 1.12 2026/10/05 05:12:46 kre Exp $");
 #endif /* LIBC_SCCS and not lint */
 
 #include <sys/types.h>

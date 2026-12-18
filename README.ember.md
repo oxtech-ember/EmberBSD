@@ -1,16 +1,19 @@
 # EmberBSD: source and build entry points
 
-EmberBSD is an independent NetBSD 11 fork for single-board computers and
+EmberBSD is an independent NetBSD fork for single-board computers and
 embedded systems. The repository
 preserves the NetBSD source tree and history, adding device drivers,
 kernel fixes, and build tools for specific boards. Changes in this fork
 should not be treated as changes accepted by the NetBSD developers.
 
-The source tree incorporates NetBSD 11.1 at the upstream revision recorded
-in `ember/source.json`, including the kernel changes previously excluded by
-the NetBSD 11.0 release baseline. EmberBSD adaptations remain applied to
-the source tree. Copies in `ember/patches` document
-their provenance and support future porting. Build the already-adapted source tree directly.
+This tree integrates NetBSD-current 11.99.11 from the Git revision in
+[ember/source.json](ember/source.json). Build the adapted EmberBSD tree directly.
+The patches in `ember/patches` record earlier work. Do not apply them again.
+The X11 archive has a separate source pin. The base build does not use X11.
+
+Build the kernel, modules, base libraries and headers from one source revision.
+For a current kernel, use the complete release string for the module directory.
+Use `sh sys/conf/osrelease.sh -k` to obtain it from the source tree.
 
 Build and deploy from pinned EmberBSD sources. The retained NetBSD ABI names,
 triplets and upstream identifiers do not select an upstream NetBSD build.
@@ -84,7 +87,10 @@ modules, plus the optional Pi 5 power-button fallback module. See the
 [A733 DTB modes](sys/arch/arm/sunxi/docs/a733-boot-modes.md) for the graphics
 and recovery choices. The build does
 not run the kernel source contracts. Run them with
-`sh ember/check-kernel.sh /absolute/output`. A foreign host runs the portable
+`sh ember/check-kernel.sh /absolute/output`. If the selected host compiler
+needs an explicit system SDK, set `EMBER_HOST_SYSROOT` to its absolute path
+for kernel builds and contract checks. The SDK profile uses `build.host_sysroot`.
+A foreign host runs the portable
 contracts and reports native contracts as pending; run the full suite on
 EmberBSD before deployment. With a base commit, for example
 `sh ember/check-kernel.sh /absolute/output "$(git merge-base HEAD origin/main)"`,

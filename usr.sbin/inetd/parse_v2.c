@@ -1,4 +1,4 @@
-/*	$NetBSD: parse_v2.c,v 1.7.4.1 2026/05/18 16:58:48 martin Exp $	*/
+/*	$NetBSD: parse_v2.c,v 1.8 2025/12/27 08:06:38 mlelstv Exp $	*/
 
 /*-
  * Copyright (c) 2021 The NetBSD Foundation, Inc.
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: parse_v2.c,v 1.7.4.1 2026/05/18 16:58:48 martin Exp $");
+__RCSID("$NetBSD: parse_v2.c,v 1.8 2025/12/27 08:06:38 mlelstv Exp $");
 
 #include <ctype.h>
 #include <errno.h>

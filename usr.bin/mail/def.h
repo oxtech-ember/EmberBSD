@@ -1,4 +1,4 @@
-/*	$NetBSD: def.h,v 1.28.30.1 2026/06/27 16:28:36 martin Exp $	*/
+/*	$NetBSD: def.h,v 1.29 2026/06/25 22:27:52 kre Exp $	*/
 /*
  * Copyright (c) 1980, 1993
  *	The Regents of the University of California.  All rights reserved.
@@ -28,7 +28,7 @@
  * SUCH DAMAGE.
  *
  *	@(#)def.h	8.4 (Berkeley) 4/20/95
- *	$NetBSD: def.h,v 1.28.30.1 2026/06/27 16:28:36 martin Exp $
+ *	$NetBSD: def.h,v 1.29 2026/06/25 22:27:52 kre Exp $
  */
 
 /*

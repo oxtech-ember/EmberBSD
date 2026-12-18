@@ -1,4 +1,4 @@
-/*	$NetBSD: linux_sync_file.c,v 1.3 2024/04/28 15:35:39 riastradh Exp $	*/
+/*	$NetBSD: linux_sync_file.c,v 1.4 2026/12/01 06:51:50 riastradh Exp $	*/
 /* Origin: EmberBSD; AI-assisted native sync descriptor validation and merge. */
 
 /*-
@@ -28,7 +28,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: linux_sync_file.c,v 1.3 2024/04/28 15:35:39 riastradh Exp $");
+__KERNEL_RCSID(0, "$NetBSD: linux_sync_file.c,v 1.4 2026/12/01 06:51:50 riastradh Exp $");
 
 #include <sys/dmabuf.h>
 #include <sys/event.h>
@@ -216,12 +216,11 @@ sync_file_get_fence(int fd)
 {
 	struct file *fp;
 	struct sync_file *sf;
-	struct dma_fence *fence;
+	struct dma_fence *fence = NULL;
 
 	if ((fp = fd_getfile(fd)) == NULL)
 		return NULL;
 	/* fd_getfile holds the file alive through identity and fence lookup. */
-	fence = NULL;
 	if (fp->f_type == DTYPE_MISC && fp->f_ops == &sync_file_ops) {
 		sf = fp->f_data;
 		if (sf != NULL)

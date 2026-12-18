@@ -1,4 +1,4 @@
-/*	$NetBSD: clmpcc.c,v 1.54.34.1 2026/04/02 18:07:06 martin Exp $ */
+/*	$NetBSD: clmpcc.c,v 1.55 2026/03/18 05:09:12 thorpej Exp $ */
 
 /*-
  * Copyright (c) 1999 The NetBSD Foundation, Inc.
@@ -34,7 +34,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: clmpcc.c,v 1.54.34.1 2026/04/02 18:07:06 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: clmpcc.c,v 1.55 2026/03/18 05:09:12 thorpej Exp $");
 
 #include "opt_ddb.h"
 

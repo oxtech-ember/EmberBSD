@@ -1,5 +1,5 @@
 /*	$FreeBSD: head/usr.bin/gzip/unpack.c 194579 2009-06-21 09:39:43Z delphij $	*/
-/*	$NetBSD: unpack.c,v 1.4.4.1 2026/01/22 19:10:17 martin Exp $	*/
+/*	$NetBSD: unpack.c,v 1.6 2026/01/10 00:48:44 mrg Exp $	*/
 
 /*-
  * Copyright (c) 2009 Xin LI <delphij@FreeBSD.org>

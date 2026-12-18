@@ -1,4 +1,4 @@
-/*	$NetBSD: util.h,v 1.6.2.1 2026/05/07 16:16:00 martin Exp $	*/
+/*	$NetBSD: util.h,v 1.7 2026/01/29 18:36:47 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

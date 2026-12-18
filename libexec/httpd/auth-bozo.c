@@ -1,4 +1,4 @@
-/*	$NetBSD: auth-bozo.c,v 1.28.4.1 2026/05/07 15:51:07 martin Exp $	*/
+/*	$NetBSD: auth-bozo.c,v 1.29 2026/04/23 13:02:27 shm Exp $	*/
 
 /*	$eterna: auth-bozo.c,v 1.17 2011/11/18 09:21:15 mrg Exp $	*/
 

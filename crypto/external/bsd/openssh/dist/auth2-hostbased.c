@@ -1,4 +1,4 @@
-/*	$NetBSD: auth2-hostbased.c,v 1.24.2.3 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: auth2-hostbased.c,v 1.28 2026/10/07 17:32:06 christos Exp $	*/
 /* $OpenBSD: auth2-hostbased.c,v 1.59 2026/09/16 00:31:27 djm Exp $ */
 
 /*
@@ -26,7 +26,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: auth2-hostbased.c,v 1.24.2.3 2026/10/24 17:33:05 martin Exp $");
+__RCSID("$NetBSD: auth2-hostbased.c,v 1.28 2026/10/07 17:32:06 christos Exp $");
 #include <sys/types.h>
 
 #include <stdlib.h>

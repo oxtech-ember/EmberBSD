@@ -1,4 +1,4 @@
-/*	$NetBSD: xmalloc.c,v 1.12.44.4 2026/07/22 05:22:32 martin Exp $	*/
+/*	$NetBSD: xmalloc.c,v 1.28 2026/07/20 18:46:37 riastradh Exp $	*/
 
 /*
  * Copyright 1996 John D. Polstra.
@@ -77,7 +77,7 @@
 
 #include <sys/cdefs.h>
 #ifndef lint
-__RCSID("$NetBSD: xmalloc.c,v 1.12.44.4 2026/07/22 05:22:32 martin Exp $");
+__RCSID("$NetBSD: xmalloc.c,v 1.28 2026/07/20 18:46:37 riastradh Exp $");
 #endif /* not lint */
 
 #include <stdlib.h>
@@ -97,7 +97,6 @@ __RCSID("$NetBSD: xmalloc.c,v 1.12.44.4 2026/07/22 05:22:32 martin Exp $");
  */
 #define	NPOOLPAGES	(32 * 1024 / pagesz)
 static char 		*pagepool_start, *pagepool_end;
-static int		morepages(int);
 #define PAGEPOOL_SIZE	(size_t)(pagepool_end - pagepool_start)
 
 /*
@@ -117,6 +116,7 @@ union	overhead {
 };
 
 static void morecore(size_t);
+static int morepages(int);
 static void *imalloc(size_t);
 
 #define	MAGIC		0xef		/* magic # on accounting info */

@@ -1,4 +1,4 @@
-/*	$NetBSD: support.c,v 1.3.2.1 2026/03/04 19:35:10 martin Exp $	*/
+/*	$NetBSD: support.c,v 1.4 2026/02/07 14:29:58 christos Exp $	*/
 
 /*-
  * Copyright (c) 2015 The NetBSD Foundation, Inc.
@@ -35,7 +35,7 @@
 #ifdef HAVE_SYS_CDEFS_H
 #include <sys/cdefs.h>
 #endif
-__RCSID("$NetBSD: support.c,v 1.3.2.1 2026/03/04 19:35:10 martin Exp $");
+__RCSID("$NetBSD: support.c,v 1.4 2026/02/07 14:29:58 christos Exp $");
 
 #include <time.h>
 #include <string.h>

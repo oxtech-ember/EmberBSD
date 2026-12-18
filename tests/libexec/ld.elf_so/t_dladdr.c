@@ -1,4 +1,4 @@
-/*	$NetBSD: t_dladdr.c,v 1.2.2.2 2025/12/18 18:17:31 martin Exp $	*/
+/*	$NetBSD: t_dladdr.c,v 1.2 2025/12/15 02:36:47 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2025 The NetBSD Foundation, Inc.
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: t_dladdr.c,v 1.2.2.2 2025/12/18 18:17:31 martin Exp $");
+__RCSID("$NetBSD: t_dladdr.c,v 1.2 2025/12/15 02:36:47 riastradh Exp $");
 
 #include <sys/mman.h>
 

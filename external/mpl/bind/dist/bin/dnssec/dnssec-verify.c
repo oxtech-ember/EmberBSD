@@ -1,4 +1,4 @@
-/*	$NetBSD: dnssec-verify.c,v 1.9.2.2 2026/06/27 10:13:56 martin Exp $	*/
+/*	$NetBSD: dnssec-verify.c,v 1.12 2026/09/17 18:00:59 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")
@@ -281,8 +281,6 @@ main(int argc, char *argv[]) {
 		      isc_result_totext(result));
 	}
 
-	(void)isc_stdtime_now();
-
 	rdclass = strtoclass(classname);
 
 	setup_logging(mctx, &log);
@@ -324,7 +322,6 @@ main(int argc, char *argv[]) {
 		loadjournal(mctx, gdb, journal);
 	}
 	gorigin = dns_db_origin(gdb);
-	(void)dns_db_class(gdb);
 
 	gversion = NULL;
 	result = dns_db_newversion(gdb, &gversion);

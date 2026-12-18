@@ -1,11 +1,11 @@
-/*	$NetBSD: gcc.c,v 1.4 2024/08/29 20:35:19 rillig Exp $	*/
+/*	$NetBSD: gcc.c,v 1.8 2026/10/25 21:42:57 rillig Exp $	*/
 # 3 "gcc.c"
 
 /*
  * Miscellaneous tests that are specific to lint's GCC mode.
  */
 
-/* lint1-extra-flags: -X 351 */
+/* lint1-extra-flags: -chaapbrz -X 351 */
 
 // Before C99 introduced __func__, GCC already had __FUNCTION__ with the same
 // semantics.
@@ -47,9 +47,28 @@ range_in_case_label(int i)
 	switch (i) {
 	case 1 ... 40:		// This is a GCC extension.
 		return 1;
+	case 1000 ... 2000:
+		return 1000;
+	case 3000 ... 4001:
+		return 3000;
 	default:
 		return 2;
 	}
+}
+
+int
+range_in_case_label_enum(int i)
+{
+	enum {
+		LSB = 0,
+		MSB = 63,
+	} bit = i;
+
+	switch (bit) {
+	case LSB ... MSB:
+		return 1;
+	}
+	return 0;
 }
 
 union {
@@ -99,3 +118,32 @@ auto_type(const char *ptr)
 	__auto_type pp = &ptr;
 	return *pp;
 }
+
+void
+atomic_functions(void)
+{
+	static unsigned long long v, *pv;
+	v = __atomic_load_n(pv, 0);
+	v = __atomic_exchange_n(pv, 0, 0);
+	v = __atomic_add_fetch(pv, 0, 0);
+	v = __atomic_sub_fetch(pv, 0, 0);
+	v = __atomic_and_fetch(pv, 0, 0);
+	v = __atomic_xor_fetch(pv, 0, 0);
+	v = __atomic_or_fetch(pv, 0, 0);
+	v = __atomic_nand_fetch(pv, 0, 0);
+	v = __atomic_fetch_add(pv, 0, 0);
+	v = __atomic_fetch_sub(pv, 0, 0);
+	v = __atomic_fetch_and(pv, 0, 0);
+	v = __atomic_fetch_xor(pv, 0, 0);
+	v = __atomic_fetch_or(pv, 0, 0);
+	v = __atomic_fetch_nand(pv, 0, 0);
+
+	static char c, *pc;
+	c = __atomic_load_n(pc, 0);
+	c = __atomic_exchange_n(pc, 0, 0);
+
+	/* expect+1: warning: conversion from 'unsigned long long' to 'char' may lose accuracy [132] */
+	c = __atomic_exchange_n(pv, 0, 0);
+}
+
+__float128 f128 = 0.0;

@@ -1,4 +1,4 @@
-/* $NetBSD: exynos_reg.h,v 1.16.4.1 2025/12/18 17:54:08 martin Exp $ */
+/* $NetBSD: exynos_reg.h,v 1.20 2025/12/14 19:57:58 skrll Exp $ */
 
 /*-
  * Copyright (c) 2014 The NetBSD Foundation, Inc.

@@ -1,4 +1,4 @@
-#	$NetBSD: blake2.inc,v 1.1.2.1 2026/05/07 18:04:05 martin Exp $
+#	$NetBSD: blake2.inc,v 1.2 2025/10/20 14:31:36 nat Exp $
 #
 #	@(#) Copyright (c) 1995 Simon J. Gerraty
 #

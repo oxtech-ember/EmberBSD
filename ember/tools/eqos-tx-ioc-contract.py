@@ -16,6 +16,7 @@ body = source[start:end]
 preamble = r'''
 #include <assert.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #define TX_DESC_COUNT 16
@@ -32,24 +33,31 @@ preamble = r'''
 #define DESC_OFF(n) (16 * (n))
 struct mbuf { int segments; };
 struct ifnet { int if_snd; };
-struct desc { uint32_t tdes2; };
+#define EQOS_TDES3_TX_OWN (1u << 31)
+struct eqos_dma_desc { uint32_t tdes0, tdes1, tdes2, tdes3; };
 struct eqos_softc {
 	struct { struct ifnet ec_if; } sc_ec;
-	struct { int cur, next, queued, desc_map; struct desc desc_ring[16]; } sc_tx;
+	struct { int cur, next, queued, desc_map; struct eqos_dma_desc desc_ring[16]; } sc_tx;
 	bool sc_txrunning;
 	int sc_tx_ioc_interval;
 };
 static struct mbuf queue[16];
-static int pos, count, syncs, writes, final, freed, synced;
+static int pos, count, syncs, writes, final, freed, synced, owns;
 #define IFQ_POLL(q, m) ((m) = pos < count ? &queue[pos] : NULL)
 #define IFQ_DEQUEUE(q, m) ((m) = &queue[pos++])
 #define m_freem(m) (++freed)
 #define if_statinc(...)
 #define bpf_mtap(...)
-static int eqos_setup_txbuf(struct eqos_softc *sc, int first, struct mbuf *m, bool intr, ...)
+static int eqos_setup_txbuf(struct eqos_softc *sc, int first, struct mbuf *m, bool intr, uint32_t cic, uint32_t *ptdes3)
 {
 	int n = m->segments;
 	if (n > 0) {
+		assert(cic == 0);
+		if (ptdes3 != NULL) {
+			*ptdes3 = 7;
+			sc->sc_tx.desc_ring[first].tdes3 = 7;
+		} else
+			sc->sc_tx.desc_ring[first].tdes3 = EQOS_TDES3_TX_OWN;
 		sc->sc_tx.desc_ring[TX_SKIP(first, n-1)].tdes2 =
 		    intr ? EQOS_TDES2_TX_IOC : 0;
 		sc->sc_tx.queued += n;
@@ -57,10 +65,16 @@ static int eqos_setup_txbuf(struct eqos_softc *sc, int first, struct mbuf *m, bo
 	return n;
 }
 #define eqos_dma_sync(sc, map, start, end, size, flags) do { \
+	assert(sc->sc_tx.desc_ring[start].tdes3 == 7); \
 	++syncs; final = TX_SKIP(end, TX_DESC_COUNT-1); \
 	synced = !!(sc->sc_tx.desc_ring[final].tdes2 & EQOS_TDES2_TX_IOC); \
 } while (0)
-#define WR4(sc, reg, end) (++writes)
+#define bus_dmamap_sync(...) do { \
+	assert(syncs == owns + 1 && synced); \
+	assert(sc->sc_tx.desc_ring[start].tdes3 == (7 | EQOS_TDES3_TX_OWN)); \
+	++owns; \
+} while (0)
+#define WR4(sc, reg, end) do { assert(owns == writes + 1); ++writes; } while (0)
 '''
 main = r'''
 int main(void)

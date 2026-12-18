@@ -1,4 +1,4 @@
-/*	$NetBSD: intel_lrc.c,v 1.8 2021/12/19 12:32:15 riastradh Exp $	*/
+/*	$NetBSD: intel_lrc.c,v 1.10 2026/11/02 11:37:19 riastradh Exp $	*/
 
 /*
  * Copyright © 2014 Intel Corporation
@@ -134,7 +134,7 @@
  *
  */
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: intel_lrc.c,v 1.8 2021/12/19 12:32:15 riastradh Exp $");
+__KERNEL_RCSID(0, "$NetBSD: intel_lrc.c,v 1.10 2026/11/02 11:37:19 riastradh Exp $");
 
 #include <linux/interrupt.h>
 

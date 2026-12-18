@@ -1,4 +1,4 @@
-/*	$NetBSD: dict_nisplus.c,v 1.1.1.2.44.1 2026/05/11 17:14:02 martin Exp $	*/
+/*	$NetBSD: dict_nisplus.c,v 1.2 2026/05/09 18:49:22 christos Exp $	*/
 
 /*++
 /* NAME

@@ -1,4 +1,4 @@
-/*	$NetBSD: authenc.c,v 1.14.14.1 2026/04/02 17:54:31 martin Exp $	*/
+/*	$NetBSD: authenc.c,v 1.15 2026/03/13 19:41:02 christos Exp $	*/
 
 /*-
  * Copyright (c) 1991, 1993
@@ -34,7 +34,7 @@
 #if 0
 static char sccsid[] = "@(#)authenc.c	8.1 (Berkeley) 6/6/93";
 #else
-__RCSID("$NetBSD: authenc.c,v 1.14.14.1 2026/04/02 17:54:31 martin Exp $");
+__RCSID("$NetBSD: authenc.c,v 1.15 2026/03/13 19:41:02 christos Exp $");
 #endif
 #endif /* not lint */
 

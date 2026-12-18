@@ -19,7 +19,7 @@ extract() {
 awk '/^struct xhci_pipe \{/ {copy=1} copy {print} copy && /^};/ {exit}' \
     "$xhci" > "$work/xhci-pipe.h"
 test -s "$work/xhci-pipe.h"
-for name in xhci_pipe_restart_async_task xhci_device_isoc_enter; do
+for name in xhci_bival2ival xhci_pipe_restart_async_task xhci_device_isoc_enter; do
     extract "$xhci" "$name"
     test -s "$work/$name.h"
 done

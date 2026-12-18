@@ -1,4 +1,4 @@
-/* $NetBSD: emit2.c,v 1.42 2025/05/24 07:38:59 rillig Exp $ */
+/* $NetBSD: emit2.c,v 1.43 2026/01/11 18:11:38 rillig Exp $ */
 
 /*
  * Copyright (c) 1996 Christopher G. Demetriou.  All Rights Reserved.
@@ -34,7 +34,7 @@
 
 #include <sys/cdefs.h>
 #if defined(__RCSID)
-__RCSID("$NetBSD: emit2.c,v 1.42 2025/05/24 07:38:59 rillig Exp $");
+__RCSID("$NetBSD: emit2.c,v 1.43 2026/01/11 18:11:38 rillig Exp $");
 #endif
 
 #include "lint2.h"

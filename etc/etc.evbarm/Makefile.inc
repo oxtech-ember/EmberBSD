@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile.inc,v 1.136.2.1 2026/10/08 18:56:26 martin Exp $
+#	$NetBSD: Makefile.inc,v 1.146 2026/12/01 12:13:45 hkenken Exp $
 #
 #	etc.evbarm/Makefile.inc -- evbarm-specific etc Makefile targets
 #
@@ -59,6 +59,7 @@ EVBARM_BOARDS.armv5t+=		MV2120
 KERNEL_SETS.armv5t+=		OPENBLOCKS_A6
 EVBARM_BOARDS.armv5t+=		OPENRD
 EVBARM_BOARDS.armv5t+=		SHEEVAPLUG
+KERNEL_SETS.armv5t+=		GENERIC_V5
 
 EVBARM_BOARDS.armv6+=		RPI
 EVBARM_BOARDS.armv6hf+=	 	RPI
@@ -67,6 +68,8 @@ KERNEL_SETS.armv6hf+=	 	RPI2
 
 KERNEL_SETS.armv7+=		GENERIC
 KERNEL_SETS.armv7hf+=		GENERIC
+KERNEL_SETS.armv7+=		NETWALKER
+KERNEL_SETS.armv7hf+=		NETWALKER
 
 KERNEL_SETS.arm64+=		GENERIC64
 KERNEL_SETS.arm64+=		GENERIC64_PMAPMI
@@ -162,6 +165,18 @@ SNAP_MD_POST_DEPS_IMGZ+=	smp_armv7.img.gz
 .for board in ${INSTALLBOOT_BOARDS}
 smp_armv7-${board}.img.gz: __mkbootimage
 SNAP_MD_POST_DEPS_BOOTABLE+=	smp_armv7-${board}.img.gz
+.endfor
+.endif
+
+.if !empty(MACHINE_ARCH:M*armv5*) && empty(MACHINE_ARCH:M*armv5hf*) && empty(ALL_KERNELS)
+smp_armv5.img: __mkimage
+smp_armv5.img.gz: __mkcompressed
+MKI_OPTS.smp_armv5.img=		-K ${IMAGE.kern} -x
+SNAP_MD_POST_DEPS_IMG+=		smp_armv5.img
+SNAP_MD_POST_DEPS_IMGZ+=	smp_armv5.img.gz
+.for board in ${INSTALLBOOT_BOARDS}
+smp_armv5-${board}.img.gz: __mkbootimage
+SNAP_MD_POST_DEPS_BOOTABLE+=	smp_armv5-${board}.img.gz
 .endfor
 .endif
 

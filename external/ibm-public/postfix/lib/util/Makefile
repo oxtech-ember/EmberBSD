@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.12.2.1 2026/05/11 17:14:06 martin Exp $
+#	$NetBSD: Makefile,v 1.13 2026/05/09 18:49:24 christos Exp $
 
 LIBISPRIVATE=	yes
 

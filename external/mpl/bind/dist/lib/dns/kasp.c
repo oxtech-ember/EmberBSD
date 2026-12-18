@@ -1,4 +1,4 @@
-/*	$NetBSD: kasp.c,v 1.8.2.1 2026/05/07 16:18:36 martin Exp $	*/
+/*	$NetBSD: kasp.c,v 1.10 2026/09/17 18:01:15 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")
@@ -535,7 +535,7 @@ dns_kasp_key_tagmin(dns_kasp_key_t *key) {
 uint16_t
 dns_kasp_key_tagmax(dns_kasp_key_t *key) {
 	REQUIRE(key != NULL);
-	return key->tag_min;
+	return key->tag_max;
 }
 
 bool

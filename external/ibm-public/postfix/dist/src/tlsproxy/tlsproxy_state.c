@@ -1,4 +1,4 @@
-/*	$NetBSD: tlsproxy_state.c,v 1.3.10.1 2026/05/11 17:14:00 martin Exp $	*/
+/*	$NetBSD: tlsproxy_state.c,v 1.4 2026/05/09 18:49:21 christos Exp $	*/
 
 /*++
 /* NAME

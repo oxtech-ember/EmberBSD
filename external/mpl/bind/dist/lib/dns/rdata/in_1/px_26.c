@@ -1,4 +1,4 @@
-/*	$NetBSD: px_26.c,v 1.9.2.1 2026/05/07 16:18:48 martin Exp $	*/
+/*	$NetBSD: px_26.c,v 1.10 2026/01/29 18:37:54 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

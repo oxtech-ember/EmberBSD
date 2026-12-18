@@ -1,4 +1,4 @@
-/*	$NetBSD: apei_hest.c,v 1.7.2.1 2026/04/03 11:32:16 martin Exp $	*/
+/*	$NetBSD: apei_hest.c,v 1.8 2026/02/20 07:58:40 yamt Exp $	*/
 
 /*-
  * Copyright (c) 2024 The NetBSD Foundation, Inc.
@@ -52,7 +52,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: apei_hest.c,v 1.7.2.1 2026/04/03 11:32:16 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: apei_hest.c,v 1.8 2026/02/20 07:58:40 yamt Exp $");
 
 #include <sys/types.h>
 

@@ -1,4 +1,4 @@
-/*	$NetBSD: vmparam.h,v 1.14.8.2 2026/06/03 18:17:02 martin Exp $	*/
+/*	$NetBSD: vmparam.h,v 1.18 2026/05/11 19:34:05 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2014, 2020 The NetBSD Foundation, Inc.
@@ -39,7 +39,7 @@
 #endif
 
 /*
- * Machine dependent VM constants for RISCV.
+ * Machine dependent VM constants for RISC-V.
  */
 
 /*

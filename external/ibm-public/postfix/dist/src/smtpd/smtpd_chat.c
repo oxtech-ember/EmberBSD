@@ -1,4 +1,4 @@
-/*	$NetBSD: smtpd_chat.c,v 1.4.6.1 2026/05/11 17:13:58 martin Exp $	*/
+/*	$NetBSD: smtpd_chat.c,v 1.5 2026/05/09 18:49:20 christos Exp $	*/
 
 /*++
 /* NAME

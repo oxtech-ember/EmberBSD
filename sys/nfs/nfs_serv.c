@@ -1,4 +1,4 @@
-/*	$NetBSD: nfs_serv.c,v 1.184.8.1 2026/06/27 09:46:05 martin Exp $	*/
+/*	$NetBSD: nfs_serv.c,v 1.185 2026/06/18 19:58:17 christos Exp $	*/
 
 /*
  * Copyright (c) 1989, 1993
@@ -55,7 +55,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: nfs_serv.c,v 1.184.8.1 2026/06/27 09:46:05 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: nfs_serv.c,v 1.185 2026/06/18 19:58:17 christos Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

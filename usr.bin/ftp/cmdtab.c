@@ -1,4 +1,4 @@
-/*	$NetBSD: cmdtab.c,v 1.53.4.1 2026/01/22 19:56:10 martin Exp $	*/
+/*	$NetBSD: cmdtab.c,v 1.54 2025/10/28 08:21:07 lukem Exp $	*/
 
 /*-
  * Copyright (c) 1996-2025 The NetBSD Foundation, Inc.
@@ -63,7 +63,7 @@
 #if 0
 static char sccsid[] = "@(#)cmdtab.c	8.4 (Berkeley) 10/9/94";
 #else
-__RCSID("$NetBSD: cmdtab.c,v 1.53.4.1 2026/01/22 19:56:10 martin Exp $");
+__RCSID("$NetBSD: cmdtab.c,v 1.54 2025/10/28 08:21:07 lukem Exp $");
 #endif
 #endif /* not lint */
 

@@ -1,4 +1,4 @@
-/*	$NetBSD: vmbus.c,v 1.19.2.1 2025/10/19 10:51:18 martin Exp $	*/
+/*	$NetBSD: vmbus.c,v 1.20 2025/09/06 02:56:07 riastradh Exp $	*/
 /*	$OpenBSD: hyperv.c,v 1.43 2017/06/27 13:56:15 mikeb Exp $	*/
 
 /*-
@@ -35,7 +35,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: vmbus.c,v 1.19.2.1 2025/10/19 10:51:18 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: vmbus.c,v 1.20 2025/09/06 02:56:07 riastradh Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

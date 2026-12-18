@@ -1,4 +1,4 @@
-/*	$NetBSD: tsig_test.c,v 1.5.2.2 2026/06/27 10:14:37 martin Exp $	*/
+/*	$NetBSD: tsig_test.c,v 1.8 2026/06/19 20:10:03 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

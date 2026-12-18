@@ -1,6 +1,6 @@
 #!/bin/sh -x
 #
-# $NetBSD: 99-ugen-perms-minipro,v 1.1.4.1 2025/09/07 14:29:52 martin Exp $
+# $NetBSD: 99-ugen-perms-minipro,v 1.2 2025/09/05 23:55:54 thorpej Exp $
 #
 # Look for a "Minipro" (https://gitlab.com/DavidGriffith/minipro) compatible
 # EEPROM programmer and change change the permissions to 0660.

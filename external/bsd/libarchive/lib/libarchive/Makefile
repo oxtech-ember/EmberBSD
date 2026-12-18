@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.21 2025/07/14 10:25:51 kre Exp $
+#	$NetBSD: Makefile,v 1.22 2026/01/30 15:49:13 christos Exp $
 
 .include <bsd.init.mk>
 
@@ -99,6 +99,7 @@ SRCS=		archive_acl.c \
 		archive_read_support_format_zip.c \
 		archive_string.c \
 		archive_string_sprintf.c \
+		archive_time.c \
 		archive_util.c \
 		archive_version_details.c \
 		archive_virtual.c \

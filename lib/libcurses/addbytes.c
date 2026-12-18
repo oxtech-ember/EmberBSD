@@ -1,4 +1,4 @@
-/*	$NetBSD: addbytes.c,v 1.70.2.2 2026/07/07 14:34:01 sborrill Exp $	*/
+/*	$NetBSD: addbytes.c,v 1.72 2026/06/29 06:02:59 blymn Exp $	*/
 
 /*
  * Copyright (c) 1987, 1993, 1994
@@ -34,7 +34,7 @@
 #if 0
 static char sccsid[] = "@(#)addbytes.c	8.4 (Berkeley) 5/4/94";
 #else
-__RCSID("$NetBSD: addbytes.c,v 1.70.2.2 2026/07/07 14:34:01 sborrill Exp $");
+__RCSID("$NetBSD: addbytes.c,v 1.72 2026/06/29 06:02:59 blymn Exp $");
 #endif
 #endif				/* not lint */
 

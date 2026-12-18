@@ -1,4 +1,4 @@
-/*	$NetBSD: startprog64.S,v 1.5.8.1 2026/06/30 09:52:57 martin Exp $	*/
+/*	$NetBSD: startprog64.S,v 1.6 2026/05/21 16:59:03 riastradh Exp $	*/
 /*	NetBSD: startprog.S,v 1.3 2003/02/01 14:48:18 dsl Exp	*/
 
 /* starts program in protected mode / flat space

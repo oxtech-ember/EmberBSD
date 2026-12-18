@@ -65,7 +65,8 @@ struct bwfm_cmd_newstate { enum ieee80211_state state; int arg; };
 struct work { int unused; };
 struct bwfm_softc {
     struct ifnet sc_if; struct ieee80211com sc_ic;
-    void *sc_taskq, *sc_freetask;
+    void *sc_taskq, *sc_freetask, *sc_sysctllog, *sc_fwcaps;
+    bool sc_link_up;
     int sc_tx_timer, sc_link_timer;
     bool sc_link_pending, sc_detaching, sc_if_attached, sc_sta_enabled; unsigned sc_sta_assoc_len;
     int sc_control_lock;
@@ -99,6 +100,11 @@ static void workqueue_enqueue(void *q, struct work *w, void *arg)
 static void pool_cache_put(void *pool, void *item)
 { (void)pool; check((uintptr_t)item >= (uintptr_t)jobs && (uintptr_t)item < (uintptr_t)(jobs + 128), "barrier is not returned to the task pool"); }
 static void pool_cache_destroy(void *pool) { (void)pool; }
+#define BWFM_DCMD_MEDLEN 1536
+static void sysctl_teardown(void **log)
+{ check(!detached && *log != NULL, "remove sysctls before net80211 detach"); *log = NULL; }
+static void kmem_free(void *caps, size_t len)
+{ check(detached && caps != NULL && len == BWFM_DCMD_MEDLEN, "release capabilities after detach"); }
 static void bpf_detach(struct ifnet *ifp) { (void)ifp; }
 static void if_detach(struct ifnet *ifp) { ifp->if_timer = 0; }
 static void ieee80211_ifdetach(struct ieee80211com *ic)
@@ -277,6 +283,7 @@ int main(void)
     check(sc.sc_link_recoveries == 1, "failed recovery transition is retried");
     fixture(&sc, &bss); ticks(&sc, 5);
     bwfm_report(&sc); bwfm_rx_event(&sc, (struct mbuf *)&bss);
+    sc.sc_sysctllog = sc.sc_fwcaps = &sc;
     bwfm_detach(&sc, 0);
     check(sc.sc_detaching && !sc.sc_link_pending && mbufs_freed == 1 &&
         queries == 0 && discarded_reports == 0,

@@ -1,4 +1,4 @@
-/*	$NetBSD: tls.c,v 1.23.2.4 2026/08/02 13:19:34 martin Exp $	*/
+/*	$NetBSD: tls.c,v 1.34 2026/07/22 15:23:33 riastradh Exp $	*/
 /*-
  * Copyright (c) 2011 The NetBSD Foundation, Inc.
  * All rights reserved.
@@ -29,7 +29,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: tls.c,v 1.23.2.4 2026/08/02 13:19:34 martin Exp $");
+__RCSID("$NetBSD: tls.c,v 1.34 2026/07/22 15:23:33 riastradh Exp $");
 
 /*
  * Thread-local storage

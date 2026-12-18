@@ -1,4 +1,4 @@
-#	$NetBSD: KOBO,v 1.14 2023/02/09 14:09:48 abs Exp $
+#	$NetBSD: KOBO,v 1.16 2026/12/02 11:24:48 hkenken Exp $
 #
 #	KOBO -- http://kobo.com
 #
@@ -97,12 +97,14 @@ gpio*		at imxgpio?
 # I2C
 imxi2c0		at axi? addr 0x63fc8000 irq 62
 imxi2c1		at axi? addr 0x63fc4000 irq 63
-#imxi2c2	at axi? addr 0x53fec000 irq 64
+imxi2c2		at axi? addr 0x53fec000 irq 64
 
 # IIC
 iic*		at imxi2c?
 
 lmtemp*		at iic1 addr 0x48		# LM75 temperature sensor
+
+ntxec*		at iic2 addr 0x43		# Netronix embedded controller
 
 # SD/MMC
 sdhc0		at axi? addr 0x50004000 irq 1	# eSDHC1
@@ -129,6 +131,9 @@ midi*		at midibus?
 rgephy*		at mii? phy ?
 rlphy*		at mii? phy ?
 ukphy*		at mii? phy ?
+
+# Performance monitors
+pseudo-device	lockstat		# lock profiling
 
 # Pull in optional local configuration - always at end
 cinclude	"arch/evbarm/conf/KOBO.local"

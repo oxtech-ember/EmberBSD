@@ -1,4 +1,4 @@
-/* $NetBSD: vm_machdep.c,v 1.123.8.1 2026/10/25 11:44:10 martin Exp $ */
+/* $NetBSD: vm_machdep.c,v 1.124 2026/10/22 10:47:30 rin Exp $ */
 
 /*
  * Copyright (c) 1994, 1995, 1996 Carnegie-Mellon University.
@@ -29,7 +29,7 @@
 
 #include <sys/cdefs.h>			/* RCS ID & Copyright macro defns */
 
-__KERNEL_RCSID(0, "$NetBSD: vm_machdep.c,v 1.123.8.1 2026/10/25 11:44:10 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: vm_machdep.c,v 1.124 2026/10/22 10:47:30 rin Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

@@ -1,4 +1,4 @@
-/* $NetBSD: main.c,v 1.5 2025/03/02 01:07:11 riastradh Exp $ */
+/* $NetBSD: main.c,v 1.8 2026/07/29 21:24:25 gutteridge Exp $ */
 
 /*
  * Redistribution and use in source and binary forms, with or without
@@ -25,11 +25,12 @@
 
 #include <sys/cdefs.h>
 #ifndef lint
-__RCSID("$NetBSD: main.c,v 1.5 2025/03/02 01:07:11 riastradh Exp $");
+__RCSID("$NetBSD: main.c,v 1.8 2026/07/29 21:24:25 gutteridge Exp $");
 #endif /* not lint */
 
 #include <sys/efiio.h>
 #include <sys/queue.h>
+#include <sys/endian.h>
 
 #include <assert.h>
 #include <ctype.h>
@@ -64,7 +65,7 @@ __RCSID("$NetBSD: main.c,v 1.5 2025/03/02 01:07:11 riastradh Exp $");
  * ignored in this code and we build/run only on little endian
  * machines.
  */
-__CTASSERT(_BYTE_ORDER == _LITTLE_ENDIAN);
+__CTASSERT(BYTE_ORDER == LITTLE_ENDIAN);
 
 #define _PATH_EFI	"/dev/efi"	/* XXX: should be in <paths.h> */
 
@@ -241,7 +242,7 @@ typedef enum {
 
 #define IS_MBR_SIG_FORCE(o)	((o).mbr_sig_write == MBR_SIG_WRITE_FORCE)
 
-static struct options {	/* setable options */
+static struct options {	/* settable options */
 #define _X(t,n,v)	t n;
 	OPT_LIST
 #undef _X
@@ -547,7 +548,7 @@ main(int argc, char **argv)
 
 	efi_fd = open(_PATH_EFI, O_RDONLY);
 	if (efi_fd == -1)
-		err(EXIT_FAILURE, "open");
+		err(EXIT_FAILURE, "Cannot open `%s'", _PATH_EFI);
 
 	switch (action) {
 	case act_del_bootorder_dups:	return del_bootorder_dups(efi_fd, opt.target);

@@ -106,6 +106,14 @@ run
 cmp "$work/build/netbsd-EMBER64" "$EMBER_ROOT/netbsd"
 grep -qx 'menu=Recover previous kernel (single user):boot hd0b:netbsd.recovery -s -v' "$EMBER_ROOT/boot/boot.cfg"
 
+# A -current kernel uses the complete version in its module directory.
+board current
+kernel 11.99.11 EMBER64 > "$work/build/netbsd-EMBER64"
+run
+cmp "$work/build/rpi5button.kmod" "$EMBER_ROOT/stand/evbarm/11.99.11/modules/rpi5button/rpi5button.kmod"
+[ ! -d "$EMBER_ROOT/stand/evbarm/11.99" ]
+kernel 11.1 EMBER64 > "$work/build/netbsd-EMBER64"
+
 # A released ELF should also install through the same fixture path.
 if [ -n "$release_elf" ]; then
 	board released

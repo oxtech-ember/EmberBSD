@@ -1,4 +1,4 @@
-/*	$NetBSD: version.h,v 1.99.2.4 2026/03/04 18:56:15 martin Exp $	*/
+/*	$NetBSD: version.h,v 1.105 2026/07/18 22:55:06 lukem Exp $	*/
 
 /*-
  * Copyright (c) 1999-2026 The NetBSD Foundation, Inc.
@@ -34,5 +34,5 @@
 #endif
 
 #ifndef FTP_VERSION
-#define	FTP_VERSION	"20260207"
+#define	FTP_VERSION	"20260718"
 #endif

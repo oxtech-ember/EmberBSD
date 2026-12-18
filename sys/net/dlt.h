@@ -1,4 +1,4 @@
-/*	$NetBSD: dlt.h,v 1.25 2024/09/02 15:34:08 christos Exp $	*/
+/*	$NetBSD: dlt.h,v 1.26 2026/03/18 21:50:46 christos Exp $	*/
 
 /*-
  * Copyright (c) 1990, 1991, 1992, 1993, 1994, 1995, 1996, 1997
@@ -78,7 +78,7 @@
 #define DLT_PPP		9	/* Point-to-point Protocol */
 #define DLT_FDDI	10	/* FDDI */
 
- /*
+/*
  * In case the code that includes this file (directly or indirectly)
  * has also included OS files that happen to define DLT_LOW_MATCHING_MAX,
  * with a different value (perhaps because that OS hasn't picked up
@@ -392,7 +392,7 @@
  * 121 was reserved for Siemens HiPath HDLC on 2002-01-25, as
  * requested by Tomas Kukosa.
  *
- * On 2004-02-25, a FreeBSD checkin to sys/net/bpf.h was made that
+ * On 2004-02-25, a FreeBSD check in to sys/net/bpf.h was made that
  * assigned 121 as DLT_PFSYNC.  In current versions, its libpcap
  * does DLT_ <-> LINKTYPE_ mapping, mapping DLT_PFSYNC to a
  * LINKTYPE_PFSYNC value of 246, so it should write out DLT_PFSYNC
@@ -1573,6 +1573,8 @@
 
 /*
  * USB 2.0, 1.1, and 1.0 packets as transmitted over the cable.
+ * Deprecated in favor of speed specific DLTs: DLT_USB_2_0_LOW_SPEED,
+ * DLT_USB_2_0_FULL_SPEED and DLT_USB_2_0_HIGH_SPEED.
  */
 #define DLT_USB_2_0		288
 
@@ -1581,7 +1583,6 @@
  */
 #define DLT_ATSC_ALP		289
 
-/* New DLT assignments from upstream libpcap 1.11.0. */
 /*
  * Event Tracing for Windows messages.
  */
@@ -1600,11 +1601,7 @@
 
 /*
  * Serial NCP (Network Co-Processor) protocol for Zigbee stack ZBOSS
- * by DSR.
- * ZBOSS NCP protocol description: https://cloud.dsr-corporation.com/index.php/s/3isHzaNTTgtJebn
- * Header in pcap file: https://cloud.dsr-corporation.com/index.php/s/fiqSDorAAAZrsYB
- *
- * Requested by Eugene Exarevsky <eugene.exarevsky@dsr-corporation.com>
+ * by DSR, https://dsr-iot.com/downloads
  */
 #define DLT_ZBOSS_NCP		292
 
@@ -1709,7 +1706,7 @@
 #ifdef DLT_HIGH_MATCHING_MAX
 #undef DLT_HIGH_MATCHING_MAX
 #endif
-#define DLT_HIGH_MATCHING_MAX	305	/* highest value in the stable matching range */
+#define DLT_HIGH_MATCHING_MAX	305	/* highest value in the "matching" range */
 
 /*
  * DLT and savefile link type values are split into a class and

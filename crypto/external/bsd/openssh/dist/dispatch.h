@@ -1,4 +1,4 @@
-/*	$NetBSD: dispatch.h,v 1.8.14.1 2026/05/07 17:49:23 martin Exp $	*/
+/*	$NetBSD: dispatch.h,v 1.9 2026/04/08 18:58:40 christos Exp $	*/
 /* $OpenBSD: dispatch.h,v 1.16 2026/03/03 09:57:25 dtucker Exp $ */
 
 /*

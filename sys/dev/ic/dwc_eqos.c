@@ -1,7 +1,7 @@
-/* $NetBSD: dwc_eqos.c,v 1.41 2024/10/06 19:30:29 skrll Exp $ */
+/* $NetBSD: dwc_eqos.c,v 1.57 2026/11/26 12:35:53 msaitoh Exp $ */
 
 /*-
- * Copyright (c) 2022 Jared McNeill <jmcneill@invisible.ca>
+ * Copyright (c) 2022-2026 Jared McNeill <jmcneill@invisible.ca>
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -38,7 +38,7 @@
 #include "opt_inet.h"
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: dwc_eqos.c,v 1.41 2024/10/06 19:30:29 skrll Exp $");
+__KERNEL_RCSID(0, "$NetBSD: dwc_eqos.c,v 1.57 2026/11/26 12:35:53 msaitoh Exp $");
 
 #include <sys/param.h>
 #include <sys/bus.h>
@@ -51,7 +51,6 @@ __KERNEL_RCSID(0, "$NetBSD: dwc_eqos.c,v 1.41 2024/10/06 19:30:29 skrll Exp $");
 #include <sys/cprng.h>
 #include <sys/evcnt.h>
 #include <sys/sysctl.h>
-
 #include <sys/rndsource.h>
 
 #include <net/if.h>
@@ -77,6 +76,7 @@ __KERNEL_RCSID(0, "$NetBSD: dwc_eqos.c,v 1.41 2024/10/06 19:30:29 skrll Exp $");
 #define	EQOS_TXDMA_SIZE		(EQOS_MAX_MTU + ETHER_HDR_LEN + ETHER_CRC_LEN)
 #define	EQOS_RXDMA_SIZE		2048	/* Fixed value by hardware */
 CTASSERT(MCLBYTES >= EQOS_RXDMA_SIZE);
+#define	EQOS_RXBUF_SIZE		(EQOS_RXDMA_SIZE * EQOS_DMA_RXBUF_COUNT)
 
 #ifdef EQOS_DEBUG
 #define	EDEB_NOTE		(1U << 0)
@@ -308,10 +308,11 @@ eqos_dma_sync(struct eqos_softc *sc, bus_dmamap_t map,
 	}
 }
 
-static void
+static uint32_t
 eqos_setup_txdesc(struct eqos_softc *sc, int index, int flags,
-    bus_addr_t paddr, u_int len, u_int total_len)
+    bus_addr_t paddr, u_int len, u_int total_len, bool ioc)
 {
+	struct eqos_dma_desc desc;
 	uint32_t tdes2, tdes3;
 
 	DPRINTF(EDEB_TXRING, "preparing desc %u\n", index);
@@ -326,7 +327,8 @@ eqos_setup_txdesc(struct eqos_softc *sc, int index, int flags,
 		tdes3 = 0;
 		--sc->sc_tx.queued;
 	} else {
-		tdes2 = 0;
+		tdes2 = (ioc && (flags & EQOS_TDES3_TX_LD) != 0) ?
+			EQOS_TDES2_TX_IOC : 0;
 		tdes3 = flags;
 		++sc->sc_tx.queued;
 	}
@@ -334,11 +336,14 @@ eqos_setup_txdesc(struct eqos_softc *sc, int index, int flags,
 	KASSERT(!EQOS_HW_FEATURE_ADDR64_32BIT(sc) ||
 	    ((uint64_t)paddr >> 32) == 0);
 
-	sc->sc_tx.desc_ring[index].tdes0 = htole32((uint32_t)paddr);
-	sc->sc_tx.desc_ring[index].tdes1
-	    = htole32((uint32_t)((uint64_t)paddr >> 32));
-	sc->sc_tx.desc_ring[index].tdes2 = htole32(tdes2 | len);
-	sc->sc_tx.desc_ring[index].tdes3 = htole32(tdes3 | total_len);
+	desc.tdes0 = htole32((uint32_t)paddr);
+	desc.tdes1 = htole32((uint32_t)((uint64_t)paddr >> 32));
+	desc.tdes2 = htole32(tdes2 | len);
+	desc.tdes3 = htole32(tdes3 | total_len);
+
+	sc->sc_tx.desc_ring[index] = desc;
+
+	return tdes3 | total_len;
 }
 
 #ifdef INET
@@ -512,11 +517,11 @@ eqos_rx_csum(struct mbuf *m, uint32_t rdes1, uint32_t rdes3,
 
 static int
 eqos_setup_txbuf(struct eqos_softc *sc, int index, struct mbuf *m,
-    bool intr, uint32_t cic)
+    bool intr, uint32_t cic, uint32_t *ptdes3)
 {
 	bus_dma_segment_t *segs;
 	int error, nsegs, cur, i;
-	uint32_t flags;
+	uint32_t flags, first_tdes3;
 	bool nospace;
 
 	DPRINTF(EDEB_TXRING, "preparing desc %u\n", index);
@@ -557,34 +562,34 @@ eqos_setup_txbuf(struct eqos_softc *sc, int index, struct mbuf *m,
 
 	flags = EQOS_TDES3_TX_FD | cic;
 
+	if (ptdes3 == NULL)
+		flags |= EQOS_TDES3_TX_OWN;
+	first_tdes3 = 0;
 	for (cur = index, i = 0; i < nsegs; i++) {
+		uint32_t tdes3;
+
 		if (i == nsegs - 1)
 			flags |= EQOS_TDES3_TX_LD;
 
-		eqos_setup_txdesc(sc, cur, flags, segs[i].ds_addr,
-		    segs[i].ds_len, m->m_pkthdr.len);
-		if (i == nsegs - 1 && intr)
-			sc->sc_tx.desc_ring[cur].tdes2 |=
-			    htole32(EQOS_TDES2_TX_IOC);
-		flags &= ~(EQOS_TDES3_TX_FD | cic);
+		tdes3 = eqos_setup_txdesc(sc, cur, flags, segs[i].ds_addr,
+		    segs[i].ds_len, m->m_pkthdr.len, intr);
 		cur = TX_NEXT(cur);
 
+		if (i == 0) {
+			first_tdes3 = tdes3;
+			flags &= ~(EQOS_TDES3_TX_FD | cic);
+		}
 		flags |= EQOS_TDES3_TX_OWN;
 	}
 
-	/*
-	 * Defer setting OWN bit on the first descriptor until all
-	 * descriptors have been updated.  The hardware will not try to
-	 * process any descriptors past the first one still owned by
-	 * software (i.e., with the OWN bit clear).
-	 */
-	bus_dmamap_sync(sc->sc_dmat, sc->sc_tx.desc_map,
-	    DESC_OFF(index), offsetof(struct eqos_dma_desc, tdes3),
-	    BUS_DMASYNC_PREWRITE);
+	if (ptdes3 != NULL) {
+		*ptdes3 = first_tdes3;
+	}
+
 	DPRINTF(EDEB_TXRING, "passing tx desc %u to hardware, cur: %u, "
-	    "next: %u, queued: %u\n",
-	    index, sc->sc_tx.cur, sc->sc_tx.next, sc->sc_tx.queued);
-	sc->sc_tx.desc_ring[index].tdes3 |= htole32(EQOS_TDES3_TX_OWN);
+	    "next: %u, queued: %u, owned: %u\n",
+	    index, sc->sc_tx.cur, sc->sc_tx.next, sc->sc_tx.queued,
+	    ptdes3 == NULL);
 
 	return nsegs;
 }
@@ -592,6 +597,8 @@ eqos_setup_txbuf(struct eqos_softc *sc, int index, struct mbuf *m,
 static void
 eqos_setup_rxdesc(struct eqos_softc *sc, int index, bus_addr_t paddr)
 {
+	struct eqos_dma_desc desc;
+
 #ifdef INET
 	sc->sc_rx_csum_posted[index] = sc->sc_rx_csum_active;
 #endif
@@ -615,10 +622,12 @@ eqos_setup_rxdesc(struct eqos_softc *sc, int index, bus_addr_t paddr)
 
 	DPRINTF(EDEB_RXRING, "preparing desc %u\n", index);
 
-	sc->sc_rx.desc_ring[index].tdes0 = htole32((uint32_t)paddr);
-	sc->sc_rx.desc_ring[index].tdes1 =
-	    htole32((uint32_t)((uint64_t)paddr >> 32));
-	sc->sc_rx.desc_ring[index].tdes2 = htole32(0);
+	desc.tdes0 = htole32((uint32_t)paddr);
+	desc.tdes1 = htole32((uint32_t)((uint64_t)paddr >> 32));
+	desc.tdes2 = htole32(0);
+	desc.tdes3 = 0;
+
+	sc->sc_rx.desc_ring[index] = desc;
 	bus_dmamap_sync(sc->sc_dmat, sc->sc_rx.desc_map,
 	    DESC_OFF(index), offsetof(struct eqos_dma_desc, tdes3),
 	    BUS_DMASYNC_PREWRITE);
@@ -635,10 +644,6 @@ eqos_setup_rxbuf(struct eqos_softc *sc, int index, struct mbuf *m)
 
 	DPRINTF(EDEB_RXRING, "preparing desc %u\n", index);
 
-#if MCLBYTES >= (EQOS_RXDMA_SIZE + ETHER_ALIGN)
-	m_adj(m, ETHER_ALIGN);
-#endif
-
 	error = bus_dmamap_load_mbuf(sc->sc_dmat,
 	    sc->sc_rx.buf_map[index].map, m, BUS_DMA_READ | BUS_DMA_NOWAIT);
 	if (error != 0)
@@ -653,14 +658,54 @@ eqos_setup_rxbuf(struct eqos_softc *sc, int index, struct mbuf *m)
 	return 0;
 }
 
+static struct eqos_rxbuf *
+eqos_alloc_rxbuf(struct eqos_softc *sc)
+{
+	struct eqos_rxbuf *rxbuf;
+
+	mutex_enter(&sc->sc_rxdata.freelist_mtx);
+	rxbuf = SLIST_FIRST(&sc->sc_rxdata.freelist);
+	if (rxbuf != NULL) {
+		SLIST_REMOVE_HEAD(&sc->sc_rxdata.freelist, next);
+	}
+	mutex_exit(&sc->sc_rxdata.freelist_mtx);
+
+	return rxbuf;
+}
+
+static void
+eqos_free_rxbuf(struct mbuf *m, void *buf, size_t size, void *arg)
+{
+	struct eqos_rxbuf *rxbuf = arg;
+	struct eqos_softc *sc = rxbuf->sc;
+
+	mutex_enter(&sc->sc_rxdata.freelist_mtx);
+	SLIST_INSERT_HEAD(&sc->sc_rxdata.freelist, rxbuf, next);
+	mutex_exit(&sc->sc_rxdata.freelist_mtx);
+
+	if (__predict_true(m != NULL)) {
+		pool_cache_put(mb_cache, m);
+	}
+}
+
 static struct mbuf *
 eqos_alloc_mbufcl(struct eqos_softc *sc)
 {
+	struct eqos_rxbuf *rxbuf;
 	struct mbuf *m;
 
-	m = m_getcl(M_NOWAIT, MT_DATA, M_PKTHDR);
-	if (m != NULL)
-		m->m_pkthdr.len = m->m_len = m->m_ext.ext_size;
+	m = m_gethdr(M_NOWAIT, MT_DATA);
+	if (m == NULL) {
+		return NULL;
+	}
+	rxbuf = eqos_alloc_rxbuf(sc);
+	if (rxbuf == NULL) {
+		m_freem(m);
+		return NULL;
+	}
+	MEXTADD(m, rxbuf->vaddr, EQOS_RXDMA_SIZE, 0, eqos_free_rxbuf, rxbuf);
+	m->m_flags |= M_EXT_RW;
+	m->m_pkthdr.len = m->m_len = m->m_ext.ext_size;
 
 	return m;
 }
@@ -722,33 +767,58 @@ eqos_setup_rxfilter(struct eqos_softc *sc)
 	EQOS_ASSERT_LOCKED(sc);
 
 	pfil = RD4(sc, GMAC_MAC_PACKET_FILTER);
+
+	/* turn off promiscous mode */
+	/* turn off the receive-all mode */
+	/* turn off the non-UDP/TCP filter */
+	/* turn off broadcast filter */
+	/* turn off pass all multicast mode */
+	/* turn on  hash or perfect mode */
+	/* turn off source address filter */
+	/* turn off inverse source address filter */
+	/* turn off inverse destination address filter */
+	/* turn off multicast hash table matching */
+	/* turn off unicast hash table matching */
+	/* XXX keep IP Layer3+4 filter */
+	/* XXX keep VLAN tag filter */
+	/* don't pass control packets */
 	pfil &= ~(GMAC_MAC_PACKET_FILTER_PR |
+		  GMAC_MAC_PACKET_FILTER_RA |
+		  GMAC_MAC_PACKET_FILTER_DNTU |
+		  GMAC_MAC_PACKET_FILTER_DBF |
 		  GMAC_MAC_PACKET_FILTER_PM |
+		  GMAC_MAC_PACKET_FILTER_SAF |
+		  GMAC_MAC_PACKET_FILTER_SAIF |
+		  GMAC_MAC_PACKET_FILTER_DAIF |
 		  GMAC_MAC_PACKET_FILTER_HMC |
-		  GMAC_MAC_PACKET_FILTER_PCF_MASK);
-	hash[0] = hash[1] = ~0U;
+		  GMAC_MAC_PACKET_FILTER_HUC |
+	          GMAC_MAC_PACKET_FILTER_PCF_MASK);
+	pfil |= GMAC_MAC_PACKET_FILTER_HPF;
 
 	ETHER_LOCK(ec);
 	if ((sc->sc_if_flags & IFF_PROMISC) != 0)  {
 		ec->ec_flags |= ETHER_F_ALLMULTI;
-		pfil |= GMAC_MAC_PACKET_FILTER_PR |
-			GMAC_MAC_PACKET_FILTER_PCF_ALL;
+		/* enable promiscous mode */
+		pfil |= GMAC_MAC_PACKET_FILTER_PR;
+		/* also receive control packets */
+		pfil |= GMAC_MAC_PACKET_FILTER_PCF_ALL;
+		/* ignored */
+		hash[0] = hash[1] = ~0U;
 	} else {
-		pfil |= GMAC_MAC_PACKET_FILTER_HMC;
-		hash[0] = hash[1] = 0;
+		hash[0] = hash[1] = 0U;
 		ec->ec_flags &= ~ETHER_F_ALLMULTI;
+		/* enable multicast hash table matching */
+		pfil |= GMAC_MAC_PACKET_FILTER_HMC;
 		ETHER_FIRST_MULTI(step, ec, enm);
 		while (enm != NULL) {
 			if (memcmp(enm->enm_addrlo, enm->enm_addrhi,
 				ETHER_ADDR_LEN) != 0) {
-				ec->ec_flags |= ETHER_F_ALLMULTI;
+				/* disable multicast hash table matching */
 				pfil &= ~GMAC_MAC_PACKET_FILTER_HMC;
+				/* pass all multicast instead */
 				pfil |= GMAC_MAC_PACKET_FILTER_PM;
-				/*
-				 * Shouldn't matter if we clear HMC but
-				 * let's avoid using different values.
-				 */
-				hash[0] = hash[1] = 0xffffffff;
+				/* ignored */
+				hash[0] = hash[1] = ~0U;
 				break;
 			}
 			crc = ether_crc32_le(enm->enm_addrlo, ETHER_ADDR_LEN);
@@ -764,13 +834,16 @@ eqos_setup_rxfilter(struct eqos_softc *sc)
 
 	/* Write our unicast address */
 	eaddr = CLLADDR(ifp->if_sadl);
-	val = eaddr[4] | (eaddr[5] << 8) | GMAC_MAC_ADDRESS0_HIGH_AE;
+	val = eaddr[4] | (eaddr[5] << 8);
+	val = __SHIFTIN(val, GMAC_MAC_ADDRESS_HIGH_ADDR)
+	    | GMAC_MAC_ADDRESS_HIGH_AE;
 	WR4(sc, GMAC_MAC_ADDRESS0_HIGH, val);
 	val = eaddr[0] | (eaddr[1] << 8) | (eaddr[2] << 16) |
 	    (eaddr[3] << 24);
 	WR4(sc, GMAC_MAC_ADDRESS0_LOW, val);
 
 	/* Multicast hash filters */
+	/* XXX assumes 64 bit hashtable size */
 	WR4(sc, GMAC_MAC_HASH_TABLE_REG0, hash[0]);
 	WR4(sc, GMAC_MAC_HASH_TABLE_REG1, hash[1]);
 
@@ -848,6 +921,10 @@ eqos_init_locked(struct eqos_softc *sc)
 
 	WR4(sc, GMAC_MAC_1US_TIC_COUNTER, (sc->sc_csr_clock / 1000000) - 1);
 
+	/* RX interrupt watchdog timer */
+	WR4(sc, GMAC_DMA_CHAN0_RX_WATCHDOG,
+	    sc->sc_rx_riwt_programmed);
+
 	/* Enable transmit and receive DMA */
 	val = RD4(sc, GMAC_DMA_CHAN0_CONTROL);
 	val &= ~GMAC_DMA_CHAN0_CONTROL_DSL_MASK;
@@ -863,7 +940,7 @@ eqos_init_locked(struct eqos_softc *sc)
 	val = RD4(sc, GMAC_DMA_CHAN0_RX_CONTROL);
 	val &= ~(GMAC_DMA_CHAN0_RX_CONTROL_RBSZ_MASK |
 	    GMAC_DMA_CHAN0_RX_CONTROL_RXPBL_MASK);
-	val |= (MCLBYTES << GMAC_DMA_CHAN0_RX_CONTROL_RBSZ_SHIFT);
+	val |= (EQOS_RXDMA_SIZE << GMAC_DMA_CHAN0_RX_CONTROL_RBSZ_SHIFT);
 	val |= (sc->sc_dma_rxpbl << GMAC_DMA_CHAN0_RX_CONTROL_RXPBL_SHIFT);
 	val |= GMAC_DMA_CHAN0_RX_CONTROL_START;
 	WR4(sc, GMAC_DMA_CHAN0_RX_CONTROL, val);
@@ -943,6 +1020,14 @@ eqos_init(struct ifnet *ifp)
 
 	EQOS_LOCK(sc);
 	if ((ifp->if_flags & IFF_RUNNING) != 0) {
+		eqos_setup_rxfilter(sc);
+#ifdef INET
+		const uint32_t mac = RD4(sc, GMAC_MAC_CONFIGURATION);
+		const uint32_t val = eqos_rx_csum_configure(sc, mac);
+
+		if (val != mac)
+			WR4(sc, GMAC_MAC_CONFIGURATION, val);
+#endif
 		EQOS_UNLOCK(sc);
 		return 0;
 	}
@@ -1013,6 +1098,8 @@ eqos_stop_locked(struct eqos_softc *sc, int disable)
 	/* Disable interrupts */
 	eqos_disable_intr(sc);
 
+	workqueue_wait(sc->sc_wq, &sc->sc_rxwork);
+
 	sc->sc_if_flags &= ~IFF_RUNNING;
 	ifp->if_flags &= ~IFF_RUNNING;
 }
@@ -1048,6 +1135,9 @@ eqos_rxintr(struct eqos_softc *sc, int qid)
 	m0 = sc->sc_rx_receiving_m;
 	mprev = sc->sc_rx_receiving_m_last;
 
+	DPRINTF(EDEB_INTR, "qid: %u, discarding %u, m0 %p\n",
+	    qid, discarding, m0);
+
 	for (index = sc->sc_rx.cur; ; index = RX_NEXT(index)) {
 		eqos_dma_sync(sc, sc->sc_rx.desc_map,
 		    index, index + 1, RX_DESC_COUNT,
@@ -1068,7 +1158,7 @@ eqos_rxintr(struct eqos_softc *sc, int qid)
 		    EQOS_TDES3_RX_LD)
 			sc->sc_ev_rx_riwt_frames.ev_count++;
 
-		/* now discarding untill the last packet */
+		/* now discarding until the last packet */
 		if (discarding)
 			goto rx_next;
 
@@ -1158,6 +1248,7 @@ eqos_rxintr(struct eqos_softc *sc, int qid)
 				    tdes3, ifp->if_csum_flags_rx);
 #endif
 			m0->m_nextpkt = NULL;
+
 			if_percpuq_enqueue(ifp->if_percpuq, m0);
 			m0 = mprev = NULL;
 
@@ -1175,8 +1266,7 @@ eqos_rxintr(struct eqos_softc *sc, int qid)
 		    BUS_DMASYNC_PREWRITE | BUS_DMASYNC_PREREAD);
 
 		WR4(sc, GMAC_DMA_CHAN0_RX_END_ADDR,
-		    (uint32_t)sc->sc_rx.desc_ring_paddr +
-		    DESC_OFF(sc->sc_rx.cur));
+		    (uint32_t)sc->sc_rx.desc_ring_paddr + DESC_OFF(index));
 	}
 	/* save jumboframe context */
 	sc->sc_rx_discarding = discarding;
@@ -1203,15 +1293,16 @@ eqos_txintr(struct eqos_softc *sc, int qid)
 
 	DPRINTF(EDEB_INTR, "qid: %u\n", qid);
 
-	EQOS_ASSERT_LOCKED(sc);
 	EQOS_ASSERT_TXLOCKED(sc);
+
+	eqos_dma_sync(sc, sc->sc_tx.desc_map,
+	    sc->sc_tx.next, sc->sc_tx.cur, TX_DESC_COUNT,
+	    BUS_DMASYNC_POSTREAD | BUS_DMASYNC_POSTWRITE);
 
 	for (i = sc->sc_tx.next; sc->sc_tx.queued > 0; i = TX_NEXT(i)) {
 		KASSERT(sc->sc_tx.queued > 0);
 		KASSERT(sc->sc_tx.queued <= TX_DESC_COUNT);
-		eqos_dma_sync(sc, sc->sc_tx.desc_map,
-		    i, i + 1, TX_DESC_COUNT,
-		    BUS_DMASYNC_POSTREAD | BUS_DMASYNC_POSTWRITE);
+
 		desc = &sc->sc_tx.desc_ring[i];
 		tdes3 = le32toh(desc->tdes3);
 		if ((tdes3 & EQOS_TDES3_TX_OWN) != 0) {
@@ -1228,10 +1319,7 @@ eqos_txintr(struct eqos_softc *sc, int qid)
 			++pkts;
 		}
 
-		eqos_setup_txdesc(sc, i, 0, 0, 0, 0);
-		eqos_dma_sync(sc, sc->sc_tx.desc_map,
-		    i, i + 1, TX_DESC_COUNT,
-		    BUS_DMASYNC_PREREAD | BUS_DMASYNC_PREWRITE);
+		--sc->sc_tx.queued;
 
 		/* Last descriptor in a packet contains DMA status */
 		if ((tdes3 & EQOS_TDES3_TX_LD) != 0) {
@@ -1265,6 +1353,8 @@ eqos_start_locked(struct eqos_softc *sc)
 	struct ifnet * const ifp = &sc->sc_ec.ec_if;
 	struct mbuf *m;
 	int cnt, nsegs, start;
+	uint32_t first_tdes3 = 0;
+	uint32_t *ptdes3 = &first_tdes3;
 
 	EQOS_ASSERT_TXLOCKED(sc);
 
@@ -1295,7 +1385,7 @@ eqos_start_locked(struct eqos_softc *sc)
 		}
 #endif
 		nsegs = eqos_setup_txbuf(sc, sc->sc_tx.cur, packet,
-		    (cnt + 1) % sc->sc_tx_ioc_interval == 0, cic);
+		    (cnt + 1) % sc->sc_tx_ioc_interval == 0, cic, ptdes3);
 		if (nsegs <= 0 && packet != m)
 			m_freem(packet);
 		if (nsegs <= 0) {
@@ -1321,6 +1411,7 @@ eqos_start_locked(struct eqos_softc *sc)
 
 		sc->sc_tx.cur = TX_SKIP(sc->sc_tx.cur, nsegs);
 		cnt++;
+		ptdes3 = NULL;
 	}
 
 	DPRINTF(EDEB_TXRING, "tx loop -> cnt = %u, cur: %u, next: %u, "
@@ -1337,6 +1428,19 @@ eqos_start_locked(struct eqos_softc *sc)
 		sc->sc_tx.desc_ring[last].tdes2 |= htole32(EQOS_TDES2_TX_IOC);
 		eqos_dma_sync(sc, sc->sc_tx.desc_map,
 		    start, sc->sc_tx.cur, TX_DESC_COUNT,
+		    BUS_DMASYNC_PREREAD | BUS_DMASYNC_PREWRITE);
+
+		/*
+		 * Defer setting OWN bit on the first descriptor until all
+		 * descriptors have been updated.  The hardware will not try to
+		 * process any descriptors past the first one still owned by
+		 * software (i.e., with the OWN bit clear).
+		 */
+		sc->sc_tx.desc_ring[start].tdes3 =
+		    htole32(first_tdes3 | EQOS_TDES3_TX_OWN);
+		bus_dmamap_sync(sc->sc_dmat, sc->sc_tx.desc_map,
+		    DESC_OFF(start) + offsetof(struct eqos_dma_desc, tdes3),
+		    sizeof(uint32_t),
 		    BUS_DMASYNC_PREREAD | BUS_DMASYNC_PREWRITE);
 
 		/* Start and run TX DMA */
@@ -1362,6 +1466,43 @@ eqos_start(struct ifnet *ifp)
 	EQOS_TXLOCK(sc);
 	eqos_start_locked(sc);
 	EQOS_TXUNLOCK(sc);
+}
+
+static void
+eqos_receive(struct work *wk, void *arg)
+{
+	struct eqos_softc *sc = arg;
+	uint32_t dma_intr_enable;
+
+	EQOS_LOCK(sc);
+
+	eqos_rxintr(sc, 0);
+
+	dma_intr_enable = RD4(sc, GMAC_DMA_CHAN0_INTR_ENABLE);
+	dma_intr_enable |= GMAC_DMA_CHAN0_INTR_ENABLE_RIE;
+	WR4(sc, GMAC_DMA_CHAN0_INTR_ENABLE, dma_intr_enable);
+
+	EQOS_UNLOCK(sc);
+}
+
+static void
+eqos_txsoftintr(void *arg)
+{
+	struct eqos_softc *sc = arg;
+	struct ifnet * const ifp = &sc->sc_ec.ec_if;
+	uint32_t dma_intr_enable;
+
+	EQOS_TXLOCK(sc);
+	eqos_txintr(sc, 0);
+	EQOS_TXUNLOCK(sc);
+
+	if_schedule_deferred_start(ifp);
+
+	EQOS_LOCK(sc);
+	dma_intr_enable = RD4(sc, GMAC_DMA_CHAN0_INTR_ENABLE);
+	dma_intr_enable |= GMAC_DMA_CHAN0_INTR_ENABLE_TIE;
+	WR4(sc, GMAC_DMA_CHAN0_INTR_ENABLE, dma_intr_enable);
+	EQOS_UNLOCK(sc);
 }
 
 static void
@@ -1409,8 +1550,9 @@ int
 eqos_intr(void *arg)
 {
 	struct eqos_softc * const sc = arg;
-	struct ifnet * const ifp = &sc->sc_ec.ec_if;
-	uint32_t mac_status, mtl_status, dma_status, rx_tx_status;
+	uint32_t mac_status, mtl_status, dma_status, dma_intr_enable,
+		 rx_tx_status;
+	bool do_txintr = false;
 
 	EQOS_LOCK(sc);
 
@@ -1428,24 +1570,27 @@ eqos_intr(void *arg)
 	mtl_status = RD4(sc, GMAC_MTL_INTERRUPT_STATUS);
 	eqos_intr_mtl(sc, mtl_status);
 
+	dma_intr_enable = RD4(sc, GMAC_DMA_CHAN0_INTR_ENABLE);
 	dma_status = RD4(sc, GMAC_DMA_CHAN0_STATUS);
-	dma_status &= RD4(sc, GMAC_DMA_CHAN0_INTR_ENABLE);
+	dma_status &= dma_intr_enable;
 	if (dma_status) {
 		WR4(sc, GMAC_DMA_CHAN0_STATUS, dma_status);
 	}
 
 	if ((dma_status & GMAC_DMA_CHAN0_STATUS_RI) != 0) {
-		eqos_rxintr(sc, 0);
+		dma_intr_enable &= ~GMAC_DMA_CHAN0_INTR_ENABLE_RIE;
+		WR4(sc, GMAC_DMA_CHAN0_INTR_ENABLE, dma_intr_enable);
+		workqueue_enqueue(sc->sc_wq, &sc->sc_rxwork, NULL);
 		sc->sc_ev_rxintr.ev_count++;
 	}
 
 	if ((dma_status & GMAC_DMA_CHAN0_STATUS_TI) != 0) {
-		EQOS_TXLOCK(sc);
-		eqos_txintr(sc, 0);
-		EQOS_TXUNLOCK(sc);
-		if_schedule_deferred_start(ifp);
+		do_txintr = true;
+		dma_intr_enable &= ~GMAC_DMA_CHAN0_INTR_ENABLE_TIE;
+		WR4(sc, GMAC_DMA_CHAN0_INTR_ENABLE, dma_intr_enable);
 		sc->sc_ev_txintr.ev_count++;
 	}
+
 	rx_tx_status = RD4(sc, GMAC_MAC_RX_TX_STATUS);
 
 	EQOS_UNLOCK(sc);
@@ -1473,6 +1618,10 @@ eqos_intr(void *arg)
 
 		DPRINTF(EDEB_INTR, "GMAC_MAC_RX_TX_STATUS = 0x%08x\n",
 		    rx_tx_status);
+	}
+
+	if (do_txintr) {
+		softint_schedule(sc->sc_tx_si);
 	}
 
 	return 1;
@@ -1588,31 +1737,23 @@ eqos_ifflags_cb(struct ethercom *ec)
 static void
 eqos_get_eaddr(struct eqos_softc *sc, uint8_t *eaddr)
 {
-	prop_dictionary_t prop = device_properties(sc->sc_dev);
 	uint32_t maclo, machi;
-	prop_data_t eaprop;
 
-	eaprop = prop_dictionary_get(prop, "mac-address");
-	if (eaprop != NULL) {
-		KASSERT(prop_object_type(eaprop) == PROP_TYPE_DATA);
-		KASSERT(prop_data_size(eaprop) == ETHER_ADDR_LEN);
-		memcpy(eaddr, prop_data_value(eaprop),
-		    ETHER_ADDR_LEN);
+	if (ether_getaddr(sc->sc_dev, eaddr)) {
 		return;
 	}
 
 	maclo = RD4(sc, GMAC_MAC_ADDRESS0_LOW);
-	machi = RD4(sc, GMAC_MAC_ADDRESS0_HIGH) & 0xFFFF;
-	if ((maclo & 0x00000001) != 0) {
-		aprint_error_dev(sc->sc_dev,
-		    "Wrong MAC address. Clearing the multicast bit.\n");
-		maclo &= ~0x00000001;
-	}
-
+	machi = __SHIFTOUT(RD4(sc, GMAC_MAC_ADDRESS0_HIGH),
+	    GMAC_MAC_ADDRESS_HIGH_ADDR);
 	if (maclo == 0xFFFFFFFF && machi == 0xFFFF) {
 		/* Create one */
-		maclo = 0x00f2 | (cprng_strong32() & 0xffff0000);
+		maclo = 0x00f0 | ETHER_MACADDR_UL | (cprng_strong32() << 16);
 		machi = cprng_strong32() & 0xffff;
+	} else if (maclo & ETHER_MACADDR_IG) {
+		aprint_error_dev(sc->sc_dev,
+		    "Wrong MAC address. Clearing the multicast bit.\n");
+		maclo &= ~ETHER_MACADDR_IG;
 	}
 
 	eaddr[0] = maclo & 0xff;
@@ -1644,30 +1785,35 @@ eqos_get_dma_pbl(struct eqos_softc *sc)
 static void
 eqos_axi_configure(struct eqos_softc *sc)
 {
-	prop_dictionary_t prop = device_properties(sc->sc_dev);
 	uint32_t val;
 	u_int uival;
-	bool bval;
 
 	val = RD4(sc, GMAC_DMA_SYSBUS_MODE);
-	if (prop_dictionary_get_bool(prop, "snps,mixed-burst", &bval) && bval) {
+
+	/* XXX are MB and FB mutually-exclusive? XXX */
+	if (device_getprop_bool(sc->sc_dev, "snps,mixed-burst")) {
 		val |= GMAC_DMA_SYSBUS_MODE_MB;
 	}
-	if (prop_dictionary_get_bool(prop, "snps,fixed-burst", &bval) && bval) {
+	if (device_getprop_bool(sc->sc_dev, "snps,fixed-burst")) {
 		val |= GMAC_DMA_SYSBUS_MODE_FB;
 	}
-	if (prop_dictionary_get_uint(prop, "snps,wr_osr_lmt", &uival)) {
+	if (device_getprop_uint(sc->sc_dev, "snps,wr_osr_lmt", &uival)) {
 		val &= ~GMAC_DMA_SYSBUS_MODE_WR_OSR_LMT_MASK;
-		val |= uival << GMAC_DMA_SYSBUS_MODE_WR_OSR_LMT_SHIFT;
+		val |= (uival << GMAC_DMA_SYSBUS_MODE_WR_OSR_LMT_SHIFT) &
+		    GMAC_DMA_SYSBUS_MODE_WR_OSR_LMT_MASK;
 	}
-	if (prop_dictionary_get_uint(prop, "snps,rd_osr_lmt", &uival)) {
+	if (device_getprop_uint(sc->sc_dev, "snps,rd_osr_lmt", &uival)) {
 		val &= ~GMAC_DMA_SYSBUS_MODE_RD_OSR_LMT_MASK;
-		val |= uival << GMAC_DMA_SYSBUS_MODE_RD_OSR_LMT_SHIFT;
+		val |= (uival << GMAC_DMA_SYSBUS_MODE_RD_OSR_LMT_SHIFT) &
+		    GMAC_DMA_SYSBUS_MODE_RD_OSR_LMT_MASK;
 	}
 
 	if (!EQOS_HW_FEATURE_ADDR64_32BIT(sc)) {
 		val |= GMAC_DMA_SYSBUS_MODE_EAME;
 	}
+
+	/* XXX snps,kbbe XXX */
+	/* XXX snps,blen XXX */
 
 	/* XXX */
 	val |= GMAC_DMA_SYSBUS_MODE_BLEN16;
@@ -1699,7 +1845,8 @@ eqos_setup_dma(struct eqos_softc *sc, int qid)
 		return error;
 	}
 	error = bus_dmamem_map(sc->sc_dmat, &sc->sc_tx.desc_dmaseg, nsegs,
-	    TX_DESC_SIZE, (void *)&sc->sc_tx.desc_ring, BUS_DMA_WAITOK);
+	    TX_DESC_SIZE, (void *)&sc->sc_tx.desc_ring,
+	    BUS_DMA_WAITOK | BUS_DMA_COHERENT);
 	if (error) {
 		return error;
 	}
@@ -1717,7 +1864,8 @@ eqos_setup_dma(struct eqos_softc *sc, int qid)
 	sc->sc_tx.queued = TX_DESC_COUNT;
 	for (i = 0; i < TX_DESC_COUNT; i++) {
 		error = bus_dmamap_create(sc->sc_dmat, EQOS_TXDMA_SIZE,
-		    TX_MAX_SEGS, MCLBYTES, 0, BUS_DMA_WAITOK,
+		    TX_MAX_SEGS, MCLBYTES, 0,
+		    BUS_DMA_WAITOK | BUS_DMA_ALLOCNOW,
 		    &sc->sc_tx.buf_map[i].map);
 		if (error != 0) {
 			device_printf(sc->sc_dev,
@@ -1725,8 +1873,43 @@ eqos_setup_dma(struct eqos_softc *sc, int qid)
 			return error;
 		}
 		EQOS_TXLOCK(sc);
-		eqos_setup_txdesc(sc, i, 0, 0, 0, 0);
+		eqos_setup_txdesc(sc, i, 0, 0, 0, 0, false);
 		EQOS_TXUNLOCK(sc);
+	}
+
+	/* Setup RX buffers */
+	error = bus_dmamap_create(sc->sc_dmat, EQOS_RXBUF_SIZE, 1,
+	    EQOS_RXBUF_SIZE, 0, BUS_DMA_WAITOK, &sc->sc_rxdata.map);
+	if (error) {
+		return error;
+	}
+	error = bus_dmamem_alloc(sc->sc_dmat, EQOS_RXBUF_SIZE, PAGE_SIZE, 0,
+	    &sc->sc_rxdata.seg, 1, &nsegs, BUS_DMA_WAITOK);
+	if (error) {
+		return error;
+	}
+	error = bus_dmamem_map(sc->sc_dmat, &sc->sc_rxdata.seg, nsegs,
+	    EQOS_RXBUF_SIZE, &sc->sc_rxdata.vaddr, BUS_DMA_WAITOK);
+	if (error) {
+		return error;
+	}
+	error = bus_dmamap_load(sc->sc_dmat, sc->sc_rxdata.map,
+	    sc->sc_rxdata.vaddr, EQOS_RXBUF_SIZE, NULL, BUS_DMA_WAITOK);
+	if (error) {
+		return error;
+	}
+	sc->sc_rxdata.paddr = sc->sc_rxdata.map->dm_segs[0].ds_addr;
+
+	mutex_init(&sc->sc_rxdata.freelist_mtx, MUTEX_DEFAULT, IPL_NET);
+	SLIST_INIT(&sc->sc_rxdata.freelist);
+	for (i = 0; i < EQOS_DMA_RXBUF_COUNT; i++) {
+		sc->sc_rxdata.rxbuf[i].sc = sc;
+		sc->sc_rxdata.rxbuf[i].vaddr =
+		    (char *)sc->sc_rxdata.vaddr + i * EQOS_RXDMA_SIZE;
+		sc->sc_rxdata.rxbuf[i].paddr =
+		    sc->sc_rxdata.paddr + i * EQOS_RXDMA_SIZE;
+		SLIST_INSERT_HEAD(&sc->sc_rxdata.freelist,
+		    &sc->sc_rxdata.rxbuf[i], next);
 	}
 
 	/* Setup RX ring */
@@ -1741,7 +1924,8 @@ eqos_setup_dma(struct eqos_softc *sc, int qid)
 		return error;
 	}
 	error = bus_dmamem_map(sc->sc_dmat, &sc->sc_rx.desc_dmaseg, nsegs,
-	    RX_DESC_SIZE, (void *)&sc->sc_rx.desc_ring, BUS_DMA_WAITOK);
+	    RX_DESC_SIZE, (void *)&sc->sc_rx.desc_ring,
+	    BUS_DMA_WAITOK | BUS_DMA_COHERENT);
 	if (error) {
 		return error;
 	}
@@ -1756,7 +1940,8 @@ eqos_setup_dma(struct eqos_softc *sc, int qid)
 
 	for (i = 0; i < RX_DESC_COUNT; i++) {
 		error = bus_dmamap_create(sc->sc_dmat, MCLBYTES,
-		    RX_DESC_COUNT, MCLBYTES, 0, BUS_DMA_WAITOK,
+		    1, MCLBYTES, 0,
+		    BUS_DMA_WAITOK | BUS_DMA_ALLOCNOW,
 		    &sc->sc_rx.buf_map[i].map);
 		if (error != 0) {
 			device_printf(sc->sc_dev,
@@ -1932,6 +2117,19 @@ eqos_attach(struct eqos_softc *sc)
 		return EINVAL;
 	}
 
+	/* Receive workers */
+	error = workqueue_create(&sc->sc_wq, device_xname(sc->sc_dev),
+	    eqos_receive, sc, PRI_SOFTNET, IPL_NET, WQ_MPSAFE | WQ_PERCPU);
+	if (error != 0) {
+		aprint_error_dev(sc->sc_dev,
+		    "failed to create receive workqueue: %d\n", error);
+		return error;
+	}
+
+	/* Transmit softint */
+	sc->sc_tx_si = softint_establish(SOFTINT_NET | SOFTINT_MPSAFE,
+	    eqos_txsoftintr, sc);
+
 	/* Setup ethernet interface */
 	ifp->if_softc = sc;
 	snprintf(ifp->if_xname, IFNAMSIZ, "%s", device_xname(sc->sc_dev));
@@ -1954,7 +2152,7 @@ eqos_attach(struct eqos_softc *sc)
 	IFQ_SET_MAXLEN(&ifp->if_snd, IFQ_MAXLEN);
 	IFQ_SET_READY(&ifp->if_snd);
 
-	/* 802.1Q VLAN-sized frames, and jumbo frame are supported */
+	/* 802.1Q VLAN-sized frames and jumbo frames are supported */
 	sc->sc_ec.ec_capabilities |= ETHERCAP_VLAN_MTU;
 	sc->sc_ec.ec_capabilities |= ETHERCAP_JUMBO_MTU;
 

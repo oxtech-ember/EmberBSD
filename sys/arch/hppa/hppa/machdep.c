@@ -1,4 +1,4 @@
-/*	$NetBSD: machdep.c,v 1.22.2.2 2026/08/25 20:10:47 martin Exp $	*/
+/*	$NetBSD: machdep.c,v 1.29 2026/11/15 17:56:27 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2001, 2002 The NetBSD Foundation, Inc.
@@ -58,7 +58,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: machdep.c,v 1.22.2.2 2026/08/25 20:10:47 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: machdep.c,v 1.29 2026/11/15 17:56:27 skrll Exp $");
 
 #include "opt_cputype.h"
 #include "opt_ddb.h"
@@ -451,10 +451,10 @@ hppa_init(paddr_t start, void *bi)
 	ci = curcpu();
 
 	ci->ci_psw =
-		PSW_Q |         /* Interrupt State Collection Enable */
-		PSW_P |         /* Protection Identifier Validation Enable */
-		PSW_C |         /* Instruction Address Translation Enable */
-		PSW_D;          /* Data Address Translation Enable */
+		PSW_Q |		/* Interrupt State Collection Enable */
+		PSW_P |		/* Protection Identifier Validation Enable */
+		PSW_C |		/* Instruction Address Translation Enable */
+		PSW_D;		/* Data Address Translation Enable */
 
 	/* Copy bootinfo */
 	if (bi != NULL)
@@ -797,7 +797,8 @@ cpuid(void)
 	}
 
 	if (!cpu_found) {
-		panic("CPU detection failed. Please report the problem.");
+		panic("CPU detection failed. Please report the problem. "
+		    "CPU version %#x/type %#x", cpu_version, cpu_type);
 	}
 
 	hppa_cpu_info = p;
@@ -866,6 +867,8 @@ cpu_model_cpuid(int modelno)
 	case HPPA_BOARD_HP715_100L:
 	case HPPA_BOARD_HP715_120L:
 	case HPPA_BOARD_HP715_80M:
+	case HPPA_BOARD_HPD210:
+	case HPPA_BOARD_HPD200:
 		return hpcxl;
 
 	case HPPA_BOARD_HP735_99:
@@ -1438,7 +1441,7 @@ cpu_reboot(int howto, char *user_boot_string)
 
 		/* ask firmware to reset */
 		pdcproc_doreset();
-		/* forcably reset module if that fails */
+		/* forcibly reset module if that fails */
 		__asm __volatile("stwas %0, 0(%1)"
 		    :: "r" (CMD_RESET), "r" (HPPA_LBCAST + iomod_command));
 	}
@@ -1638,14 +1641,14 @@ hppa_pim64_dump(int check_type, void *data, size_t size)
 
 		/* Print out some interesting registers. */
 		printf("\n\nIIA head 0x%lx:0x%016lx\n"
-	            "IIA tail 0x%lx:0x%016lx",
+		    "IIA tail 0x%lx:0x%016lx",
 		    (unsigned long)regs->pim_regs_cr17,
 		    (unsigned long)regs->pim_regs_cr18,
 		    (unsigned long)regs->pim_regs_iisq_tail,
 		    (unsigned long)regs->pim_regs_iioq_tail);
 		PIM_WORD("\nIPSW", regs->pim_regs_cr22, PSW_BITS);
 		printf("\nSP 0x%lx:0x%016lx\nFP 0x%lx:0x%016lx",
-       		    (unsigned long)regs->pim_regs_sr0,
+		    (unsigned long)regs->pim_regs_sr0,
 		    (unsigned long)regs->pim_regs_r30,
 		    (unsigned long)regs->pim_regs_sr0,
 		    (unsigned long)regs->pim_regs_r3);
@@ -2117,16 +2120,6 @@ blink_lcd_timeout(void *vsc)
 	callout_schedule(&sc->bls_to, t);
 }
 #endif
-
-#ifdef MODULAR
-/*
- * Push any modules loaded by the boot loader.
- */
-void
-module_init_md(void)
-{
-}
-#endif /* MODULAR */
 
 bool
 mm_md_direct_mapped_phys(paddr_t paddr, vaddr_t *vaddr)

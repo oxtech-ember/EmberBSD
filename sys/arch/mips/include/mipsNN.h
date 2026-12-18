@@ -1,4 +1,4 @@
-/*	$NetBSD: mipsNN.h,v 1.14 2023/05/06 21:53:26 andvar Exp $	*/
+/*	$NetBSD: mipsNN.h,v 1.16 2026/12/15 18:29:01 andvar Exp $	*/
 
 /*
  * Copyright 2000, 2001
@@ -164,7 +164,7 @@
 /* "WR" (R): Watch registers implemented if set. */
 #define	MIPSNN_CFG1_WR		0x00000008
 
-/* "CA" (R): Code compressiong (MIPS16) implemented if set. */
+/* "CA" (R): Code compression (MIPS16) implemented if set. */
 #define	MIPSNN_CFG1_CA		0x00000004
 
 /* "EP" (R): EJTAG implemented if set. */
@@ -583,7 +583,7 @@
  * Values in Configuration Register 6 (CP0 Register 16, Select 6)
  * for the MTI 74K and 1074K cores.
  */
-/* "SPCD" (R/W): Sleep state Perforance Counter Disable. */
+/* "SPCD" (R/W): Sleep state Performance Counter Disable. */
 #define	MIPSNN_MTI_CFG6_SPCD		__BIT(14)
 
 /* "SYND" (R/W): SYNonym tag update Disable. */

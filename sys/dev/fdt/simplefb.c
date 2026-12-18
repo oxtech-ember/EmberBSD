@@ -1,5 +1,5 @@
 /* Origin: EmberBSD firmware framebuffer descriptor and console ownership. */
-/* $NetBSD: simplefb.c,v 1.15 2021/08/30 22:47:24 jmcneill Exp $ */
+/* $NetBSD: simplefb.c,v 1.17 2026/04/26 13:14:07 tsutsui Exp $ */
 
 /*-
  * Copyright (c) 2017 Jared McNeill <jmcneill@invisible.ca>
@@ -33,7 +33,7 @@
 #include "opt_wsdisplay_earlyfb.h"
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: simplefb.c,v 1.15 2021/08/30 22:47:24 jmcneill Exp $");
+__KERNEL_RCSID(0, "$NetBSD: simplefb.c,v 1.17 2026/04/26 13:14:07 tsutsui Exp $");
 
 #include <sys/param.h>
 #include <sys/bus.h>
@@ -43,6 +43,7 @@ __KERNEL_RCSID(0, "$NetBSD: simplefb.c,v 1.15 2021/08/30 22:47:24 jmcneill Exp $
 #include <sys/systm.h>
 
 #include <dev/fdt/fdtvar.h>
+#include <dev/fdt/fdt_console.h>
 #include <dev/fdt/simplefbvar.h>
 #include <dev/wscons/wsdisplay_bootfbvar.h>
 #ifdef WSDISPLAY_BOOTFB_DEFER

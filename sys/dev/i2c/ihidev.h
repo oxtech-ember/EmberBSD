@@ -1,4 +1,4 @@
-/* $NetBSD: ihidev.h,v 1.7 2024/12/08 20:49:56 jmcneill Exp $ */
+/* $NetBSD: ihidev.h,v 1.9 2026/11/11 20:37:58 yurix Exp $ */
 /* $OpenBSD ihidev.h,v 1.4 2016/01/31 18:24:35 jcs Exp $ */
 
 /*-
@@ -116,7 +116,6 @@ struct ihidev_softc {
 	device_t	sc_dev;
 	i2c_tag_t	sc_tag;
 	i2c_addr_t	sc_addr;
-	uint64_t	sc_phandle;
 	kmutex_t	sc_lock;
 
 	void *		sc_ih;
@@ -160,7 +159,6 @@ struct ihidev {
 };
 
 struct ihidev_attach_arg {
-	struct i2c_attach_args	*iaa;
 	struct ihidev_softc	*parent;
 	uint8_t			 reportid;
 #define	IHIDEV_CLAIM_ALLREPORTID	255

@@ -1,4 +1,4 @@
-/*	$NetBSD: random.c,v 1.7.10.1 2026/10/14 17:31:12 martin Exp $	*/
+/*	$NetBSD: random.c,v 1.9 2026/10/11 20:08:24 tls Exp $	*/
 
 /*
  * Copyright (c) 1983, 1993
@@ -47,7 +47,7 @@
 #if 0
 static char sccsid[] = "@(#)random.c	8.2 (Berkeley) 5/19/95";
 #else
-__RCSID("$NetBSD: random.c,v 1.7.10.1 2026/10/14 17:31:12 martin Exp $");
+__RCSID("$NetBSD: random.c,v 1.9 2026/10/11 20:08:24 tls Exp $");
 #endif
 #endif /* LIBC_SCCS and not lint */
 
@@ -211,7 +211,6 @@ static const int seps[MAX_TYPES] =	{ SEP_0, SEP_1, SEP_2, SEP_3, SEP_4 };
  *	MAX_TYPES * (rptr - state) + TYPE_3 == TYPE_3.
  */
 
-/* LINTED */
 static uint32_t randtbl[DEG_3 + 1] = {
 	TYPE_3,
 #ifdef USE_BETTER_RANDOM

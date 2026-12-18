@@ -1,4 +1,4 @@
-/*	$NetBSD: jobs.h,v 1.27.4.1 2026/06/03 18:21:41 martin Exp $	*/
+/*	$NetBSD: jobs.h,v 1.28 2026/05/18 16:40:00 kre Exp $	*/
 
 /*-
  * Copyright (c) 1991, 1993

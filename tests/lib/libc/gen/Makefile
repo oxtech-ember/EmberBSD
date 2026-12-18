@@ -1,4 +1,4 @@
-# $NetBSD: Makefile,v 1.60.2.1 2025/10/01 17:41:14 martin Exp $
+# $NetBSD: Makefile,v 1.62 2025/12/18 11:44:41 martin Exp $
 # Origin: EmberBSD; AI-assisted scoped AArch64 binary128 comparison tests.
 
 NOMAN=		# defined
@@ -59,6 +59,7 @@ CPPFLAGS.t_ctype.c+=	\
 	${"${MKPIC}" == "no" || "${LDSTATIC:U}" == "-static":?-D_CTYPE_GUARD_PAGE=0:}
 CPPFLAGS.t_siginfo.c+=-D__TEST_FENV
 COPTS.t_fpsetround.c+=${${ACTIVE_CC} == "gcc":? -frounding-math :}
+CPPFLAGS.t_fpclassify.c+=-D__TEST_FENV
 
 LDADD.t_siginfo+=	-lm
 DPADD.t_siginfo+=	${LIBM}

@@ -1,4 +1,4 @@
-/*	$NetBSD: pmap_machdep.c,v 1.40.2.1 2026/10/02 11:41:40 martin Exp $	*/
+/*	$NetBSD: pmap_machdep.c,v 1.41 2026/09/28 18:56:17 skrll Exp $	*/
 
 /*-
  * Copyright (c) 1998, 2001 The NetBSD Foundation, Inc.
@@ -67,7 +67,7 @@
 
 #include <sys/cdefs.h>
 
-__KERNEL_RCSID(0, "$NetBSD: pmap_machdep.c,v 1.40.2.1 2026/10/02 11:41:40 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: pmap_machdep.c,v 1.41 2026/09/28 18:56:17 skrll Exp $");
 
 /*
  *	Manages physical address maps.

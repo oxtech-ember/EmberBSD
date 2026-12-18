@@ -1,4 +1,4 @@
-/*	$NetBSD: snprintb.c,v 1.49.4.1 2026/04/02 19:09:50 martin Exp $	*/
+/*	$NetBSD: snprintb.c,v 1.51 2026/03/14 14:25:46 rillig Exp $	*/
 
 /*-
  * Copyright (c) 2002, 2024 The NetBSD Foundation, Inc.
@@ -35,7 +35,7 @@
 
 #  include <sys/cdefs.h>
 #  if defined(LIBC_SCCS)
-__RCSID("$NetBSD: snprintb.c,v 1.49.4.1 2026/04/02 19:09:50 martin Exp $");
+__RCSID("$NetBSD: snprintb.c,v 1.51 2026/03/14 14:25:46 rillig Exp $");
 #  endif
 
 #  include <sys/types.h>
@@ -46,7 +46,7 @@ __RCSID("$NetBSD: snprintb.c,v 1.49.4.1 2026/04/02 19:09:50 martin Exp $");
 #  include <errno.h>
 # else /* ! _KERNEL */
 #  include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: snprintb.c,v 1.49.4.1 2026/04/02 19:09:50 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: snprintb.c,v 1.51 2026/03/14 14:25:46 rillig Exp $");
 #  include <sys/param.h>
 #  include <sys/inttypes.h>
 #  include <sys/systm.h>

@@ -15,7 +15,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: sshbuf-misc.c,v 1.14.6.2 2026/05/07 17:49:26 martin Exp $");
+__RCSID("$NetBSD: sshbuf-misc.c,v 1.16 2026/04/08 18:58:41 christos Exp $");
 
 #include <sys/types.h>
 #include <sys/socket.h>

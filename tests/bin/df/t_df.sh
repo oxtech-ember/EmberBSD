@@ -1,4 +1,4 @@
-# $NetBSD: t_df.sh,v 1.3.4.1 2025/12/20 13:51:19 martin Exp $
+# $NetBSD: t_df.sh,v 1.4 2025/12/14 22:15:20 kre Exp $
 #
 # Copyright (c) 2007, 2008 The NetBSD Foundation, Inc.
 # All rights reserved.

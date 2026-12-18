@@ -1,4 +1,4 @@
-/*	$NetBSD: tls.h,v 1.5.2.1 2026/06/27 10:14:35 martin Exp $	*/
+/*	$NetBSD: tls.h,v 1.6 2026/06/19 20:10:02 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

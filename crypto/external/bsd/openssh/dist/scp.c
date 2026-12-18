@@ -1,4 +1,4 @@
-/*	$NetBSD: scp.c,v 1.43.2.3 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: scp.c,v 1.47 2026/10/07 17:32:08 christos Exp $	*/
 /* $OpenBSD: scp.c,v 1.278 2026/10/01 07:10:56 djm Exp $ */
 
 /*
@@ -74,7 +74,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: scp.c,v 1.43.2.3 2026/10/24 17:33:07 martin Exp $");
+__RCSID("$NetBSD: scp.c,v 1.47 2026/10/07 17:32:08 christos Exp $");
 
 #include <sys/param.h>	/* roundup MAX */
 #include <sys/types.h>

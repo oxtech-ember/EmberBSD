@@ -1,4 +1,4 @@
-/*	$NetBSD: bus.c,v 1.69.4.1 2026/09/22 10:42:31 martin Exp $	*/
+/*	$NetBSD: bus.c,v 1.71 2025/11/29 19:34:20 thorpej Exp $	*/
 
 /*-
  * Copyright (c) 1998 The NetBSD Foundation, Inc.
@@ -33,11 +33,10 @@
 #include "opt_m68k_arch.h"
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: bus.c,v 1.69.4.1 2026/09/22 10:42:31 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: bus.c,v 1.71 2025/11/29 19:34:20 thorpej Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>
-#include <sys/extent.h>
 #include <sys/kmem.h>
 #include <sys/mbuf.h>
 #include <sys/proc.h>

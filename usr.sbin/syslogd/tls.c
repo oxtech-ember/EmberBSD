@@ -1,4 +1,4 @@
-/*	$NetBSD: tls.c,v 1.21.6.2 2026/07/07 13:53:37 sborrill Exp $	*/
+/*	$NetBSD: tls.c,v 1.27 2026/07/03 10:16:14 msaitoh Exp $	*/
 
 /*-
  * Copyright (c) 2008 The NetBSD Foundation, Inc.
@@ -45,7 +45,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: tls.c,v 1.21.6.2 2026/07/07 13:53:37 sborrill Exp $");
+__RCSID("$NetBSD: tls.c,v 1.27 2026/07/03 10:16:14 msaitoh Exp $");
 
 #ifndef DISABLE_TLS
 #include <sys/stat.h>

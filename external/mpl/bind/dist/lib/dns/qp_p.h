@@ -1,4 +1,4 @@
-/*	$NetBSD: qp_p.h,v 1.2.2.2 2026/06/27 10:14:32 martin Exp $	*/
+/*	$NetBSD: qp_p.h,v 1.4 2026/06/19 20:10:00 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

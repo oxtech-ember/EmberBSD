@@ -1,4 +1,4 @@
-/*	$NetBSD: dns64.c,v 1.8.2.1 2026/06/27 10:14:31 martin Exp $	*/
+/*	$NetBSD: dns64.c,v 1.9 2026/06/19 20:10:00 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

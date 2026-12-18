@@ -1,4 +1,4 @@
-/*	$NetBSD: db_test.c,v 1.4.2.1 2026/05/07 16:18:54 martin Exp $	*/
+/*	$NetBSD: db_test.c,v 1.6 2026/09/17 18:01:18 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")
@@ -355,6 +355,7 @@ ISC_LOOP_TEST_IMPL(version) {
 
 	/* Now we create a node with an empty parent */
 	result = dns_db_newversion(db, &new);
+	assert_int_equal(result, ISC_R_SUCCESS);
 	dns_test_namefromstring("long.ent.name.test.test.", &fname);
 	result = dns_db_findnode(db, name, true, &node);
 	assert_int_equal(result, ISC_R_SUCCESS);

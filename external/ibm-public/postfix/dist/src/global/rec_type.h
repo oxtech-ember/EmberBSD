@@ -1,4 +1,4 @@
-/*	$NetBSD: rec_type.h,v 1.4.2.1 2026/05/11 17:13:49 martin Exp $	*/
+/*	$NetBSD: rec_type.h,v 1.5 2026/05/09 18:49:16 christos Exp $	*/
 
 #ifndef _REC_TYPE_H_INCLUDED_
 #define _REC_TYPE_H_INCLUDED_

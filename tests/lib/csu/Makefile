@@ -1,4 +1,4 @@
-# $NetBSD: Makefile,v 1.12.2.1 2026/10/09 15:09:02 martin Exp $
+# $NetBSD: Makefile,v 1.15 2026/02/10 07:28:24 skrll Exp $
 
 NOMAN=			# defined
 
@@ -14,7 +14,7 @@ SUBDIR+=		dso
 CPPFLAGS+=		${CPPFLAGS_CHECK_STACK}
 
 BINDIR=			${TESTSDIR}
-PROG_CXX=		h_initfini1 h_initfini2 h_initfini3
+PROGS_CXX=		h_initfini1 h_initfini2 h_initfini3
 SRCS.h_initfini1=	h_initfini1.cxx h_initfini_common.cxx \
 			${SRCS_CHECK_STACK}
 SRCS.h_initfini2=	h_initfini1.cxx h_initfini_common.cxx \
@@ -24,9 +24,10 @@ SRCS.h_initfini3=	h_initfini3.cxx h_initfini_common.cxx \
 			${SRCS_CHECK_STACK}
 LDADD.h_initfini3+=	-Wl,-rpath,${TESTSDIR}
 
-PROGS+=			h_ifunc_static h_initfini_array
+PROGS+=			h_ifunc_static h_initfini_array h_preinit_array
 SRCS.h_ifunc_static=	h_ifunc_static.c
 SRCS.h_initfini_array=	h_initfini_array.c
+SRCS.h_preinit_array=	h_preinit_array.c
 LDSTATIC.h_ifunc_static=-static
 
 TESTS_SH+=		t_hello

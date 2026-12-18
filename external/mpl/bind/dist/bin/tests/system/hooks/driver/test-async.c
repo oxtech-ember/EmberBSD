@@ -1,4 +1,4 @@
-/*	$NetBSD: test-async.c,v 1.3.2.1 2026/05/07 16:16:18 martin Exp $	*/
+/*	$NetBSD: test-async.c,v 1.4 2026/01/29 18:36:57 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

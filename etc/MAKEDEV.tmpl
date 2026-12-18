@@ -1,5 +1,5 @@
 #!/bin/sh -
-#	$NetBSD: MAKEDEV.tmpl,v 1.237.2.1 2026/06/29 19:52:22 martin Exp $
+#	$NetBSD: MAKEDEV.tmpl,v 1.239 2026/06/27 19:58:26 riastradh Exp $
 #
 # Copyright (c) 2003,2007,2008 The NetBSD Foundation, Inc.
 # All rights reserved.
@@ -1056,6 +1056,7 @@ umcpmio[0-9]*)
         do
                 mkdev umcpmio${unit}GP$(($j + 1)) c %umcpmio_chr% $(($unit * 3 + 128 + ${j#})) 666
         done
+        mkdev umcpmio${unit}EEP c %umcpmio_chr% $(($unit + 256)) 660
         ;;
 
 wscons)

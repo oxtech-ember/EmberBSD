@@ -1,4 +1,4 @@
-/*	$NetBSD: gss-serv-krb5.c,v 1.12.14.1 2026/05/07 17:49:23 martin Exp $	*/
+/*	$NetBSD: gss-serv-krb5.c,v 1.13 2026/04/08 18:58:40 christos Exp $	*/
 /* $OpenBSD: gss-serv-krb5.c,v 1.10 2026/02/08 15:28:01 dtucker Exp $ */
 
 /*
@@ -26,7 +26,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: gss-serv-krb5.c,v 1.12.14.1 2026/05/07 17:49:23 martin Exp $");
+__RCSID("$NetBSD: gss-serv-krb5.c,v 1.13 2026/04/08 18:58:40 christos Exp $");
 #ifdef GSSAPI
 #ifdef KRB5
 

@@ -1,4 +1,4 @@
-/*	$NetBSD: authfd.c,v 1.27.4.3 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: authfd.c,v 1.30 2026/09/21 21:30:59 christos Exp $	*/
 /* $OpenBSD: authfd.c,v 1.144 2026/06/29 08:57:06 djm Exp $ */
 
 /*
@@ -38,7 +38,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: authfd.c,v 1.27.4.3 2026/10/24 17:33:05 martin Exp $");
+__RCSID("$NetBSD: authfd.c,v 1.30 2026/09/21 21:30:59 christos Exp $");
 #include <sys/types.h>
 #include <sys/un.h>
 #include <sys/socket.h>

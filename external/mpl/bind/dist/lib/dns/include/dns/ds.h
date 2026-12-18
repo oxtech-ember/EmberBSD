@@ -1,4 +1,4 @@
-/*	$NetBSD: ds.h,v 1.9.2.1 2026/05/07 16:18:40 martin Exp $	*/
+/*	$NetBSD: ds.h,v 1.11 2026/08/29 14:55:17 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")
@@ -24,6 +24,7 @@
 #define DNS_DSDIGEST_SHA256 (2)
 #define DNS_DSDIGEST_GOST   (3)
 #define DNS_DSDIGEST_SHA384 (4)
+#define DNS_DSDIGEST_TOTAL  (5)
 
 #define DNS_DSDIGEST_MAX (255)
 

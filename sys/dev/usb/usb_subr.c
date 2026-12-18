@@ -1,4 +1,4 @@
-/*	$NetBSD: usb_subr.c,v 1.279.4.1 2025/10/19 10:08:32 martin Exp $	*/
+/*	$NetBSD: usb_subr.c,v 1.281 2025/10/05 20:41:04 riastradh Exp $	*/
 /*	$FreeBSD: src/sys/dev/usb/usb_subr.c,v 1.18 1999/11/17 22:33:47 n_hibma Exp $	*/
 
 /*
@@ -32,7 +32,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: usb_subr.c,v 1.279.4.1 2025/10/19 10:08:32 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: usb_subr.c,v 1.281 2025/10/05 20:41:04 riastradh Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_compat_netbsd.h"

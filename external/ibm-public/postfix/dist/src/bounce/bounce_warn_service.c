@@ -1,4 +1,4 @@
-/*	$NetBSD: bounce_warn_service.c,v 1.3.2.1 2026/05/11 17:13:45 martin Exp $	*/
+/*	$NetBSD: bounce_warn_service.c,v 1.4 2026/05/09 18:49:15 christos Exp $	*/
 
 /*++
 /* NAME

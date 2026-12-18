@@ -1,4 +1,4 @@
-/*	$NetBSD: mail_proto.h,v 1.6.2.1 2026/05/11 17:13:48 martin Exp $	*/
+/*	$NetBSD: mail_proto.h,v 1.7 2026/05/09 18:49:16 christos Exp $	*/
 
 #ifndef _MAIL_PROTO_H_INCLUDED_
 #define _MAIL_PROTO_H_INCLUDED_

@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-ecdsa.c,v 1.16.2.2 2026/05/07 17:49:25 martin Exp $	*/
+/*	$NetBSD: ssh-ecdsa.c,v 1.18 2026/04/08 18:58:41 christos Exp $	*/
 /* $OpenBSD: ssh-ecdsa.c,v 1.29 2026/02/14 00:18:34 jsg Exp $ */
 
 /*
@@ -27,7 +27,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: ssh-ecdsa.c,v 1.16.2.2 2026/05/07 17:49:25 martin Exp $");
+__RCSID("$NetBSD: ssh-ecdsa.c,v 1.18 2026/04/08 18:58:41 christos Exp $");
 #include <sys/types.h>
 
 #include <openssl/bn.h>

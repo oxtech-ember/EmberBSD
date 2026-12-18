@@ -1,4 +1,4 @@
-/*	$NetBSD: util.c,v 1.77.4.6 2026/07/05 13:35:35 martin Exp $	*/
+/*	$NetBSD: util.c,v 1.85 2026/06/28 11:03:14 gson Exp $	*/
 
 /*
  * Copyright 1997 Piermont Information Systems Inc.

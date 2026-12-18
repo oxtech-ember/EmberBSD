@@ -1,4 +1,4 @@
-/*	$NetBSD: ctype_guard.h,v 1.7.2.1 2025/10/01 17:41:15 martin Exp $	*/
+/*	$NetBSD: ctype_guard.h,v 1.8 2025/09/15 00:11:54 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2025 The NetBSD Foundation, Inc.

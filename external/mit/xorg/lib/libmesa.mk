@@ -1,4 +1,4 @@
-#	$NetBSD: libmesa.mk,v 1.15.4.1 2026/03/04 20:17:01 martin Exp $
+#	$NetBSD: libmesa.mk,v 1.16 2026/02/22 08:36:02 mrg Exp $
 #
 # Consumer of this Makefile should set MESA_SRC_MODULES.
 

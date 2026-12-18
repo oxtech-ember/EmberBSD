@@ -1,4 +1,4 @@
-/*	$NetBSD: haproxy_srvr.h,v 1.2.10.1 2026/05/11 17:13:48 martin Exp $	*/
+/*	$NetBSD: haproxy_srvr.h,v 1.3 2026/05/09 18:49:16 christos Exp $	*/
 
 #ifndef _HAPROXY_SRVR_H_INCLUDED_
 #define _HAPROXY_SRVR_H_INCLUDED_

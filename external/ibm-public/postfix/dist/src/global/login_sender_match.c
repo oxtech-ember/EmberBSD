@@ -1,4 +1,4 @@
-/*	$NetBSD: login_sender_match.c,v 1.2.8.1 2026/05/11 17:13:48 martin Exp $	*/
+/*	$NetBSD: login_sender_match.c,v 1.3 2026/05/09 18:49:16 christos Exp $	*/
 
 /*++
 /* NAME

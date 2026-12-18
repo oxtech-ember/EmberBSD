@@ -1,4 +1,4 @@
-/*	$NetBSD: dsn_util.c,v 1.1.1.1.64.1 2026/05/11 17:13:47 martin Exp $	*/
+/*	$NetBSD: dsn_util.c,v 1.2 2026/05/09 18:49:16 christos Exp $	*/
 
 /*++
 /* NAME

@@ -1,4 +1,4 @@
-/*	$NetBSD: cipher-chachapoly-libcrypto.c,v 1.3.6.1 2026/05/07 17:49:23 martin Exp $	*/
+/*	$NetBSD: cipher-chachapoly-libcrypto.c,v 1.4 2026/04/08 18:58:40 christos Exp $	*/
 /* $OpenBSD: cipher-chachapoly-libcrypto.c,v 1.3 2026/02/14 00:18:34 jsg Exp $ */
 
 /*
@@ -18,7 +18,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: cipher-chachapoly-libcrypto.c,v 1.3.6.1 2026/05/07 17:49:23 martin Exp $");
+__RCSID("$NetBSD: cipher-chachapoly-libcrypto.c,v 1.4 2026/04/08 18:58:40 christos Exp $");
 
 #include <sys/types.h>
 #include <string.h>

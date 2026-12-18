@@ -1,4 +1,4 @@
-/*	$NetBSD: boot2.c,v 1.89.2.1 2025/07/31 09:36:54 martin Exp $	*/
+/*	$NetBSD: boot2.c,v 1.90 2025/07/31 02:59:13 pgoyette Exp $	*/
 
 /*-
  * Copyright (c) 2008, 2009 The NetBSD Foundation, Inc.

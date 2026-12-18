@@ -1,4 +1,4 @@
-/*	$NetBSD: mux.c,v 1.38.2.3 2026/10/24 17:33:06 martin Exp $	*/
+/*	$NetBSD: mux.c,v 1.41 2026/10/07 17:32:07 christos Exp $	*/
 /* $OpenBSD: mux.c,v 1.116 2026/09/23 21:42:39 djm Exp $ */
 
 /*
@@ -20,7 +20,7 @@
 /* ssh session multiplexing support */
 
 #include "includes.h"
-__RCSID("$NetBSD: mux.c,v 1.38.2.3 2026/10/24 17:33:06 martin Exp $");
+__RCSID("$NetBSD: mux.c,v 1.41 2026/10/07 17:32:07 christos Exp $");
 #include <sys/types.h>
 #include <sys/queue.h>
 #include <sys/stat.h>

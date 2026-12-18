@@ -1,4 +1,4 @@
-/*	$NetBSD: mail_params.h,v 1.20.2.1 2026/05/11 17:13:48 martin Exp $	*/
+/*	$NetBSD: mail_params.h,v 1.21 2026/05/09 18:49:16 christos Exp $	*/
 
 #ifndef _MAIL_PARAMS_H_INCLUDED_
 #define _MAIL_PARAMS_H_INCLUDED_

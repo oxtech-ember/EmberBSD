@@ -1,6 +1,6 @@
-/*	$NetBSD: meson-sm1-power.h,v 1.1.1.1.36.2 2026/10/02 18:07:25 martin Exp $	*/
+/*	$NetBSD: meson-sm1-power.h,v 1.1.1.2 2026/01/18 05:21:54 skrll Exp $	*/
 
-/* SPDX-License-Identifier: (GPL-2.0+ or MIT) */
+/* SPDX-License-Identifier: (GPL-2.0+ OR MIT) */
 /*
  * Copyright (c) 2019 BayLibre, SAS
  * Author: Neil Armstrong <narmstrong@baylibre.com>

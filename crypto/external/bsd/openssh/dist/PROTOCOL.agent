@@ -1,4 +1,4 @@
-$NetBSD: PROTOCOL.agent,v 1.18.2.2 2026/10/24 17:33:04 martin Exp $
+$NetBSD: PROTOCOL.agent,v 1.20 2026/09/21 21:30:59 christos Exp $
 The SSH agent protocol is described in
 https://datatracker.ietf.org/doc/html/rfc9987
 

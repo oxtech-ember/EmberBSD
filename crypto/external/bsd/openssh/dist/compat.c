@@ -1,4 +1,4 @@
-/*	$NetBSD: compat.c,v 1.26.4.1 2026/05/07 17:49:23 martin Exp $	*/
+/*	$NetBSD: compat.c,v 1.27 2026/04/08 18:58:40 christos Exp $	*/
 /* $OpenBSD: compat.c,v 1.128 2026/03/02 02:40:15 djm Exp $ */
 /*
  * Copyright (c) 1999, 2000, 2001, 2002 Markus Friedl.  All rights reserved.
@@ -25,7 +25,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: compat.c,v 1.26.4.1 2026/05/07 17:49:23 martin Exp $");
+__RCSID("$NetBSD: compat.c,v 1.27 2026/04/08 18:58:40 christos Exp $");
 #include <sys/types.h>
 
 #include <stdint.h>

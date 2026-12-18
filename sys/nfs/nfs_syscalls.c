@@ -1,4 +1,4 @@
-/*	$NetBSD: nfs_syscalls.c,v 1.164.2.2 2026/10/25 10:48:17 martin Exp $	*/
+/*	$NetBSD: nfs_syscalls.c,v 1.170 2026/08/26 13:28:37 riastradh Exp $	*/
 
 /*
  * Copyright (c) 1989, 1993
@@ -35,7 +35,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: nfs_syscalls.c,v 1.164.2.2 2026/10/25 10:48:17 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: nfs_syscalls.c,v 1.170 2026/08/26 13:28:37 riastradh Exp $");
 
 #include <sys/param.h>
 #include <sys/types.h>

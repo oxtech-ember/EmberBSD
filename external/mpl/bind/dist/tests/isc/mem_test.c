@@ -1,4 +1,4 @@
-/*	$NetBSD: mem_test.c,v 1.4.2.2 2026/06/27 10:14:37 martin Exp $	*/
+/*	$NetBSD: mem_test.c,v 1.6 2026/05/20 16:53:47 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

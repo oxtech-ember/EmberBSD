@@ -1,4 +1,4 @@
-/*	$NetBSD: sectioning.h,v 1.1.1.1.30.1 2026/09/06 17:53:31 martin Exp $	*/
+/*	$NetBSD: sectioning.h,v 1.4 2025/12/31 22:18:50 oster Exp $	*/
 
 /* sectioning.h -- all related stuff @chapter, @section... @contents
    Id: sectioning.h,v 1.5 2004/04/11 17:56:47 karl Exp 

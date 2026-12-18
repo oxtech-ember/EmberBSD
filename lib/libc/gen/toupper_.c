@@ -1,4 +1,4 @@
-/*	$NetBSD: toupper_.c,v 1.17.2.1 2025/10/01 17:41:15 martin Exp $	*/
+/*	$NetBSD: toupper_.c,v 1.18 2025/09/15 00:11:54 riastradh Exp $	*/
 
 /*
  * Written by J.T. Conklin <jtc@NetBSD.org>.
@@ -7,7 +7,7 @@
 
 #include <sys/cdefs.h>
 #if defined(LIBC_RCS) && !defined(lint)
-__RCSID("$NetBSD: toupper_.c,v 1.17.2.1 2025/10/01 17:41:15 martin Exp $");
+__RCSID("$NetBSD: toupper_.c,v 1.18 2025/09/15 00:11:54 riastradh Exp $");
 #endif /* LIBC_RCS and not lint */
 
 #include <sys/ctype_bits.h>

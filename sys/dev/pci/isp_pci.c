@@ -1,4 +1,4 @@
-/* $NetBSD: isp_pci.c,v 1.122.34.1 2026/08/02 13:39:13 martin Exp $ */
+/* $NetBSD: isp_pci.c,v 1.123 2026/07/26 23:43:27 thorpej Exp $ */
 /*
  * Copyright (C) 1997, 1998, 1999 National Aeronautics & Space Administration
  * All rights reserved.
@@ -38,7 +38,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: isp_pci.c,v 1.122.34.1 2026/08/02 13:39:13 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: isp_pci.c,v 1.123 2026/07/26 23:43:27 thorpej Exp $");
 
 #include <dev/ic/isp_netbsd.h>
 #include <dev/pci/pcireg.h>

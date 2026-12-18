@@ -1,4 +1,4 @@
-/*	$NetBSD: tsc.c,v 1.63.2.2 2026/10/08 18:36:22 martin Exp $	*/
+/*	$NetBSD: tsc.c,v 1.67 2026/09/30 06:29:55 andvar Exp $	*/
 
 /*-
  * Copyright (c) 2008, 2020 The NetBSD Foundation, Inc.
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: tsc.c,v 1.63.2.2 2026/10/08 18:36:22 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: tsc.c,v 1.67 2026/09/30 06:29:55 andvar Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

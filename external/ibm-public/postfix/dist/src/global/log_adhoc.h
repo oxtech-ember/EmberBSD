@@ -1,4 +1,4 @@
-/*	$NetBSD: log_adhoc.h,v 1.1.1.1.64.1 2026/05/11 17:13:48 martin Exp $	*/
+/*	$NetBSD: log_adhoc.h,v 1.2 2026/05/09 18:49:16 christos Exp $	*/
 
 #ifndef _LOG_ADHOC_H_INCLUDED_
 #define _LOG_ADHOC_H_INCLUDED_

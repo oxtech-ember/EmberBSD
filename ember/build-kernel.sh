@@ -197,8 +197,21 @@ native_os="$sdk_source/scripts/run-native-os.py"
 [ -f "$native_os" ] || fail 'SDK source lacks the shared native-OS runner'
 python="$host_prefix/bin/python3.15"
 [ -x "$python" ] || fail 'selected prefix lacks its Python 3.15'
+host_sysroot=${EMBER_HOST_SYSROOT:-}
+case "$host_sysroot" in
+    '') ;;
+    /*) [ -d "$host_sysroot" ] || fail 'EMBER_HOST_SYSROOT directory missing' ;;
+    *) fail 'EMBER_HOST_SYSROOT must be an absolute path' ;;
+esac
+host_abi=
+if [ -n "$host_sysroot" ]; then
+    case "$host_sysroot" in *[!A-Za-z0-9_./+@-]*) fail 'invalid host sysroot path' ;; esac
+    host_abi="-isysroot $host_sysroot"
+fi
 run_native_os() {
     "$python" "$native_os" --host-prefix "$host_prefix" \
+        --host-abi-cflags="$host_abi" --host-abi-cxxflags="$host_abi" \
+        --host-abi-cppflags="$host_abi" --host-abi-ldflags="$host_abi" \
         --compiler-family "$host_family" --source "$src" \
         --routing "$out/native-build-tools" --cwd "$(pwd -P)" "$@"
 }

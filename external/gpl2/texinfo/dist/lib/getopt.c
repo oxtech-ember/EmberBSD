@@ -1,4 +1,4 @@
-/*	$NetBSD: getopt.c,v 1.2.30.1 2026/09/06 17:53:30 martin Exp $	*/
+/*	$NetBSD: getopt.c,v 1.3 2026/01/09 00:35:00 mrg Exp $	*/
 
 /* Getopt for GNU.
    NOTE: getopt is now part of the C library, so if you don't know what

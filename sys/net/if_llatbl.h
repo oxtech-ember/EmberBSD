@@ -1,4 +1,4 @@
-/*	$NetBSD: if_llatbl.h,v 1.19.10.1 2026/06/03 18:41:36 martin Exp $	*/
+/*	$NetBSD: if_llatbl.h,v 1.20 2026/03/26 04:35:17 ozaki-r Exp $	*/
 /*
  * Copyright (c) 2004 Luigi Rizzo, Alessandro Cerri. All rights reserved.
  * Copyright (c) 2004-2008 Qing Li. All rights reserved.

@@ -1,4 +1,4 @@
-/*	$NetBSD: cmds.c,v 1.2.30.1 2026/09/06 17:53:30 martin Exp $	*/
+/*	$NetBSD: cmds.c,v 1.5 2025/12/31 22:18:50 oster Exp $	*/
 
 /* cmds.c -- Texinfo commands.
    Id: cmds.c,v 1.55 2004/12/14 00:15:36 karl Exp 

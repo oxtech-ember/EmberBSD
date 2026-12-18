@@ -1,4 +1,4 @@
-/* $NetBSD: sunxi_wdt.c,v 1.6.26.1 2026/04/02 18:10:40 martin Exp $ */
+/* $NetBSD: sunxi_wdt.c,v 1.7 2026/03/18 06:37:09 skrll Exp $ */
 
 /*-
  * Copyright (c) 2017 Jared McNeill <jmcneill@invisible.ca>
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: sunxi_wdt.c,v 1.6.26.1 2026/04/02 18:10:40 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: sunxi_wdt.c,v 1.7 2026/03/18 06:37:09 skrll Exp $");
 
 #include <sys/param.h>
 #include <sys/bus.h>

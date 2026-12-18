@@ -1,4 +1,4 @@
-/*	$NetBSD: sk-usbhid.c,v 1.10.2.2 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: sk-usbhid.c,v 1.13 2026/10/07 17:32:08 christos Exp $	*/
 /* $OpenBSD: sk-usbhid.c,v 1.50 2026/09/15 08:28:26 djm Exp $ */
 
 /*
@@ -18,7 +18,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: sk-usbhid.c,v 1.10.2.2 2026/10/24 17:33:07 martin Exp $");
+__RCSID("$NetBSD: sk-usbhid.c,v 1.13 2026/10/07 17:32:08 christos Exp $");
 
 #include <stdint.h>
 #include <stdlib.h>

@@ -1,4 +1,4 @@
-/*	$NetBSD: a6_38.c,v 1.10.2.1 2026/05/07 16:18:47 martin Exp $	*/
+/*	$NetBSD: a6_38.c,v 1.11 2026/01/29 18:37:54 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

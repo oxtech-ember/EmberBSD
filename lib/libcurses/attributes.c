@@ -1,4 +1,4 @@
-/*	$NetBSD: attributes.c,v 1.36.2.1 2026/04/03 13:32:58 martin Exp $	*/
+/*	$NetBSD: attributes.c,v 1.37 2026/04/01 20:32:56 hgutch Exp $	*/
 
 /*-
  * Copyright (c) 1999 The NetBSD Foundation, Inc.
@@ -31,7 +31,7 @@
 
 #include <sys/cdefs.h>
 #ifndef lint
-__RCSID("$NetBSD: attributes.c,v 1.36.2.1 2026/04/03 13:32:58 martin Exp $");
+__RCSID("$NetBSD: attributes.c,v 1.37 2026/04/01 20:32:56 hgutch Exp $");
 #endif				/* not lint */
 
 #include "curses.h"

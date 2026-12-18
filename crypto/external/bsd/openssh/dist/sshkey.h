@@ -1,4 +1,4 @@
-/*	$NetBSD: sshkey.h,v 1.22.2.3 2026/10/24 17:33:09 martin Exp $	*/
+/*	$NetBSD: sshkey.h,v 1.28 2026/10/07 17:32:09 christos Exp $	*/
 /* $OpenBSD: sshkey.h,v 1.75 2026/09/16 00:31:27 djm Exp $ */
 
 /*

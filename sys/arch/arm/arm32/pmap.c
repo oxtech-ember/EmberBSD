@@ -1,4 +1,4 @@
-/*	$NetBSD: pmap.c,v 1.443 2024/04/13 12:28:01 skrll Exp $	*/
+/*	$NetBSD: pmap.c,v 1.451 2026/12/05 14:29:03 skrll Exp $	*/
 
 /*
  * Copyright 2003 Wasabi Systems, Inc.
@@ -193,7 +193,7 @@
 #endif
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: pmap.c,v 1.443 2024/04/13 12:28:01 skrll Exp $");
+__KERNEL_RCSID(0, "$NetBSD: pmap.c,v 1.451 2026/12/05 14:29:03 skrll Exp $");
 
 #include <sys/param.h>
 #include <sys/types.h>
@@ -470,11 +470,6 @@ EVCNT_ATTACH_STATIC(pmap_ev_activations);
 #define	PMAPCOUNT(x)	((void)0)
 #endif
 
-#ifdef ARM_MMU_EXTENDED
-void pmap_md_pdetab_activate(pmap_t, struct lwp *);
-void pmap_md_pdetab_deactivate(pmap_t pm);
-#endif
-
 /*
  * pmap copy/zero page, and mem(5) hook point
  */
@@ -666,8 +661,8 @@ int	pmap_needs_pte_sync;
  */
 struct pv_entry {
 	SLIST_ENTRY(pv_entry) pv_link;	/* next pv_entry */
-	pmap_t		pv_pmap;        /* pmap where mapping lies */
-	vaddr_t		pv_va;          /* virtual address for mapping */
+	pmap_t		pv_pmap;	/* pmap where mapping lies */
+	vaddr_t		pv_va;		/* virtual address for mapping */
 	u_int		pv_flags;       /* flags */
 };
 
@@ -2192,8 +2187,7 @@ pmap_vac_me_harder(struct vm_page_md *md, paddr_t pa, pmap_t pm, vaddr_t va)
 		/* If no conflicting colors, set everything back to cached */
 		if (!bad_alias) {
 #ifdef DEBUG
-			if (rw_mappings > 0
-			    || (md->pvh_attrs & PMAP_KMPAGE)) {
+			if (rw_mappings > 0 || pmap_is_kmpage_p(md->pvh_attrs)) {
 				tst_mask = md->pvh_attrs & arm_cache_prefer_mask;
 				SLIST_FOREACH(pv, &md->pvh_list, pv_link)
 					KDASSERT(((tst_mask ^ pv->pv_va) & arm_cache_prefer_mask) == 0);
@@ -2438,7 +2432,7 @@ pmap_clearbit(struct vm_page_md *md, paddr_t pa, u_int maskbits)
 				 *
 				 * Don't turn caching on again if this is a
 				 * modified emulation. This would be
-				 * inconsitent with the settings created by
+				 * inconsistent with the settings created by
 				 * pmap_vac_me_harder(). Otherwise, it's safe
 				 * to re-enable cacheing.
 				 *
@@ -3737,7 +3731,7 @@ void
 pmap_kenter_pa(vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 {
 #ifdef PMAP_CACHE_VIVT
-	struct vm_page *pg = (flags & PMAP_KMPAGE) ? PHYS_TO_VM_PAGE(pa) : NULL;
+	struct vm_page *pg = pmap_is_kmpage_p(flags) ? PHYS_TO_VM_PAGE(pa) : NULL;
 #endif
 #ifdef PMAP_CACHE_VIPT
 	struct vm_page *pg = PHYS_TO_VM_PAGE(pa);
@@ -3785,8 +3779,8 @@ pmap_kenter_pa(vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 		struct vm_page_md *omd = VM_PAGE_TO_MD(opg);
 		if (opg && arm_cache_prefer_mask != 0) {
 			KASSERT(opg != pg);
-			KASSERT((omd->pvh_attrs & PVF_KMPAGE) == 0);
-			KASSERT((flags & PMAP_KMPAGE) == 0);
+			KASSERT(!pmap_is_kmpage_p(omd->pvh_attrs));
+			KASSERT(!pmap_is_kmpage_p(flags));
 #ifndef ARM_MMU_EXTENDED
 			pmap_acquire_page_lock(omd);
 			pv = pmap_kremove_pg(opg, va);
@@ -3834,7 +3828,7 @@ pmap_kenter_pa(vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 	PTE_SYNC(ptep);
 
 	if (pg) {
-		if (flags & PMAP_KMPAGE) {
+		if (pmap_is_kmpage_p(flags)) {
 			KASSERT(md->urw_mappings == 0);
 			KASSERT(md->uro_mappings == 0);
 			KASSERT(md->krw_mappings == 0);
@@ -4928,75 +4922,6 @@ pmap_unwire(pmap_t pm, vaddr_t va)
 	UVMHIST_LOG(maphist, " <-- done", 0, 0, 0, 0);
 }
 
-#ifdef ARM_MMU_EXTENDED
-void
-pmap_md_pdetab_activate(pmap_t pm, struct lwp *l)
-{
-	UVMHIST_FUNC(__func__);
-	struct cpu_info * const ci = curcpu();
-	struct pmap_asid_info * const pai = PMAP_PAI(pm, cpu_tlb_info(ci));
-
-	UVMHIST_CALLARGS(maphist, "pm %#jx (pm->pm_l1_pa %08jx asid %ju)",
-	    (uintptr_t)pm, pm->pm_l1_pa, pai->pai_asid, 0);
-
-	/*
-	 * Assume that TTBR1 has only global mappings and TTBR0 only
-	 * has non-global mappings.  To prevent speculation from doing
-	 * evil things we disable translation table walks using TTBR0
-	 * before setting the CONTEXTIDR (ASID) or new TTBR0 value.
-	 * Once both are set, table walks are reenabled.
-	 */
-	const uint32_t old_ttbcr = armreg_ttbcr_read();
-	armreg_ttbcr_write(old_ttbcr | TTBCR_S_PD0);
-	isb();
-
-	pmap_tlb_asid_acquire(pm, l);
-
-	cpu_setttb(pm->pm_l1_pa, pai->pai_asid);
-	/*
-	 * Now we can reenable tablewalks since the CONTEXTIDR and TTRB0
-	 * have been updated.
-	 */
-	isb();
-
-	if (pm != pmap_kernel()) {
-		armreg_ttbcr_write(old_ttbcr & ~TTBCR_S_PD0);
-	}
-	cpu_cpwait();
-
-	KASSERTMSG(ci->ci_pmap_asid_cur == pai->pai_asid, "%u vs %u",
-	    ci->ci_pmap_asid_cur, pai->pai_asid);
-	ci->ci_pmap_cur = pm;
-}
-
-void
-pmap_md_pdetab_deactivate(pmap_t pm)
-{
-
-	UVMHIST_FUNC(__func__);
-	UVMHIST_CALLARGS(maphist, "pm %#jx", (uintptr_t)pm, 0, 0, 0);
-
-	kpreempt_disable();
-	struct cpu_info * const ci = curcpu();
-	/*
-	 * Disable translation table walks from TTBR0 while no pmap has been
-	 * activated.
-	 */
-	const uint32_t old_ttbcr = armreg_ttbcr_read();
-	armreg_ttbcr_write(old_ttbcr | TTBCR_S_PD0);
-	isb();
-	pmap_tlb_asid_deactivate(pm);
-	cpu_setttb(pmap_kernel()->pm_l1_pa, KERNEL_PID);
-	isb();
-
-	ci->ci_pmap_cur = pmap_kernel();
-	KASSERTMSG(ci->ci_pmap_asid_cur == KERNEL_PID, "ci_pmap_asid_cur %u",
-	    ci->ci_pmap_asid_cur);
-	kpreempt_enable();
-}
-#endif
-
-
 #if defined(EFI_RUNTIME)
 void
 pmap_activate_efirt(void)
@@ -5013,16 +4938,10 @@ pmap_activate_efirt(void)
 
 	PMAPCOUNT(activations);
 
-	/*
-	 * Assume that TTBR1 has only global mappings and TTBR0 only
-	 * has non-global mappings.  To prevent speculation from doing
-	 * evil things we disable translation table walks using TTBR0
-	 * before setting the CONTEXTIDR (ASID) or new TTBR0 value.
-	 * Once both are set, table walks are reenabled.
-	 */
-	const uint32_t old_ttbcr = armreg_ttbcr_read();
-	armreg_ttbcr_write(old_ttbcr | TTBCR_S_PD0);
-	isb();
+	KASSERT(
+	    (armreg_pfr1_read() & ARM_PFR1_SEC_MASK) == 0 ||
+	    (armreg_ttbcr_read() & TTBCR_S_PD0) != 0
+	);
 
 	armreg_contextidr_write(pai->pai_asid);
 	armreg_ttbr_write(pm->pm_l1_pa |
@@ -5033,21 +4952,39 @@ pmap_activate_efirt(void)
 	 */
 	isb();
 
+	const uint32_t old_ttbcr = armreg_ttbcr_read();
 	armreg_ttbcr_write(old_ttbcr & ~TTBCR_S_PD0);
 
 	ci->ci_pmap_asid_cur = pai->pai_asid;
 	ci->ci_pmap_cur = pm;
+
+	KASSERT(
+	    (armreg_pfr1_read() & ARM_PFR1_SEC_MASK) == 0 ||
+	    (armreg_ttbcr_read() & TTBCR_S_PD0) == 0
+	);
 
 	UVMHIST_LOG(maphist, " <-- done", 0, 0, 0, 0);
 }
 
 #endif
 
+static inline void
+pmap_blockuserspace(bool flag)
+{
+#if \
+    defined(CPU_SA110) || defined(CPU_SA1100) || \
+    defined(CPU_SA1110) || defined(CPU_IXP12X0) || \
+    defined(CPU_XSCALE)
+
+	extern int block_userspace_access;
+
+	block_userspace_access = flag ? 1 : 0;
+#endif
+}
 
 void
 pmap_activate(struct lwp *l)
 {
-	extern int block_userspace_access;
 	pmap_t npm = l->l_proc->p_vmspace->vm_map.pmap;
 
 	UVMHIST_FUNC(__func__);
@@ -5100,7 +5037,8 @@ pmap_activate(struct lwp *l)
 #endif /* !ARM_MMU_EXTENDED */
 
 	PMAPCOUNT(activations);
-	block_userspace_access = 1;
+
+	pmap_blockuserspace(true);
 
 #ifndef ARM_MMU_EXTENDED
 	/*
@@ -5158,7 +5096,17 @@ pmap_activate(struct lwp *l)
 #endif
 
 #ifdef ARM_MMU_EXTENDED
-	pmap_md_pdetab_activate(npm, l);
+	/*
+	 * While a vmspace is being recycled in uvmspace_exec and the pmap
+	 * is marked pm_remove_all = true amap_wipeout may voluntarily
+	 * preempt allowing other LWPs to be activate. When returning to
+	 * the recylcing process we can skip acquiring an ASID and activating it
+	 * as it'll happen in pmap_update.
+	 */
+	if (__predict_true(!npm->pm_remove_all)) {
+		/* this calls pmap_md_asid_activate */
+		pmap_tlb_asid_acquire(npm, l);
+	}
 #else
 	cpu_domains(ndacr);
 	if (npm == pmap_kernel() || npm == rpm) {
@@ -5181,7 +5129,7 @@ pmap_activate(struct lwp *l)
 	restore_interrupts(oldirqstate);
 #endif /* ARM_MMU_EXTENDED */
 
-	block_userspace_access = 0;
+	pmap_blockuserspace(false);
 
 #ifndef ARM_MMU_EXTENDED
  all_done:
@@ -5218,7 +5166,12 @@ pmap_deactivate(struct lwp *l)
 
 #ifdef ARM_MMU_EXTENDED
 	KASSERT(kpreempt_disabled());
-	pmap_md_pdetab_deactivate(pm);
+	pmap_tlb_asid_deactivate(pm);
+
+	KASSERT(
+	    (armreg_pfr1_read() & ARM_PFR1_SEC_MASK) == 0 ||
+	    (armreg_ttbcr_read() & TTBCR_S_PD0) != 0
+	);
 #else
 	/*
 	 * If the process is exiting, make sure pmap_activate() does
@@ -5256,6 +5209,11 @@ pmap_deactivate_efirt(void)
 
 	KASSERTMSG(ci->ci_pmap_asid_cur == KERNEL_PID, "ci_pmap_asid_cur %u",
 	    ci->ci_pmap_asid_cur);
+
+	KASSERT(
+	    (armreg_pfr1_read() & ARM_PFR1_SEC_MASK) == 0 ||
+	    (armreg_ttbcr_read() & TTBCR_S_PD0) != 0
+	);
 
 	UVMHIST_LOG(maphist, " <-- done", 0, 0, 0, 0);
 }
@@ -5312,8 +5270,14 @@ pmap_update(pmap_t pm)
 	if (__predict_false(pm->pm_remove_all)) {
 		pm->pm_remove_all = false;
 
+		KASSERT(
+		    (armreg_pfr1_read() & ARM_PFR1_SEC_MASK) == 0 ||
+		    (armreg_ttbcr_read() & TTBCR_S_PD0) != 0
+		);
+
 		KASSERT(pm != pmap_kernel());
-		pmap_md_pdetab_activate(pm, curlwp);
+		/* this calls pmap_md_asid_activate */
+		pmap_tlb_asid_acquire(pm, curlwp);
 	}
 
 	if (arm_has_mpext_p)
@@ -5359,6 +5323,7 @@ pmap_remove_all(pmap_t pm)
 #ifdef PMAP_CACHE_VIVT
 	pmap_cache_wbinv_all(pm, PVF_EXEC);
 #endif
+
 #ifdef ARM_MMU_EXTENDED
 #ifdef MULTIPROCESSOR
 	struct cpu_info * const ci = curcpu();
@@ -7856,7 +7821,7 @@ pmap_pte_init_armv7(void)
 	 * visibility by subsequent translation table walks.  That means we can
 	 * map everything shareable and cached and the right thing will happen.
 	 */
-        if (__SHIFTOUT(armreg_mmfr3_read(), __BITS(23,20))) {
+	if (__SHIFTOUT(armreg_mmfr3_read(), __BITS(23,20))) {
 		pmap_needs_pte_sync = 0;
 
 		/*
@@ -8264,7 +8229,7 @@ arm_pmap_alloc_poolpage(int flags)
 void
 pmap_md_tlb_info_attach(struct pmap_tlb_info *ti, struct cpu_info *ci)
 {
-        /* nothing */
+	/* nothing */
 }
 
 int
@@ -8329,9 +8294,9 @@ pmap_unmap_poolpage(vaddr_t va)
 	cpu_idcache_wbinv_range(va, PAGE_SIZE);
 #endif
 #if defined(KERNEL_BASE_VOFFSET)
-        return va - KERNEL_BASE_VOFFSET;
+	return va - KERNEL_BASE_VOFFSET;
 #else
-        return va - KERNEL_BASE + physical_start;
+	return va - KERNEL_BASE + physical_start;
 #endif
 }
 #endif /* __HAVE_MM_MD_DIRECT_MAPPED_PHYS */

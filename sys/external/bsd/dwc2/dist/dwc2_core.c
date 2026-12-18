@@ -1,4 +1,4 @@
-/*	$NetBSD: dwc2_core.c,v 1.14.2.1 2026/08/19 11:50:50 martin Exp $	*/
+/*	$NetBSD: dwc2_core.c,v 1.15 2026/08/17 16:11:28 skrll Exp $	*/
 
 /*
  * core.c - DesignWare HS OTG Controller common routines
@@ -43,7 +43,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: dwc2_core.c,v 1.14.2.1 2026/08/19 11:50:50 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: dwc2_core.c,v 1.15 2026/08/17 16:11:28 skrll Exp $");
 
 #include <sys/types.h>
 #include <sys/bus.h>

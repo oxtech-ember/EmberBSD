@@ -1,4 +1,4 @@
-/*	$NetBSD: monitor.h,v 1.15.2.1 2026/05/07 17:49:24 martin Exp $	*/
+/*	$NetBSD: monitor.h,v 1.16 2026/04/08 18:58:41 christos Exp $	*/
 /* $OpenBSD: monitor.h,v 1.28 2026/03/02 02:40:15 djm Exp $ */
 
 /*

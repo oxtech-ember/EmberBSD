@@ -1,4 +1,4 @@
-/*	$NetBSD: adb_direct.c,v 1.73 2025/06/14 13:57:45 nat Exp $	*/
+/*	$NetBSD: adb_direct.c,v 1.76 2026/11/14 14:56:06 nat Exp $	*/
 
 /* From: adb_direct.c 2.02 4/18/97 jpw */
 
@@ -62,7 +62,7 @@
 #ifdef __NetBSD__
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: adb_direct.c,v 1.73 2025/06/14 13:57:45 nat Exp $");
+__KERNEL_RCSID(0, "$NetBSD: adb_direct.c,v 1.76 2026/11/14 14:56:06 nat Exp $");
 
 #include "opt_adb.h"
 
@@ -245,6 +245,10 @@ int	adbStarting = 1;	/* doing ADBReInit so do polling differently */
 int	adbSendTalk = 0;	/* the intr routine is sending the talk, not
 				 * the user (II) */
 int	adbPolling = 0;		/* we are polling for service request */
+
+static int adbSamePolls = 0;
+
+#define ADB_MAX_SAME_POLLS	20
 int	adbPollCmd = 0;		/* the last poll command we sent */
 
 u_char	adbInputBuffer[ADB_MAX_MSG_LENGTH];	/* data input buffer */
@@ -790,6 +794,11 @@ switch_start:
 			adbBusState = ADB_BUS_IDLE;
 			adbActionState = ADB_ACTION_IDLE;
 			ADB_SET_STATE_IDLE_II();
+			/*
+			 * delay required after idle transition
+			 * so ADB uC recognizes transition.
+			 */
+			delay(ADB_DELAY);
 			break;
 		}
 		adbInputBuffer[0] = 1;
@@ -839,6 +848,7 @@ switch_start:
 					printf_intr(" xSRQ! ");
 #endif
 				adb_guess_next_device();
+				adbSamePolls = 0;	/* walking the list */
 #ifdef ADB_DEBUG
 				if (adb_debug & 0x80)
 					printf_intr("try 0x%0x ",
@@ -900,7 +910,15 @@ switch_start:
 				if (adb_debug & 0x80)
 					printf_intr("XXending ");
 #endif
-				adb_guess_next_device();
+				/*
+				 * Keep polling the device that last had
+				 * something to say, rather than stepping
+				 * to the next one every single time.				 
+				 */
+				if (++adbSamePolls >= ADB_MAX_SAME_POLLS) {
+					adb_guess_next_device();
+					adbSamePolls = 0;
+				}
 				adbOutputBuffer[0] = 1;
 				adbOutputBuffer[1] = ((adbLastDevice & 0x0f) << 4) | 0x0c;
 				adbSentChars = 0;	/* nothing sent yet */
@@ -1177,7 +1195,7 @@ adb_guess_next_device(void)
 			adbLastDevice = 1;
 	} else {
 		/* find the next device using the device table */
-		if (adbLastDevice < 1 || adbLastDevice > 15)	/* let's be parinoid */
+		if (adbLastDevice < 1 || adbLastDevice > 15)	/* let's be paranoid */
 			adbLastDevice = 2;
 		last = 1;	/* default index location */
 
@@ -2157,11 +2175,11 @@ adb_reinit(void)
 
 	adb_hw_setup();		/* init the VIA bits and hard reset ADB */
 
-	delay(100000);
+	delay(1000);
 
 	/* send an ADB reset first */
 	(void)adb_op_sync((Ptr)0, (Ptr)0, (Ptr)0, (short)0x00);
-	delay(300000);
+	delay(3000);
 
 	/*
 	 * Probe for ADB devices. Probe devices 1-15 quickly to determine

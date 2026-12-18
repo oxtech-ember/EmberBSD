@@ -1,4 +1,4 @@
-/*	$NetBSD: tls_proxy.h,v 1.5.2.1 2026/05/11 17:14:00 martin Exp $	*/
+/*	$NetBSD: tls_proxy.h,v 1.6 2026/05/09 18:49:21 christos Exp $	*/
 
 #ifndef _TLS_PROXY_H_INCLUDED_
 #define _TLS_PROXY_H_INCLUDED_

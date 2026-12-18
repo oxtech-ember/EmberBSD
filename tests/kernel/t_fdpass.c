@@ -1,4 +1,4 @@
-/*	$NetBSD: t_fdpass.c,v 1.4.2.2 2026/10/24 15:47:21 martin Exp $	*/
+/*	$NetBSD: t_fdpass.c,v 1.4 2026/10/02 01:31:31 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2026 The NetBSD Foundation, Inc.
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: t_fdpass.c,v 1.4.2.2 2026/10/24 15:47:21 martin Exp $");
+__RCSID("$NetBSD: t_fdpass.c,v 1.4 2026/10/02 01:31:31 riastradh Exp $");
 
 #include <sys/param.h>		/* needed by sys/mbuf.h */
 

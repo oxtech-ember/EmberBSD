@@ -1,4 +1,4 @@
-/*	$NetBSD: dict_cidr.c,v 1.5.4.1 2026/05/11 17:14:01 martin Exp $	*/
+/*	$NetBSD: dict_cidr.c,v 1.6 2026/05/09 18:49:22 christos Exp $	*/
 
 /*++
 /* NAME

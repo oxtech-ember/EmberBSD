@@ -1,4 +1,4 @@
-/*	$NetBSD: misc.h,v 1.31.2.3 2026/10/24 17:33:06 martin Exp $	*/
+/*	$NetBSD: misc.h,v 1.34 2026/10/07 17:32:07 christos Exp $	*/
 /* $OpenBSD: misc.h,v 1.120 2026/09/16 06:23:16 djm Exp $ */
 
 /*

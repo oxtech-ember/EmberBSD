@@ -1,4 +1,4 @@
-/*	$NetBSD: pathnames.h,v 1.17.2.2 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: pathnames.h,v 1.20 2026/10/07 17:32:08 christos Exp $	*/
 /* $OpenBSD: pathnames.h,v 1.38 2026/09/16 00:25:50 djm Exp $ */
 
 /*

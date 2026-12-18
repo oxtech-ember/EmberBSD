@@ -1,4 +1,4 @@
-/*	$NetBSD: getopt_.h,v 1.1.1.1.30.1 2026/09/06 17:53:30 martin Exp $	*/
+/*	$NetBSD: getopt_.h,v 1.2 2026/01/09 00:35:00 mrg Exp $	*/
 
 /* Declarations for getopt.
    Copyright (C) 1989-1994,1996-1999,2001,2003,2004

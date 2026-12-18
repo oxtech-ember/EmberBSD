@@ -1,4 +1,4 @@
-/*	$NetBSD: sun3.c,v 1.11.28.1 2026/08/22 15:00:20 martin Exp $	*/
+/*	$NetBSD: sun3.c,v 1.13 2026/08/19 18:14:08 tsutsui Exp $	*/
 
 /*-
  * Copyright (c) 1998 The NetBSD Foundation, Inc.

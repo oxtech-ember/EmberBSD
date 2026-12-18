@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-sk-client.c,v 1.8.2.1 2026/05/07 17:49:26 martin Exp $	*/
+/*	$NetBSD: ssh-sk-client.c,v 1.9 2026/04/08 18:58:41 christos Exp $	*/
 /* $OpenBSD: ssh-sk-client.c,v 1.18 2026/03/11 09:10:59 dtucker Exp $ */
 
 /*
@@ -17,7 +17,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: ssh-sk-client.c,v 1.8.2.1 2026/05/07 17:49:26 martin Exp $");
+__RCSID("$NetBSD: ssh-sk-client.c,v 1.9 2026/04/08 18:58:41 christos Exp $");
 
 #include <sys/types.h>
 #include <sys/socket.h>

@@ -1,4 +1,4 @@
-/*	$NetBSD: asm.h,v 1.39.2.1 2026/04/02 19:12:03 martin Exp $	*/
+/*	$NetBSD: asm.h,v 1.40 2026/03/26 07:48:18 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2014 The NetBSD Foundation, Inc.

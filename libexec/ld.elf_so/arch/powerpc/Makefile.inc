@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile.inc,v 1.17.4.1 2026/05/06 17:18:04 martin Exp $
+#	$NetBSD: Makefile.inc,v 1.18 2026/01/09 22:54:27 jmcneill Exp $
 
 SRCS+=		ppc_reloc.c fixup.c
 LDFLAGS+=	-Wl,-e,_rtld_start

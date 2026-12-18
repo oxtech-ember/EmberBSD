@@ -1,4 +1,4 @@
-/*	$NetBSD: umac.c,v 1.22.4.2 2026/05/07 17:49:27 martin Exp $	*/
+/*	$NetBSD: umac.c,v 1.24 2026/04/08 18:58:42 christos Exp $	*/
 /* $OpenBSD: umac.c,v 1.30 2026/03/03 09:57:26 dtucker Exp $ */
 
 /* -----------------------------------------------------------------------
@@ -68,7 +68,7 @@
 /* ---------------------------------------------------------------------- */
 
 #include "includes.h"
-__RCSID("$NetBSD: umac.c,v 1.22.4.2 2026/05/07 17:49:27 martin Exp $");
+__RCSID("$NetBSD: umac.c,v 1.24 2026/04/08 18:58:42 christos Exp $");
 #include <sys/types.h>
 #include <sys/endian.h>
 #include <string.h>

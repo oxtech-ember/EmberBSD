@@ -1,4 +1,4 @@
-/*	$NetBSD: gss-serv.c,v 1.16.2.3 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: gss-serv.c,v 1.19 2026/10/07 17:32:07 christos Exp $	*/
 /* $OpenBSD: gss-serv.c,v 1.39 2026/09/16 00:37:52 djm Exp $ */
 
 /*
@@ -26,7 +26,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: gss-serv.c,v 1.16.2.3 2026/10/24 17:33:05 martin Exp $");
+__RCSID("$NetBSD: gss-serv.c,v 1.19 2026/10/07 17:32:07 christos Exp $");
 
 #include <sys/param.h>
 #ifdef GSSAPI

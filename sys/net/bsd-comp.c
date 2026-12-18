@@ -1,4 +1,4 @@
-/*	$NetBSD: bsd-comp.c,v 1.23.2.1 2026/10/14 17:52:30 martin Exp $	*/
+/*	$NetBSD: bsd-comp.c,v 1.24 2026/10/13 09:30:53 mrg Exp $	*/
 /*	Id: bsd-comp.c,v 1.6 1996/08/28 06:31:58 paulus Exp 	*/
 
 /* Because this code is derived from the 4.3BSD compress source:
@@ -41,7 +41,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: bsd-comp.c,v 1.23.2.1 2026/10/14 17:52:30 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: bsd-comp.c,v 1.24 2026/10/13 09:30:53 mrg Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

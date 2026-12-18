@@ -1,4 +1,4 @@
-/*	$NetBSD: cleanup_init.c,v 1.8.2.1 2026/05/11 17:13:45 martin Exp $	*/
+/*	$NetBSD: cleanup_init.c,v 1.9 2026/05/09 18:49:15 christos Exp $	*/
 
 /*++
 /* NAME

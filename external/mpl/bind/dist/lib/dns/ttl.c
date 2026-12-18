@@ -1,4 +1,4 @@
-/*	$NetBSD: ttl.c,v 1.12.2.1 2026/05/07 16:18:39 martin Exp $	*/
+/*	$NetBSD: ttl.c,v 1.13 2026/01/29 18:37:50 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

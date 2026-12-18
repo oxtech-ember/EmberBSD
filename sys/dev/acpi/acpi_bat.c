@@ -1,4 +1,4 @@
-/*	$NetBSD: acpi_bat.c,v 1.123.4.1 2026/09/18 15:49:21 martin Exp $	*/
+/*	$NetBSD: acpi_bat.c,v 1.124 2026/09/11 01:44:16 gutteridge Exp $	*/
 
 /*-
  * Copyright (c) 2003 The NetBSD Foundation, Inc.
@@ -75,7 +75,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: acpi_bat.c,v 1.123.4.1 2026/09/18 15:49:21 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: acpi_bat.c,v 1.124 2026/09/11 01:44:16 gutteridge Exp $");
 
 #include <sys/param.h>
 #include <sys/condvar.h>

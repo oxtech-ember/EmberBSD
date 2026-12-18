@@ -1,4 +1,4 @@
-#	$NetBSD: configure.ac,v 1.109.2.2 2026/01/25 16:48:38 martin Exp $
+#	$NetBSD: configure.ac,v 1.114 2026/01/11 19:51:18 nia Exp $
 #
 # Autoconf definition file for libnbcompat.
 #
@@ -89,7 +89,8 @@ AC_CHECK_HEADERS(sys/ioctl.h sys/mman.h sys/param.h \
 # Find headers that may not be available.
 AC_HEADER_DIRENT()
 AC_CHECK_HEADERS(sys/mtio.h sys/sysmacros.h sys/syslimits.h stdio_ext.h \
-	getopt.h features.h malloc.h sys/poll.h pthread.h stddef.h sys/uio.h)
+	getopt.h features.h malloc.h sys/poll.h pthread.h stddef.h sys/uio.h \
+	endian.h)
 AC_CHECK_HEADERS(sys/bswap.h machine/bswap.h sys/cdefs.h machine/endian.h \
 	sys/endian.h sys/featuretest.h err.h inttypes.h libgen.h paths.h \
 	libgen.h stdint.h util.h resolv.h arpa/nameser.h,,
@@ -115,7 +116,7 @@ AC_CHECK_HEADERS(netconfig.h,,
 
 # Typedefs.
 AC_TYPE_SIZE_T()
-AC_CHECK_TYPES([id_t, long long, u_long, u_char, u_short, u_int, u_quad_t])
+AC_CHECK_TYPES([id_t, daddr_t, long long, u_long, u_char, u_short, u_int, u_quad_t])
 AC_CHECK_TYPES([uchar_t, ushort_t, uint_t, ulong_t])
 AC_CHECK_TYPE(socklen_t, [AC_DEFINE([HAVE_SOCKLEN_T], 1,
 			  [Define if you have the socklen_t type.])],,
@@ -249,7 +250,8 @@ AC_CHECK_FUNCS(atoll asprintf asnprintf basename devname dirfd dirname \
 	dispatch_semaphore_create \
 	dprintf esetfunc fgetln flock fpurge __fpurge futimes getline \
 	getopt getopt_long group_from_gid gid_from_group \
-	heapsort isblank issetugid lchflags lchmod lchown lutimes mkstemp \
+	heapsort isblank issetugid lchflags lchmod lchown lutimes \
+	mempcpy mkstemp \
 	mkstemps mkdtemp poll posix_spawn pread putc_unlocked pwcache_userdb \
 	pwcache_groupdb \
 	pwrite raise_default_signal random reallocarr reallocarray setenv \
@@ -355,7 +357,7 @@ AC_CHECK_DECLS([group_from_gid, gid_from_group, pwcache_groupdb],,,[
 #include <grp.h>
 ])
 AC_CHECK_DECLS([strcasecmp, strncasecmp, strcasestr, strlcpy, strlcat, strndup,
-		strnlen, strsep],,,[
+		strnlen, strsep, mempcpy],,,[
 #include <string.h>
 ])
 AC_CHECK_DECLS([strsuftoll, mi_vector_hash],,,[#include <stdlib.h>])

@@ -1,4 +1,4 @@
-/*	$NetBSD: test-data.c,v 1.3.2.1 2026/06/27 10:14:21 martin Exp $	*/
+/*	$NetBSD: test-data.c,v 1.4 2026/05/20 16:53:44 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

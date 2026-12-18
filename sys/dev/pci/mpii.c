@@ -1,4 +1,4 @@
-/* $NetBSD: mpii.c,v 1.31.4.1 2026/08/17 15:27:56 martin Exp $ */
+/* $NetBSD: mpii.c,v 1.32 2026/08/03 14:43:23 he Exp $ */
 /*	$OpenBSD: mpii.c,v 1.115 2018/08/14 05:22:21 jmatthew Exp $	*/
 /*
  * Copyright (c) 2010, 2012 Mike Belopuhov
@@ -20,7 +20,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: mpii.c,v 1.31.4.1 2026/08/17 15:27:56 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: mpii.c,v 1.32 2026/08/03 14:43:23 he Exp $");
 
 #include "bio.h"
 

@@ -1,4 +1,4 @@
-/*	$NetBSD: atomic_init_testset.c,v 1.19.4.1 2026/05/07 18:21:15 martin Exp $	*/
+/*	$NetBSD: atomic_init_testset.c,v 1.23 2026/05/06 09:55:59 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2008 The NetBSD Foundation, Inc.
@@ -36,7 +36,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: atomic_init_testset.c,v 1.19.4.1 2026/05/07 18:21:15 martin Exp $");
+__RCSID("$NetBSD: atomic_init_testset.c,v 1.23 2026/05/06 09:55:59 skrll Exp $");
 
 #include "extern.h"
 #include "atomic_op_namespace.h"
@@ -320,15 +320,6 @@ __libc_atomic_init(void)
 	}
 }
 
-#undef atomic_cas_32
-#undef atomic_cas_uint
-#undef atomic_cas_ulong
-#undef atomic_cas_ptr
-#undef atomic_cas_32_ni
-#undef atomic_cas_uint_ni
-#undef atomic_cas_ulong_ni
-#undef atomic_cas_ptr_ni
-
 atomic_op_alias(atomic_cas_32,_atomic_cas_32)
 atomic_op_alias(atomic_cas_uint,_atomic_cas_32)
 __strong_alias(_atomic_cas_uint,_atomic_cas_32)
@@ -351,6 +342,7 @@ __strong_alias(_atomic_cas_ptr_ni,_atomic_cas_32)
 //atomic_op_alias(atomic_cas_8,_atomic_cas_8)
 //atomic_op_alias(atomic_cas_8_ni,_atomic_cas_8)
 #ifdef	__HAVE_ATOMIC_CAS_64_UP
+atomic_op_alias(atomic_cas_64,_atomic_cas_64)
 atomic_op_alias(atomic_cas_64_ni,_atomic_cas_64)
 __strong_alias(_atomic_cas_64_ni,_atomic_cas_64)
 

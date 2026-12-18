@@ -1,4 +1,4 @@
-/*	$NetBSD: if_media.c,v 1.54.12.1 2026/08/02 13:33:27 martin Exp $	*/
+/*	$NetBSD: if_media.c,v 1.55 2026/07/26 20:57:28 thorpej Exp $	*/
 
 /*-
  * Copyright (c) 1998, 2020 The NetBSD Foundation, Inc.
@@ -76,7 +76,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: if_media.c,v 1.54.12.1 2026/08/02 13:33:27 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: if_media.c,v 1.55 2026/07/26 20:57:28 thorpej Exp $");
 
 #define	__IFMEDIA_PRIVATE
 

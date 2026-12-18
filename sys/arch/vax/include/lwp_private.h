@@ -1,4 +1,4 @@
-/*	$NetBSD: lwp_private.h,v 1.1.2.1 2026/06/30 09:30:34 martin Exp $	*/
+/*	$NetBSD: lwp_private.h,v 1.2 2026/03/19 04:38:07 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2001 The NetBSD Foundation, Inc.

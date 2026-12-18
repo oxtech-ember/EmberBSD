@@ -1,4 +1,4 @@
-#	$NetBSD: t_misc.sh,v 1.16.2.1 2026/06/27 14:54:25 martin Exp $
+#	$NetBSD: t_misc.sh,v 1.18 2026/06/23 04:12:20 riastradh Exp $
 #
 # Copyright (c) 2018 Ryota Ozaki <ozaki.ryota@gmail.com>
 # All rights reserved.

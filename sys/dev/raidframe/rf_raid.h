@@ -1,4 +1,4 @@
-/*	$NetBSD: rf_raid.h,v 1.53 2023/09/25 21:59:38 oster Exp $	*/
+/*	$NetBSD: rf_raid.h,v 1.56 2026/12/09 22:53:19 tls Exp $	*/
 /*
  * Copyright (c) 1995 Carnegie-Mellon University.
  * All rights reserved.
@@ -169,11 +169,11 @@ struct RF_Raid_s {
 
 	RF_VoidPointerListElem_t *iobuf;       /* I/O buffer free list */
 	int iobuf_count;             /* count of I/O buffers on the freelist */
-	int numEmergencyBuffers;     /* number of these buffers to pre-allocate */
+	int numReservedBuffers;      /* number of these buffers to pre-allocate */
 
 	RF_VoidPointerListElem_t *stripebuf;   /* Full-stripe buffer free list */
 	int stripebuf_count;           /* count of full-stripe buffers on the freelist */
-	int numEmergencyStripeBuffers; /* number of these buffers to pre-allocate */
+	int numReservedStripeBuffers;  /* number of these buffers to pre-allocate */
 
 	/*
          * Cleanup stuff
@@ -201,8 +201,6 @@ struct RF_Raid_s {
 	rf_declare_cond2(access_suspend_cv);
 	RF_IoCount_t accesses_suspended;
 	RF_IoCount_t accs_in_flight;
-	int     access_suspend_release;
-	int     waiting_for_quiescence;
 	RF_CallbackFuncDesc_t *quiesce_wait_list;
 
 	/*
@@ -211,11 +209,13 @@ struct RF_Raid_s {
 	RF_StripeCount_t     parity_rewrite_stripes_done;
 
 	int     recon_in_progress;
+	int     autorecon_pending;
 	int     parity_rewrite_in_progress;
 	int     changing_components;
 
 	rf_declare_cond2(parity_rewrite_cv);
 	rf_declare_cond2(changing_components_cv);
+	rf_declare_mutex2(label_mutex);
 
 	/*
          * Engine thread control
@@ -229,6 +229,7 @@ struct RF_Raid_s {
 	RF_Thread_t recon_thread;
 	int     shutdown_engine;
 	int     shutdown_raidio;
+	int     parity_map_busy;
 	int     dags_in_flight;	/* debug */
 
 	/*
@@ -329,6 +330,9 @@ struct raid_softc {
 #define RAIDF_LOCKED		0x10	/* unit is locked */
 #define RAIDF_UNIT_CHANGED	0x20	/* unit is being changed */
 
+#ifndef RAIDOUTSTANDING
+#define RAIDOUTSTANDING   6
+#endif
 
 int rf_fail_disk(RF_Raid_t *, struct rf_recon_req *);
 

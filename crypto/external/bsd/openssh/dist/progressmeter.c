@@ -1,4 +1,4 @@
-/*	$NetBSD: progressmeter.c,v 1.16.2.2 2026/05/07 17:49:25 martin Exp $	*/
+/*	$NetBSD: progressmeter.c,v 1.18 2026/04/08 18:58:41 christos Exp $	*/
 /* $OpenBSD: progressmeter.c,v 1.57 2026/03/29 01:08:13 djm Exp $ */
 
 /*
@@ -26,7 +26,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: progressmeter.c,v 1.16.2.2 2026/05/07 17:49:25 martin Exp $");
+__RCSID("$NetBSD: progressmeter.c,v 1.18 2026/04/08 18:58:41 christos Exp $");
 #include <sys/types.h>
 #include <sys/ioctl.h>
 #include <sys/uio.h>

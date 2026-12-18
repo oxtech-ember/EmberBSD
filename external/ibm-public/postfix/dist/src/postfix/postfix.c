@@ -1,4 +1,4 @@
-/*	$NetBSD: postfix.c,v 1.7.2.1 2026/05/11 17:13:55 martin Exp $	*/
+/*	$NetBSD: postfix.c,v 1.8 2026/05/09 18:49:19 christos Exp $	*/
 
 /*++
 /* NAME

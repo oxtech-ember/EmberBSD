@@ -1,4 +1,4 @@
-/*	$NetBSD: libnvmm.c,v 1.20.10.1 2026/03/04 19:12:03 martin Exp $	*/
+/*	$NetBSD: libnvmm.c,v 1.21 2026/02/07 23:50:20 nia Exp $	*/
 
 /*
  * Copyright (c) 2018-2020 Maxime Villard, m00nbsd.net

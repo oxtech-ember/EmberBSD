@@ -1,4 +1,4 @@
-/*	$NetBSD: t_pthread_weak_nothread.c,v 1.1.2.2 2025/11/20 18:46:41 martin Exp $	*/
+/*	$NetBSD: t_pthread_weak_nothread.c,v 1.1 2025/10/18 20:27:23 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2025 The NetBSD Foundation, Inc.
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: t_pthread_weak_nothread.c,v 1.1.2.2 2025/11/20 18:46:41 martin Exp $");
+__RCSID("$NetBSD: t_pthread_weak_nothread.c,v 1.1 2025/10/18 20:27:23 riastradh Exp $");
 
 #include <atf-c.h>
 

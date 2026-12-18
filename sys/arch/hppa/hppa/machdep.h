@@ -1,4 +1,4 @@
-/*	$NetBSD: machdep.h,v 1.19.28.1 2026/08/25 20:10:47 martin Exp $	*/
+/*	$NetBSD: machdep.h,v 1.20 2026/08/21 14:01:16 tls Exp $	*/
 
 /*
  * Copyright (c) 2002 The NetBSD Foundation, Inc.

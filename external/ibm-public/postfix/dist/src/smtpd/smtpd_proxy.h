@@ -1,4 +1,4 @@
-/*	$NetBSD: smtpd_proxy.h,v 1.1.1.3.38.1 2026/05/11 17:13:58 martin Exp $	*/
+/*	$NetBSD: smtpd_proxy.h,v 1.2 2026/05/09 18:49:21 christos Exp $	*/
 
 /*++
 /* NAME

@@ -1,5 +1,5 @@
 /* Origin: EmberBSD RGB bitmap console palette capability, 2026-10-13. */
-/* $NetBSD: wsconsio.h,v 1.130 2025/07/26 14:18:14 martin Exp $ */
+/* $NetBSD: wsconsio.h,v 1.133 2026/09/20 10:29:12 tsutsui Exp $ */
 
 /*
  * Copyright (c) 1996, 1997 Christopher G. Demetriou.  All rights reserved.
@@ -111,7 +111,7 @@ struct wscons_event {
 #define	WSKBD_TYPE_PC_AT	4	/* PC-ish, AT scancode, not used by modern kernels */
 #define	WSKBD_TYPE_USB		5	/* USB, XT scancode */
 #define	WSKBD_TYPE_NEXT		6	/* NeXT keyboard */
-#define	WSKBD_TYPE_HPC_KBD	7	/* HPC bultin keyboard */
+#define	WSKBD_TYPE_HPC_KBD	7	/* HPC builtin keyboard */
 #define	WSKBD_TYPE_HPC_BTN	8	/* HPC/PsPC buttons */
 #define	WSKBD_TYPE_ARCHIMEDES	9	/* Archimedes keyboard */
 #define	WSKBD_TYPE_RISCPC	10	/* RiscPC keyboard, resembling AT codes */
@@ -404,6 +404,7 @@ struct wsmouse_gesture_info {
 #define	WSDISPLAY_TYPE_HOLLYWOOD 67	/* Nintendo Wii "Hollywood" SoC */
 #define	WSDISPLAY_TYPE_VC6	68	/* Broadcom VideoCore 6 */
 #define	WSDISPLAY_TYPE_VIOGPU	69	/* VirtIO GPU */
+#define	WSDISPLAY_TYPE_NWB225	70	/* Sony NEWS NWB-225 */
 
 /* Basic display information.  Not applicable to all display types. */
 struct wsdisplay_fbinfo {
@@ -783,5 +784,11 @@ struct wsdisplay_getfont {
  */
 
 #define WSDISPLAYIO_GFONT	_IOWR('W', 108, struct wsdisplay_getfont)
+
+/*
+ * set colour depth for fb mode, in bits per pixel 
+ * returns EINVAL if depth is unsupported
+ */
+#define WSDISPLAYIO_SET_DEPTH	_IOW('W', 109, int)
 
 #endif /* _DEV_WSCONS_WSCONSIO_H_ */

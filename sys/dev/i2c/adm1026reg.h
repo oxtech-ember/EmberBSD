@@ -37,7 +37,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: adm1026reg.h,v 1.5.28.1 2026/09/13 10:46:26 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: adm1026reg.h,v 1.6 2026/02/10 12:07:01 jdc Exp $");
 
 #define ADM1026_ADDR1		0x2c
 

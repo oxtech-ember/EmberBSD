@@ -1,4 +1,4 @@
-/*	$NetBSD: sbi.h,v 1.1.8.1 2026/02/02 20:00:15 martin Exp $	*/
+/*	$NetBSD: sbi.h,v 1.2 2025/12/19 07:47:51 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2023 The NetBSD Foundation, Inc.

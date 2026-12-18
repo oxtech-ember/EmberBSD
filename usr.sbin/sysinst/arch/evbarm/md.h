@@ -1,4 +1,4 @@
-/*	$NetBSD: md.h,v 1.9.4.1 2026/06/25 15:10:09 jdc Exp $	*/
+/*	$NetBSD: md.h,v 1.10 2026/06/24 10:33:22 martin Exp $	*/
 
 /*
  * Copyright 1997 Piermont Information Systems Inc.

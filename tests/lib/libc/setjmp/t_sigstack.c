@@ -1,4 +1,4 @@
-/*	$NetBSD: t_sigstack.c,v 1.25.2.1 2026/04/03 13:42:37 martin Exp $	*/
+/*	$NetBSD: t_sigstack.c,v 1.26 2026/03/23 20:58:47 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2024 The NetBSD Foundation, Inc.
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: t_sigstack.c,v 1.25.2.1 2026/04/03 13:42:37 martin Exp $");
+__RCSID("$NetBSD: t_sigstack.c,v 1.26 2026/03/23 20:58:47 skrll Exp $");
 
 #include <dlfcn.h>
 #include <setjmp.h>

@@ -1,8 +1,8 @@
-# $NetBSD: Makefile,v 1.17.2.1 2025/11/20 18:46:44 martin Exp $
+# $NetBSD: Makefile,v 1.19 2026/12/11 23:15:46 riastradh Exp $
 
 .include <bsd.own.mk>
 
-SUBDIR+=bf bn cast conf des dh dsa ec evp hmac \
+SUBDIR+=bf bn cast conf des dh dsa ec ecdsa evp hmac \
 	rc2 rc4 rsa srp threads
 
 # OpenSSL 4 has no enginetest.c.
@@ -11,7 +11,7 @@ SUBDIR+= engine
 .endif
 
 .if ${HAVE_OPENSSL} <= 11
-SUBDIR+= ecdh ecdsa md2
+SUBDIR+= ecdh md2
 .endif
 
 SUBDIR+=idea mdc2

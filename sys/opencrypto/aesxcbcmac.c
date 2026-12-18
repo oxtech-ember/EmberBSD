@@ -1,4 +1,4 @@
-/* $NetBSD: aesxcbcmac.c,v 1.3.28.1 2026/05/07 14:40:13 martin Exp $ */
+/* $NetBSD: aesxcbcmac.c,v 1.4 2026/04/29 14:51:58 christos Exp $ */
 
 /*
  * Copyright (C) 1995, 1996, 1997, 1998 and 2003 WIDE Project.
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: aesxcbcmac.c,v 1.3.28.1 2026/05/07 14:40:13 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: aesxcbcmac.c,v 1.4 2026/04/29 14:51:58 christos Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

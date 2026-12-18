@@ -1,4 +1,4 @@
-/* $NetBSD: adt7462reg.h,v 1.3.2.3 2026/09/19 16:12:09 martin Exp $ */
+/* $NetBSD: adt7462reg.h,v 1.3 2026/09/03 05:26:58 jdc Exp $ */
 
 /*-
  * Copyright (c) 2026 The NetBSD Foundation, Inc.
@@ -38,7 +38,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: adt7462reg.h,v 1.3.2.3 2026/09/19 16:12:09 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: adt7462reg.h,v 1.3 2026/09/03 05:26:58 jdc Exp $");
 
 #define ADT7462_ADDR1		0x58
 #define ADT7462_ADDR2		0x5c

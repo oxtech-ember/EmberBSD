@@ -1,4 +1,4 @@
-/*	$NetBSD: netbsd32_signal.c,v 1.55.2.1 2026/10/24 10:26:00 martin Exp $	*/
+/*	$NetBSD: netbsd32_signal.c,v 1.57 2026/10/14 19:32:04 riastradh Exp $	*/
 
 /*
  * Copyright (c) 1998, 2001 Matthew R. Green
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: netbsd32_signal.c,v 1.55.2.1 2026/10/24 10:26:00 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: netbsd32_signal.c,v 1.57 2026/10/14 19:32:04 riastradh Exp $");
 
 #if defined(_KERNEL_OPT) 
 #include "opt_ktrace.h"
@@ -615,6 +615,7 @@ netbsd32_____sigtimedwait50(struct lwp *l, const struct netbsd32_____sigtimedwai
 	} */
 	struct sys_____sigtimedwait50_args ua;
 
+	memset(&ua, 0, sizeof(ua));
 	NETBSD32TOP_UAP(set, const sigset_t);
 	NETBSD32TOP_UAP(info, siginfo_t);
 	NETBSD32TOP_UAP(timeout, struct timespec);

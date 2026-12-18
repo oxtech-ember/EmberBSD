@@ -1,4 +1,4 @@
-/*	$NetBSD: exec_elf.c,v 1.107 2024/12/06 16:19:41 riastradh Exp $	*/
+/*	$NetBSD: exec_elf.c,v 1.110 2026/12/12 14:52:06 alnsn Exp $	*/
 
 /*-
  * Copyright (c) 1994, 2000, 2005, 2015, 2020 The NetBSD Foundation, Inc.
@@ -57,7 +57,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(1, "$NetBSD: exec_elf.c,v 1.107 2024/12/06 16:19:41 riastradh Exp $");
+__KERNEL_RCSID(1, "$NetBSD: exec_elf.c,v 1.110 2026/12/12 14:52:06 alnsn Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_pax.h"
@@ -957,7 +957,8 @@ netbsd_elf_signature(struct lwp *l, struct exec_package *epp,
 
 			/* note name */
 			ndata = nptr;
-			if (nlen < roundup(np->n_namesz, 4)) {
+			if (nlen < np->n_namesz ||
+			    nlen < roundup(np->n_namesz, 4)) {
 				break;
 			}
 			nptr += roundup(np->n_namesz, 4);
@@ -965,7 +966,8 @@ netbsd_elf_signature(struct lwp *l, struct exec_package *epp,
 
 			/* note description */
 			ndesc = nptr;
-			if (nlen < roundup(np->n_descsz, 4)) {
+			if (nlen < np->n_descsz ||
+			    nlen < roundup(np->n_descsz, 4)) {
 				break;
 			}
 			nptr += roundup(np->n_descsz, 4);
@@ -1091,9 +1093,6 @@ netbsd_elf_note(struct exec_package *epp,
 	case ELF_NOTE_TYPE_GO_BUILDID_TAG:
 		break;
 
-	case ELF_NOTE_TYPE_FDO_PACKAGING_METADATA:
-		break;
-
 	case ELF_NOTE_TYPE_NETBSD_EMUL_TAG:
 		/* Ancient NetBSD version tag */
 		break;
@@ -1107,6 +1106,11 @@ bad:
 		    memcmp(ndata, ELF_NOTE_GNU_NAME,
 		    ELF_NOTE_GNU_NAMESZ) == 0)
 		    break;
+
+		/* Ignore FDO (freedesktop.org) tags */
+		if (np->n_namesz == ELF_NOTE_FDO_NAMESZ &&
+		    memcmp(ndata, ELF_NOTE_FDO_NAME, ELF_NOTE_FDO_NAMESZ) == 0)
+			break;
 
 		int ns = (int)np->n_namesz;
 		printf("%s: Unknown elf note type %d (%s): "

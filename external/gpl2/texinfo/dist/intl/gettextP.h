@@ -1,4 +1,4 @@
-/*	$NetBSD: gettextP.h,v 1.1.1.1.30.1 2026/09/06 17:53:30 martin Exp $	*/
+/*	$NetBSD: gettextP.h,v 1.2 2026/01/09 00:35:00 mrg Exp $	*/
 
 /* Header describing internals of libintl library.
    Copyright (C) 1995-1999, 2000-2003 Free Software Foundation, Inc.

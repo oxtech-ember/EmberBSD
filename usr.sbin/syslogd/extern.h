@@ -1,4 +1,4 @@
-/*	$NetBSD: extern.h,v 1.4.30.1 2026/07/07 13:53:36 sborrill Exp $	*/
+/*	$NetBSD: extern.h,v 1.5 2026/07/03 10:13:30 msaitoh Exp $	*/
 
 /*-
  * Copyright (c) 2008 The NetBSD Foundation, Inc.

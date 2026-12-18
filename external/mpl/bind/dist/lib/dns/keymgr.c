@@ -1,4 +1,4 @@
-/*	$NetBSD: keymgr.c,v 1.15.2.1 2026/05/07 16:18:37 martin Exp $	*/
+/*	$NetBSD: keymgr.c,v 1.16 2026/01/29 18:37:49 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

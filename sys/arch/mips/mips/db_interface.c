@@ -1,4 +1,4 @@
-/*	$NetBSD: db_interface.c,v 1.99.8.1 2026/03/04 20:26:01 martin Exp $	*/
+/*	$NetBSD: db_interface.c,v 1.103 2026/11/10 03:43:26 thorpej Exp $	*/
 
 /*
  * Mach Operating System
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: db_interface.c,v 1.99.8.1 2026/03/04 20:26:01 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: db_interface.c,v 1.103 2026/11/10 03:43:26 thorpej Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_multiprocessor.h"
@@ -73,10 +73,6 @@ __KERNEL_RCSID(0, "$NetBSD: db_interface.c,v 1.99.8.1 2026/03/04 20:26:01 martin
 
 #define NOCPU   ~0
 volatile u_int ddb_cpu = NOCPU;
-
-#ifdef DDB
-int		db_active = 0;
-#endif
 
 #ifdef _KERNEL
 db_regs_t	ddb_regs;
@@ -151,9 +147,9 @@ kdb_trap(int type, struct reg *regs)
 
 	ddb_regs = *regs;
 	db_active++;
-	cnpollc(1);
+	cnpollc(true);
 	db_trap(type & ~T_USER, 0 /*code*/);
-	cnpollc(0);
+	cnpollc(false);
 	db_active--;
 	*regs = ddb_regs;
 

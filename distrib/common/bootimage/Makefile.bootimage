@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile.bootimage,v 1.46.2.3 2026/01/25 16:31:07 martin Exp $
+#	$NetBSD: Makefile.bootimage,v 1.50 2026/01/18 00:07:36 tsutsui Exp $
 #
 # Copyright (c) 2009, 2010, 2011 Izumi Tsutsui.  All rights reserved.
 #

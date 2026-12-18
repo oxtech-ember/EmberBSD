@@ -1,4 +1,4 @@
-/*	$NetBSD: mmu_subr.s,v 1.3.2.1 2025/08/27 12:55:48 martin Exp $	*/
+/*	$NetBSD: mmu_subr.s,v 1.8 2026/11/20 17:20:47 thorpej Exp $	*/
 
 /*-
  * Copyright (c) 2023, 2025 The NetBSD Foundation, Inc.
@@ -118,10 +118,14 @@ ENTRY_NOPROFILE(mmu_load_urp51)
 	movl	%sp@(4),%d0		| get root table PA argument
 	lea	_C_LABEL(protorp),%a0	| CRP prototype
 	movl	%d0,%a0@(4)		| set new root table PA
-	pflusha				| flush ATC
+	pflush	#FC_USERD,#4		| flush USER ATC entries
 	pmove	%a0@,%crp		| load CRP register
+#ifdef __HAVE_M68K_DYNAMIC_CACR
+	movl	_C_LABEL(cacr_cache_clr),%d0
+#else
 	movl	#CACHE_CLR,%d0
-	movc	%d0,%cacr		| invalidate caches
+#endif
+	movc	%d0,%cacr		| invalidate on-chip caches
 	rts
 
 #ifdef M68030
@@ -130,6 +134,7 @@ ENTRY_NOPROFILE(mmu_load_tt30)
 	.long 0xf0100800		| pmove %a0@,%tt0
 	addql	#4,%a0
 	.long 0xf0100c00		| pmove %a0@,%tt1
+	pflusha				| flush ATC
 	rts
 #endif /* M68030 */
 #endif /* M68020 || M68030 */
@@ -179,6 +184,7 @@ ENTRY_NOPROFILE(mmu_load_tt40)
 	.long 0x4e7b0006		| movec %d0,%dtt0
 	movl	%a0@+,%d0		| load DTT1
 	.long 0x4e7b0007		| movec %d0,%dtt1
+	.word 0xf518	 |pflusha	| flush ATC
 	rts
 #endif /* M68040 || M68060 */
 #endif /* M68K_MMU_MOTOROLA */
@@ -186,16 +192,11 @@ ENTRY_NOPROFILE(mmu_load_tt40)
 #if defined(M68K_MMU_HP)
 ENTRY_NOPROFILE(mmu_load_urp20hp)
 	movl	#CACHE_CLR,%d0
-	movc	%d0,%cacr		| invalidate caches
-	movl	_C_LABEL(MMUbase),%a0
-	movl	%a0@(MMUTBINVAL),%d1	| invalidate TLB
-	tstl	_C_LABEL(ectype)	| have an external VAC?
-	jle	1f			| no, skip
-	andl	#~MMU_CEN,%a0@(MMUCMD)	| toggle cache enable
-	orl	#MMU_CEN,%a0@(MMUCMD)	| to clear data cache
-1:	movl	%sp@(4),%d0		| get root table PA argument
+	movc	%d0,%cacr		| invalidate on-chip caches
+	movl	%sp@(4),%d0		| get root table PA argument
 	moveq	#PGSHIFT,%d1
 	lsrl	%d1,%d0			| convert to page frame number
+	movl	_C_LABEL(MMUbase),%a0
 	movl	%d0,%a0@(MMUUSTP)	| load to USTP register
 	rts
 #endif /* M68K_MMU_HP */

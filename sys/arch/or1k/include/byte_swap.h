@@ -1,4 +1,4 @@
-/* $NetBSD: byte_swap.h,v 1.2.60.1 2025/12/18 19:57:53 martin Exp $ */
+/* $NetBSD: byte_swap.h,v 1.3 2025/12/15 22:10:34 nia Exp $ */
 
 /*-
  * Copyright (c) 2014 The NetBSD Foundation, Inc.

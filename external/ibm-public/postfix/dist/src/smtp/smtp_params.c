@@ -1,4 +1,4 @@
-/*	$NetBSD: smtp_params.c,v 1.6.2.1 2026/05/11 17:13:57 martin Exp $	*/
+/*	$NetBSD: smtp_params.c,v 1.7 2026/05/09 18:49:20 christos Exp $	*/
 
     static const CONFIG_STR_TABLE smtp_str_table[] = {
 	VAR_NOTIFY_CLASSES, DEF_NOTIFY_CLASSES, &var_notify_classes, 0, 0,

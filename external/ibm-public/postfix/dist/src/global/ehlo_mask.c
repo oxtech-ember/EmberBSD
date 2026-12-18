@@ -1,4 +1,4 @@
-/*	$NetBSD: ehlo_mask.c,v 1.3.10.1 2026/05/11 17:13:47 martin Exp $	*/
+/*	$NetBSD: ehlo_mask.c,v 1.4 2026/05/09 18:49:16 christos Exp $	*/
 
 /*++
 /* NAME

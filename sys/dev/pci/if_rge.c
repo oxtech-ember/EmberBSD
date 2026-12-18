@@ -1,4 +1,4 @@
-/*	$NetBSD: if_rge.c,v 1.34.2.2 2026/02/02 17:51:58 martin Exp $	*/
+/*	$NetBSD: if_rge.c,v 1.54 2026/08/02 15:52:54 pgoyette Exp $	*/
 /*	$OpenBSD: if_rge.c,v 1.42 2026/01/26 01:45:18 kevlo Exp $	*/
 
 /*
@@ -19,7 +19,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: if_rge.c,v 1.34.2.2 2026/02/02 17:51:58 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: if_rge.c,v 1.54 2026/08/02 15:52:54 pgoyette Exp $");
 
 #if defined(_KERNEL_OPT)
 #include "opt_net_mpsafe.h"
@@ -70,32 +70,9 @@ __KERNEL_RCSID(0, "$NetBSD: if_rge.c,v 1.34.2.2 2026/02/02 17:51:58 martin Exp $
 
 #include <dev/pci/if_rgereg.h>
 
-#ifdef __NetBSD__
-static struct mbuf *
-MCLGETL(struct rge_softc *sc __unused, int how,
-    u_int size)
-{
-	struct mbuf *m;
-
-	MGETHDR(m, how, MT_DATA);
-	if (m == NULL)
-		return NULL;
-
-	MEXTMALLOC(m, size, how);
-	if ((m->m_flags & M_EXT) == 0) {
-		m_freem(m);
-		return NULL;
-	}
-	return m;
-}
-
-#ifdef NET_MPSAFE
-#define 	RGE_MPSAFE	1
-#define 	CALLOUT_FLAGS	CALLOUT_MPSAFE
-#else
-#define 	CALLOUT_FLAGS	0
-#endif
-#endif
+#define RGE_LOCK(sc)		mutex_enter(&(sc)->sc_lock)
+#define RGE_UNLOCK(sc)		mutex_exit(&(sc)->sc_lock)
+#define RGE_ASSERT_LOCKED(sc)	KASSERT(mutex_owned(&(sc)->sc_lock))
 
 /* Private DMA storage.  These mbufs never leave the RX ring. */
 struct rge_jumbo_mem {
@@ -190,7 +167,9 @@ static int	rge_init(struct ifnet *);
 static unsigned int	rge_frame_limit(struct rge_softc *);
 static unsigned int	rge_rx_buffer_size(struct rge_softc *);
 static unsigned int	rge_jumbo_capabilities(struct rge_softc *);
+static int	rge_init_locked(struct rge_softc *);
 static void	rge_stop(struct ifnet *, int);
+static void	rge_stop_locked(struct rge_softc *, int);
 static int	rge_ifmedia_upd(struct ifnet *);
 static void	rge_ifmedia_sts(struct ifnet *, struct ifmediareq *);
 static int	rge_allocmem(struct rge_softc *);
@@ -203,6 +182,7 @@ static int	rge_rxeof(struct rge_softc *);
 static int	rge_txeof(struct rge_softc *);
 static int	rge_reset(struct rge_softc *);
 static void	rge_iff(struct rge_softc *);
+static int	rge_ifflags_cb(struct ethercom *);
 static void	rge_mac_config_mcu(struct rge_softc *, enum rge_mac_type);
 static void	rge_mac_config_ext_mcu(struct rge_softc *, enum rge_mac_type);
 static uint64_t	rge_mcu_get_bin_version(const uint16_t *, uint16_t);
@@ -250,6 +230,10 @@ static void	rge_write_ephy(struct rge_softc *, uint16_t, uint16_t);
 static uint16_t	rge_read_ephy(struct rge_softc *, uint16_t);
 static uint16_t	rge_check_ephy_ext_add(struct rge_softc *, uint16_t);
 static void	rge_r27_write_ephy(struct rge_softc *, uint16_t, uint16_t);
+static int	rge_wait_sds(struct rge_softc *);
+static uint16_t	rge_read_sds(struct rge_softc *, uint16_t);
+static void	rge_write_sds(struct rge_softc *, uint16_t, uint16_t);
+static void	rge_reset_sds(struct rge_softc *);
 static void	rge_write_phy(struct rge_softc *, uint16_t, uint16_t, uint16_t);
 static uint16_t	rge_read_phy(struct rge_softc *, uint16_t, uint16_t);
 static void	rge_write_phy_ocp(struct rge_softc *, uint16_t, uint16_t);
@@ -274,6 +258,7 @@ CFATTACH_DECL_NEW(rge, sizeof(struct rge_softc), rge_match, rge_attach,
 
 static const struct device_compatible_entry compat_data[] = {
 	{ .id = PCI_ID_CODE(PCI_VENDOR_REALTEK, PCI_PRODUCT_REALTEK_E3000) },
+	{ .id = PCI_ID_CODE(PCI_VENDOR_REALTEK, PCI_PRODUCT_REALTEK_E5000) },
 	{ .id = PCI_ID_CODE(PCI_VENDOR_REALTEK, PCI_PRODUCT_REALTEK_RT8125) },
 	{ .id = PCI_ID_CODE(PCI_VENDOR_REALTEK, PCI_PRODUCT_REALTEK_RT8126) },
 	{ .id = PCI_ID_CODE(PCI_VENDOR_REALTEK, PCI_PRODUCT_REALTEK_RT8127) },
@@ -305,6 +290,8 @@ rge_attach(device_t parent, device_t self, void *aux)
 	int offset;
 	pcireg_t command;
 	const char *revstr;
+
+	mutex_init(&sc->sc_lock, MUTEX_DEFAULT, IPL_NET);
 
 	pci_set_powerstate(pa->pa_pc, pa->pa_tag, PCI_PMCSR_STATE_D0);
 
@@ -375,6 +362,7 @@ rge_attach(device_t parent, device_t self, void *aux)
 		aprint_error("\n");
 		return;
 	}
+	pci_intr_setattr(pc, &sc->sc_intrs[0], PCI_INTR_MPSAFE, true);
 	aprint_normal_dev(sc->sc_dev, "interrupting at %s\n", intrstr);
 
 	if (pci_dma64_available(pa))
@@ -455,9 +443,7 @@ rge_attach(device_t parent, device_t self, void *aux)
 	ifp->if_softc = sc;
 	strlcpy(ifp->if_xname, device_xname(sc->sc_dev), IFNAMSIZ);
 	ifp->if_flags = IFF_BROADCAST | IFF_SIMPLEX | IFF_MULTICAST;
-#ifdef RGE_MPSAFE
 	ifp->if_extflags = IFEF_MPSAFE;
-#endif
 	ifp->if_ioctl = rge_ioctl;
 	ifp->if_stop = rge_stop;
 	ifp->if_start = rge_start;
@@ -473,7 +459,7 @@ rge_attach(device_t parent, device_t self, void *aux)
 	sc->sc_ec.ec_capabilities |= ETHERCAP_VLAN_HWTAGGING;
 	sc->sc_ec.ec_capabilities |= rge_jumbo_capabilities(sc);
 
-	callout_init(&sc->sc_timeout, CALLOUT_FLAGS);
+	callout_init(&sc->sc_timeout, CALLOUT_MPSAFE);
 	callout_setfunc(&sc->sc_timeout, rge_tick, sc);
 
 	command = pci_conf_read(pa->pa_pc, pa->pa_tag, PCI_COMMAND_STATUS_REG);
@@ -495,6 +481,7 @@ rge_attach(device_t parent, device_t self, void *aux)
 	if_attach(ifp);
 	if_deferred_start_init(ifp, NULL);
 	ether_ifattach(ifp, eaddr);
+	ether_set_ifflags_cb(&sc->sc_ec, rge_ifflags_cb);
 
 	if (pmf_device_register1(self, NULL, NULL, rge_shutdown))
 		pmf_class_network_register(self, ifp);
@@ -512,6 +499,7 @@ rge_detach(device_t self, int flags)
 	pci_chipset_tag_t pc = sc->sc_pc;
 
 	rge_stop(ifp, 1);
+	callout_halt(&sc->sc_timeout, NULL);
 
 	sysctl_teardown(&sc->sc_sysctllog);
 
@@ -534,25 +522,30 @@ rge_detach(device_t self, int flags)
 
 	free(sc->sc_queues, M_DEVBUF);
 
+	callout_destroy(&sc->sc_timeout);
+	mutex_destroy(&sc->sc_lock);
+
 	return 0;
 }
 static int
 rge_intr(void *arg)
 {
 	struct rge_softc *sc = arg;
-	struct ifnet *ifp = &sc->sc_ec.ec_if;
 	uint32_t status;
 	int claimed = 0, rx, tx;
 
-	if (!(ifp->if_flags & IFF_RUNNING))
-		return (0);
+	RGE_LOCK(sc);
+
+	if (!(sc->sc_if_flags & IFF_RUNNING))
+		goto done;
 
 	/* Disable interrupts. */
 	RGE_WRITE_4(sc, RGE_IMR, 0);
 
 	if (!(sc->rge_flags & RGE_FLAG_MSI)) {
+		/* A shared INTx can belong to another device. */
 		if ((RGE_READ_4(sc, RGE_ISR) & sc->rge_intrs) == 0)
-			return (0);
+			goto reenable;
 	}
 
 	status = RGE_READ_4(sc, RGE_ISR);
@@ -576,10 +569,9 @@ rge_intr(void *arg)
 		}
 
 		if (status & RGE_ISR_SYSTEM_ERR) {
-			KERNEL_LOCK(1, NULL);
-			rge_init(ifp);
-			KERNEL_UNLOCK_ONE(NULL);
 			claimed = 1;
+			if (rge_init_locked(sc) != 0)
+				goto done;
 		}
 	}
 
@@ -609,8 +601,11 @@ rge_intr(void *arg)
 		rge_setup_intr(sc, RGE_IMTYPE_SIM);
 	}
 
+reenable:
 	RGE_WRITE_4(sc, RGE_IMR, sc->rge_intrs);
 
+done:
+	RGE_UNLOCK(sc);
 	return (claimed);
 }
 
@@ -729,40 +724,48 @@ static int
 rge_ioctl(struct ifnet *ifp, u_long cmd, void *data)
 {
 	struct rge_softc *sc = ifp->if_softc;
-	//struct ifreq *ifr = (struct ifreq *)data;
 	int s, error = 0;
 
 	s = splnet();
 
-	switch (cmd) {
-	case SIOCSIFFLAGS:
-		if ((error = ifioctl_common(ifp, cmd, data)) != 0)
-			break;
-		/* XXX set an ifflags callback and let ether_ioctl
-		 * handle all of this.
-		 */
-		if (ifp->if_flags & IFF_UP) {
-			if (ifp->if_flags & IFF_RUNNING)
-				error = ENETRESET;
-			else
-				error = rge_init(ifp);
-		} else {
-			if (ifp->if_flags & IFF_RUNNING)
-				rge_stop(ifp, 1);
-		}
-		break;
-	default:
-		error = ether_ioctl(ifp, cmd, data);
-	}
+	/* ether_ioctl validates the selected MTU and restarts the RX ring. */
+	error = ether_ioctl(ifp, cmd, data);
 
 	if (error == ENETRESET) {
-		if (ifp->if_flags & IFF_RUNNING)
+		RGE_LOCK(sc);
+		if (sc->sc_if_flags & IFF_RUNNING)
 			rge_iff(sc);
+		RGE_UNLOCK(sc);
 		error = 0;
 	}
 
 	splx(s);
 	return (error);
+}
+
+static int
+rge_ifflags_cb(struct ethercom *ec)
+{
+	struct ifnet * const ifp = &ec->ec_if;
+	struct rge_softc * const sc = ifp->if_softc;
+	int ret = 0;
+	u_short change;
+
+	KASSERT(IFNET_LOCKED(ifp));
+	RGE_LOCK(sc);
+
+	change = ifp->if_flags ^ sc->sc_if_flags;
+	sc->sc_if_flags = ifp->if_flags;
+
+	if ((change & ~(IFF_CANTCHANGE | IFF_DEBUG)) != 0) {
+		ret = ENETRESET;
+	} else if ((change & IFF_PROMISC) != 0) {
+		if ((sc->sc_if_flags & IFF_RUNNING) != 0)
+			rge_iff(sc);
+	}
+
+	RGE_UNLOCK(sc);
+	return ret;
 }
 
 static void
@@ -777,9 +780,13 @@ rge_start(struct ifnet *ifp)
 #define LINK_STATE_IS_UP(_s)    \
 	((_s) >= LINK_STATE_UP || (_s) == LINK_STATE_UNKNOWN)
 
+	/* Serialize the producer with interrupt completion and ring reset. */
+	RGE_LOCK(sc);
+	if ((sc->sc_if_flags & IFF_RUNNING) == 0)
+		goto out;
 	if (!LINK_STATE_IS_UP(ifp->if_link_state)) {
 		IFQ_PURGE(&ifp->if_snd);
-		return;
+		goto out;
 	}
 
 	/* Calculate free space. */
@@ -818,13 +825,15 @@ rge_start(struct ifnet *ifp)
 	}
 
 	if (queued == 0)
-		return;
+		goto out;
 
 	/* Set a timeout in case the chip goes out to lunch. */
 	ifp->if_timer = 5;
 
 	q->q_tx.rge_txq_prodidx = idx;
 	rge_txstart(sc);
+out:
+	RGE_UNLOCK(sc);
 }
 
 static void
@@ -832,23 +841,26 @@ rge_watchdog(struct ifnet *ifp)
 {
 	struct rge_softc *sc = ifp->if_softc;
 
+	RGE_LOCK(sc);
+
 	device_printf(sc->sc_dev, "watchdog timeout\n");
 	if_statinc(ifp, if_oerrors);
 
-	rge_init(ifp);
+	rge_init_locked(sc);
+	RGE_UNLOCK(sc);
 }
 
 static unsigned int
 rge_frame_limit(struct rge_softc *sc)
 {
-	return RGE_TYPE_R26(sc) ? RGE_R26_FRAMELEN : RGE_JUMBO_FRAMELEN;
+	return RGE_TYPE_R26(sc) ? RGE_R26_FRAMELEN : (MCLBYTES - ETHER_ALIGN);
 }
 
 static unsigned int
 rge_rx_buffer_size(struct rge_softc *sc)
 {
 	if (sc->sc_ec.ec_if.if_mtu <= ETHERMTU)
-		return RGE_JUMBO_FRAMELEN;
+		return (MCLBYTES - ETHER_ALIGN);
 	return rge_frame_limit(sc);
 }
 
@@ -859,15 +871,15 @@ rge_jumbo_capabilities(struct rge_softc *sc)
 }
 
 static int
-rge_init(struct ifnet *ifp)
+rge_init_locked(struct rge_softc *sc)
 {
-	struct rge_softc *sc = ifp->if_softc;
+	struct ifnet *ifp = &sc->sc_ec.ec_if;
 	struct rge_queues *q = sc->sc_queues;
 	uint32_t rxconf, val;
 	unsigned i, num_miti;
-	int error = 0;
+	int error;
 
-	rge_stop(ifp, 0);
+	rge_stop_locked(sc, 0);
 	if (ifp->if_mtu > ETHERMTU_JUMBO ||
 	    (ifp->if_mtu > ETHERMTU && !RGE_TYPE_R26(sc)))
 		return EINVAL;
@@ -881,17 +893,17 @@ rge_init(struct ifnet *ifp)
 	rge_tx_list_init(q);
 
 	if ((error = rge_chipinit(sc)))
-		return error;
+		return (error);
 
 	if ((error = rge_phy_config(sc)))
-		return error;
+		return (error);
 
 	RGE_SETBIT_1(sc, RGE_EECMD, RGE_EECMD_WRITECFG);
 
 	RGE_CLRBIT_1(sc, 0xf1, 0x80);
 	rge_disable_aspm_clkreq(sc);
 	RGE_WRITE_2(sc, RGE_EEE_TXIDLE_TIMER,
-	    RGE_JUMBO_MTU + ETHER_HDR_LEN + 32);
+	    MCLBYTES - ETHER_ALIGN - ETHER_CRC_LEN - ETHER_VLAN_ENCAP_LEN + 32);
 
 	/* Load the addresses of the RX and TX lists into the chip. */
 	RGE_WRITE_4(sc, RGE_RXDESC_ADDR_LO,
@@ -1072,6 +1084,7 @@ rge_init(struct ifnet *ifp)
 	DELAY(2000);
 
 	/* Program promiscuous mode and multicast filters. */
+	sc->sc_if_flags = ifp->if_flags;
 	rge_iff(sc);
 
 	if (sc->rge_type == MAC_R27)
@@ -1091,27 +1104,43 @@ rge_init(struct ifnet *ifp)
 	rge_setup_intr(sc, RGE_IMTYPE_SIM);
 
 	ifp->if_flags |= IFF_RUNNING;
+	sc->sc_if_flags |= IFF_RUNNING;
 	CLR(ifp->if_flags, IFF_OACTIVE);
 
 	callout_schedule(&sc->sc_timeout, 1);
 
-	return 0;
+	return error;
+}
+
+static int
+rge_init(struct ifnet *ifp)
+{
+	struct rge_softc *sc = ifp->if_softc;
+	int error;
+
+	RGE_LOCK(sc);
+	error = rge_init_locked(sc);
+	RGE_UNLOCK(sc);
+
+	return error;
 }
 
 /*
  * Stop the adapter and free any mbufs allocated to the RX and TX lists.
  */
 static void
-rge_stop(struct ifnet *ifp, int disable)
+rge_stop_locked(struct rge_softc *sc, int disable)
 {
-	struct rge_softc *sc = ifp->if_softc;
+	struct ifnet *ifp = &sc->sc_ec.ec_if;
 	struct rge_queues *q = sc->sc_queues;
 	unsigned i;
 
-	callout_halt(&sc->sc_timeout, NULL);
+	/* Interrupt recovery holds sc_lock. It cannot wait for rge_tick. */
+	callout_stop(&sc->sc_timeout);
 
 	ifp->if_timer = 0;
 	ifp->if_flags &= ~IFF_RUNNING;
+	sc->sc_if_flags &= ~IFF_RUNNING;
 	sc->rge_timerintr = 0;
 
 	RGE_CLRBIT_4(sc, RGE_RXCFG, RGE_RXCFG_ALLPHYS | RGE_RXCFG_INDIV |
@@ -1129,7 +1158,7 @@ rge_stop(struct ifnet *ifp, int disable)
 	if (q->q_rx.rge_head != NULL) {
 		m_freem(q->q_rx.rge_head);
 		q->q_rx.rge_head = NULL;
-		q->q_rx.rge_tail = &q->q_rx.rge_head;
+		q->q_rx.rge_tail = NULL;
 	}
 
 	/* Free the TX list buffers. */
@@ -1152,9 +1181,68 @@ rge_stop(struct ifnet *ifp, int disable)
 	}
 }
 
+static void
+rge_stop(struct ifnet *ifp, int disable)
+{
+	struct rge_softc *sc = ifp->if_softc;
+
+	RGE_LOCK(sc);
+	rge_stop_locked(sc, disable);
+	RGE_UNLOCK(sc);
+}
+
+
 /*
  * Set media options.
  */
+static int
+rge_ifmedia_upd_sds(struct rge_softc *sc)
+{
+	struct ifmedia *ifm = &sc->sc_media;
+	uint16_t val;
+
+	switch (IFM_SUBTYPE(ifm->ifm_media)) {
+	case IFM_1000_LX:
+		/* index 0, page 1, register 31 */
+		val = rge_read_sds(sc, 0x003f);
+		val &= ~0x0008;
+		rge_write_sds(sc, 0x003f, val);
+
+		/* index 0, page 2, register 0 */
+		val = rge_read_sds(sc, 0x0040);
+		val &= ~0x3040;
+		val |= 0x0040;
+		rge_write_sds(sc, 0x0040, val);
+
+		rge_reset_sds(sc);
+		break;
+	case IFM_10G_LR:
+	case IFM_AUTO:
+		rge_reset_sds(sc);
+
+		RGE_WRITE_2(sc, 0x233a, 0x801a);
+		val = RGE_READ_2(sc, 0x233e);
+		val &= 0x3003;
+		val |= 0x1000;
+		RGE_WRITE_2(sc, 0x233e, val);
+
+		rge_write_phy_ocp(sc, 0xc40a, 0x0000);
+		rge_write_phy_ocp(sc, 0xc466, 0x0003);
+		rge_write_phy_ocp(sc, 0xc808, 0x0000);
+		rge_write_phy_ocp(sc, 0xc80a, 0x0000);
+
+		val = rge_read_phy_ocp(sc, 0xc804);
+		val &= ~0x000f;
+		val |= 0x000c;
+		rge_write_phy_ocp(sc, 0xc804, val);
+		break;
+	default:
+		return EINVAL;
+	}
+
+	return 0;
+}
+
 static int
 rge_ifmedia_upd(struct ifnet *ifp)
 {
@@ -1170,6 +1258,9 @@ rge_ifmedia_upd(struct ifnet *ifp)
 	RGE_PHY_CLRBIT(sc, 0xa5ea, 0x0001);
 	if (RGE_TYPE_R26(sc) || sc->rge_type == MAC_R27)
 		RGE_PHY_CLRBIT(sc, 0xa5ea, 0x0007);
+
+	if (sc->rge_sfpmode == RGE_SFPMODE_RTL8127ATF)
+		return rge_ifmedia_upd_sds(sc);
 
 	val = rge_read_phy_ocp(sc, 0xa5d4);
 	switch (sc->rge_type) {
@@ -1264,18 +1355,25 @@ rge_ifmedia_sts(struct ifnet *ifp, struct ifmediareq *ifmr)
 		else
 			ifmr->ifm_active |= IFM_HDX;
 
-		if (status & RGE_PHYSTAT_10MBPS)
-			ifmr->ifm_active |= IFM_10_T;
-		else if (status & RGE_PHYSTAT_100MBPS)
-			ifmr->ifm_active |= IFM_100_TX;
-		else if (status & RGE_PHYSTAT_1000MBPS)
-			ifmr->ifm_active |= IFM_1000_T;
-		else if (status & RGE_PHYSTAT_2500MBPS)
-			ifmr->ifm_active |= IFM_2500_T;
-		else if (status & RGE_PHYSTAT_5000MBPS)
-			ifmr->ifm_active |= IFM_5000_T;
-		else if (status & RGE_PHYSTAT_10000MBPS)
-			ifmr->ifm_active |= IFM_10G_T;
+		if (sc->rge_sfpmode == RGE_SFPMODE_RTL8127ATF) {
+			if (status & RGE_PHYSTAT_1000MBPS)
+				ifmr->ifm_active |= IFM_1000_LX;
+			else if (status & RGE_PHYSTAT_10000MBPS)
+				ifmr->ifm_active |= IFM_10G_LR;
+		} else {
+			if (status & RGE_PHYSTAT_10MBPS)
+				ifmr->ifm_active |= IFM_10_T;
+			else if (status & RGE_PHYSTAT_100MBPS)
+				ifmr->ifm_active |= IFM_100_TX;
+			else if (status & RGE_PHYSTAT_1000MBPS)
+				ifmr->ifm_active |= IFM_1000_T;
+			else if (status & RGE_PHYSTAT_2500MBPS)
+				ifmr->ifm_active |= IFM_2500_T;
+			else if (status & RGE_PHYSTAT_5000MBPS)
+				ifmr->ifm_active |= IFM_5000_T;
+			else if (status & RGE_PHYSTAT_10000MBPS)
+				ifmr->ifm_active |= IFM_10G_T;
+		}
 	}
 }
 
@@ -1527,19 +1625,21 @@ rge_newbuf(struct rge_queues *q, int idx)
 		error = rge_jumbo_mbuf(sc, &m);
 		if (error != 0)
 			return error;
+		m->m_len = m->m_pkthdr.len = size;
 	} else {
-		m = MCLGETL(NULL, M_DONTWAIT, size);
+		MGETHDR(m, M_DONTWAIT, MT_DATA);
 		if (m == NULL)
-			return (ENOBUFS);
-	}
-
-	if ((m->m_flags & M_EXT) == 0 || m->m_ext.ext_size < size) {
-		m_freem(m);
-		return ENOBUFS;
+			return ENOBUFS;
+		MCLGET(m, M_DONTWAIT);
+		if ((m->m_flags & M_EXT) == 0 ||
+		    m->m_ext.ext_size < MCLBYTES) {
+			m_freem(m);
+			return ENOBUFS;
+		}
+		m->m_len = m->m_pkthdr.len = MCLBYTES;
+		m_adj(m, ETHER_ALIGN);
 	}
 	MCLAIM(m, &sc->sc_ec.ec_rx_mowner);
-
-	m->m_len = m->m_pkthdr.len = size;
 
 	rxq = &q->q_rx.rge_rxq[idx];
 	rxmap = q->q_rx.rge_rx_sparemap;
@@ -1577,6 +1677,10 @@ rge_rx_list_init(struct rge_queues *q)
 	unsigned i;
 	int error;
 
+	q->q_rx.rge_rxq_prodidx = q->q_rx.rge_rxq_considx = 0;
+	q->q_rx.rge_head = NULL;
+	q->q_rx.rge_tail = NULL;
+
 	memset(q->q_rx.rge_rx_list, 0, RGE_RX_LIST_SZ);
 
 	for (i = 0; i < RGE_RX_LIST_CNT; i++) {
@@ -1589,10 +1693,6 @@ rge_rx_list_init(struct rge_queues *q)
 			return error;
 		}
 	}
-
-	q->q_rx.rge_rxq_prodidx = q->q_rx.rge_rxq_considx = 0;
-	q->q_rx.rge_head = NULL;
-	q->q_rx.rge_tail = &q->q_rx.rge_head;;
 
 	return (0);
 }
@@ -1665,39 +1765,19 @@ rge_rxeof(struct rge_softc *sc)
 		bus_dmamap_sync(sc->sc_dmat, rxq->rxq_dmamap, 0,
 		    rxq->rxq_dmamap->dm_mapsize, BUS_DMASYNC_POSTREAD);
 
+		/* Each buffer covers the full programmed RXMAXSIZE. */
 		if (total_len < ETHER_HDR_LEN + ETHER_CRC_LEN ||
-		    (bus_size_t)total_len > rxq->rxq_dmamap->dm_mapsize) {
-			if_statinc(ifp, if_ierrors);
-			rge_load_rxbuf(q, i);
-			continue;
-		}
-
-		if ((rxstat & (RGE_RDCMDSTS_SOF | RGE_RDCMDSTS_EOF)) !=
+		    (bus_size_t)total_len > rxq->rxq_dmamap->dm_mapsize ||
+		    (rxstat & (RGE_RDCMDSTS_SOF | RGE_RDCMDSTS_EOF |
+		    RGE_RDCMDSTS_RXERRSUM)) !=
 		    (RGE_RDCMDSTS_SOF | RGE_RDCMDSTS_EOF)) {
 			if_statinc(ifp, if_ierrors);
 			rge_load_rxbuf(q, i);
 			continue;
 		}
 
-		if (rxstat & RGE_RDCMDSTS_RXERRSUM) {
-			if_statinc(ifp, if_ierrors);
-			/*
-			 * If this is part of a multi-fragment packet,
-			 * discard all the pieces.
-			 */
-			if (q->q_rx.rge_head != NULL) {
-				m_freem(q->q_rx.rge_head);
-				q->q_rx.rge_head = NULL;
-				q->q_rx.rge_tail = &q->q_rx.rge_head;
-			}
-			rge_load_rxbuf(q, i);
-			continue;
-		}
-
 		if (m->m_ext.ext_free == rge_jumbo_free) {
-			/*
-			 * Copy while CPU-owned.  Keep DMA storage in its slot.
-			 */
+			/* Copy while CPU-owned. Keep private DMA storage in its slot. */
 			m = m_devget(mtod(m, char *), total_len, 0, ifp);
 			rge_load_rxbuf(q, i);
 			if (m == NULL) {
@@ -1705,57 +1785,16 @@ rge_rxeof(struct rge_softc *sc)
 				continue;
 			}
 			m_claimm(m, &sc->sc_ec.ec_rx_mowner);
-			m->m_flags |= M_HASFCS;
 		} else {
-			/*
-			 * If allocating a replacement mbuf fails,
-			 * reload the current one.
-			 */
 			if (rge_newbuf(q, i) != 0) {
 				if_statinc(ifp, if_iqdrops);
-				if (q->q_rx.rge_head != NULL) {
-					m_freem(q->q_rx.rge_head);
-					q->q_rx.rge_head = NULL;
-					q->q_rx.rge_tail = &q->q_rx.rge_head;
-				}
 				rge_load_rxbuf(q, i);
 				continue;
 			}
-
-
+			m->m_pkthdr.len = m->m_len = total_len;
 			m_set_rcvif(m, ifp);
-			if (q->q_rx.rge_head != NULL) {
-				m->m_len = total_len;
-				/*
-				 * Special case: if there's 4 bytes or less
-				 * in this buffer, the mbuf can be discarded:
-				 * the last 4 bytes is the CRC, which we don't
-				 * care about anyway.
-				 */
-				if (m->m_len <= ETHER_CRC_LEN) {
-					(*q->q_rx.rge_tail)->m_len -=
-					    (ETHER_CRC_LEN - m->m_len);
-					m_freem(m);
-				} else {
-					m->m_len -= ETHER_CRC_LEN;
-					m->m_flags &= ~M_PKTHDR;
-					(*q->q_rx.rge_tail)->m_next = m;
-				}
-				m = q->q_rx.rge_head;
-				q->q_rx.rge_head = NULL;
-				q->q_rx.rge_tail = &q->q_rx.rge_head;
-				m->m_pkthdr.len = total_len - ETHER_CRC_LEN;
-			} else
-#if 0
-				m->m_pkthdr.len = m->m_len =
-				    (total_len - ETHER_CRC_LEN);
-#else
-			{
-				m->m_pkthdr.len = m->m_len = total_len;
-				m->m_flags |= M_HASFCS;
-			}
-#endif
 		}
+		m->m_flags |= M_HASFCS;
 
 		/* Check IP header checksum. */
 		if ((extsts & RGE_RDEXTSTS_IPCSUMERR) &&
@@ -1904,7 +1943,6 @@ rge_reset(struct rge_softc *sc)
 static void
 rge_iff(struct rge_softc *sc)
 {
-	struct ifnet *ifp = &sc->sc_ec.ec_if;
 	struct ethercom *ec = &sc->sc_ec;
 	struct ether_multi *enm;
 	struct ether_multistep step;
@@ -1912,9 +1950,11 @@ rge_iff(struct rge_softc *sc)
 	uint32_t rxfilt;
 	int h = 0;
 
+	RGE_ASSERT_LOCKED(sc);
+
 	rxfilt = RGE_READ_4(sc, RGE_RXCFG);
 	rxfilt &= ~(RGE_RXCFG_ALLPHYS | RGE_RXCFG_MULTI);
-	ifp->if_flags &= ~IFF_ALLMULTI;
+	ec->ec_flags &= ~ETHER_F_ALLMULTI;
 
 	/*
 	 * Always accept frames destined to our station address.
@@ -1922,11 +1962,11 @@ rge_iff(struct rge_softc *sc)
 	 */
 	rxfilt |= RGE_RXCFG_INDIV | RGE_RXCFG_BROAD;
 
-	if (ifp->if_flags & IFF_PROMISC) {
+	if (sc->sc_if_flags & IFF_PROMISC) {
  allmulti:
-		ifp->if_flags |= IFF_ALLMULTI;
+		ec->ec_flags |= ETHER_F_ALLMULTI;
 		rxfilt |= RGE_RXCFG_MULTI;
-		if (ifp->if_flags & IFF_PROMISC)
+		if (sc->sc_if_flags & IFF_PROMISC)
 			rxfilt |= RGE_RXCFG_ALLPHYS;
 		hashes[0] = hashes[1] = 0xffffffff;
 	} else {
@@ -2341,6 +2381,10 @@ rge_phy_config(struct rge_softc *sc)
 	/* Read ram code version. */
 	rge_write_phy_ocp(sc, 0xa436, 0x801e);
 	sc->rge_rcodever = rge_read_phy_ocp(sc, 0xa438);
+
+	/* Get fiber mode */
+	if (sc->rge_type == MAC_R27)
+		sc->rge_sfpmode = rge_read_mac_ocp(sc, 0xd006);
 
 	switch (sc->rge_type) {
 	case MAC_R25:
@@ -3660,6 +3704,13 @@ rge_patch_phy_mcu(struct rge_softc *sc, int set)
 static void
 rge_add_media_types(struct rge_softc *sc)
 {
+	if (sc->rge_sfpmode) {
+		/* No distinction between SX/SR and LX/LR */
+		ifmedia_add(&sc->sc_media, IFM_ETHER | IFM_1000_LX, 0, NULL);
+		ifmedia_add(&sc->sc_media, IFM_ETHER | IFM_10G_LR, 0, NULL);
+		return;
+	}
+
 	ifmedia_add(&sc->sc_media, IFM_ETHER | IFM_10_T, 0, NULL);
 	ifmedia_add(&sc->sc_media, IFM_ETHER | IFM_10_T | IFM_FDX, 0, NULL);
 	ifmedia_add(&sc->sc_media, IFM_ETHER | IFM_100_TX, 0, NULL);
@@ -3921,6 +3972,63 @@ rge_read_ephy(struct rge_softc *sc, uint16_t reg)
 	return (val & RGE_EPHYAR_DATA_MASK);
 }
 
+static int
+rge_wait_sds(struct rge_softc *sc)
+{
+	uint16_t tmp;
+	int i;
+
+	for (i = 0; i < 100; i++) {
+		tmp = RGE_READ_2(sc, RGE_SDS_CMD);
+		if (tmp & RGE_SDS_CMD_IN)
+			return 1;
+		DELAY(1);
+	}
+
+	return 0;
+}
+
+static uint16_t
+rge_read_sds(struct rge_softc *sc, uint16_t reg)
+{
+	uint16_t val = 0xffff;
+
+	RGE_WRITE_2(sc, RGE_SDS_ADDR, reg);
+	RGE_WRITE_2(sc, RGE_SDS_CMD, RGE_SDS_CMD_IN);
+
+	if (rge_wait_sds(sc))
+		val = RGE_READ_2(sc, RGE_SDS_DATA_OUT);
+
+	return val;
+}
+
+static void
+rge_write_sds(struct rge_softc *sc, uint16_t reg, uint16_t val)
+{
+	RGE_WRITE_2(sc, RGE_SDS_DATA_IN, val);
+	RGE_WRITE_2(sc, RGE_SDS_ADDR, reg);
+	RGE_WRITE_2(sc, RGE_SDS_CMD, RGE_SDS_CMD_IN | RGE_SDS_WE_IN);
+
+	rge_wait_sds(sc);
+}
+
+static void
+rge_reset_sds(struct rge_softc *sc)
+{
+	uint8_t b;
+
+	b = RGE_READ_1(sc, 0x2350);
+	b &= ~0x01;
+	RGE_WRITE_1(sc, 0x2350, b);
+	DELAY(1);
+
+	RGE_WRITE_2(sc, 0x233a, 0x801f);
+	b = RGE_READ_1(sc, 0x2350);
+	b |= 0x01;
+	RGE_WRITE_1(sc, 0x2350, b);
+	DELAY(10);
+}
+
 static uint16_t
 rge_check_ephy_ext_add(struct rge_softc *sc, uint16_t reg)
 {
@@ -4022,13 +4130,13 @@ static void
 rge_tick(void *arg)
 {
 	struct rge_softc *sc = arg;
-	int s;
 
-	s = splnet();
-	rge_link_state(sc);
-	splx(s);
-
-	callout_schedule(&sc->sc_timeout, hz);
+	RGE_LOCK(sc);
+	if (sc->sc_if_flags & IFF_RUNNING) {
+		rge_link_state(sc);
+		callout_schedule(&sc->sc_timeout, hz);
+	}
+	RGE_UNLOCK(sc);
 }
 
 static void

@@ -1,4 +1,4 @@
-/*	$NetBSD: bpf_filter.c,v 1.73.2.1 2026/09/13 13:37:14 martin Exp $	*/
+/*	$NetBSD: bpf_filter.c,v 1.74 2026/09/07 15:47:16 tls Exp $	*/
 
 /*-
  * Copyright (c) 1990, 1991, 1992, 1993, 1994, 1995, 1996, 1997
@@ -37,7 +37,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: bpf_filter.c,v 1.73.2.1 2026/09/13 13:37:14 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: bpf_filter.c,v 1.74 2026/09/07 15:47:16 tls Exp $");
 
 #if 0
 #if !(defined(lint) || defined(KERNEL))

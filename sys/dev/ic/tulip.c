@@ -1,4 +1,4 @@
-/*	$NetBSD: tulip.c,v 1.213.2.1 2026/08/02 13:35:20 martin Exp $	*/
+/*	$NetBSD: tulip.c,v 1.215 2026/07/26 21:01:02 thorpej Exp $	*/
 
 /*-
  * Copyright (c) 1998, 1999, 2000, 2002 The NetBSD Foundation, Inc.
@@ -36,7 +36,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: tulip.c,v 1.213.2.1 2026/08/02 13:35:20 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: tulip.c,v 1.215 2026/07/26 21:01:02 thorpej Exp $");
 
 
 #include <sys/param.h>
@@ -3188,7 +3188,7 @@ tlp_mediachange(struct ifnet *ifp)
 /*
  * tlp_ifmedia_fini:
  *
- *	Wrapper around ifmedia_fini(), which frees any media-speific
+ *	Wrapper around ifmedia_fini(), which frees any media-specific
  *	data we may have associated with each entry.
  */
 static void

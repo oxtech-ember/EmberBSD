@@ -1,4 +1,4 @@
-/*	$NetBSD: i386_trap.S,v 1.24.2.1 2026/01/25 16:36:40 martin Exp $	*/
+/*	$NetBSD: i386_trap.S,v 1.25 2026/01/17 10:59:09 bouyer Exp $	*/
 
 /*
  * Copyright 2002 (c) Wasabi Systems, Inc.
@@ -66,7 +66,7 @@
 
 #if 0
 #include <machine/asm.h>
-__KERNEL_RCSID(0, "$NetBSD: i386_trap.S,v 1.24.2.1 2026/01/25 16:36:40 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: i386_trap.S,v 1.25 2026/01/17 10:59:09 bouyer Exp $");
 #endif
 
 /*

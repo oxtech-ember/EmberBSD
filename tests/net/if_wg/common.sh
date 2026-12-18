@@ -1,4 +1,4 @@
-#	$NetBSD: common.sh,v 1.1.10.1 2026/06/27 14:54:25 martin Exp $
+#	$NetBSD: common.sh,v 1.2 2026/06/22 22:24:36 riastradh Exp $
 #
 # Copyright (c) 2018 Ryota Ozaki <ozaki.ryota@gmail.com>
 # All rights reserved.

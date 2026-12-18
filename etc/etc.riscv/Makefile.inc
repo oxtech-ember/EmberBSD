@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile.inc,v 1.7.2.1 2026/10/08 18:56:26 martin Exp $
+#	$NetBSD: Makefile.inc,v 1.10 2026/09/08 04:49:53 rxg Exp $
 #
 #	etc.riscv/Makefile.inc -- riscv-specific etc Makefile targets
 #
@@ -52,6 +52,9 @@ INSTALLATION_DIRS+=	installation/misc
 smp_riscv64: __mkimage
 MKI_OPTS.smp_riscv64=		-K ${IMAGE.kern}
 SNAP_MD_POST_DEPS_IMGZ+=	smp_riscv64
+smp_riscv64mbr: __mkimage
+MKI_OPTS.smp_riscv64mbr=	-K ${IMAGE.kern}
+SNAP_MD_POST_DEPS_IMGZ+=	smp_riscv64mbr
 .endif
 
 

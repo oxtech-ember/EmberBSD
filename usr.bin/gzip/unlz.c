@@ -1,4 +1,4 @@
-/*	$NetBSD: unlz.c,v 1.10.4.1 2026/01/22 19:10:17 martin Exp $	*/
+/*	$NetBSD: unlz.c,v 1.11 2026/01/10 00:48:44 mrg Exp $	*/
 
 /*-
  * Copyright (c) 2018 The NetBSD Foundation, Inc.

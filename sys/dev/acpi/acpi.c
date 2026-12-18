@@ -1,4 +1,4 @@
-/*	$NetBSD: acpi.c,v 1.303.2.1 2026/06/27 10:46:19 martin Exp $	*/
+/*	$NetBSD: acpi.c,v 1.306 2026/06/25 14:37:57 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2003, 2007 The NetBSD Foundation, Inc.
@@ -100,7 +100,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: acpi.c,v 1.303.2.1 2026/06/27 10:46:19 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: acpi.c,v 1.306 2026/06/25 14:37:57 riastradh Exp $");
 
 #include "pci.h"
 #include "opt_acpi.h"
@@ -1426,8 +1426,11 @@ acpi_register_notify(struct acpi_devnode *ad, ACPI_NOTIFY_HANDLER notify)
 	return true;
 
 fail:
-	aprint_error_dev(sc->sc_dev, "failed to register notify "
-	    "handler for %s (%p)\n", ad->ad_name, ad->ad_handle);
+	if (!ad)
+		aprint_error_dev(sc->sc_dev, "failed to initialize ACPI\n");
+	else
+		aprint_error_dev(sc->sc_dev, "failed to register notify "
+	    	"handler for %s (%p)\n", ad->ad_name, ad->ad_handle);
 
 	return false;
 }

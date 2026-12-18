@@ -1,4 +1,4 @@
-/*	$NetBSD: mail_version.h,v 1.7.2.1 2026/05/11 17:13:48 martin Exp $	*/
+/*	$NetBSD: mail_version.h,v 1.8 2026/05/09 18:49:16 christos Exp $	*/
 
 #ifndef _MAIL_VERSION_H_INCLUDED_
 #define _MAIL_VERSION_H_INCLUDED_

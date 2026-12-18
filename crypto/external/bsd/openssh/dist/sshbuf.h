@@ -1,4 +1,4 @@
-/*	$NetBSD: sshbuf.h,v 1.21.2.3 2026/10/24 17:33:08 martin Exp $	*/
+/*	$NetBSD: sshbuf.h,v 1.24 2026/09/21 21:31:00 christos Exp $	*/
 /*	$OpenBSD: sshbuf.h,v 1.36 2026/04/07 07:40:40 djm Exp $	*/
 
 /*

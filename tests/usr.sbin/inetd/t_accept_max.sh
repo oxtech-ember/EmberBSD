@@ -1,4 +1,4 @@
-#	$NetBSD: t_accept_max.sh,v 1.2.2.3 2026/06/27 10:58:28 martin Exp $
+#	$NetBSD: t_accept_max.sh,v 1.4 2026/06/23 18:53:29 riastradh Exp $
 #
 # Copyright (c) 2026 The NetBSD Foundation, Inc.
 # All rights reserved.

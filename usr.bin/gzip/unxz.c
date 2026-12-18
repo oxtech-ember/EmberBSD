@@ -1,4 +1,4 @@
-/*	$NetBSD: unxz.c,v 1.9.4.1 2026/01/22 19:10:17 martin Exp $	*/
+/*	$NetBSD: unxz.c,v 1.11 2026/01/10 05:11:23 mrg Exp $	*/
 
 /*-
  * Copyright (c) 2011 The NetBSD Foundation, Inc.
@@ -29,7 +29,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: unxz.c,v 1.9.4.1 2026/01/22 19:10:17 martin Exp $");
+__RCSID("$NetBSD: unxz.c,v 1.11 2026/01/10 05:11:23 mrg Exp $");
 
 #include <stdarg.h>
 #include <errno.h>

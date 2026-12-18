@@ -1,4 +1,4 @@
-/*	$NetBSD: digest.h,v 1.3.10.1 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: digest.h,v 1.4 2026/09/21 21:30:59 christos Exp $	*/
 /* $OpenBSD: digest.h,v 1.8 2017/05/08 22:57:38 djm Exp $ */
 /*
  * Copyright (c) 2013 Damien Miller <djm@mindrot.org>

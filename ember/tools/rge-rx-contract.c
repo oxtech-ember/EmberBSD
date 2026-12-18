@@ -81,6 +81,10 @@ typedef void *pci_chipset_tag_t;
 typedef unsigned int pcitag_t;
 typedef unsigned int pci_intr_handle_t;
 typedef unsigned int callout_t;
+typedef unsigned short u_short;
+typedef unsigned int kmutex_t;
+#define RGE_LOCK(sc) do { CHECK(!(sc)->sc_lock); (sc)->sc_lock = 1; } while (0)
+#define RGE_UNLOCK(sc) do { CHECK((sc)->sc_lock); (sc)->sc_lock = 0; } while (0)
 struct ifnet { void *if_softc, *if_sadl, *if_percpuq; unsigned int if_mtu, if_flags, if_capabilities; uint64_t if_ierrors, if_iqdrops; };
 struct ethercom { struct ifnet ec_if; unsigned int ec_capabilities, ec_rx_mowner; };
 struct ifmedia { unsigned int dummy; };
@@ -298,6 +302,11 @@ static struct mbuf *m_free(struct mbuf *m)
 	m->m_next=NULL; m_freem(m); return next;
 }
 #define MCLGET(m,h) extmalloc((m),MCLBYTES,(h))
+static void m_adj(struct mbuf *m, int n)
+{
+	CHECK(n == ETHER_ALIGN && m->m_len == MCLBYTES);
+	m->m_data += n; m->m_len -= n; m->m_pkthdr.len -= n;
+}
 static void m_set_rcvif(struct mbuf *m,struct ifnet *ifp) { m->rcvif=ifp; }
 static void vlan_set_tag(struct mbuf *m,unsigned int tagvalue) { m->vlan=tagvalue; }
 #define if_statinc(p,f) ((p)->f++)
@@ -403,7 +412,9 @@ static void owner_free(void *p,int type)
 }
 static void rge_rx_list_fini(struct rge_queues *);
 static void rge_stop(struct ifnet *p,int disable)
-{ (void)disable; p->if_flags&=~IFF_RUNNING; prefix_writes++; rge_rx_list_fini(active_sc->sc_queues); }
+{ (void)disable; p->if_flags&=~IFF_RUNNING; active_sc->sc_if_flags&=~IFF_RUNNING; prefix_writes++; rge_rx_list_fini(active_sc->sc_queues); }
+static void rge_stop_locked(struct rge_softc *sc, int disable)
+{ CHECK(sc->sc_lock); rge_stop(&sc->sc_ec.ec_if, disable); }
 static void rge_set_macaddr(struct rge_softc *sc,const uint8_t *mac)
 { CHECK(sc==active_sc);(void)mac;prefix_writes++; }
 static int rge_chipinit(struct rge_softc *sc) { CHECK(sc==active_sc);chip_calls++;return 0; }
@@ -419,11 +430,30 @@ static int splnet(void) { spl_entries++; return 7; }
 static void splx(int level) { CHECK(level==7); spl_exits++; }
 static int ifioctl_common(struct ifnet *p,u_long cmd,void *data)
 { CHECK(p==&active_sc->sc_ec.ec_if && cmd==SIOCSIFFLAGS && data==NULL); return ioctl_common_error; }
+static int rge_init(struct ifnet *);
 static int ether_ioctl(struct ifnet *p,u_long cmd,void *data)
-{ CHECK(p==&active_sc->sc_ec.ec_if && cmd!=SIOCSIFFLAGS && data==NULL); return EOPNOTSUPP; }
+{
+	CHECK(p==&active_sc->sc_ec.ec_if && data==NULL && !active_sc->sc_lock);
+	if (cmd != SIOCSIFFLAGS) return EOPNOTSUPP;
+	int error = ifioctl_common(p,cmd,data);
+	if (error) return error;
+	if (p->if_flags & IFF_UP)
+		return (p->if_flags & IFF_RUNNING) ? ENETRESET : rge_init(p);
+	if (p->if_flags & IFF_RUNNING) rge_stop(p,1);
+	return 0;
+}
 static int rge_ifmedia_upd(struct ifnet *p) { CHECK(p==&active_sc->sc_ec.ec_if);return 0; }
 static void rge_setup_intr(struct rge_softc *sc,int type) { CHECK(sc==active_sc && type==RGE_IMTYPE_SIM); }
-static void callout_schedule(callout_t *c,unsigned int n) { CHECK(c==&active_sc->sc_timeout && n==1); }
+#define hz 100
+static unsigned ticks;
+static void rge_link_state(struct rge_softc *sc)
+{ CHECK(sc==active_sc && sc->sc_lock && (sc->sc_if_flags & IFF_RUNNING)); ticks++; }
+static void callout_schedule(callout_t *c,unsigned int n)
+{
+	CHECK(c==&active_sc->sc_timeout && active_sc->sc_lock);
+	CHECK(n==1 || n==hz);
+	if (n==hz) ticks++;
+}
 static int rge_deallocmem(struct rge_softc *);
 static void rge_rx_list_fini(struct rge_queues *);
 #define malloc(n,t,f) owner_alloc((n),(t),(f))
@@ -579,7 +609,8 @@ static void rx_geometry_and_reuse(void)
 			}
 			unsigned int size=round<2 ? 9216 : 2046;
 			CHECK(rge_init(&sc.sc_ec.ec_if)==0 && rxmax==size && eee_timer==2070);
-			CHECK(q.q_rx.rge_rxq[0].rxq_mbuf->m_ext.ext_size==size);
+			CHECK(q.q_rx.rge_rxq[0].rxq_mbuf->m_ext.ext_size==
+			    (size == 9216 ? size : MCLBYTES));
 			receive_one(&sc,size==9216 ? 9022 : 1518,whole,true);
 			unsigned int errors=sc.sc_ec.ec_if.if_ierrors;
 			const unsigned int lengths[]={0,1,17,size+1};
@@ -624,8 +655,12 @@ static void rx_ioctl_failure(void)
 	CHECK(rge_ioctl(p,SIOCSIFFLAGS,NULL)==0 && (p->if_flags&IFF_RUNNING));
 	CHECK(chip_calls==1 && enables==1);
 	CHECK(rge_ioctl(p,SIOCSIFFLAGS,NULL)==0 && chip_calls==1 && enables==1);
+	rge_tick(&sc);
+	CHECK(ticks==2 && !sc.sc_lock);
 	p->if_flags&=~IFF_UP;
 	CHECK(rge_ioctl(p,SIOCSIFFLAGS,NULL)==0 && !(p->if_flags&IFF_RUNNING));
+	rge_tick(&sc);
+	CHECK(ticks==2 && !sc.sc_lock);
 	CHECK(rge_ioctl(p,2,NULL)==EOPNOTSUPP);
 	CHECK(spl_entries==6 && spl_exits==spl_entries);
 	CHECK(mbufs==0 && external==0);

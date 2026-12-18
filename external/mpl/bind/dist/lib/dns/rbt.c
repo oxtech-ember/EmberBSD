@@ -1,4 +1,4 @@
-/*	$NetBSD: rbt.c,v 1.17.2.1 2026/05/07 16:18:38 martin Exp $	*/
+/*	$NetBSD: rbt.c,v 1.18 2026/01/29 18:37:49 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

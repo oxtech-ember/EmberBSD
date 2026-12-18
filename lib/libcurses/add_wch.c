@@ -1,4 +1,4 @@
-/*   $NetBSD: add_wch.c,v 1.10.2.1 2026/04/03 13:32:58 martin Exp $ */
+/*   $NetBSD: add_wch.c,v 1.11 2026/04/01 20:32:56 hgutch Exp $ */
 
 /*
  * Copyright (c) 2005 The NetBSD Foundation Inc.
@@ -36,7 +36,7 @@
 
 #include <sys/cdefs.h>
 #ifndef lint
-__RCSID("$NetBSD: add_wch.c,v 1.10.2.1 2026/04/03 13:32:58 martin Exp $");
+__RCSID("$NetBSD: add_wch.c,v 1.11 2026/04/01 20:32:56 hgutch Exp $");
 #endif /* not lint */
 
 #include <stdlib.h>

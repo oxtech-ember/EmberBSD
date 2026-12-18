@@ -1,4 +1,4 @@
-/*	$NetBSD: uvm_pdpolicy_clock.c,v 1.42.2.1 2026/09/13 10:28:53 martin Exp $	*/
+/*	$NetBSD: uvm_pdpolicy_clock.c,v 1.43 2026/09/05 16:53:05 tls Exp $	*/
 /*	NetBSD: uvm_pdaemon.c,v 1.72 2006/01/05 10:47:33 yamt Exp $	*/
 
 /*-
@@ -98,7 +98,7 @@
 #else /* defined(PDSIM) */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: uvm_pdpolicy_clock.c,v 1.42.2.1 2026/09/13 10:28:53 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: uvm_pdpolicy_clock.c,v 1.43 2026/09/05 16:53:05 tls Exp $");
 
 #include <sys/param.h>
 #include <sys/proc.h>

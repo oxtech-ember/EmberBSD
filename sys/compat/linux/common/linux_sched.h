@@ -1,4 +1,4 @@
-/*	$NetBSD: linux_sched.h,v 1.11.2.1 2025/10/09 09:28:42 martin Exp $	*/
+/*	$NetBSD: linux_sched.h,v 1.12 2025/09/19 18:41:58 christos Exp $	*/
 
 /*-
  * Copyright (c) 1999 The NetBSD Foundation, Inc.

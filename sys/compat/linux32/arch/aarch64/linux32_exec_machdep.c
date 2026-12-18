@@ -1,4 +1,4 @@
-/*	$NetBSD: linux32_exec_machdep.c,v 1.2.8.1 2026/10/24 10:26:01 martin Exp $	*/
+/*	$NetBSD: linux32_exec_machdep.c,v 1.3 2026/08/28 12:02:15 riastradh Exp $	*/
 
 /*
  * Copyright (c) 1993, 1994, 1996 Christopher G. Demetriou
@@ -31,7 +31,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: linux32_exec_machdep.c,v 1.2.8.1 2026/10/24 10:26:01 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: linux32_exec_machdep.c,v 1.3 2026/08/28 12:02:15 riastradh Exp $");
 
 #include <sys/param.h>
 #include <sys/types.h>

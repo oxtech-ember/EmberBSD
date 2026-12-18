@@ -1,4 +1,4 @@
-/*	$NetBSD: misc-agent.c,v 1.2.2.4 2026/10/24 17:33:06 martin Exp $	*/
+/*	$NetBSD: misc-agent.c,v 1.4 2026/10/07 17:32:07 christos Exp $	*/
 /* $OpenBSD: misc-agent.c,v 1.11 2026/09/22 22:29:27 djm Exp $ */
 
 /*
@@ -18,7 +18,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: misc-agent.c,v 1.2.2.4 2026/10/24 17:33:06 martin Exp $");
+__RCSID("$NetBSD: misc-agent.c,v 1.4 2026/10/07 17:32:07 christos Exp $");
 
 #include <sys/types.h>
 #include <sys/socket.h>

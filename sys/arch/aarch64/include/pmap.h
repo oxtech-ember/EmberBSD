@@ -1,4 +1,4 @@
-/* $NetBSD: pmap.h,v 1.59 2023/08/02 15:57:21 skrll Exp $ */
+/* $NetBSD: pmap.h,v 1.63 2026/12/02 08:58:32 skrll Exp $ */
 
 /*-
  * Copyright (c) 2014 The NetBSD Foundation, Inc.
@@ -46,7 +46,10 @@
 
 #include <uvm/uvm_pglist.h>
 
+#include <arm/cpufunc.h>
+
 #include <aarch64/armreg.h>
+#include <aarch64/cpufunc.h>
 #include <aarch64/pte.h>
 
 #define	PMAP_TLB_MAX			1
@@ -328,13 +331,8 @@ struct vm_page_md {
 		(pp)->pp_pv.pv_ptep = NULL;				\
 	} while (/*CONSTCOND*/ 0)
 
-/* saved permission bit for referenced/modified emulation */
-#define LX_BLKPAG_OS_READ		LX_BLKPAG_OS_0
-#define LX_BLKPAG_OS_WRITE		LX_BLKPAG_OS_1
-#define LX_BLKPAG_OS_RWMASK		(LX_BLKPAG_OS_WRITE | LX_BLKPAG_OS_READ)
-
-#define PMAP_PTE_OS0	"read"
-#define PMAP_PTE_OS1	"write"
+#define PMAP_PTE_OS0			"OS0"
+#define PMAP_PTE_OS1			"OS1"
 
 #define VTOPHYS_FAILED			((paddr_t)-1L)	/* POOL_PADDR_INVALID */
 #define POOL_VTOPHYS(va)		vtophys((vaddr_t) (va))
@@ -396,6 +394,50 @@ void pmap_db_pmap_print(struct pmap *, void (*)(const char *, ...) __printflike(
 void pmap_db_mdpg_print(struct vm_page *, void (*)(const char *, ...) __printflike(1, 2));
 
 #endif	/* !PMAP_MI */
+
+static inline void
+pmap_md_asid_activate(tlb_asid_t asid, pmap_t pm, struct lwp *l)
+{
+
+	KASSERT(kpreempt_disabled());
+
+//	struct cpu_info * const ci = curcpu();
+
+	/*
+	 * Assume that TTBR1 has only global mappings and TTBR0 only
+	 * has non-global mappings.  To prevent speculation from doing
+	 * evil things we disable translation table walks using TTBR0
+	 * whilst there is no active userland pmap. Assert this here.
+	 */
+	KASSERT((reg_tcr_el1_read() & TCR_EPD0) != 0);
+
+	if (pm == pmap_kernel())
+		return;
+
+	const uint64_t ttbr =
+	    __SHIFTIN(asid, TTBR_ASID) |
+	    __SHIFTIN(pmap_l0pa(pm), TTBR_BADDR);
+
+	cpu_set_ttbr0(ttbr);
+
+	const uint64_t tcr_el1 = reg_tcr_el1_read();
+	reg_tcr_el1_write(tcr_el1 & ~TCR_EPD0);
+	isb();
+}
+
+static inline void
+pmap_md_asid_deactivate(pmap_t pm)
+{
+	KASSERT(kpreempt_disabled());
+
+	/*
+	 * Disable translation table walks from TTBR0 while no userland
+	 * pmap is active.
+	 */
+	const uint64_t tcr_el1 = reg_tcr_el1_read();
+	reg_tcr_el1_write(tcr_el1 | TCR_EPD0);
+	isb();
+}
 
 #endif /* _KERNEL */
 

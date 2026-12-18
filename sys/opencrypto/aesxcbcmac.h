@@ -1,9 +1,11 @@
-/* $NetBSD: aesxcbcmac.h,v 1.2.28.1 2026/05/07 14:40:13 martin Exp $ */
+/* $NetBSD: aesxcbcmac.h,v 1.4 2026/07/05 15:33:43 riastradh Exp $ */
 
 #ifndef	_OPENCRYPTO_AESXCBCMAC_H
 #define	_OPENCRYPTO_AESXCBCMAC_H
 
 #include <sys/types.h>
+
+#include <crypto/aes/aes.h>
 
 #define AES_BLOCKSIZE   16
 

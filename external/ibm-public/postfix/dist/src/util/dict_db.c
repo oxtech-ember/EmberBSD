@@ -1,4 +1,4 @@
-/*	$NetBSD: dict_db.c,v 1.4.6.1 2026/05/11 17:14:01 martin Exp $	*/
+/*	$NetBSD: dict_db.c,v 1.5 2026/05/09 18:49:22 christos Exp $	*/
 
 /*++
 /* NAME

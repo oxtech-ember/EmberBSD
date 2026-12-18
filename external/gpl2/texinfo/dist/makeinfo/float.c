@@ -1,4 +1,4 @@
-/*	$NetBSD: float.c,v 1.1.1.1.30.1 2026/09/06 17:53:30 martin Exp $	*/
+/*	$NetBSD: float.c,v 1.4 2025/12/31 22:18:50 oster Exp $	*/
 
 /* float.c -- float environment functions.
    Id: float.c,v 1.8 2004/07/05 22:23:22 karl Exp 

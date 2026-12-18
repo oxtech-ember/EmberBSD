@@ -1,4 +1,4 @@
-#	$NetBSD: MDINSTALL,v 1.38 2023/08/30 20:17:06 andvar Exp $
+#	$NetBSD: MDINSTALL,v 1.40 2026/12/08 05:01:35 thorpej Exp $
 
 #
 # INSTALL kernel for ramdisk installation
@@ -25,9 +25,7 @@ options 	BB060STUPIDROM	# You need this, if you have a non-DraCo
 # processors this kernel should support
 #
 options 	M68060		# support for 060
-options 	M060SP		# MC68060 software support (Required for 060)
 options 	M68040		# support for 040
-options 	FPSP		# MC68040 floating point support
 options 	M68030		# support for 030
 options 	M68020		# support for 020/851
 options 	FPU_EMULATE	# FPU emulation
@@ -208,6 +206,10 @@ ne*		at zbus0		# AriadneII
 ed*		at zbus0		# Hydra, ASDG LanRover
 es*		at zbus0		# CEI A4066 EthernetPLUS
 qn*		at zbus0		# Quicknet
+
+# TerribleFire accelerator boards
+tfire*		at zbus0
+wdc*		at tfire?
 
 # Arcnet
 bah*		at zbus0		# C=/Ameristar A2060 / 560

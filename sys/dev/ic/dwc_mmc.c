@@ -1,4 +1,4 @@
-/* $NetBSD: dwc_mmc.c,v 1.31.4.1 2025/12/18 18:26:52 martin Exp $ */
+/* $NetBSD: dwc_mmc.c,v 1.32 2025/12/10 22:14:13 mlelstv Exp $ */
 
 /*-
  * Copyright (c) 2014-2017 Jared McNeill <jmcneill@invisible.ca>
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: dwc_mmc.c,v 1.31.4.1 2025/12/18 18:26:52 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: dwc_mmc.c,v 1.32 2025/12/10 22:14:13 mlelstv Exp $");
 
 #include <sys/param.h>
 #include <sys/bus.h>

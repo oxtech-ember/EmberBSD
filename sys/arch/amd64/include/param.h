@@ -1,4 +1,4 @@
-/*	$NetBSD: param.h,v 1.42 2025/04/27 01:32:09 riastradh Exp $	*/
+/*	$NetBSD: param.h,v 1.44 2026/05/10 16:07:56 thorpej Exp $	*/
 
 #ifdef __x86_64__
 
@@ -58,16 +58,12 @@
  */
 #define	KERNBASE	0xffffffff80000000 /* start of kernel virtual space */
 #define	KERNTEXTOFF	0xffffffff80200000 /* start of kernel text */
-#define	BTOPKERNBASE	((u_long)KERNBASE >> PGSHIFT)
 
 #define KERNTEXTOFF_HI	0xffffffff
 #define KERNTEXTOFF_LO	0x80200000
 
 #define KERNBASE_HI	0xffffffff
 #define KERNBASE_LO	0x80000000
-
-#define	SSIZE		1		/* initial stack size/NBPG */
-#define	SINCR		1		/* increment of stack/NBPG */
 
 #if defined(KASAN) || defined(KMSAN)
 #define UPAGES_KxSAN	3

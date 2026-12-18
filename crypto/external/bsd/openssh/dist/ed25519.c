@@ -21,7 +21,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: ed25519.c,v 1.6.4.1 2026/10/24 17:33:05 martin Exp $");
+__RCSID("$NetBSD: ed25519.c,v 1.9 2026/10/08 14:25:36 christos Exp $");
 
 #include <sys/types.h>
 #include <stdint.h>

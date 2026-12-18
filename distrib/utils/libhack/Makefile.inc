@@ -1,4 +1,4 @@
-# $NetBSD: Makefile.inc,v 1.39.8.1 2025/10/03 16:09:32 martin Exp $
+# $NetBSD: Makefile.inc,v 1.40 2025/09/27 20:59:39 christos Exp $
 #
 # Include this fragment to build libhack.o
 # It is .o and not .a to make sure these are the

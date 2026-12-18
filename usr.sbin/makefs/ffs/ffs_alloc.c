@@ -1,4 +1,4 @@
-/*	$NetBSD: ffs_alloc.c,v 1.33.2.1 2026/01/22 20:15:57 martin Exp $	*/
+/*	$NetBSD: ffs_alloc.c,v 1.34 2026/01/10 08:58:47 tsutsui Exp $	*/
 /* From: NetBSD: ffs_alloc.c,v 1.50 2001/09/06 02:16:01 lukem Exp */
 
 /*
@@ -47,7 +47,7 @@
 
 #include <sys/cdefs.h>
 #if defined(__RCSID) && !defined(__lint)
-__RCSID("$NetBSD: ffs_alloc.c,v 1.33.2.1 2026/01/22 20:15:57 martin Exp $");
+__RCSID("$NetBSD: ffs_alloc.c,v 1.34 2026/01/10 08:58:47 tsutsui Exp $");
 #endif	/* !__lint */
 
 #include <sys/param.h>

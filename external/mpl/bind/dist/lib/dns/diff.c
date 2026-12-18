@@ -1,4 +1,4 @@
-/*	$NetBSD: diff.c,v 1.10.2.2 2026/06/27 10:14:31 martin Exp $	*/
+/*	$NetBSD: diff.c,v 1.14 2026/06/19 20:09:59 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

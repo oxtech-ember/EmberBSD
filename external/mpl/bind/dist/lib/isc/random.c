@@ -1,4 +1,4 @@
-/*	$NetBSD: random.c,v 1.8.2.1 2026/05/07 16:18:49 martin Exp $	*/
+/*	$NetBSD: random.c,v 1.9 2026/01/29 18:37:54 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

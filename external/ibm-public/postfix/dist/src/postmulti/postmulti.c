@@ -1,4 +1,4 @@
-/*	$NetBSD: postmulti.c,v 1.4.6.1 2026/05/11 17:13:56 martin Exp $	*/
+/*	$NetBSD: postmulti.c,v 1.5 2026/05/09 18:49:19 christos Exp $	*/
 
 /*++
 /* NAME

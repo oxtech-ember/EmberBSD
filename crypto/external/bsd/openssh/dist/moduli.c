@@ -1,4 +1,4 @@
-/*	$NetBSD: moduli.c,v 1.17.4.2 2026/05/07 17:49:24 martin Exp $	*/
+/*	$NetBSD: moduli.c,v 1.19 2026/04/08 18:58:40 christos Exp $	*/
 /* $OpenBSD: moduli.c,v 1.41 2026/03/03 09:57:25 dtucker Exp $ */
 
 /*
@@ -39,7 +39,7 @@
  * Second step: test primes' safety (processor intensive)
  */
 #include "includes.h"
-__RCSID("$NetBSD: moduli.c,v 1.17.4.2 2026/05/07 17:49:24 martin Exp $");
+__RCSID("$NetBSD: moduli.c,v 1.19 2026/04/08 18:58:40 christos Exp $");
 
 #include <sys/types.h>
 

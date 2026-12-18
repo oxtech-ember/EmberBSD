@@ -1,4 +1,4 @@
-/*	$NetBSD: syscall.c,v 1.51.8.1 2026/08/25 20:04:59 martin Exp $	*/
+/*	$NetBSD: syscall.c,v 1.52 2026/05/10 23:51:37 tls Exp $	*/
 
 /*-
  * Copyright (c) 2001 The NetBSD Foundation, Inc.
@@ -68,7 +68,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: syscall.c,v 1.51.8.1 2026/08/25 20:04:59 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: syscall.c,v 1.52 2026/05/10 23:51:37 tls Exp $");
 
 #include <sys/param.h>
 #include <sys/cpu.h>

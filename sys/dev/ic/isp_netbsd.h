@@ -1,4 +1,4 @@
-/* $NetBSD: isp_netbsd.h,v 1.76.34.1 2026/08/02 13:39:13 martin Exp $ */
+/* $NetBSD: isp_netbsd.h,v 1.77 2026/07/26 23:43:27 thorpej Exp $ */
 /*
  * NetBSD Specific definitions for the Qlogic ISP Host Adapter
  */

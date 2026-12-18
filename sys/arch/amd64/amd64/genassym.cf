@@ -1,4 +1,4 @@
-#	$NetBSD: genassym.cf,v 1.99.2.1 2026/02/02 17:46:18 martin Exp $
+#	$NetBSD: genassym.cf,v 1.100 2025/12/05 17:58:11 khorben Exp $
 
 #
 # Copyright (c) 1998, 2006, 2007, 2008, 2023 The NetBSD Foundation, Inc.

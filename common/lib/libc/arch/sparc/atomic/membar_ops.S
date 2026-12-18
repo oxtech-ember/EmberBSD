@@ -1,4 +1,4 @@
-/*	$NetBSD: membar_ops.S,v 1.8.10.1 2025/10/19 10:29:20 martin Exp $	*/
+/*	$NetBSD: membar_ops.S,v 1.9 2025/09/06 02:53:21 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2007 The NetBSD Foundation, Inc.

@@ -1,4 +1,4 @@
-/* $NetBSD: bwfm.c,v 1.36 2023/12/31 21:32:43 gutteridge Exp $ */
+/* $NetBSD: bwfm.c,v 1.46 2026/12/13 12:40:14 jmcneill Exp $ */
 /* $OpenBSD: bwfm.c,v 1.5 2017/10/16 22:27:16 patrick Exp $ */
 /*
  * Copyright (c) 2010-2016 Broadcom Corporation
@@ -30,6 +30,7 @@
 #include <sys/socket.h>
 #include <sys/systm.h>
 #include <sys/workqueue.h>
+#include <sys/cpu.h>
 
 #include <net/bpf.h>
 #include <net/if.h>
@@ -339,6 +340,81 @@ bwfm_firmware_description(unsigned int const which)
 	return bwfm_firmware_filetypes[which].description;
 }
 
+static int
+bwfm_sysctl_txrate(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	struct bwfm_softc *sc = (struct bwfm_softc *)node.sysctl_data;
+	struct ieee80211com *ic = &sc->sc_ic;
+	struct bwfm_sta_info sta;
+	uint8_t peer[IEEE80211_ADDR_LEN];
+	uint32_t txrate = 0;
+
+	/* Firmware queries can sleep while the peer changes. */
+	if (sc->sc_detaching || ic->ic_state != IEEE80211_S_RUN ||
+	    ic->ic_bss == NULL)
+		goto out;
+	IEEE80211_ADDR_COPY(peer, ic->ic_bss->ni_macaddr);
+
+	memset(&sta, 0, sizeof(sta));
+	memcpy(&sta, peer, sizeof(peer));
+
+	if (bwfm_fwvar_var_get_data(sc, "sta_info", &sta, sizeof(sta)) ||
+	    sc->sc_detaching || ic->ic_state != IEEE80211_S_RUN ||
+	    ic->ic_bss == NULL || !IEEE80211_ADDR_EQ(peer, ic->ic_bss->ni_macaddr) ||
+	    !IEEE80211_ADDR_EQ(peer, sta.ea) || le16toh(sta.ver) < 3 ||
+	    le16toh(sta.len) < offsetof(struct bwfm_sta_info, tx_rate) +
+	    sizeof(sta.tx_rate) ||
+	    (le32toh(sta.flags) & BWFM_STA_SCBSTATS) == 0 ||
+	    le32toh(sta.tx_rate) == 0xffffffff)
+		goto out;
+	txrate = le32toh(sta.tx_rate) / 500;
+out:
+	node.sysctl_data = &txrate;
+	return sysctl_lookup(SYSCTLFN_CALL(&node));
+}
+
+static void
+bwfm_sysctl_attach(struct bwfm_softc *sc)
+{
+	const struct sysctlnode *rnode;
+	int error;
+
+	/* hw.bwfm# */
+	error = sysctl_createv(&sc->sc_sysctllog, 0, NULL, &rnode,
+	    0, CTLTYPE_NODE, DEVNAME(sc),
+	    SYSCTL_DESCR("bwfm device info"),
+	    NULL, 0, NULL, 0, CTL_HW, CTL_CREATE, CTL_EOL);
+	if (error) {
+		goto fail;
+	}
+
+	/* hw.bwfm#.cap */
+	error = sysctl_createv(&sc->sc_sysctllog, 0, &rnode, NULL,
+	    CTLFLAG_READONLY, CTLTYPE_STRING, "cap",
+	    SYSCTL_DESCR("firmware capabilities"),
+	    NULL, 0, sc->sc_fwcaps, BWFM_DCMD_MEDLEN,
+	    CTL_CREATE, CTL_EOL);
+	if (error) {
+		goto fail;
+	}
+
+	/* hw.bwfm#.txrate */
+	error = sysctl_createv(&sc->sc_sysctllog, 0, &rnode, NULL,
+	    CTLFLAG_READONLY, CTLTYPE_INT, "txrate",
+	    SYSCTL_DESCR("current TX rate"),
+	    bwfm_sysctl_txrate, 0, (void *)sc, 0,
+	    CTL_CREATE, CTL_EOL);
+	if (error) {
+		goto fail;
+	}
+
+	return;
+
+fail:
+	printf("%s: sysctl setup failed (%d)\n", DEVNAME(sc), error);
+}
+
 void
 bwfm_attach(struct bwfm_softc *sc)
 {
@@ -402,6 +478,12 @@ bwfm_attach(struct bwfm_softc *sc)
 	if (bwfm_fwvar_var_get_data(sc, "ver", fw_version, sizeof(fw_version)) == 0)
 		printf("%s: %s", DEVNAME(sc), fw_version);
 
+	sc->sc_fwcaps = kmem_zalloc(BWFM_DCMD_MEDLEN, KM_SLEEP);
+	if (bwfm_fwvar_var_get_data(sc, "cap", sc->sc_fwcaps, BWFM_DCMD_MEDLEN)) {
+		sc->sc_fwcaps[0] = 0;
+		printf("%s: couldn't get firmware capabilities\n", DEVNAME(sc));
+	}
+	sc->sc_fwcaps[BWFM_DCMD_MEDLEN - 1] = 0;
 	bwfm_sae_probe(sc);
 
 	ic->ic_ifp = ifp;
@@ -510,6 +592,7 @@ bwfm_attach(struct bwfm_softc *sc)
 	ieee80211_announce(ic);
 
 	sc->sc_if_attached = true;
+	bwfm_sysctl_attach(sc);
 }
 
 int
@@ -521,6 +604,8 @@ bwfm_detach(struct bwfm_softc *sc, int flags)
 
 	/* Stop producers before draining work that can still reference ic. */
 	sc->sc_detaching = true;
+	if (sc->sc_sysctllog != NULL)
+		sysctl_teardown(&sc->sc_sysctllog);
 	sc->sc_link_generation++;
 	if (sc->sc_if_attached)
 		ifp->if_timer = 0;
@@ -545,6 +630,10 @@ bwfm_detach(struct bwfm_softc *sc, int flags)
 	if (sc->sc_freetask)
 		pool_cache_destroy(sc->sc_freetask);
 
+	if (sc->sc_fwcaps != NULL) {
+		kmem_free(sc->sc_fwcaps, BWFM_DCMD_MEDLEN);
+	}
+
 	return 0;
 }
 
@@ -563,7 +652,7 @@ bwfm_start(struct ifnet *ifp)
 
 	/* TODO: return if no link? */
 
-	if (sc->sc_setpm) {
+	if (sc->sc_setpm && !cpu_softintr_p()) {
 		sc->sc_setpm = false;
 		if (bwfm_fwvar_cmd_set_int(sc, BWFM_C_SET_PM, sc->sc_pm))
 			printf("%s: could not set power\n", DEVNAME(sc));
@@ -1264,6 +1353,7 @@ bwfm_newstate_cb(struct bwfm_softc *sc, struct bwfm_cmd_newstate *cmd)
 	s = splnet();
 
 	if (nstate != IEEE80211_S_RUN && nstate != IEEE80211_S_ASSOC) {
+		sc->sc_link_up = false;
 		bwfm_sta_scan_cancel(sc);
 		if (bwfm_sta_wnm(sc, false))
 			goto abort;
@@ -1300,6 +1390,7 @@ bwfm_newstate_cb(struct bwfm_softc *sc, struct bwfm_cmd_newstate *cmd)
 	}
 
 	sc->sc_newstate(ic, nstate, cmd->arg);
+	sc->sc_link_up = ic->ic_state == IEEE80211_S_RUN;
 	if (ic->ic_state == IEEE80211_S_RUN && ic->ic_opmode == IEEE80211_M_STA)
 		ic->ic_ifp->if_timer = 1;
 
@@ -2959,14 +3050,12 @@ bwfm_get_wsec(struct bwfm_softc *sc)
 static void
 bwfm_sae_probe(struct bwfm_softc *sc)
 {
-	char caps[1024];
+	const char *caps = sc->sc_fwcaps;
 	uint8_t mask[4 + BWFM_EVENT_MASK_LEN] = { 1, 0, 0,
 	    BWFM_EVENT_MASK_LEN };
 	uint32_t mfp = 0;
 
-	memset(caps, 0, sizeof(caps));
-	if (bwfm_fwvar_var_get_data(sc, "cap", caps, sizeof(caps) - 1) ||
-	    (!bwfm_sae_cap_token(caps, "sae_ext") &&
+	if ((!bwfm_sae_cap_token(caps, "sae_ext") &&
 	    !bwfm_sae_cap_token(caps, "extsae")) ||
 	    bwfm_fwvar_var_get_int(sc, "mfp", &mfp) ||
 	    bwfm_fwvar_var_get_data(sc, "event_msgs_ext", mask, sizeof(mask)))
@@ -3303,6 +3392,7 @@ bwfm_get_sta_info(struct bwfm_softc *sc, struct ifmediareq *ifmr)
 	struct ieee80211_node *ni = ic->ic_bss;
 	struct bwfm_sta_info sta;
 	uint32_t flags, txrate;
+	int8_t rssi;
 
 	memset(&sta, 0, sizeof(sta));
 	memcpy(&sta, ni->ni_macaddr, sizeof(ni->ni_macaddr));
@@ -3313,12 +3403,27 @@ bwfm_get_sta_info(struct bwfm_softc *sc, struct ifmediareq *ifmr)
 	if (!IEEE80211_ADDR_EQ(ni->ni_macaddr, sta.ea))
 		return;
 
-	if (le16toh(sta.ver) < 4)
+	if (le16toh(sta.ver) < 3)
 		return;
 
 	flags = le32toh(sta.flags);
 	if ((flags & BWFM_STA_SCBSTATS) == 0)
 		return;
+
+	if (le16toh(sta.ver) >= 4) {
+		rssi = 0;
+		for (int i = 0; i < BWFM_ANT_MAX; i++) {
+			if (sta.rssi[i] >= 0) {
+				continue;
+			}
+			if (rssi == 0 || sta.rssi[i] > rssi) {
+				rssi = sta.rssi[i];
+			}
+		}
+		if (rssi) {
+			ni->ni_rssi = rssi;
+		}
+	}
 
 	txrate = le32toh(sta.tx_rate);
 	if (txrate == 0xffffffff)
@@ -3475,6 +3580,9 @@ bwfm_rx_event_cb(struct bwfm_softc *sc, struct mbuf *m, uint32_t generation)
 			} else if (ic->ic_opmode != IEEE80211_M_MONITOR &&
 			    ic->ic_state == IEEE80211_S_SCAN) {
 				ieee80211_end_scan(ic);
+				if (sc->sc_link_up) {
+					ic->ic_state = IEEE80211_S_RUN;
+				}
 			}
 			splx(s);
 			break;
@@ -3550,6 +3658,13 @@ bwfm_rx_event_cb(struct bwfm_softc *sc, struct mbuf *m, uint32_t generation)
 
 		/* Firmware already disconnected; let the host scan and rejoin. */
 		ieee80211_new_state(ic, IEEE80211_S_SCAN, -1);
+		break;
+
+	case BWFM_E_AUTH:
+		if (ntohl(e->msg.status) != BWFM_E_STATUS_SUCCESS &&
+		    ic->ic_state >= IEEE80211_S_AUTH) {
+			ieee80211_new_state(ic, IEEE80211_S_SCAN, -1);
+		}
 		break;
 
 	default:

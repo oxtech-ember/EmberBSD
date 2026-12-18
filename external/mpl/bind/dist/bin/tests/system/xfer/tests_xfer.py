@@ -606,8 +606,18 @@ def test_reconfiguration_when_zone_transfer_is_in_the_middle_of_soa_query(ns6):
         watcher_transfer_started.wait_for_line("Transfer started")
 
 
-# See #5767
-def test_ixfr_race(ns6):
+def test_malformed_private_dns_identifier_overrun(ns6):
+    isctest.log.info(
+        "Check that a malformed PRIVATEDNS DNSKEY which overruns the record is rejected"
+    )
+    with ns6.watch_log_from_start(timeout=60) as watcher_transfer_completed:
+        watcher_transfer_completed.wait_for_line(
+            "zone private-dns-overrun/IN: zone transfer finished: unexpected end of input"
+        )
+
+
+# See #5767 and #6114
+def test_ixfr_race(named_port, ns6):
     isctest.log.info(
         "Check that ixfr-race has been successfully transferred by the secondary"
     )
@@ -621,9 +631,13 @@ def test_ixfr_race(ns6):
                 "zone ixfr-race/IN: zone transfer finished: success"
             )
 
-    isctest.log.info("Try to reload the zone from the primary")
+    isctest.log.info("Trigger IXFR fallback while a second diff is queued")
     with ns6.watch_log_from_here() as watcher_transfer_completed:
         ns6.rndc("reload ixfr-race")
+        watcher_transfer_completed.wait_for_line(
+            f"transfer of 'ixfr-race/IN' from 10.53.0.11#{named_port}: "
+            "got SERVFAIL, retrying with AXFR"
+        )
         watcher_transfer_completed.wait_for_line(
             "zone ixfr-race/IN: zone transfer finished: success"
         )

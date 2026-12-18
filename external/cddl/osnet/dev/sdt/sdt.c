@@ -39,7 +39,7 @@
  * unloaded; in particular, probes may not span multiple kernel modules.
  */
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: sdt.c,v 1.24.6.1 2026/01/26 12:24:25 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: sdt.c,v 1.25 2026/01/22 04:14:08 riastradh Exp $");
 
 #include <sys/cdefs.h>
 #include <sys/proc.h>

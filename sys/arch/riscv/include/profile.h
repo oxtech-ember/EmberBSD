@@ -1,4 +1,4 @@
-/* $NetBSD: profile.h,v 1.1.60.1 2026/04/02 15:59:59 martin Exp $ */
+/* $NetBSD: profile.h,v 1.2 2026/03/09 20:26:36 skrll Exp $ */
 
 /*-
  * Copyright (c) 2014 The NetBSD Foundation, Inc.

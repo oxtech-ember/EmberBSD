@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile.inc,v 1.7.2.2 2026/02/02 18:07:58 martin Exp $
+#	$NetBSD: Makefile.inc,v 1.9 2025/12/28 09:39:35 nia Exp $
 
 CRYPTOBSD=${NETBSDSRCDIR}/crypto/external/bsd
 

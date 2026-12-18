@@ -1,4 +1,4 @@
-/*	$NetBSD: cpu.h,v 1.77 2024/01/20 00:15:30 thorpej Exp $	*/
+/*	$NetBSD: cpu.h,v 1.79 2026/11/08 08:00:59 tsutsui Exp $	*/
 
 /*
  * Copyright (c) 1988 University of Utah.
@@ -85,12 +85,6 @@ void	cpu_proc_fork(struct proc *, struct proc *);
 extern int machineid;
 
 /*
- * Prototypes from atari_init.c
- */
-int	cpu_dump(int (*)(dev_t, daddr_t, void *, size_t), daddr_t *);
-int	cpu_dumpsize(void);
-
-/*
  * Prototypes from autoconf.c
  */
 void	config_console(void);
@@ -111,7 +105,6 @@ u_int	probeva(u_int, u_int);
 /*
  * Prototypes from machdep.c:
  */
-int	badbaddr(void *, int);
 void	consinit(void);
 typedef void (*si_farg)(void *, void *);	/* XXX */
 void	init_sicallback(void);			/* XXX */

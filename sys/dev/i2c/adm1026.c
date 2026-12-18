@@ -1,4 +1,4 @@
-/* $NetBSD: adm1026.c,v 1.13.18.1 2026/09/13 10:46:26 martin Exp $ */
+/* $NetBSD: adm1026.c,v 1.17 2026/05/27 10:30:27 jdc Exp $ */
 
 /*-
  * Copyright (c) 2015 The NetBSD Foundation, Inc.
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: adm1026.c,v 1.13.18.1 2026/09/13 10:46:26 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: adm1026.c,v 1.17 2026/05/27 10:30:27 jdc Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

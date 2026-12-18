@@ -1,4 +1,4 @@
-/*	$NetBSD: channels.h,v 1.29.2.3 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: channels.h,v 1.33 2026/10/07 17:32:07 christos Exp $	*/
 /* $OpenBSD: channels.h,v 1.171 2026/09/16 23:26:41 jsg Exp $ */
 
 /*

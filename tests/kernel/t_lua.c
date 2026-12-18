@@ -1,4 +1,4 @@
-/*	$NetBSD: t_lua.c,v 1.1.2.2 2026/06/29 19:52:22 martin Exp $	*/
+/*	$NetBSD: t_lua.c,v 1.1 2026/06/27 20:05:06 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2026 The NetBSD Foundation, Inc.
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: t_lua.c,v 1.1.2.2 2026/06/29 19:52:22 martin Exp $");
+__RCSID("$NetBSD: t_lua.c,v 1.1 2026/06/27 20:05:06 riastradh Exp $");
 
 /*
  * Test lua(4)

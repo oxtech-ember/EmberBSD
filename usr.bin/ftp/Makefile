@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.41.2.1 2025/11/20 18:46:45 martin Exp $
+#	$NetBSD: Makefile,v 1.46 2026/07/06 07:07:00 mlelstv Exp $
 #	from: @(#)Makefile	8.2 (Berkeley) 4/3/94
 
 .include <bsd.own.mk>
@@ -7,7 +7,7 @@ USE_FORT?= yes	# network client
 
 PROG=	ftp
 SRCS=	cmds.c cmdtab.c complete.c domacro.c fetch.c ftp.c main.c \
-	progressbar.c ruserpass.c util.c
+	progressbar.c ruserpass.c uri.c util.c
 SRCS+=	ssl.c
 
 # Uncomment the following to provide defaults for gate-ftp operation
@@ -35,6 +35,8 @@ CPPFLAGS+= -DINET6
 cmds.o fetch.o: version.h
 main.o:	ftp_var.h
 
-CWARNFLAGS.gcc+=	${CC_WNO_FORMAT_OVERFLOW}
+.if ${MACHINE_CPU} == "m68k"
+COPTS.ftp.c+=	-Wno-error=clobbered
+.endif
 
 .include <bsd.prog.mk>

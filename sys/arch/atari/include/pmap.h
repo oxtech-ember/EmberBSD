@@ -1,4 +1,4 @@
-/*	$NetBSD: pmap.h,v 1.43 2023/01/06 10:28:28 tsutsui Exp $	*/
+/*	$NetBSD: pmap.h,v 1.45 2026/11/08 08:39:10 tsutsui Exp $	*/
 
 /*
  * Copyright (c) 1991 Regents of the University of California.
@@ -76,6 +76,8 @@
 #ifndef	_MACHINE_PMAP_H_
 #define	_MACHINE_PMAP_H_
 
+#define	VM_KERNEL_PT_PAGES	((vsize_t)4)
+
 #include <m68k/pmap_motorola.h>
 
 /*
@@ -103,7 +105,8 @@ struct memseg {
 extern struct memseg	boot_segs[NMEM_SEGS];
 extern struct memseg	usable_segs[NMEM_SEGS];
 
-void	pmap_bootstrap(vaddr_t);
+void	pmap_bootstrap(void);
+paddr_t pmap_bootstrap1(paddr_t, paddr_t);
 
 #endif	/* _KERNEL */
 

@@ -1,4 +1,4 @@
-/*	$NetBSD: nametree.h,v 1.2.2.1 2026/06/27 10:14:34 martin Exp $	*/
+/*	$NetBSD: nametree.h,v 1.3 2026/06/19 20:10:01 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

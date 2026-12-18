@@ -32,7 +32,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: npf_build.c,v 1.59.2.5 2026/10/01 14:35:38 martin Exp $");
+__RCSID("$NetBSD: npf_build.c,v 1.67 2026/09/22 17:03:39 joe Exp $");
 
 #include <sys/types.h>
 #define	__FAVOR_BSD

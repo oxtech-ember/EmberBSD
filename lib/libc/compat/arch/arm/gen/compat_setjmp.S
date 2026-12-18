@@ -1,4 +1,4 @@
-/*	$NetBSD: compat_setjmp.S,v 1.5.10.2 2026/04/03 13:42:37 martin Exp $	*/
+/*	$NetBSD: compat_setjmp.S,v 1.7 2026/03/23 19:50:57 skrll Exp $	*/
 
 /*
  * Copyright (c) 1997 Mark Brinicombe

@@ -123,10 +123,9 @@ gpioiic_fdt_attach(device_t parent, device_t self, void *aux)
 	sc->tag.ic_initiate_xfer = bb_initiate;
 	sc->tag.ic_read_byte = bb_read_byte;
 	sc->tag.ic_write_byte = bb_write_byte;
-	fdtbus_register_i2c_controller(&sc->tag, faa->faa_phandle);
 	aprint_naive("\n");
 	aprint_normal(": GPIO bit-banged I2C\n");
-	fdtbus_attach_i2cbus(self, faa->faa_phandle, &sc->tag, iicbus_print);
+	iicbus_attach(self, &sc->tag);
 }
 CFATTACH_DECL_NEW(gpioiic_fdt, sizeof(struct gpioiic_fdt_softc),
                   gpioiic_fdt_match, gpioiic_fdt_attach, NULL, NULL);

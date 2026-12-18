@@ -1,4 +1,4 @@
-/*	$NetBSD: auth-pam.c,v 1.25.2.1 2026/10/24 17:33:04 martin Exp $	*/
+/*	$NetBSD: auth-pam.c,v 1.30 2026/10/08 14:25:36 christos Exp $	*/
 
 /*-
  * Copyright (c) 2002 Networks Associates Technology, Inc.
@@ -53,7 +53,7 @@
 /*
  * NetBSD local changes
  */
-__RCSID("$NetBSD: auth-pam.c,v 1.25.2.1 2026/10/24 17:33:04 martin Exp $");
+__RCSID("$NetBSD: auth-pam.c,v 1.30 2026/10/08 14:25:36 christos Exp $");
 #define _LIB_PTHREAD_H
 #undef USE_POSIX_THREADS /* Not yet */
 #define HAVE_SECURITY_PAM_APPL_H

@@ -1,4 +1,4 @@
-/*	$NetBSD: crt0.S,v 1.3.4.1 2026/03/04 19:27:22 martin Exp $	*/
+/*	$NetBSD: crt0.S,v 1.5 2026/02/10 19:57:12 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2014 The NetBSD Foundation, Inc.
@@ -31,7 +31,7 @@
 
 #include <machine/asm.h>
 
-RCSID("$NetBSD: crt0.S,v 1.3.4.1 2026/03/04 19:27:22 martin Exp $")
+RCSID("$NetBSD: crt0.S,v 1.5 2026/02/10 19:57:12 skrll Exp $")
 
 STRONG_ALIAS(_start,__start)
 

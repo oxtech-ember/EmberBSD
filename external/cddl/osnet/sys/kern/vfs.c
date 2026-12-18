@@ -1,4 +1,4 @@
-/*	$NetBSD: vfs.c,v 1.9.6.1 2026/04/03 12:53:54 martin Exp $	*/
+/*	$NetBSD: vfs.c,v 1.10 2026/03/01 13:52:29 yamt Exp $	*/
 
 /*-
  * Copyright (c) 2006-2007 Pawel Jakub Dawidek <pjd@FreeBSD.org>

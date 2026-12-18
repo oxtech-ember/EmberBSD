@@ -1,4 +1,4 @@
-/*	$NetBSD: trap.c,v 1.123.8.1 2025/09/23 12:48:16 martin Exp $	*/
+/*	$NetBSD: trap.c,v 1.128 2025/09/19 18:06:37 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2001, 2002 The NetBSD Foundation, Inc.
@@ -58,7 +58,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: trap.c,v 1.123.8.1 2025/09/23 12:48:16 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: trap.c,v 1.128 2025/09/19 18:06:37 skrll Exp $");
 
 /* #define INTRDEBUG */
 /* #define TRAPDEBUG */

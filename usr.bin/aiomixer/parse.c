@@ -1,4 +1,4 @@
-/* $NetBSD: parse.c,v 1.3.10.1 2025/10/28 14:56:58 martin Exp $ */
+/* $NetBSD: parse.c,v 1.4 2025/10/19 15:59:19 nia Exp $ */
 /*-
  * Copyright (c) 2021 The NetBSD Foundation, Inc.
  * All rights reserved.

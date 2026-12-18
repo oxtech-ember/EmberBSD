@@ -1,4 +1,4 @@
-/*	$NetBSD: tkey.h,v 1.9.2.1 2026/05/07 16:18:41 martin Exp $	*/
+/*	$NetBSD: tkey.h,v 1.10 2026/01/29 18:37:51 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

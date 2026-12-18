@@ -1,4 +1,4 @@
-/*	$NetBSD: mman.h,v 1.65.4.1 2025/11/20 19:27:16 martin Exp $	*/
+/*	$NetBSD: mman.h,v 1.66 2025/11/15 19:02:26 gutteridge Exp $	*/
 
 /*-
  * Copyright (c) 1982, 1986, 1993

@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-keysign.c,v 1.27.2.3 2026/10/24 17:33:08 martin Exp $	*/
+/*	$NetBSD: ssh-keysign.c,v 1.30 2026/09/21 21:31:00 christos Exp $	*/
 /* $OpenBSD: ssh-keysign.c,v 1.81 2026/06/14 03:59:34 djm Exp $ */
 
 /*
@@ -26,7 +26,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: ssh-keysign.c,v 1.27.2.3 2026/10/24 17:33:08 martin Exp $");
+__RCSID("$NetBSD: ssh-keysign.c,v 1.30 2026/09/21 21:31:00 christos Exp $");
 #include <sys/types.h>
 
 #ifdef WITH_OPENSSL

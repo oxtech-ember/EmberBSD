@@ -1,4 +1,4 @@
-/*	$NetBSD: cd.c,v 1.53.6.1 2025/09/02 17:48:16 martin Exp $	*/
+/*	$NetBSD: cd.c,v 1.56 2025/08/18 18:58:59 kre Exp $	*/
 
 /*-
  * Copyright (c) 1991, 1993
@@ -37,7 +37,7 @@
 #if 0
 static char sccsid[] = "@(#)cd.c	8.2 (Berkeley) 5/4/95";
 #else
-__RCSID("$NetBSD: cd.c,v 1.53.6.1 2025/09/02 17:48:16 martin Exp $");
+__RCSID("$NetBSD: cd.c,v 1.56 2025/08/18 18:58:59 kre Exp $");
 #endif
 #endif /* not lint */
 

@@ -1,4 +1,4 @@
-/* $NetBSD: exynos5410_clock.c,v 1.7.26.1 2025/12/18 17:54:08 martin Exp $ */
+/* $NetBSD: exynos5410_clock.c,v 1.11 2025/12/14 20:12:26 skrll Exp $ */
 
 /*-
  * Copyright (c) 2015-2017 Jared McNeill <jmcneill@invisible.ca>
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: exynos5410_clock.c,v 1.7.26.1 2025/12/18 17:54:08 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: exynos5410_clock.c,v 1.11 2025/12/14 20:12:26 skrll Exp $");
 
 #include <sys/param.h>
 #include <sys/bus.h>

@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.296 2025/03/11 13:56:46 brad Exp $
+#	$NetBSD: Makefile,v 1.304 2026/11/18 18:04:25 brad Exp $
 
 .include <bsd.own.mk>
 
@@ -60,6 +60,7 @@ SUBDIR+=	dbcool
 SUBDIR+=	des
 SUBDIR+=	dk_subr
 SUBDIR+=	drvctl
+SUBDIR+=	ds2413gpio
 SUBDIR+=	ds2482ow
 SUBDIR+=	ds28e17iic
 SUBDIR+=	efs
@@ -102,6 +103,7 @@ SUBDIR+=	if_ncm
 SUBDIR+=	if_npflog
 SUBDIR+=	if_ppp
 SUBDIR+=	if_pppoe
+# SUBDIR+=	if_rsu
 SUBDIR+=	if_run
 SUBDIR+=	if_sl
 SUBDIR+=	if_smsc
@@ -144,6 +146,7 @@ SUBDIR+=	npf_alg_icmp
 SUBDIR+=	npf_ext_log
 SUBDIR+=	npf_ext_normalize
 SUBDIR+=	npf_ext_rndblock
+SUBDIR+=	npf_ext_route
 SUBDIR+=	ntfs
 SUBDIR+=	null
 SUBDIR+=	onewire
@@ -249,6 +252,7 @@ SUBDIR+=	hdaudioverbose
 SUBDIR+=	hpet
 SUBDIR+=	ichsmb
 SUBDIR+=	odcm
+SUBDIR+=	pchtemp
 SUBDIR+=	powernow
 SUBDIR+=	tco
 SUBDIR+=	tprof_x86
@@ -480,19 +484,23 @@ SUBDIR+=	imcsmb
 SUBDIR+=	iscsi
 .endif
 
-# For now, all of these are disabled, pending resolution of how to deal
-# with attachment-specific modules and bus-specific modules (as opposed
+# For now, all of these are  built but not installed, pending resolution
+# of how to deal with attachment- and bus-specific modules (as opposed
 # to machine- or architecture-specific modules)
+#
+# See also PR kern/59716
 
 .if 0
 SUBDIR+=	aac
 SUBDIR+=	amr
 SUBDIR+=	ataraid
 SUBDIR+=	cac
-SUBDIR+=	cac_eisa
-SUBDIR+=	cac_pci
+#SUBDIR+=	cac_eisa
+#SUBDIR+=	cac_pci
 SUBDIR+=	emuxki
 SUBDIR+=	if_aq
+SUBDIR+=	if_igc
+SUBDIR+=	if_rge
 SUBDIR+=	if_vioif
 SUBDIR+=	if_vmx
 SUBDIR+=	ld
@@ -506,8 +514,8 @@ SUBDIR+=	ld_sdmmc
 SUBDIR+=	ld_twa
 SUBDIR+=	ld_twe
 SUBDIR+=	ld_virtio
-SUBDIR+=	mlx
-SUBDIR+=	mlx_eisa
+#SUBDIR+=	mlx
+#SUBDIR+=	mlx_eisa
 SUBDIR+=	mlx_pci
 SUBDIR+=	ld_nvme
 SUBDIR+=	nvme

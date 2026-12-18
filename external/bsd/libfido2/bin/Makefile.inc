@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile.inc,v 1.4.2.1 2025/11/20 18:46:46 martin Exp $
+#	$NetBSD: Makefile.inc,v 1.5 2025/10/19 00:59:58 riastradh Exp $
 
 .include "${.PARSEDIR}/../Makefile.inc"
 

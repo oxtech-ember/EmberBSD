@@ -1,4 +1,4 @@
-/*	$NetBSD: texindex.c,v 1.3.4.1 2026/09/06 17:53:31 martin Exp $	*/
+/*	$NetBSD: texindex.c,v 1.6 2025/12/31 22:18:50 oster Exp $	*/
 
 /* texindex -- sort TeX index dribble output into an actual index.
    Id: texindex.c,v 1.11 2004/04/11 17:56:47 karl Exp 

@@ -1,4 +1,4 @@
-/*	$NetBSD: macro.c,v 1.1.1.1.30.1 2026/09/06 17:53:30 martin Exp $	*/
+/*	$NetBSD: macro.c,v 1.4 2025/12/31 22:18:50 oster Exp $	*/
 
 /* macro.c -- user-defined macros for Texinfo.
    Id: macro.c,v 1.6 2004/04/11 17:56:47 karl Exp 

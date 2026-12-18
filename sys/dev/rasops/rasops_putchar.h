@@ -1,4 +1,4 @@
-/* $NetBSD: rasops_putchar.h,v 1.8.36.1 2025/11/14 13:12:27 martin Exp $ */
+/* $NetBSD: rasops_putchar.h,v 1.9 2025/11/02 22:16:24 nia Exp $ */
 
 /* NetBSD: rasops8.c,v 1.41 2019/07/25 03:02:44 rin Exp  */
 /*-

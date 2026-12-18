@@ -1,4 +1,4 @@
-/*	$NetBSD: vfs_subr.c,v 1.502.2.2 2026/08/17 15:47:55 martin Exp $	*/
+/*	$NetBSD: vfs_subr.c,v 1.504 2026/08/06 22:28:23 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 1997, 1998, 2004, 2005, 2007, 2008, 2019, 2020
@@ -69,7 +69,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: vfs_subr.c,v 1.502.2.2 2026/08/17 15:47:55 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: vfs_subr.c,v 1.504 2026/08/06 22:28:23 riastradh Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_compat_43.h"

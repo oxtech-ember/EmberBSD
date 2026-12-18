@@ -1,4 +1,4 @@
-/*	$NetBSD: nchan.c,v 1.16.2.1 2026/05/07 17:49:24 martin Exp $	*/
+/*	$NetBSD: nchan.c,v 1.17 2026/04/08 18:58:41 christos Exp $	*/
 /* $OpenBSD: nchan.c,v 1.77 2026/02/14 00:18:34 jsg Exp $ */
 
 /*
@@ -26,7 +26,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: nchan.c,v 1.16.2.1 2026/05/07 17:49:24 martin Exp $");
+__RCSID("$NetBSD: nchan.c,v 1.17 2026/04/08 18:58:41 christos Exp $");
 #include <sys/types.h>
 #include <sys/socket.h>
 

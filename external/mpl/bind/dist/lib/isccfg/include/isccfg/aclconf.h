@@ -1,4 +1,4 @@
-/*	$NetBSD: aclconf.h,v 1.9.2.1 2026/06/27 10:14:36 martin Exp $	*/
+/*	$NetBSD: aclconf.h,v 1.10 2026/06/19 20:10:02 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

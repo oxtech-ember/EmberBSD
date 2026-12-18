@@ -1,4 +1,4 @@
-/*	$NetBSD: netmgr.h,v 1.11.2.1 2026/05/07 16:18:50 martin Exp $	*/
+/*	$NetBSD: netmgr.h,v 1.12 2026/04/08 00:16:16 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

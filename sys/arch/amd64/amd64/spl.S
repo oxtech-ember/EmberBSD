@@ -1,4 +1,4 @@
-/*	$NetBSD: spl.S,v 1.49.8.1 2026/01/25 16:36:40 martin Exp $	*/
+/*	$NetBSD: spl.S,v 1.50 2026/01/17 10:53:19 bouyer Exp $	*/
 
 /*
  * Copyright (c) 2003 Wasabi Systems, Inc.

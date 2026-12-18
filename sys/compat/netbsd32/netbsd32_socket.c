@@ -1,4 +1,4 @@
-/*	$NetBSD: netbsd32_socket.c,v 1.56.26.1 2026/06/29 20:03:13 martin Exp $	*/
+/*	$NetBSD: netbsd32_socket.c,v 1.57 2026/06/27 20:33:17 riastradh Exp $	*/
 
 /*
  * Copyright (c) 1998, 2001 Matthew R. Green
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: netbsd32_socket.c,v 1.56.26.1 2026/06/29 20:03:13 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: netbsd32_socket.c,v 1.57 2026/06/27 20:33:17 riastradh Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

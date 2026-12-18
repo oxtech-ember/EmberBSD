@@ -1,4 +1,4 @@
-/*	$NetBSD: sshconnect.h,v 1.19.2.2 2026/10/24 17:33:08 martin Exp $	*/
+/*	$NetBSD: sshconnect.h,v 1.21 2026/09/21 21:31:00 christos Exp $	*/
 /* $OpenBSD: sshconnect.h,v 1.52 2026/08/03 06:47:24 djm Exp $ */
 
 /*

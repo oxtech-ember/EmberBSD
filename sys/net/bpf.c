@@ -1,4 +1,4 @@
-/*	$NetBSD: bpf.c,v 1.258.2.1 2026/09/13 13:37:14 martin Exp $	*/
+/*	$NetBSD: bpf.c,v 1.259 2026/09/07 15:47:16 tls Exp $	*/
 
 /*
  * Copyright (c) 1990, 1991, 1993
@@ -39,7 +39,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: bpf.c,v 1.258.2.1 2026/09/13 13:37:14 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: bpf.c,v 1.259 2026/09/07 15:47:16 tls Exp $");
 
 #if defined(_KERNEL_OPT)
 #include "opt_bpf.h"

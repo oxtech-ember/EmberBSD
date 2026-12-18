@@ -1,4 +1,4 @@
-/*	$NetBSD: pmap.c,v 1.80.4.3 2026/09/18 16:41:40 martin Exp $	*/
+/*	$NetBSD: pmap.c,v 1.109 2026/12/05 14:29:03 skrll Exp $	*/
 
 /*-
  * Copyright (c) 1998, 2001 The NetBSD Foundation, Inc.
@@ -67,7 +67,7 @@
 
 #include <sys/cdefs.h>
 
-__KERNEL_RCSID(0, "$NetBSD: pmap.c,v 1.80.4.3 2026/09/18 16:41:40 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: pmap.c,v 1.109 2026/12/05 14:29:03 skrll Exp $");
 
 /*
  *	Manages physical address maps.
@@ -184,6 +184,8 @@ PMAP_COUNTER(reference, "references");
 PMAP_COUNTER(dereference, "dereferences");
 PMAP_COUNTER(destroy, "destroyed");
 PMAP_COUNTER(activate, "activations");
+PMAP_COUNTER(activate_kernel, "activations (kernel)");
+PMAP_COUNTER(activate_notcurlwp, "activations (not curlwp)");
 PMAP_COUNTER(deactivate, "deactivations");
 PMAP_COUNTER(update, "updates");
 #ifdef MULTIPROCESSOR
@@ -468,14 +470,12 @@ pmap_page_syncicache(struct vm_page *pg)
 	VM_PAGEMD_PVLIST_READLOCK(mdpg);
 	pmap_pvlist_check(mdpg);
 
-	UVMHIST_LOG(pmaphist, "pv %#jx pv_pmap %#jx", (uintptr_t)pv,
-	    (uintptr_t)pv->pv_pmap, 0, 0);
-
 	if (pv->pv_pmap != NULL) {
 		for (; pv != NULL; pv = pv->pv_next) {
-#ifdef MULTIPROCESSOR
 			UVMHIST_LOG(pmaphist, "pv %#jx pv_pmap %#jx",
 			    (uintptr_t)pv, (uintptr_t)pv->pv_pmap, 0, 0);
+
+#ifdef MULTIPROCESSOR
 			kcpuset_merge(onproc, pv->pv_pmap->pm_onproc);
 			if (kcpuset_match(onproc, kcpuset_running)) {
 				break;
@@ -487,7 +487,10 @@ pmap_page_syncicache(struct vm_page *pg)
 			}
 #endif
 		}
+	} else {
+		UVMHIST_LOG(pmaphist, "no mappings", 0, 0, 0, 0);
 	}
+
 	pmap_pvlist_check(mdpg);
 	VM_PAGEMD_PVLIST_UNLOCK(mdpg);
 	kpreempt_disable();
@@ -882,15 +885,111 @@ pmap_activate(struct lwp *l)
 	    (uintptr_t)pmap, 0, 0);
 	PMAP_COUNT(activate);
 
+	if (pmap == pmap_kernel()) {
+		UVMHIST_LOG(pmaphist, " <-- done (kernel)", 0, 0, 0, 0);
+		PMAP_COUNT(activate_kernel);
+		return;
+	}
+	if (l != curlwp) {
+		UVMHIST_LOG(pmaphist, " <-- done (not curlwp %p vs %p)",
+		    (uintptr_t)l, (uintptr_t)curlwp, 0, 0);
+		PMAP_COUNT(activate_notcurlwp);
+		return;
+	}
+
 	kpreempt_disable();
 	pmap_tlb_miss_lock_enter();
-	pmap_tlb_asid_acquire(pmap, l);
-	pmap_segtab_activate(pmap, l);
+
+	/*
+	 * While a vmspace is being recycled in uvmspace_exec and the pmap
+	 * is marked PMAP_DEFERRED_ACTIVATE amap_wipeout may voluntarily
+	 * preempt allowing other LWPs to be activate. When returning to
+	 * the recylcing process we can skip acquiring an ASID and activating it
+	 * as it'll happen in pmap_update.
+	 */
+	if (__predict_true((pmap->pm_flags & PMAP_DEFERRED_ACTIVATE) == 0)) {
+		/* this calls pmap_md_asid_activate */
+		pmap_tlb_asid_acquire(pmap, l);
+		pmap_segtab_activate(pmap, l);
+	}
+
 	pmap_tlb_miss_lock_exit();
 	kpreempt_enable();
 
 	UVMHIST_LOG(pmaphist, " <-- done (%ju:%ju)", l->l_proc->p_pid,
 	    l->l_lid, 0, 0);
+}
+
+/*
+ *	Make a previously active pmap (vmspace) inactive.
+ */
+void
+pmap_deactivate(struct lwp *l)
+{
+	pmap_t pmap = l->l_proc->p_vmspace->vm_map.pmap;
+
+	UVMHIST_FUNC(__func__);
+	UVMHIST_CALLARGS(pmaphist, "(l=%#jx pmap=%#jx)", (uintptr_t)l,
+	    (uintptr_t)pmap, 0, 0);
+	PMAP_COUNT(deactivate);
+
+	kpreempt_disable();
+	KASSERT(l == curlwp || l->l_cpu == curlwp->l_cpu);
+	pmap_tlb_miss_lock_enter();
+	// calls pmap_md_asid_deactivate
+	pmap_tlb_asid_deactivate(pmap);
+	pmap_segtab_deactivate(pmap);
+	pmap_tlb_miss_lock_exit();
+	kpreempt_enable();
+
+	UVMHIST_LOG(pmaphist, " <-- done (%ju:%ju)", l->l_proc->p_pid,
+	    l->l_lid, 0, 0);
+}
+
+static void
+pmap_shootdown(struct pmap *pmap)
+{
+#if defined(MULTIPROCESSOR) && defined(PMAP_TLB_NEED_SHOOTDOWN)
+	KASSERT(kpreempt_disabled());
+
+	u_int pending = atomic_swap_uint(&pmap->pm_shootdown_pending, 0);
+	if (pending && pmap_tlb_shootdown_bystanders(pmap))
+		PMAP_COUNT(shootdown_ipis);
+#endif
+}
+
+void
+pmap_update(struct pmap *pmap)
+{
+	UVMHIST_FUNC(__func__);
+	UVMHIST_CALLARGS(pmaphist, "(pmap=%#jx)", (uintptr_t)pmap, 0, 0, 0);
+	PMAP_COUNT(update);
+
+	kpreempt_disable();
+
+	pmap_shootdown(pmap);
+
+	pmap_tlb_miss_lock_enter();
+#if defined(DEBUG) && !defined(MULTIPROCESSOR)
+	pmap_tlb_check(pmap, pmap_md_tlb_check_entry);
+#endif /* DEBUG */
+
+	/*
+	 * If pmap_remove_all was called, we deactivated ourselves and nuked
+	 * our ASID.  Now we have to reactivate ourselves.
+	 */
+	if (__predict_false(pmap->pm_flags & PMAP_DEFERRED_ACTIVATE)) {
+		pmap->pm_flags ^= PMAP_DEFERRED_ACTIVATE;
+
+		/* this calls pmap_md_asid_activate */
+		pmap_tlb_asid_acquire(pmap, curlwp);
+		pmap_segtab_activate(pmap, curlwp);
+	}
+	pmap_tlb_miss_lock_exit();
+	kpreempt_enable();
+
+	UVMHIST_LOG(pmaphist, " <-- done (kernel=%jd)",
+	    (pmap == pmap_kernel() ? 1 : 0), 0, 0, 0);
 }
 
 /*
@@ -999,8 +1098,8 @@ pmap_page_remove(struct vm_page_md *mdpg)
 			attrs |= VM_PAGEMD_REFERENCED;
 
 		pmap_tlb_miss_lock_enter();
-		const pt_entry_t npte = pte_nv_entry(is_kernel_pmap_p);
-		pte_set(ptep, npte);
+		const pt_entry_t rpte = pte_nv_entry(is_kernel_pmap_p);
+		pte_set(ptep, rpte);
 		if (__predict_true(!(pmap->pm_flags & PMAP_DEFERRED_ACTIVATE))) {
 			/*
 			 * Flush the TLB for the given address.
@@ -1055,65 +1154,6 @@ pmap_pv_protect(paddr_t pa, vm_prot_t prot)
 	pmap_page_remove(mdpg);
 }
 #endif
-
-/*
- *	Make a previously active pmap (vmspace) inactive.
- */
-void
-pmap_deactivate(struct lwp *l)
-{
-	pmap_t pmap = l->l_proc->p_vmspace->vm_map.pmap;
-
-	UVMHIST_FUNC(__func__);
-	UVMHIST_CALLARGS(pmaphist, "(l=%#jx pmap=%#jx)", (uintptr_t)l,
-	    (uintptr_t)pmap, 0, 0);
-	PMAP_COUNT(deactivate);
-
-	kpreempt_disable();
-	KASSERT(l == curlwp || l->l_cpu == curlwp->l_cpu);
-	pmap_tlb_miss_lock_enter();
-	pmap_tlb_asid_deactivate(pmap);
-	pmap_segtab_deactivate(pmap);
-	pmap_tlb_miss_lock_exit();
-	kpreempt_enable();
-
-	UVMHIST_LOG(pmaphist, " <-- done (%ju:%ju)", l->l_proc->p_pid,
-	    l->l_lid, 0, 0);
-}
-
-void
-pmap_update(struct pmap *pmap)
-{
-	UVMHIST_FUNC(__func__);
-	UVMHIST_CALLARGS(pmaphist, "(pmap=%#jx)", (uintptr_t)pmap, 0, 0, 0);
-	PMAP_COUNT(update);
-
-	kpreempt_disable();
-#if defined(MULTIPROCESSOR) && defined(PMAP_TLB_NEED_SHOOTDOWN)
-	u_int pending = atomic_swap_uint(&pmap->pm_shootdown_pending, 0);
-	if (pending && pmap_tlb_shootdown_bystanders(pmap))
-		PMAP_COUNT(shootdown_ipis);
-#endif
-	pmap_tlb_miss_lock_enter();
-#if defined(DEBUG) && !defined(MULTIPROCESSOR)
-	pmap_tlb_check(pmap, pmap_md_tlb_check_entry);
-#endif /* DEBUG */
-
-	/*
-	 * If pmap_remove_all was called, we deactivated ourselves and nuked
-	 * our ASID.  Now we have to reactivate ourselves.
-	 */
-	if (__predict_false(pmap->pm_flags & PMAP_DEFERRED_ACTIVATE)) {
-		pmap->pm_flags ^= PMAP_DEFERRED_ACTIVATE;
-		pmap_tlb_asid_acquire(pmap, curlwp);
-		pmap_segtab_activate(pmap, curlwp);
-	}
-	pmap_tlb_miss_lock_exit();
-	kpreempt_enable();
-
-	UVMHIST_LOG(pmaphist, " <-- done (kernel=%jd)",
-	    (pmap == pmap_kernel() ? 1 : 0), 0, 0, 0);
-}
 
 /*
  *	Remove the given range of addresses from the specified map.
@@ -1173,7 +1213,7 @@ void
 pmap_remove(pmap_t pmap, vaddr_t sva, vaddr_t eva)
 {
 	const bool is_kernel_pmap_p = (pmap == pmap_kernel());
-	const pt_entry_t npte = pte_nv_entry(is_kernel_pmap_p);
+	const pt_entry_t rpte = pte_nv_entry(is_kernel_pmap_p);
 
 	UVMHIST_FUNC(__func__);
 	UVMHIST_CALLARGS(pmaphist, "(pmap=%#jx, va=%#jx..%#jx)",
@@ -1191,7 +1231,7 @@ pmap_remove(pmap_t pmap, vaddr_t sva, vaddr_t eva)
 #endif
 	kpreempt_disable();
 	pmap_addr_range_check(pmap, sva, eva, __func__);
-	pmap_pte_process(pmap, sva, eva, pmap_pte_remove, npte);
+	pmap_pte_process(pmap, sva, eva, pmap_pte_remove, rpte);
 	kpreempt_enable();
 
 	UVMHIST_LOG(pmaphist, " <-- done", 0, 0, 0, 0);
@@ -1244,7 +1284,7 @@ pmap_page_protect(struct vm_page *pg, vm_prot_t prot)
 				    VM_PAGEMD_PVLIST_UNLOCK(mdpg);
 				pmap_protect(pmap, va, va + PAGE_SIZE, prot);
 				KASSERT(pv->pv_pmap == pmap);
-				pmap_update(pmap);
+			        pmap_shootdown(pmap);
 				if (gen != VM_PAGEMD_PVLIST_READLOCK(mdpg)) {
 					pv = &mdpg->mdpg_first;
 				} else {
@@ -1268,7 +1308,7 @@ pmap_page_protect(struct vm_page *pg, vm_prot_t prot)
 
 static bool
 pmap_pte_protect(pmap_t pmap, vaddr_t sva, vaddr_t eva, pt_entry_t *ptep,
-	uintptr_t flags)
+    uintptr_t flags)
 {
 	const vm_prot_t prot = (flags & VM_PROT_ALL);
 
@@ -1283,11 +1323,11 @@ pmap_pte_protect(pmap_t pmap, vaddr_t sva, vaddr_t eva, pt_entry_t *ptep,
 	 * Change protection on every valid mapping within this segment.
 	 */
 	for (; sva < eva; sva += NBPG, ptep++) {
-		pt_entry_t pte = atomic_load_relaxed(ptep);
-		if (!pte_valid_p(pte))
+		pt_entry_t opte = atomic_load_relaxed(ptep);
+		if (!pte_valid_p(opte))
 			continue;
-		struct vm_page * const pg = PHYS_TO_VM_PAGE(pte_to_paddr(pte));
-		if (pg != NULL && pte_modified_p(pte)) {
+		struct vm_page * const pg = PHYS_TO_VM_PAGE(pte_to_paddr(opte));
+		if (pg != NULL && pte_modified_p(opte)) {
 			struct vm_page_md * const mdpg = VM_PAGE_TO_MD(pg);
 
 			pmap_page_set_attributes(mdpg, VM_PAGEMD_MODIFIED);
@@ -1308,16 +1348,18 @@ pmap_pte_protect(pmap_t pmap, vaddr_t sva, vaddr_t eva, pt_entry_t *ptep,
 #endif
 			}
 		}
-		pte = pte_prot_downgrade(pte, prot);
-		if (atomic_load_relaxed(ptep) != pte) {
+		pt_entry_t npte = pte_prot_downgrade(opte, prot);
+		if (atomic_load_relaxed(ptep) != npte) {
 			pmap_tlb_miss_lock_enter();
-			pte_set(ptep, pte);
+			pte_set(ptep, npte);
 			/*
 			 * Update the TLB if needed.
 			 */
-			pmap_tlb_update_addr(pmap, sva, pte, PMAP_TLB_NEED_IPI);
+			pmap_tlb_update_addr(pmap, sva, npte, PMAP_TLB_NEED_IPI);
 			pmap_tlb_miss_lock_exit();
 		}
+		UVMHIST_LOG(pmaphist, " pm=%p va=#%#jx pte=%#jx -> %#jx",
+		    (uintptr_t)pmap, (uintptr_t)sva, opte, npte);
 	}
 
 	UVMHIST_LOG(pmaphist, " <-- done", 0, 0, 0, 0);
@@ -1407,16 +1449,12 @@ pmap_page_cache(struct vm_page_md *mdpg, bool cached)
 #endif	/* PMAP_VIRTUAL_CACHE_ALIASES && !PMAP_NO_PV_UNCACHED */
 
 /*
- *	Insert the given physical page (p) at
- *	the specified virtual address (v) in the
- *	target physical map with the protection requested.
+ *	Insert the given physical page (p) at the specified virtual
+ *	address (v) in the target physical map with the protection
+ *	requested.
  *
- *	If specified, the page will be wired down, meaning
- *	that the related pte can not be reclaimed.
- *
- *	NB:  This is the only routine which MAY NOT lazy-evaluate
- *	or lose information.  That is, this routine must actually
- *	insert this page into the given map NOW.
+ *	If specified, the page will be wired down, meaning that the
+ *	related pte can not be reclaimed.
  */
 int
 pmap_enter(pmap_t pmap, vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
@@ -1577,7 +1615,7 @@ pmap_enter(pmap_t pmap, vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 			}
 		} else {
 			UVMHIST_LOG(*histp,
-			    "va=%#jx pg %#jx: no syncicache cached %jd",
+			    "va=%#jx pg %#jx: no syncicache, cached %jd",
 			    va, (uintptr_t)pg, pte_cached_p(npte), 0);
 		}
 	} else if (pg != NULL && (prot & VM_PROT_EXECUTE)) {
@@ -1595,6 +1633,16 @@ pmap_enter(pmap_t pmap, vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 	return 0;
 }
 
+/*
+ *	Insert the given physical page (p) at the specified virtual
+ *	address (v) in the kernel physical map with the protection
+ *	requested.
+ *
+ *	The page will be wired down, meaning that the related pte
+ *	can not be reclaimed.
+ *
+ *	NB:  This is the only routine which MAY NOT lose information.
+ */
 void
 pmap_kenter_pa(vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 {
@@ -1628,7 +1676,7 @@ pmap_kenter_pa(vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 	 * No need to track non-managed pages or PMAP_KMPAGEs pages for aliases
 	 */
 #ifdef PMAP_VIRTUAL_CACHE_ALIASES
-	if (pg != NULL && (flags & PMAP_KMPAGE) == 0
+	if (pg != NULL && !pmap_is_kmpage_p(flags)
 	    && pmap_md_virtual_cache_aliasing_p()) {
 		pmap_enter_pv(pmap, va, pa, mdpg, &npte, PV_KENTER);
 	}
@@ -1665,9 +1713,9 @@ pmap_kenter_pa(vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 
 static bool
 pmap_pte_kremove(pmap_t pmap, vaddr_t sva, vaddr_t eva, pt_entry_t *ptep,
-	uintptr_t flags)
+    uintptr_t flags)
 {
-	const pt_entry_t new_pte = pte_nv_entry(true);
+	const pt_entry_t krpte = pte_nv_entry(true);
 
 	UVMHIST_FUNC(__func__);
 	UVMHIST_CALLARGS(pmaphist, "(pmap=%#jx, sva=%#jx eva=%#jx ptep=%#jx)",
@@ -1689,7 +1737,7 @@ pmap_pte_kremove(pmap_t pmap, vaddr_t sva, vaddr_t eva, pt_entry_t *ptep,
 #endif
 
 		pmap_tlb_miss_lock_enter();
-		pte_set(ptep, new_pte);
+		pte_set(ptep, krpte);
 		pmap_tlb_invalidate_addr(pmap, sva);
 		pmap_tlb_miss_lock_exit();
 	}
@@ -1708,8 +1756,10 @@ pmap_kremove(vaddr_t va, vsize_t len)
 	UVMHIST_FUNC(__func__);
 	UVMHIST_CALLARGS(pmaphist, "(va=%#jx len=%#jx)", va, len, 0, 0);
 
+	const pt_entry_t krpte = pte_nv_entry(true);
+
 	kpreempt_disable();
-	pmap_pte_process(pmap_kernel(), sva, eva, pmap_pte_kremove, 0);
+	pmap_pte_process(pmap_kernel(), sva, eva, pmap_pte_kremove, krpte);
 	kpreempt_enable();
 
 	UVMHIST_LOG(pmaphist, " <-- done", 0, 0, 0, 0);
@@ -1769,7 +1819,8 @@ pmap_unwire(pmap_t pmap, vaddr_t va)
 	PMAP_COUNT(unwire);
 
 	/*
-	 * Don't need to flush the TLB since PG_WIRED is only in software.
+	 * Don't need to flush the TLB since pte_wired_p relies on a bit only
+	 * used in software.
 	 */
 	kpreempt_disable();
 	pmap_addr_range_check(pmap, va, va, __func__);
@@ -1810,6 +1861,10 @@ pmap_extract(pmap_t pmap, vaddr_t va, paddr_t *pap)
 	paddr_t pa;
 
 	if (pmap == pmap_kernel()) {
+		if (pmap_md_kernel_vaddr_p(va)) {
+			pa = pmap_md_kernel_vaddr_to_paddr(va);
+			goto done;
+		}
 		if (pmap_md_direct_mapped_vaddr_p(va)) {
 			pa = pmap_md_direct_mapped_vaddr_to_paddr(va);
 			goto done;
@@ -1923,7 +1978,7 @@ pmap_clear_attribute(struct vm_page *pg,
 		pte_set(ptep, npte);
 		pmap_tlb_invalidate_addr(pmap, va);
 		pmap_tlb_miss_lock_exit();
-		pmap_update(pmap);
+	        pmap_shootdown(pmap);
 		if (__predict_false(gen != VM_PAGEMD_PVLIST_READLOCK(mdpg))) {
 			/*
 			 * The list changed!  So restart from the beginning.
@@ -1980,12 +2035,12 @@ pmap_is_attribute(struct vm_page *pg,
 	pv_entry_t pv = &mdpg->mdpg_first;
 	if (pv->pv_pmap == NULL) {
 		UVMHIST_LOG(pmaphist, " no mappings <--- false", 0, 0, 0, 0);
-		return false;        // no mappings
+		return false;		// no mappings
 	}
 
 	pv_entry_t pv_next;
 	bool result = false;
-	kpreempt_disable();            // XXXNH needed?
+	kpreempt_disable();		// XXXNH needed?
 	VM_PAGEMD_PVLIST_READLOCK(mdpg);
 	pmap_pvlist_check(mdpg);
 	for (; pv != NULL; pv = pv_next) {
@@ -2017,7 +2072,7 @@ pmap_is_attribute(struct vm_page *pg,
 	}
 	pmap_pvlist_check(mdpg);
 	VM_PAGEMD_PVLIST_UNLOCK(mdpg);
-	kpreempt_enable();        // XXXNH?
+	kpreempt_enable();		// XXXNH?
 
 	if (result)
 		pmap_page_set_attributes(mdpg, ops->piao_attribute);
@@ -2270,7 +2325,7 @@ again:
 		apv = NULL;
 #ifdef PMAP_VIRTUAL_CACHE_ALIASES
 		/*
-		 * If need to deal with virtual cache aliases, keep mappings
+		 * If we need to deal with virtual cache aliases, keep mappings
 		 * in the kernel pmap at the head of the list.  This allows
 		 * the VCA code to easily use them for cache operations if
 		 * present.
@@ -2613,7 +2668,7 @@ pmap_db_mdpg_print(struct vm_page *pg, void (*pr)(const char *, ...) __printflik
 
 	lcount = 0;
 	if (VM_PAGEMD_REFERENCED_P(mdpg)) {
-		pr(" referened");
+		pr(" referenced");
 		lcount++;
 	}
 	if (VM_PAGEMD_MODIFIED_P(mdpg)) {
@@ -2653,3 +2708,176 @@ pmap_db_pmap_print(struct pmap *pm,
 	pmap_db_tlb_print(pm, pr);
 }
 #endif /* DDB */
+
+
+/***************************** PMAP DEBUGGING ********************************/
+
+#ifdef PMAP_DEBUG
+
+void	pmap_test_mod_ref(void);
+
+void
+pmap_test_mod_ref(void)
+{
+	int val;
+	bool mod, ref;
+	bool exp_mod, exp_ref;
+
+	vaddr_t va = uvm_km_alloc(kernel_map, PAGE_SIZE, 0,
+	    UVM_KMF_VAONLY | UVM_KMF_NOWAIT);
+
+	if (va == 0) {
+		printf("%s: couldn't allocate a VA to use\n",
+		    __func__);
+		return;
+	}
+
+	struct lwp *l = curlwp;
+	pmap_deactivate(l);
+
+	struct vm_page * const pg = pmap_md_alloc_poolpage(0);
+	const paddr_t pa = VM_PAGE_TO_PHYS(pg);
+	volatile int * const loc = (volatile int *)va;
+
+	/* Initialize page and mod/ref state to pristine. */
+	pmap_zero_page(pa);
+	pmap_clear_modify(pg);
+	pmap_clear_reference(pg);
+
+	mod = pmap_is_modified(pg);
+	ref = pmap_is_referenced(pg);
+	exp_mod = false;
+	exp_ref = false;
+	printf("%s: validating pristine page: mod=%d(%d) ref=%d(%d) (%s)\n",
+	    __func__,
+	    mod, exp_mod, ref, exp_ref,
+	    mod == exp_mod && ref == exp_ref ? "OK" : "FAIL");
+
+	/* Enter non-seeded R/W mapping. */
+	pmap_enter(pmap_kernel(), va, pa, UVM_PROT_ALL, 0);
+	pmap_update(pmap_kernel());
+
+	mod = pmap_is_modified(pg);
+	ref = pmap_is_referenced(pg);
+	exp_mod = false;
+	exp_ref = false;
+	printf("%s: enter(ALL, 0): mod=%d(%d) ref=%d(%d) (%s)\n",
+	    __func__,
+	    mod, exp_mod, ref, exp_ref,
+	    mod == exp_mod && ref == exp_ref ? "OK" : "FAIL");
+
+	/* reference page */
+	val = *loc;
+
+	mod = pmap_is_modified(pg);
+	ref = pmap_is_referenced(pg);
+	exp_mod = false;
+	exp_ref = true;
+	printf("%s: ref 1: val=%d: mod=%d(%d) ref=%d(%d) (%s)\n",
+	    __func__,
+	    val,
+	    mod, exp_mod, ref, exp_ref,
+	    mod == exp_mod && ref == exp_ref ? "OK" : "FAIL");
+
+	/* validate clear behavior. */
+	exp_mod = mod;
+	exp_ref = ref;
+	mod = pmap_clear_modify(pg);
+	ref = pmap_clear_reference(pg);
+	printf("%s: checking clear 1: mod=%d(%d) ref=%d(%d) (%s)\n",
+	    __func__,
+	    mod, exp_mod, ref, exp_ref,
+	    mod == exp_mod && ref == exp_ref ? "OK" : "FAIL");
+
+	mod = pmap_is_modified(pg);
+	ref = pmap_is_referenced(pg);
+	exp_mod = false;
+	exp_ref = false;
+	printf("%s: checking clear 2: mod=%d(%d) ref=%d(%d) (%s)\n",
+	    __func__,
+	    mod, exp_mod, ref, exp_ref,
+	    mod == exp_mod && ref == exp_ref ? "OK" : "FAIL");
+
+	/* reference page again */
+	val = *loc;
+
+	mod = pmap_is_modified(pg);
+	ref = pmap_is_referenced(pg);
+	exp_mod = false;
+	exp_ref = true;
+	printf("%s: ref 2: val=%d: mod=%d(%d) ref=%d(%d) (%s)\n",
+	    __func__,
+	    val,
+	    mod, exp_mod, ref, exp_ref,
+	    mod == exp_mod && ref == exp_ref ? "OK" : "FAIL");
+
+	/* modify page */
+	*loc = 0xff;
+
+	mod = pmap_is_modified(pg);
+	ref = pmap_is_referenced(pg);
+	exp_mod = true;
+	exp_ref = true;
+	printf("%s: mod 1: mod=%d(%d) ref=%d(%d) (%s)\n",
+	    __func__,
+	    mod, exp_mod, ref, exp_ref,
+	    mod == exp_mod && ref == exp_ref ? "OK" : "FAIL");
+
+	/* write-protect page */
+	pmap_page_protect(pg, UVM_PROT_READ);
+
+	mod = pmap_clear_modify(pg);
+	ref = pmap_clear_reference(pg);
+	exp_mod = true;
+	exp_ref = true;
+	printf("%s: mod 2: mod=%d(%d) ref=%d(%d) (%s)\n",
+	    __func__,
+	    mod, exp_mod, ref, exp_ref,
+	    mod == exp_mod && ref == exp_ref ? "OK" : "FAIL");
+
+	mod = pmap_is_modified(pg);
+	ref = pmap_is_referenced(pg);
+	exp_mod = false;
+	exp_ref = false;
+	printf("%s: checking clear 3: mod=%d(%d) ref=%d(%d) (%s)\n",
+	    __func__,
+	    mod, exp_mod, ref, exp_ref,
+	    mod == exp_mod && ref == exp_ref ? "OK" : "FAIL");
+
+	/* modify page again */
+	pmap_enter(pmap_kernel(), va, pa, UVM_PROT_ALL, 0);
+	*loc = 0xaa;
+
+	mod = pmap_is_modified(pg);
+	ref = pmap_is_referenced(pg);
+	exp_mod = true;
+	exp_ref = true;
+	printf("%s: mod 3: mod=%d(%d) ref=%d(%d) (%s)\n",
+	    __func__,
+	    mod, exp_mod, ref, exp_ref,
+	    mod == exp_mod && ref == exp_ref ? "OK" : "FAIL");
+
+	/* remove all mappings of page */
+	pmap_page_protect(pg, UVM_PROT_NONE);
+
+	mod = pmap_clear_modify(pg);
+	ref = pmap_clear_reference(pg);
+	exp_mod = true;
+	exp_ref = true;
+	printf("%s: mod 4: mod=%d(%d) ref=%d(%d) (%s)\n",
+	    __func__,
+	    mod, exp_mod, ref, exp_ref,
+	    mod == exp_mod && ref == exp_ref ? "OK" : "FAIL");
+
+	/* all done. */
+	pmap_remove(pmap_kernel(), va, va + PAGE_SIZE);
+	pmap_update(pmap_kernel());
+
+	printf("%s: done\n", __func__);
+
+	pmap_activate(l);
+
+	uvm_km_free(kernel_map, va, PAGE_SIZE, UVM_KMF_VAONLY);
+}
+
+#endif /* PMAP_DEBUG */

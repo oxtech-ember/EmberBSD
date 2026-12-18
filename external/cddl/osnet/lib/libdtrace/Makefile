@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.33.2.1 2026/08/17 15:25:13 martin Exp $
+#	$NetBSD: Makefile,v 1.37 2026/08/25 13:39:55 wiz Exp $
 
 # $FreeBSD: head/cddl/lib/libdtrace/Makefile 314654 2017-03-04 11:30:04Z ngie $
 
@@ -153,5 +153,7 @@ LIBDPLIBS=	proc	${NETBSDSRCDIR}/external/bsd/libproc/lib \
 		rtld_db	${NETBSDSRCDIR}/external/bsd/librtld_db/lib
 
 COPTS.dt_link.c+=	${${ACTIVE_CC} == "gcc" && ${HAVE_GCC:U0} >= 10:? -Wno-restrict :}
+# GCC 14 is wrong.
+COPTS.dt_open.c+=	${${ACTIVE_CC} == "gcc" && ${HAVE_GCC:U0} >= 14:? -Wuse-after-free :}
 
 .include <bsd.lib.mk>

@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.4.2.1 2025/08/16 16:20:22 martin Exp $
+#	$NetBSD: Makefile,v 1.5 2025/08/09 18:36:03 wiz Exp $
 
 # RCSid:
 #	Id: Makefile,v 1.33 1998/11/11 11:53:53 sjg Exp

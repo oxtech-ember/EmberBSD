@@ -1,4 +1,4 @@
-# $NetBSD: t_integration.sh,v 1.85 2025/01/03 02:14:52 rillig Exp $
+# $NetBSD: t_integration.sh,v 1.87 2026/04/15 05:33:56 rillig Exp $
 #
 # Copyright (c) 2008, 2010 The NetBSD Foundation, Inc.
 # All rights reserved.
@@ -157,6 +157,9 @@ check_lint1()
 atf_test_case lint1
 lint1_head() {
 	atf_set 'require.progs' "$lint1"
+	case $archsubdir in
+	vax|powerpc|mips*) atf_set 'timeout' '400'
+	esac
 }
 lint1_body() {
 	local src

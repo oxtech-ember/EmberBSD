@@ -1,4 +1,4 @@
-/*	$NetBSD: feature-test.c,v 1.13.2.2 2026/06/27 10:13:57 martin Exp $	*/
+/*	$NetBSD: feature-test.c,v 1.15 2026/06/19 20:09:59 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

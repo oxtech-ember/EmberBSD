@@ -1,4 +1,4 @@
-/*	$NetBSD: arithmetic.c,v 1.5.16.1 2025/12/20 12:27:05 martin Exp $	*/
+/*	$NetBSD: arithmetic.c,v 1.6 2025/12/13 08:19:41 kre Exp $	*/
 
 /*-
  * Copyright (c) 1993
@@ -39,7 +39,7 @@
 #include <sys/cdefs.h>
 
 #ifndef lint
-__RCSID("$NetBSD: arithmetic.c,v 1.5.16.1 2025/12/20 12:27:05 martin Exp $");
+__RCSID("$NetBSD: arithmetic.c,v 1.6 2025/12/13 08:19:41 kre Exp $");
 #endif /* not lint */
 
 #include <limits.h>

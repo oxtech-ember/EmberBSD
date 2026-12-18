@@ -1,4 +1,4 @@
-/*	$NetBSD: cmds.h,v 1.1.1.1.30.1 2026/09/06 17:53:30 martin Exp $	*/
+/*	$NetBSD: cmds.h,v 1.4 2025/12/31 22:18:50 oster Exp $	*/
 
 /* cmds.h -- declarations for cmds.c.
    Id: cmds.h,v 1.9 2004/11/26 00:48:35 karl Exp 

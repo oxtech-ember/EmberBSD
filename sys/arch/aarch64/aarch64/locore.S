@@ -1,4 +1,4 @@
-/*	$NetBSD: locore.S,v 1.96 2025/07/21 16:57:10 skrll Exp $	*/
+/*	$NetBSD: locore.S,v 1.113 2026/12/12 15:55:55 skrll Exp $	*/
 
 /*
  * Copyright (c) 2017 Ryo Shimizu
@@ -35,10 +35,9 @@
 #include "opt_multiprocessor.h"
 
 #include <aarch64/asm.h>
-#include <aarch64/hypervisor.h>
 #include "assym.h"
 
-RCSID("$NetBSD: locore.S,v 1.96 2025/07/21 16:57:10 skrll Exp $")
+RCSID("$NetBSD: locore.S,v 1.113 2026/12/12 15:55:55 skrll Exp $")
 
 #ifdef AARCH64_DEVICE_MEM_NONPOSTED
 #define	MAIR_DEVICE_MEM		MAIR_DEVICE_nGnRnE
@@ -84,10 +83,40 @@ RCSID("$NetBSD: locore.S,v 1.96 2025/07/21 16:57:10 skrll Exp $")
 #define DPRINT(string)		PRINT(string)
 #define DPRINTREG(str, reg)	mov x19,reg; PRINT(str); mov x0,x19; bl print_x0
 #define DPRINTSREG(str, reg)	mrs x19,reg; PRINT(str); mov x0,x19; bl print_x0
-#else
+
+#define CPU_DPRINT(str)			\
+	bl	locore_lock_enter;	\
+	bl	printcpu;		\
+	DPRINT(str);			\
+	bl	locore_lock_exit
+
+/*
+ * CPU_DPRINTREG macro use x19 internally. x0-x15 may be broken.
+ * x27 for cpuindex.
+ */
+#define CPU_DPRINTREG(str,reg)		\
+	mov	x19, reg;		\
+	bl	locore_lock_enter;	\
+	bl	printcpu;		\
+	PRINT(str);			\
+	mov	x0, x19;		\
+	bl	print_x0;		\
+	bl	locore_lock_exit
+
+#define CPU_DPRINTSREG(str, reg)	\
+	mrs	x19, reg;		\
+	CPU_DPRINTREG(str, x19)
+
+#else /* DEBUG_LOCORE && EARLYCONS */
+
 #define DPRINT(string)
 #define DPRINTREG(str, reg)
 #define DPRINTSREG(str, reg)
+
+#define CPU_DPRINT(str)
+#define CPU_DPRINTREG(str,reg)
+#define CPU_DPRINTSREG(str, reg)
+
 #endif
 
 #define PRINT(string)	bl xprint; .asciz string; .align 2
@@ -117,7 +146,13 @@ ASENTRY_NP(aarch64_start)
 	bcc	1f
 	/* EL2 registers can be accessed in EL2 or higher */
 	DPRINTSREG("SCTLR_EL2        = ", sctlr_el2)
+	DPRINTSREG("TCR_EL2          = ", tcr_el2)
 	DPRINTSREG("HCR_EL2          = ", hcr_el2)
+	DPRINTSREG("VTTBR_EL2        = ", vttbr_el2)
+	DPRINTSREG("MAIR_EL2         = ", mair_el2)
+#if 0
+	DPRINTSREG("ICH_VTR_EL2      = ", ich_vtr_el2)
+#endif
 1:
 	DPRINTSREG("SPSR_EL1         = ", spsr_el1)
 	DPRINTSREG("CNTFREQ_EL0      = ", cntfrq_el0)
@@ -182,6 +217,7 @@ aarch64_fatal:
  */
 vstart:
 	DPRINTREG("PC               = ", x20)
+	DPRINTREG("SP               = ", sp)
 
 	/* set exception vector */
 	adrl	x0, _C_LABEL(el1_vectors)
@@ -203,14 +239,6 @@ vstart:
 	msr	tpidr_el1, x0
 	DPRINTREG("curlwp           = ", x0);
 
-	/* init HAFDBS if supported */
-	mov	x0, #1
-	bl	aarch64_hafdbs_init
-
-	/* init PAN if supported */
-	mov	x0, #1
-	bl	aarch64_pan_init
-
 	/* init PAC if supported */
 	mov	x0, #1
 	bl	aarch64_pac_init
@@ -224,20 +252,15 @@ vstart:
 
 	adrl	x19, cpu_info_store	/* curcpu (&cpu_info_store[0] */
 
-	mov	x0, x19
-	bl	cpu_setup_id
+	mov	x0, #0
+	bl	cpu_init_processor
 
-	/* set topology information */
-	mov	x0, x19
-	mrs	x1, mpidr_el1
-	mov	x2, #0
-	bl	arm_cpu_topology_set
-
-	/* get and parse the cache configuration */
-	mov	x0, x19
-	bl	aarch64_getcacheinfo
-	mov	x0, x19
-	bl	aarch64_parsecacheinfo
+	/*
+	 * cpu_init_processor does not call aarch64_parsecacheinfo
+	 * as it needs to be updated for concrrent updates.
+	 */
+	mov     x0, x19
+	bl      aarch64_parsecacheinfo
 
 #ifdef KASAN
 	adrl	x0, lwp0uspace
@@ -333,8 +356,6 @@ ASEND(aarch64_start)
 
 
 init_sysregs:
-	stp	x0, lr, [sp, #-16]!
-
 	/* init debug registers */
 	msr	mdscr_el1, xzr
 	msr	oslar_el1, xzr
@@ -350,16 +371,9 @@ init_sysregs:
 	mov	x0, #CNTKCTL_EL0VCTEN
 	msr	cntkctl_el1, x0
 
-	/* Keep IRQ and FIQ masked. The loader can leave one pending, and
-	   this CPU has no handler until its own vectors are installed.
-	   Seen on the A133: vector 5, ESR_EL1 = 0, right after daif was
-	   cleared. SError and debug faults stay unmasked. */
-	VPRINT("daif mask\n")
-	mov	x0, #0xc0			/* DAIF_I|DAIF_F */
-	msr	daif, x0
-	VPRINT("daif ok\n")
-
-	ldp	x0, lr, [sp], #16
+	/* A133 can enter with a pending IRQ. Keep IRQ and FIQ masked
+	 * until this CPU has installed its exception handlers. */
+	msr	daifset, #3
 	ret
 
 
@@ -433,41 +447,12 @@ locore_lock_exit:
 /* print "[CPU$x27] " (x27 for cpuindex) */
 printcpu:
 	stp	x0, lr, [sp, #-16]!
-	PRINT("[CPU");			\
-	mov	x0, x27;		\
-	bl	_printdec_x0;		\
-	PRINT("] ");			\
+	PRINT("[CPU")
+	mov	x0, x27
+	bl	_printdec_x0
+	PRINT("] ")
 	ldp	x0, lr, [sp], #16
 	ret
-
-#define CPU_DPRINT(str)			\
-	bl	locore_lock_enter;	\
-	bl	printcpu;		\
-	DPRINT(str);			\
-	bl	locore_lock_exit
-
-/*
- * CPU_DPRINTREG macro use x19 internally. x0-x15 may be broken.
- * x27 for cpuindex.
- */
-#define CPU_DPRINTREG(str,reg)		\
-	mov	x19, reg;		\
-	bl	locore_lock_enter;	\
-	bl	printcpu;		\
-	PRINT(str);			\
-	mov	x0, x19;		\
-	bl	print_x0;		\
-	bl	locore_lock_exit
-
-#define CPU_DPRINTSREG(str, reg)	\
-	mrs	x19, reg;		\
-	CPU_DPRINTREG(str, x19)
-
-#else /* DEBUG_LOCORE */
-
-#define CPU_DPRINT(str)
-#define CPU_DPRINTREG(str,reg)
-#define CPU_DPRINTSREG(str, reg)
 
 #endif /* DEBUG_LOCORE */
 
@@ -536,12 +521,22 @@ ENTRY_NP(cpu_mpstart)
 	bcc	1f
 	/* EL2 registers can be accessed in EL2 or higher */
 	CPU_DPRINTSREG("SCTLR_EL2        = ", sctlr_el2)
+	CPU_DPRINTSREG("TCR_EL2          = ", tcr_el2)
 	CPU_DPRINTSREG("HCR_EL2          = ", hcr_el2)
+	CPU_DPRINTSREG("VTTBR_EL2        = ", vttbr_el2)
+	CPU_DPRINTSREG("MAIR_EL2         = ", mair_el2)
 1:
 	CPU_DPRINTSREG("SPSR_EL1         = ", spsr_el1)
 	CPU_DPRINTSREG("SCTLR_EL1        = ", sctlr_el1)
 	CPU_DPRINTSREG("MIDR_EL1         = ", midr_el1)
 	CPU_DPRINTSREG("MPIDR_EL1        = ", mpidr_el1)
+	CPU_DPRINTSREG("ID_AA64MPFR0_EL1 = ", id_aa64pfr0_el1)
+	CPU_DPRINTSREG("ID_AA64MPFR1_EL1 = ", id_aa64pfr1_el1)
+	CPU_DPRINTSREG("ID_AA64ISAR0_EL1 = ", id_aa64isar0_el1)
+	CPU_DPRINTSREG("ID_AA64ISAR1_EL1 = ", id_aa64isar1_el1)
+	CPU_DPRINTSREG("ID_AA64MMFR0_EL1 = ", id_aa64mmfr0_el1)
+	CPU_DPRINTSREG("ID_AA64MMFR1_EL1 = ", id_aa64mmfr1_el1)
+
 
 #ifdef LOCORE_EL2
 	CPU_DPRINT("Drop to EL1...\n")
@@ -567,16 +562,16 @@ ENTRY_NP(cpu_mpstart)
 mp_vstart:
 	hint	0x24		/* bti j */
 
+	/* Set SP to VA */
+	adrl	x0, kern_vtopdiff
+	ldr	x0, [x0]
+	add	sp, sp, x0
+
 	CPU_DPRINTREG("PC               = ", x20)
 	CPU_DPRINTREG("SP               = ", sp)
 
 	CPU_DPRINTSREG("TTBR0            = ", ttbr0_el1)
 	CPU_DPRINTSREG("TTBR1            = ", ttbr1_el1)
-
-	/* Set SP to VA */
-	adrl	x0, kern_vtopdiff
-	ldr	x0, [x0]
-	add	sp, sp, x0
 
 	/* disable TTBR0 - CPU_DPRINT{,REG,SREG} no longer work after this */
 	mrs	x0, tcr_el1
@@ -584,8 +579,9 @@ mp_vstart:
 	msr	tcr_el1, x0
 	isb
 
-	tlbi	vmalle1is
-	dsb	ish
+	/* Invalidate local TLB */
+	tlbi	vmalle1
+	dsb	nsh
 	isb
 
 	/* set exception vector */
@@ -642,14 +638,6 @@ mp_vstart:
 	add	x2, x2, #(UPAGES * PAGE_SIZE)
 	sub	sp, x2, #TF_SIZE	/* sp = pcb + USPACE - TF_SIZE */
 
-	/* init HAFDBS if supported */
-	mov	x0, #0
-	bl	aarch64_hafdbs_init
-
-	/* init PAN if supported */
-	mov	x0, #0
-	bl	aarch64_pan_init
-
 	/* init PAC if supported */
 	mov	x0, #0
 	bl	aarch64_pac_init
@@ -686,14 +674,14 @@ END(cpu_mpstart)
 
 
 /*
- * xprint - print strings pointed by $PC(LR)
- *          and return to the end of string.
- *          "\n" will be replaced "\r\n"
- * e.g.)
+ * xprint - print the string pointed to by $PC(LR), and return to the next
+ *          instruction after the end of the string.
+ *          "\n" is replaced with "\r\n"
+ * e.g.
  *    bl        xprint      <- call
- *    .ascii    "Hello\n\0" <- wouldn't return here
+ *    .ascii    "Hello\n\0" <- doesn't return here
  *    .align    2
- *    nop                   <- return to here
+ *    nop                   <- returns to here
  *
  */
 xprint:
@@ -908,7 +896,6 @@ load_ttbrs:
 	msr	ttbr1_el1, x1
 	ret
 
-
 init_mmutable:
 	stp	x26, lr, [sp, #-16]!
 
@@ -975,7 +962,7 @@ init_mmutable:
 	adrl	x8, _C_LABEL(fdt_addr_r)
 	ldr	x8, [x8]
 
-	mov	x0, x8				/* va */
+	mov	x0, x8				/* va = fdt_addr_r (physical) */
 	mov	x1, x8				/* pa */
 	mov	x2, #L2_SIZE			/* size */
 	mov	x3, #L2_SIZE			/* blocksize */
@@ -1016,14 +1003,9 @@ mmu_disable:
 mmu_enable:
 	dsb	sy
 
-	/* Invalidate all TLB */
-	dsb	ishst
-#ifdef MULTIPROCESSOR
-	tlbi	vmalle1is
-#else
+	/* Invalidate local TLB */
 	tlbi	vmalle1
-#endif
-	dsb	ish
+	dsb	nsh
 	isb
 
 	ldr	x0, mair_setting
@@ -1051,7 +1033,6 @@ mmu_enable:
 	isb
 
 	ret
-
 
 	.align 3
 mair_setting:
@@ -1100,7 +1081,6 @@ tcr_setting:
 #define SCTLR_SA_CONFIG		0
 #endif
 
-
 sctlr_set:
 	.quad ( \
 	    SCTLR_LSMAOE |  /* Load/Store Multiple Atomicity and Ordering */ \
@@ -1115,6 +1095,7 @@ sctlr_set:
 	    SCTLR_SED |     /* SETEND instruction disable */ \
 	    SCTLR_C |       /* Cache enable */ \
 	    SCTLR_M |       /* MMU Enable */ \
+	    SCTLR_EOS |     /* RES1 if no FEAT_ExS */ \
 	    SCTLR_SA0_CONFIG | \
 	    SCTLR_SA_CONFIG | \
 	    SCTLR_A_CONFIG | \
@@ -1125,7 +1106,7 @@ sctlr_clear:
 	    SCTLR_WXN |     /* Write permission implies Execute Never (W^X) */ \
 	    SCTLR_UMA |     /* EL0 Controls access to interrupt masks */ \
 	    SCTLR_ITD |     /* IT instruction disable */ \
-	    SCTLR_nAA |     /* ? */ \
+	    SCTLR_nAA |     /* Non-aligned access. FEAT_LSE2 */ \
 	    SCTLR_CP15BEN | /* CP15 barrier enable */ \
 	    SCTLR_SA0 |     /* Enable EL0 stack alignment check */ \
 	    SCTLR_SA |      /* Enable SP alignment check */ \

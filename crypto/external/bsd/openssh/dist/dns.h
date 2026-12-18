@@ -1,4 +1,4 @@
-/*	$NetBSD: dns.h,v 1.13.4.1 2026/02/02 18:07:59 martin Exp $	*/
+/*	$NetBSD: dns.h,v 1.14 2025/10/11 15:45:06 christos Exp $	*/
 /* $OpenBSD: dns.h,v 1.21 2025/08/29 03:50:38 djm Exp $ */
 
 /*

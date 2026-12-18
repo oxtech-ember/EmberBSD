@@ -1,4 +1,4 @@
-/* $NetBSD: db_interface.c,v 1.43 2024/02/05 22:08:04 andvar Exp $ */
+/* $NetBSD: db_interface.c,v 1.46 2026/11/10 03:43:25 thorpej Exp $ */
 
 /*
  * Mach Operating System
@@ -54,7 +54,7 @@
 
 #include <sys/cdefs.h>			/* RCS ID & Copyright macro defns */
 
-__KERNEL_RCSID(0, "$NetBSD: db_interface.c,v 1.43 2024/02/05 22:08:04 andvar Exp $");
+__KERNEL_RCSID(0, "$NetBSD: db_interface.c,v 1.46 2026/11/10 03:43:25 thorpej Exp $");
 
 #include <sys/param.h>
 #include <sys/proc.h>
@@ -71,11 +71,11 @@ __KERNEL_RCSID(0, "$NetBSD: db_interface.c,v 1.43 2024/02/05 22:08:04 andvar Exp
 #include <machine/alpha_instruction.h>
 
 #include <ddb/db_user.h>
-#include <ddb/db_active.h>
 #include <ddb/db_sym.h>
 #include <ddb/db_command.h>
 #include <ddb/db_extern.h>
 #include <ddb/db_access.h>
+#include <ddb/db_active.h>
 #include <ddb/db_output.h>
 #include <ddb/db_variables.h>
 #include <ddb/db_interface.h>
@@ -84,8 +84,6 @@ __KERNEL_RCSID(0, "$NetBSD: db_interface.c,v 1.43 2024/02/05 22:08:04 andvar Exp
 extern char *trap_type[];
 extern int trap_types;
 #endif
-
-int	db_active = 0;
 
 db_regs_t *ddb_regp;
 
@@ -486,7 +484,7 @@ db_inst_load(int ins)
 	alpha_instruction insn;
 
 	insn.bits = ins;
-	
+
 	/* Loads. */
 	if (insn.mem_format.opcode == op_ldbu ||
 	    insn.mem_format.opcode == op_ldq_u ||

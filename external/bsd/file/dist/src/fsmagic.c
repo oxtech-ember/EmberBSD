@@ -1,4 +1,4 @@
-/*	$NetBSD: fsmagic.c,v 1.18.4.1 2026/10/23 16:28:27 martin Exp $	*/
+/*	$NetBSD: fsmagic.c,v 1.19 2026/08/23 23:43:38 riastradh Exp $	*/
 
 /*
  * Copyright (c) Ian F. Darwin 1986-1995.
@@ -37,7 +37,7 @@
 #if 0
 FILE_RCSID("@(#)$File: fsmagic.c,v 1.85 2022/12/26 17:31:14 christos Exp $")
 #else
-__RCSID("$NetBSD: fsmagic.c,v 1.18.4.1 2026/10/23 16:28:27 martin Exp $");
+__RCSID("$NetBSD: fsmagic.c,v 1.19 2026/08/23 23:43:38 riastradh Exp $");
 #endif
 #endif	/* lint */
 

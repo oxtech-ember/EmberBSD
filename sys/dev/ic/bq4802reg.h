@@ -1,4 +1,4 @@
-/*	$NetBSD: bq4802reg.h,v 1.3.2.3 2026/09/19 16:18:05 martin Exp $	*/
+/*	$NetBSD: bq4802reg.h,v 1.3 2026/07/07 12:31:35 jdc Exp $	*/
 
 /*-
  * Copyright (c) 2026 The NetBSD Foundation, Inc.

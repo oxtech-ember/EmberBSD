@@ -1,4 +1,4 @@
-/*	$NetBSD: sftp-usergroup.h,v 1.1.1.1.8.1 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: sftp-usergroup.h,v 1.2 2026/09/21 23:01:54 christos Exp $	*/
 
 /*
  * Copyright (c) 2022 Damien Miller <djm@mindrot.org>

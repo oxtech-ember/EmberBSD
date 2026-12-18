@@ -1,4 +1,4 @@
-/*	$NetBSD: atari_init.c,v 1.113.4.1 2026/10/01 14:17:57 martin Exp $	*/
+/*	$NetBSD: atari_init.c,v 1.130 2026/11/13 23:48:34 thorpej Exp $	*/
 
 /*
  * Copyright (c) 1995 Leo Weppelman
@@ -33,7 +33,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: atari_init.c,v 1.113.4.1 2026/10/01 14:17:57 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: atari_init.c,v 1.130 2026/11/13 23:48:34 thorpej Exp $");
 
 #include "opt_ddb.h"
 #include "opt_mbtype.h"
@@ -49,31 +49,28 @@ __KERNEL_RCSID(0, "$NetBSD: atari_init.c,v 1.113.4.1 2026/10/01 14:17:57 martin 
 #include <sys/buf.h>
 #include <sys/msgbuf.h>
 #include <sys/mbuf.h>
-#include <sys/extent.h>
 #include <sys/protosw.h>
 #include <sys/domain.h>
-#include <sys/dkbad.h>
 #include <sys/reboot.h>
 #include <sys/exec.h>
 #include <sys/exec_aout.h>
-#include <sys/core.h>
-#include <sys/kcore.h>
 #include <sys/bus.h>
 
 #include <uvm/uvm_extern.h>
 
 #include <machine/vmparam.h>
-#include <machine/pte.h>
+#include <machine/pmap.h>
 #include <machine/cpu.h>
 #include <machine/iomap.h>
 #include <machine/mfp.h>
 #include <machine/scu.h>
 #include <machine/acia.h>
-#include <machine/kcore.h>
 #include <machine/intr.h>
+#include <machine/vectors.h>
 
 #include <m68k/cpu.h>
 #include <m68k/cacheops.h>
+#include <m68k/pcr.h>
 
 #include <atari/atari/stalloc.h>
 #include <atari/dev/clockvar.h>
@@ -81,17 +78,13 @@ __KERNEL_RCSID(0, "$NetBSD: atari_init.c,v 1.113.4.1 2026/10/01 14:17:57 martin 
 
 #include "pci.h"
 
-void start_c(int, u_int, u_int, u_int, char *);
-static void atari_hwinit(void);
-static void cpu_init_kcorehdr(paddr_t, paddr_t);
-static void initcpu(void);
-static void mmu030_setup(paddr_t, u_int, paddr_t, psize_t, paddr_t, paddr_t);
-static void map_io_areas(paddr_t, psize_t, u_int);
-static void set_machtype(void);
+/* Temporary cross-file declarations for the NEW_PMAP transition. */
+void cpu_init_kcorehdr(paddr_t, paddr_t);
 
-#if defined(M68040) || defined(M68060)
-static void mmu040_setup(paddr_t, u_int, paddr_t, psize_t, paddr_t, paddr_t);
-#endif
+void *start_c(int, u_int, u_int, u_int, char *);
+static void atari_hwinit(void);
+static void initcpu(void);
+static void set_machtype(void);
 
 #if defined(_MILANHW_)
 static u_int milan_probe_bank_1(paddr_t paddr);
@@ -110,21 +103,13 @@ static u_int milan_probe_bank(paddr_t paddr);
 #define MAGIC_64M	(64 - 1)
 #endif
 
-/*
- * All info needed to generate a panic dump. All fields are setup by
- * start_c().
- * XXX: Should sheck usage of phys_segs. There is some unwanted overlap
- *      here.... Also, the name is badly chosen. Phys_segs contains the
- *      segment descriptions _after_ reservations are made.
- * XXX: 'lowram' is obsoleted by the new panicdump format
- */
-static cpu_kcore_hdr_t cpu_kcore_hdr;
+struct memseg	boot_segs[NMEM_SEGS];
+struct memseg	usable_segs[NMEM_SEGS];
 
 extern u_int	lowram;
 int		machineid, mmutype, cputype;
 
 extern char		*esym;
-extern struct pcb	*curpcb;
 
 /*
  * This is the virtual address of physical page 0. Used by 'do_boot()'.
@@ -172,8 +157,6 @@ vaddr_t	pci_mem_uncached;	/* KVA base of an uncached PCI mem-page	*/
 #endif
 int	reloc_kernel = RELOC_KERNEL;		/* Patchable	*/
 
-#define	RELOC_PA(base, pa)	((base) + (pa))	/* used to set up PTE etc. */
-
 /*
  * this is the C-level entry function, it's called from locore.s.
  * Preconditions:
@@ -192,9 +175,8 @@ int	reloc_kernel = RELOC_KERNEL;		/* Patchable	*/
  *
  * Very crude 68040 support by Michael L. Hitch.
  */
-int kernel_copyback = 1;
 
-void
+void * __attribute__((no_instrument_function))
 start_c(int id, u_int ttphystart, u_int ttphysize, u_int stphysize,
     char *esym_addr)
 	/* id:			 Machine id			*/
@@ -203,21 +185,10 @@ start_c(int id, u_int ttphystart, u_int ttphysize, u_int stphysize,
 	/* esym_addr:		 Address of kernel '_esym' symbol */
 {
 	extern char	end[];
-	extern void	etext(void);
 	paddr_t		pstart;		/* Next available physical address */
-	vaddr_t		vstart;		/* Next available virtual address */
-	vsize_t		avail;
-	paddr_t		ptpa;
-	psize_t		ptsize;
-	u_int		ptextra;
-	vaddr_t		kva;
 	u_int		i;
-	pt_entry_t	*pg, *epg;
-	pt_entry_t	pg_proto;
 	vaddr_t		end_loaded;
 	paddr_t		kbase;
-	u_int		kstsize;
-	paddr_t		Sysptmap_pa;
 #if defined(_MILANHW_)
 	/*
 	 * The Milan Lies about the presence of TT-RAM. If you insert
@@ -331,215 +302,7 @@ start_c(int id, u_int ttphystart, u_int ttphysize, u_int stphysize,
 	 */
 	initcpu();
 
-	/*
-	 * We run the kernel from ST memory at the moment.
-	 * The kernel segment table is put just behind the loaded image.
-	 * pstart: start of usable ST memory
-	 * avail : size of ST memory available.
-	 */
-	vstart = (vaddr_t)end_loaded;
-	vstart = m68k_round_page(vstart);
-	pstart = (paddr_t)vstart;	/* pre-reloc PA == kernel VA here */
-	avail  = stphysize - pstart;
-
-	/*
-	 * Save KVA of lwp0 uarea and allocate it.
-	 */
-	lwp0uarea  = vstart;
-	pstart    += USPACE;
-	vstart    += USPACE;
-	avail     -= USPACE;
-
-	/*
-	 * Calculate the number of pages needed for Sysseg.
-	 * For the 68030, we need 256 descriptors (segment-table-entries).
-	 * This easily fits into one page.
-	 * For the 68040, both the level-1 and level-2 descriptors are
-	 * stored into Sysseg. We currently handle a maximum sum of MAXKL2SIZE
-	 * level-1 & level-2 tables.
-	 */
-#if defined(M68040) || defined(M68060)
-	if (mmutype == MMU_68040)
-		kstsize = MAXKL2SIZE / (NPTEPG/SG4_LEV2SIZE);
-	else
-#endif
-		kstsize = 1;
-	/*
-	 * allocate the kernel segment table
-	 */
-	Sysseg_pa  = pstart;			/* pre-reloc PA to init STEs */
-	Sysseg     = (st_entry_t *)vstart;
-	pstart    += kstsize * PAGE_SIZE;
-	vstart    += kstsize * PAGE_SIZE;
-	avail     -= kstsize * PAGE_SIZE;
-
-	/*
-	 * allocate kernel page table map
-	 */
-	Sysptmap_pa = pstart;			/* pre-reloc PA to init PTEs */
-	Sysptmap = (pt_entry_t *)vstart;
-	pstart  += PAGE_SIZE;
-	vstart  += PAGE_SIZE;
-	avail   -= PAGE_SIZE;
-
-	/*
-	 * Determine the number of pte's we need for extra's like
-	 * ST I/O map's.
-	 */
-	ptextra = btoc(STIO_SIZE);
-
-	/*
-	 * If present, add pci areas
-	 */
-	if (machineid & ATARI_HADES)
-		ptextra += btoc(PCI_CONFIG_SIZE + PCI_IO_SIZE + PCI_MEM_SIZE);
-	if (machineid & ATARI_MILAN)
-		ptextra += btoc(PCI_IO_SIZE + PCI_MEM_SIZE);
-	ptextra += btoc(BOOTM_VA_POOL);
-	/*
-	 * now need to account for the kmem area, which is allocated
-	 * before pmap_init() is called.  It is roughly the size of physical
-	 * memory.
-	 */
-	ptextra += physmem;
-
-	/*
-	 * The 'pt' (the initial kernel pagetable) has to map the kernel and
-	 * the I/O areas. The various I/O areas are mapped (virtually) at
-	 * the top of the address space mapped by 'pt' (ie. just below Sysmap).
-	 */
-	ptpa	= pstart;			/* pre-reloc PA to init PTEs */
-	ptsize  = (Sysptsize + howmany(ptextra, NPTEPG)) << PGSHIFT;
-	pstart += ptsize;
-	vstart += ptsize;
-	avail  -= ptsize;
-
-	/*
-	 * Sysmap is now placed at the end of Supervisor virtual address space.
-	 */
-	Sysmap = (pt_entry_t *)SYSMAP_VA;
-
-	/*
-	 * Initialize segment tables
-	 */
-#if defined(M68040) || defined(M68060)
-	if (mmutype == MMU_68040)
-		mmu040_setup(Sysseg_pa, kstsize, ptpa, ptsize, Sysptmap_pa,
-		    kbase);
-	else
-#endif /* defined(M68040) || defined(M68060) */
-		mmu030_setup(Sysseg_pa, kstsize, ptpa, ptsize, Sysptmap_pa,
-		    kbase);
-
-	/*
-	 * initialize kernel page table page(s).
-	 * Assume load at VA 0.
-	 * - Text pages are RO
-	 * - Page zero is invalid
-	 */
-	pg_proto = RELOC_PA(kbase, 0) | PG_RO | PG_V;
-	pg       = (pt_entry_t *)ptpa;
-	*pg++    = PG_NV;
-
-	pg_proto += PAGE_SIZE;
-	for (kva = PAGE_SIZE; kva < (vaddr_t)etext; kva += PAGE_SIZE) {
-		*pg++ = pg_proto;
-		pg_proto += PAGE_SIZE;
-	}
-
-	/*
-	 * data, bss and dynamic tables are read/write
-	 */
-	pg_proto = (pg_proto & PG_FRAME) | PG_RW | PG_V;
-
-#if defined(M68040) || defined(M68060)
-	/*
-	 * Map the kernel segment table cache invalidated for 68040/68060.
-	 * (for the 68040 not strictly necessary, but recommended by Motorola;
-	 *  for the 68060 mandatory)
-	 */
-	if (mmutype == MMU_68040) {
-
-		if (kernel_copyback)
-			pg_proto |= PG_CCB;
-
-		for (; kva < (vaddr_t)Sysseg; kva += PAGE_SIZE) {
-			*pg++ = pg_proto;
-			pg_proto += PAGE_SIZE;
-		}
-
-		pg_proto = (pg_proto & ~PG_CCB) | PG_CI;
-		for (; kva < (vaddr_t)Sysptmap; kva += PAGE_SIZE) {
-			*pg++ = pg_proto;
-			pg_proto += PAGE_SIZE;
-		}
-
-		pg_proto = (pg_proto & ~PG_CI);
-		if (kernel_copyback)
-			pg_proto |= PG_CCB;
-	}
-#endif /* defined(M68040) || defined(M68060) */
-
-	/*
-	 * go till end of data allocated so far
-	 * plus lwp0 u-area (to be allocated)
-	 */
-	for (; kva < vstart; kva += PAGE_SIZE) {
-		*pg++ = pg_proto;
-		pg_proto += PAGE_SIZE;
-	}
-
-	/*
-	 * invalidate remainder of kernel PT
-	 */
-	epg = (pt_entry_t *)ptpa;
-	epg = &epg[ptsize / sizeof(pt_entry_t)];
-	while (pg < epg)
-		*pg++ = PG_NV;
-
-	/*
-	 * Map various I/O areas
-	 */
-	map_io_areas(ptpa, ptsize, ptextra);
-
-	/*
-	 * Map the allocated space in ST-ram now. In the contig-case, there
-	 * is no need to make a distinction between virtual and physical
-	 * addresses. But I make it anyway to be prepared.
-	 * Physical space is already reserved!
-	 */
-	st_pool_virt = vstart;
-	pg           = (pt_entry_t *)ptpa;
-	pg           = &pg[vstart / PAGE_SIZE];
-	pg_proto     = st_pool_phys | PG_RW | PG_CI | PG_V;
-	vstart      += st_pool_size;
-	while (pg_proto < (st_pool_phys + st_pool_size)) {
-		*pg++     = pg_proto;
-		pg_proto += PAGE_SIZE;
-	}
-
-	/*
-	 * Map physical page_zero and page-zero+1 (First ST-ram page). We need
-	 * to reference it in the reboot code. Two pages are mapped, because
-	 * we must make sure 'doboot()' is contained in it (see the tricky
-	 * copying there....).
-	 */
-	page_zero  = vstart;
-	pg         = (pt_entry_t *)ptpa;
-	pg         = &pg[vstart / PAGE_SIZE];
-	*pg++      = PG_RW | PG_CI | PG_V;
-	vstart    += PAGE_SIZE;
-	*pg        = PG_RW | PG_CI | PG_V | PAGE_SIZE;
-	vstart    += PAGE_SIZE;
-
-	/*
-	 * All necessary STEs and PTEs have been initialized.
-	 * Update Sysseg_pa and Sysptmap_pa to point relocated PA.
-	 */
-	if (kbase) {
-		Sysseg_pa   += kbase;
-		Sysptmap_pa += kbase;
-	}
+	pstart = pmap_bootstrap1(end_loaded, kbase);
 
 	lowram  = 0 >> PGSHIFT; /* XXX */
 
@@ -588,14 +351,14 @@ start_c(int id, u_int ttphystart, u_int ttphysize, u_int stphysize,
 		usable_segs[i].first_page +=
 		    (usable_segs[i-1].end - usable_segs[i-1].start) / PAGE_SIZE;
 	}
-	for (i = 0, physmem = 0; usable_segs[i].start; i++)
+	for (i = 0, physmem = 0; i < NMEM_SEGS && usable_segs[i].start; i++)
 		physmem += usable_segs[i].end - usable_segs[i].start;
 	physmem >>= PGSHIFT;
 
 	/*
 	 * get the pmap module in sync with reality.
 	 */
-	pmap_bootstrap(vstart);
+	pmap_bootstrap();
 
 #if defined(M68030)
 	/*
@@ -663,7 +426,7 @@ start_c(int id, u_int ttphystart, u_int ttphysize, u_int stphysize,
 	/*
 	 * Initialize the "u-area" pages etc.
 	 */
-	pmap_bootstrap_finalize();
+	void *ksp = pmap_bootstrap2();
 
 	/*
 	 * Get the hardware into a defined state
@@ -693,6 +456,8 @@ start_c(int id, u_int ttphystart, u_int ttphysize, u_int stphysize,
 	 * Initialize interrupt mapping.
 	 */
 	intr_init();
+
+	return ksp;
 }
 
 #if defined(_MILANHW_)
@@ -721,7 +486,7 @@ milan_probe_bank_1(paddr_t start_paddr)
 	base[MB_END(16)] = MAGIC_16M;
 
 	/* check bus error at the end of 32MB region */
-	if (badbaddr(__UNVOLATILE(base + MB_END(32)), sizeof(uint8_t))) {
+	if (badbaddr(base + MB_END(32))) {
 		/* bus error; assume no memory there */
 		goto out16;
 	}
@@ -737,7 +502,7 @@ milan_probe_bank_1(paddr_t start_paddr)
 	mb = 32;
 
 	/* check bus error at the end of 64MB region */
-	if (badbaddr(__UNVOLATILE(base + MB_END(64)), sizeof(uint8_t))) {
+	if (badbaddr(base + MB_END(64))) {
 		/* bus error; assume no memory there */
 		goto out32;
 	}
@@ -777,7 +542,7 @@ milan_probe_bank(paddr_t start_paddr)
 	base = (uint8_t *)start_paddr;
 
 	/* check bus error at the end of 4MB region */
-	if (badbaddr(__UNVOLATILE(base + MB_END(4)), sizeof(uint8_t))) {
+	if (badbaddr(base + MB_END(4))) {
 		/* bus error; assume no memory there */
 		goto out;
 	}
@@ -798,7 +563,7 @@ milan_probe_bank(paddr_t start_paddr)
 	mb = 4;
 
 	/* check bus error at the end of 8MB region */
-	if (badbaddr(__UNVOLATILE(base + MB_END(8)), sizeof(uint8_t))) {
+	if (badbaddr(base + MB_END(8))) {
 		/* bus error; assume no memory there */
 		goto out4;
 	}
@@ -814,7 +579,7 @@ milan_probe_bank(paddr_t start_paddr)
 	mb = 8;
 
 	/* check bus error at the end of 16MB region */
-	if (badbaddr(__UNVOLATILE(base + MB_END(16)), sizeof(uint8_t))) {
+	if (badbaddr(base + MB_END(16))) {
 		/* bus error; assume no memory there */
 		goto out8;
 	}
@@ -853,18 +618,17 @@ set_machtype(void)
 
 #else
 	stio_addr = 0xff8000;	/* XXX: For TT & Falcon only */
-	if (badbaddr((void *)__UNVOLATILE(&MFP2->mf_gpip), sizeof(char))) {
+	if (badbaddr(&MFP2->mf_gpip)) {
 		/*
 		 * Watch out! We can also have a Hades with < 16Mb
 		 * RAM here...
 		 */
-		if (!badbaddr((void *)__UNVOLATILE(&MFP->mf_gpip),
-		    sizeof(char))) {
+		if (!badbaddr(&MFP->mf_gpip)) {
 			machineid |= ATARI_FALCON;
 			return;
 		}
 	}
-	if (!badbaddr((void *)(PCI_CONFB_PHYS + PCI_CONFM_PHYS), sizeof(char)))
+	if (!badbaddr((void *)(PCI_CONFB_PHYS + PCI_CONFM_PHYS)))
 		machineid |= ATARI_HADES;
 	else
 		machineid |= ATARI_TT;
@@ -942,494 +706,19 @@ atari_hwinit(void)
 
 }
 
-/*
- * Do the dull work of mapping the various I/O areas. They MUST be Cache
- * inhibited!
- * All I/O areas are virtually mapped at the end of the pt-table.
- */
-static void
-map_io_areas(paddr_t ptpa, psize_t ptsize, u_int ptextra)
-	/* ptsize:	 Size of 'pt' in bytes		*/
-	/* ptextra:	 #of additional I/O pte's	*/
-{
-	vaddr_t		ioaddr;
-	pt_entry_t	*pt, *pg, *epg;
-	pt_entry_t	pg_proto;
-	u_long		mask;
-
-	pt = (pt_entry_t *)ptpa;
-	ioaddr = ((ptsize / sizeof(pt_entry_t)) - ptextra) * PAGE_SIZE;
-
-	/*
-	 * Map ST-IO area
-	 */
-	stio_addr = ioaddr;
-	ioaddr   += STIO_SIZE;
-	pg        = &pt[stio_addr / PAGE_SIZE];
-	epg       = &pg[btoc(STIO_SIZE)];
-#ifdef _MILANHW_
-	/*
-	 * Turn on byte swaps in the ST I/O area. On the Milan, the
-	 * U0 signal of the MMU controls the BigEndian signal
-	 * of the PLX9080. We use this setting so we can read/write the
-	 * PLX registers (and PCI-config space) in big-endian mode.
-	 */
-	pg_proto  = STIO_PHYS | PG_RW | PG_CI | PG_V | 0x100;
-#else
-	pg_proto  = STIO_PHYS | PG_RW | PG_CI | PG_V;
-#endif
-	while (pg < epg) {
-		*pg++     = pg_proto;
-		pg_proto += PAGE_SIZE;
-	}
-
-	/*
-	 * Map PCI areas
-	 */
-	if (machineid & ATARI_HADES) {
-		/*
-		 * Only Hades maps the PCI-config space!
-		 */
-		pci_conf_addr = ioaddr;
-		ioaddr       += PCI_CONFIG_SIZE;
-		pg            = &pt[pci_conf_addr / PAGE_SIZE];
-		epg           = &pg[btoc(PCI_CONFIG_SIZE)];
-		mask          = PCI_CONFM_PHYS;
-		pg_proto      = PCI_CONFB_PHYS | PG_RW | PG_CI | PG_V;
-		for (; pg < epg; mask <<= 1)
-			*pg++ = pg_proto | mask;
-	} else
-		pci_conf_addr = 0; /* XXX: should crash */
-
-	if (machineid & (ATARI_HADES|ATARI_MILAN)) {
-		pci_io_addr   = ioaddr;
-		ioaddr       += PCI_IO_SIZE;
-		pg	      = &pt[pci_io_addr / PAGE_SIZE];
-		epg           = &pg[btoc(PCI_IO_SIZE)];
-		pg_proto      = PCI_IO_PHYS | PG_RW | PG_CI | PG_V;
-		while (pg < epg) {
-			*pg++     = pg_proto;
-			pg_proto += PAGE_SIZE;
-		}
-
-		pci_mem_addr  = ioaddr;
-		/* Provide an uncached PCI address for the MILAN */
-		pci_mem_uncached = ioaddr;
-		ioaddr       += PCI_MEM_SIZE;
-		epg           = &pg[btoc(PCI_MEM_SIZE)];
-		pg_proto      = PCI_VGA_PHYS | PG_RW | PG_CI | PG_V;
-		while (pg < epg) {
-			*pg++     = pg_proto;
-			pg_proto += PAGE_SIZE;
-		}
-	}
-
-	bootm_init(ioaddr, pg, BOOTM_VA_POOL);
-	/*
-	 * ioaddr += BOOTM_VA_POOL;
-	 * pg = &pg[btoc(BOOTM_VA_POOL)];
-	 */
-}
-
-/*
- * Used by dumpconf() to get the size of the machine-dependent panic-dump
- * header in disk blocks.
- */
-
-#define CHDRSIZE (ALIGN(sizeof(kcore_seg_t)) + ALIGN(sizeof(cpu_kcore_hdr_t)))
-#define MDHDRSIZE roundup(CHDRSIZE, dbtob(1))
-
-int
-cpu_dumpsize(void)
-{
-
-	return btodb(MDHDRSIZE);
-}
-
-/*
- * Called by dumpsys() to dump the machine-dependent header.
- * XXX: Assumes that it will all fit in one diskblock.
- */
-int
-cpu_dump(int (*dump)(dev_t, daddr_t, void *, size_t), daddr_t *p_blkno)
-{
-	int		buf[MDHDRSIZE/sizeof(int)];
-	int		error;
-	kcore_seg_t	*kseg_p;
-	cpu_kcore_hdr_t	*chdr_p;
-
-	kseg_p = (kcore_seg_t *)buf;
-	chdr_p = (cpu_kcore_hdr_t *)&buf[ALIGN(sizeof(*kseg_p)) / sizeof(int)];
-
-	/*
-	 * Generate a segment header
-	 */
-	CORE_SETMAGIC(*kseg_p, KCORE_MAGIC, MID_MACHINE, CORE_CPU);
-	kseg_p->c_size = MDHDRSIZE - ALIGN(sizeof(*kseg_p));
-
-	/*
-	 * Add the md header
-	 */
-	*chdr_p = cpu_kcore_hdr;
-	error = dump(dumpdev, *p_blkno, (void *)buf, sizeof(buf));
-	*p_blkno += btodb(sizeof(buf));
-	return (error);
-}
-
-#if (M68K_NPHYS_RAM_SEGS < NMEM_SEGS)
-#error "Configuration error: M68K_NPHYS_RAM_SEGS < NMEM_SEGS"
-#endif
-/*
- * Initialize the cpu_kcore_header.
- */
-static void
-cpu_init_kcorehdr(paddr_t kbase, paddr_t sysseg_pa)
-{
-	cpu_kcore_hdr_t *h = &cpu_kcore_hdr;
-	struct m68k_kcore_hdr *m = &h->un._m68k;
-	extern char end[];
-	int i;
-
-	memset(&cpu_kcore_hdr, 0, sizeof(cpu_kcore_hdr));
-
-	/*
-	 * Initialize the `dispatcher' portion of the header.
-	 */
-	strcpy(h->name, machine);
-	h->page_size = PAGE_SIZE;
-	h->kernbase = KERNBASE;
-
-	/*
-	 * Fill in information about our MMU configuration.
-	 */
-	m->mmutype	= mmutype;
-	m->sg_v		= SG_V;
-	m->sg_frame	= SG_FRAME;
-	m->sg_ishift	= SG_ISHIFT;
-	m->sg_pmask	= SG_PMASK;
-	m->sg40_shift1	= SG4_SHIFT1;
-	m->sg40_mask2	= SG4_MASK2;
-	m->sg40_shift2	= SG4_SHIFT2;
-	m->sg40_mask3	= SG4_MASK3;
-	m->sg40_shift3	= SG4_SHIFT3;
-	m->sg40_addr1	= SG4_ADDR1;
-	m->sg40_addr2	= SG4_ADDR2;
-	m->pg_v		= PG_V;
-	m->pg_frame	= PG_FRAME;
-
-	/*
-	 * Initialize pointer to kernel segment table.
-	 */
-	m->sysseg_pa = sysseg_pa;		/* PA after relocation */
-
-	/*
-	 * Initialize relocation value such that:
-	 *
-	 *	pa = (va - KERNBASE) + reloc
-	 */
-	m->reloc = kbase;
-
-	/*
-	 * Define the end of the relocatable range.
-	 */
-	m->relocend = (vaddr_t)end;
-
-	for (i = 0; i < NMEM_SEGS; i++) {
-		m->ram_segs[i].start = boot_segs[i].start;
-		m->ram_segs[i].size  = boot_segs[i].end -
-		    boot_segs[i].start;
-	}
-}
-
-void
-mmu030_setup(paddr_t sysseg_pa, u_int kstsize, paddr_t ptpa, psize_t ptsize,
-    paddr_t sysptmap_pa, paddr_t kbase)
-	/* sysseg_pa:	 System segment table		*/
-	/* kstsize:	 size of 'sysseg' in pages	*/
-	/* ptpa:	 Kernel page table		*/
-	/* ptsize:	 size	of 'pt' in bytes	*/
-	/* sysptmap_pa:	 System page table		*/
-{
-	st_entry_t	sg_proto, *sg, *esg;
-	pt_entry_t	pg_proto, *pg, *epg;
-
-	/*
-	 * Map the page table pages in both the HW segment table
-	 * and the software Sysptmap.
-	 */
-	sg  = (st_entry_t *)sysseg_pa;
-	pg  = (pt_entry_t *)sysptmap_pa;
-	epg = &pg[ptsize >> PGSHIFT];
-	sg_proto = RELOC_PA(kbase, ptpa) | SG_RW | SG_V;
-	pg_proto = RELOC_PA(kbase, ptpa) | PG_RW | PG_CI | PG_V;
-	while (pg < epg) {
-		*sg++ = sg_proto;
-		*pg++ = pg_proto;
-		sg_proto += PAGE_SIZE;
-		pg_proto += PAGE_SIZE;
-	}
-
-	/*
-	 * Invalidate the remainder of the tables.
-	 */
-	esg = (st_entry_t *)sysseg_pa;
-	esg = &esg[TIA_SIZE];
-	while (sg < esg)
-		*sg++ = SG_NV;
-	epg = (pt_entry_t *)sysptmap_pa;
-	epg = &epg[TIB_SIZE];
-	while (pg < epg)
-		*pg++ = PG_NV;
-
-	/*
-	 * Initialize the PTE for the last one to point Sysptmap.
-	 */
-	sg = (st_entry_t *)sysseg_pa;
-	sg = &sg[SYSMAP_VA >> SEGSHIFT];
-	pg = (pt_entry_t *)sysptmap_pa;
-	pg = &pg[SYSMAP_VA >> SEGSHIFT];
-	*sg = RELOC_PA(kbase, sysptmap_pa) | SG_RW | SG_V;
-	*pg = RELOC_PA(kbase, sysptmap_pa) | PG_RW | PG_CI | PG_V;
-}
-
-#if defined(M68040) || defined(M68060)
-void
-mmu040_setup(paddr_t sysseg_pa, u_int kstsize, paddr_t ptpa, psize_t ptsize,
-    paddr_t sysptmap_pa, paddr_t kbase)
-	/* sysseg_pa:	 System segment table		*/
-	/* kstsize:	 size of 'sysseg' in pages	*/
-	/* ptpa:	 Kernel page table		*/
-	/* ptsize:	 size	of 'pt' in bytes	*/
-	/* sysptmap_pa:	 System page table		*/
-{
-	int		nl1desc, nl2desc, i;
-	st_entry_t	sg_proto, *sg, *esg;
-	pt_entry_t	pg_proto, *pg, *epg;
-
-	/*
-	 * First invalidate the entire "segment table" pages
-	 * (levels 1 and 2 have the same "invalid" values).
-	 */
-	sg  = (st_entry_t *)sysseg_pa;
-	esg = &sg[kstsize * NPTEPG];
-	while (sg < esg)
-		*sg++ = SG_NV;
-
-	/*
-	 * Initialize level 2 descriptors (which immediately
-	 * follow the level 1 table).
-	 * We need:
-	 *	NPTEPG / SG4_LEV3SIZE
-	 * level 2 descriptors to map each of the nptpages
-	 * pages of PTEs.  Note that we set the "used" bit
-	 * now to save the HW the expense of doing it.
-	 */
-	nl2desc = (ptsize >> PGSHIFT) * (NPTEPG / SG4_LEV3SIZE);
-	sg  = (st_entry_t *)sysseg_pa;
-	sg  = &sg[SG4_LEV1SIZE];
-	esg = &sg[nl2desc];
-	sg_proto = RELOC_PA(kbase, ptpa) | SG_U | SG_RW | SG_V;
-	while (sg < esg) {
-		*sg++     = sg_proto;
-		sg_proto += (SG4_LEV3SIZE * sizeof(st_entry_t));
-	}
-
-	/*
-	 * Initialize level 1 descriptors.  We need:
-	 *	howmany(nl2desc, SG4_LEV2SIZE)
-	 * level 1 descriptors to map the 'nl2desc' level 2's.
-	 */
-	nl1desc = howmany(nl2desc, SG4_LEV2SIZE);
-	sg  = (st_entry_t *)sysseg_pa;
-	esg = &sg[nl1desc];
-	sg_proto = RELOC_PA(kbase, (paddr_t)&sg[SG4_LEV1SIZE])
-	    | SG_U | SG_RW | SG_V;
-	while (sg < esg) {
-		*sg++     = sg_proto;
-		sg_proto += (SG4_LEV2SIZE * sizeof(st_entry_t));
-	}
-
-	/* Sysmap is last entry in level 1 */
-	sg  = (st_entry_t *)sysseg_pa;
-	sg  = &sg[SG4_LEV1SIZE - 1];
-	*sg = sg_proto;
-
-	/*
-	 * Kernel segment table at end of next level 2 table
-	 */
-	i = SG4_LEV1SIZE + (nl1desc * SG4_LEV2SIZE);
-	sg  = (st_entry_t *)sysseg_pa;
-	sg  = &sg[i + SG4_LEV2SIZE - (NPTEPG / SG4_LEV3SIZE)];
-	esg = &sg[NPTEPG / SG4_LEV3SIZE];
-	sg_proto = RELOC_PA(kbase, sysptmap_pa) | SG_U | SG_RW | SG_V;
-	while (sg < esg) {
-		*sg++ = sg_proto;
-		sg_proto += (SG4_LEV3SIZE * sizeof(st_entry_t));
-	}
-
-	/* Include additional level 2 table for Sysmap in protostfree */
-	protostfree = (~0 << (1 + nl1desc + 1)) /* & ~(~0 << MAXKL2SIZE) */;
-
-	/*
-	 * Initialize Sysptmap
-	 */
-	pg  = (pt_entry_t *)sysptmap_pa;
-	epg = &pg[ptsize >> PGSHIFT];
-	pg_proto = RELOC_PA(kbase, ptpa) | PG_RW | PG_CI | PG_V;
-	while (pg < epg) {
-		*pg++ = pg_proto;
-		pg_proto += PAGE_SIZE;
-	}
-
-	/*
-	 * Invalidate rest of Sysptmap page.
-	 */
-	epg = (pt_entry_t *)sysptmap_pa;
-	epg = &epg[TIB_SIZE];
-	while (pg < epg)
-		*pg++ = PG_NV;
-
-	/*
-	 * Initialize the PTE for the last one to point Sysptmap.
-	 */
-	pg = (pt_entry_t *)sysptmap_pa;
-	pg = &pg[SYSMAP_VA >> SEGSHIFT];
-	*pg = RELOC_PA(kbase, sysptmap_pa) | PG_RW | PG_CI | PG_V;
-}
-#endif /* M68040 */
-
 #if defined(M68060)
-int m68060_pcr_init = 0x21;	/* make this patchable */
+int m68060_pcr_init = PCR_ESS;	/* make this patchable */
 #endif
 
 static void
 initcpu(void)
 {
-	typedef void trapfun(void);
-
-	switch (cputype) {
-
 #if defined(M68060)
-	case CPU_68060:
-		{
-			extern trapfun	*vectab[256];
-			extern trapfun	buserr60, addrerr4060, fpfault;
-#if defined(M060SP)
-			extern u_int8_t FP_CALL_TOP[], I_CALL_TOP[];
-#else
-			extern trapfun illinst;
-#endif
-
-			__asm volatile ("movl %0,%%d0; .word 0x4e7b,0x0808" : :
-					"d"(m68060_pcr_init):"d0" );
-
-			/* bus/addrerr vectors */
-			vectab[2] = buserr60;
-			vectab[3] = addrerr4060;
-
-#if defined(M060SP)
-			/* integer support */
-			vectab[61] = (trapfun *)&I_CALL_TOP[128 + 0x00];
-
-			/* floating point support */
-			/*
-			 * XXX maybe we really should run-time check for the
-			 * stack frame format here:
-			 */
-			vectab[11] = (trapfun *)&FP_CALL_TOP[128 + 0x30];
-
-			vectab[55] = (trapfun *)&FP_CALL_TOP[128 + 0x38];
-			vectab[60] = (trapfun *)&FP_CALL_TOP[128 + 0x40];
-
-			vectab[54] = (trapfun *)&FP_CALL_TOP[128 + 0x00];
-			vectab[52] = (trapfun *)&FP_CALL_TOP[128 + 0x08];
-			vectab[53] = (trapfun *)&FP_CALL_TOP[128 + 0x10];
-			vectab[51] = (trapfun *)&FP_CALL_TOP[128 + 0x18];
-			vectab[50] = (trapfun *)&FP_CALL_TOP[128 + 0x20];
-			vectab[49] = (trapfun *)&FP_CALL_TOP[128 + 0x28];
-#else
-			vectab[61] = illinst;
-#endif
-			vectab[48] = fpfault;
-		}
-		break;
-#endif /* defined(M68060) */
-#if defined(M68040)
-	case CPU_68040:
-		{
-			extern trapfun	*vectab[256];
-			extern trapfun	buserr40, addrerr4060;
-
-			/* bus/addrerr vectors */
-			vectab[2] = buserr40;
-			vectab[3] = addrerr4060;
-		}
-		break;
-#endif /* defined(M68040) */
-#if defined(M68030) || defined(M68020)
-	case CPU_68030:
-	case CPU_68020:
-		{
-			extern trapfun	*vectab[256];
-			extern trapfun	buserr2030, addrerr2030;
-
-			/* bus/addrerr vectors */
-			vectab[2] = buserr2030;
-			vectab[3] = addrerr2030;
-		}
-		break;
-#endif /* defined(M68030) || defined(M68020) */
+	if (cputype == CPU_68060) {
+		__asm volatile ("movl %0,%%d0; .word 0x4e7b,0x0808" : :
+				"d"(m68060_pcr_init):"d0" );
 	}
-
-	DCIS();
-}
-
-#ifdef DEBUG
-void dump_segtable(u_int *);
-void dump_pagetable(u_int *, u_int, u_int);
-u_int vmtophys(u_int *, u_int);
-
-void
-dump_segtable(u_int *stp)
-{
-	u_int *s, *es;
-	int shift, i;
-
-	s = stp;
-	{
-		es = s + (M68K_STSIZE >> 2);
-		shift = SG_ISHIFT;
-	}
-
-	/*
-	 * XXX need changes for 68040
-	 */
-	for (i = 0; s < es; s++, i++)
-		if (*s & SG_V)
-			printf("$%08x: $%08x\t", i << shift, *s & SG_FRAME);
-	printf("\n");
-}
-
-void
-dump_pagetable(u_int *ptp, u_int i, u_int n)
-{
-	u_int *p, *ep;
-
-	p = ptp + i;
-	ep = p + n;
-	for (; p < ep; p++, i++)
-		if (*p & PG_V)
-			printf("$%08x -> $%08x\t", i, *p & PG_FRAME);
-	printf("\n");
-}
-
-u_int
-vmtophys(u_int *ste, u_int vm)
-{
-
-	ste = (u_int *)(*(ste + (vm >> SEGSHIFT)) & SG_FRAME);
-	ste += (vm & SG_PMASK) >> PGSHIFT;
-	return (*ste & -PAGE_SIZE) | (vm & (PAGE_SIZE - 1));
-}
-
 #endif
+	/* Initialize the vector table. */
+	vec_init();
+}

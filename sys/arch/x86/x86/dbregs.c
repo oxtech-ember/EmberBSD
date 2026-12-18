@@ -1,4 +1,4 @@
-/*	$NetBSD: dbregs.c,v 1.15.32.1 2026/10/24 10:14:08 martin Exp $	*/
+/*	$NetBSD: dbregs.c,v 1.16 2026/08/20 16:20:54 riastradh Exp $	*/
 
 /*
  * Copyright (c) 2016 The NetBSD Foundation, Inc.

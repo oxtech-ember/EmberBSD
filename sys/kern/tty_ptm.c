@@ -1,4 +1,4 @@
-/*	$NetBSD: tty_ptm.c,v 1.46.8.1 2025/08/08 16:37:02 martin Exp $	*/
+/*	$NetBSD: tty_ptm.c,v 1.47 2025/08/05 23:56:21 gutteridge Exp $	*/
 
 /*-
  * Copyright (c) 2004, 2020 The NetBSD Foundation, Inc.
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: tty_ptm.c,v 1.46.8.1 2025/08/08 16:37:02 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: tty_ptm.c,v 1.47 2025/08/05 23:56:21 gutteridge Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_compat_netbsd.h"

@@ -1,4 +1,4 @@
-/* $NetBSD: sysreg.h,v 1.33.4.1 2025/10/26 12:26:27 martin Exp $ */
+/* $NetBSD: sysreg.h,v 1.34 2025/10/12 04:08:26 thorpej Exp $ */
 
 /*
  * Copyright (c) 2014 The NetBSD Foundation, Inc.

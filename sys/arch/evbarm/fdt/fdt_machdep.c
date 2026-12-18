@@ -1,5 +1,5 @@
 /* Origin: EmberBSD - adapt the A133 vendor boot path. */
-/* $NetBSD: fdt_machdep.c,v 1.109.2.1 2026/08/02 13:29:51 martin Exp $ */
+/* $NetBSD: fdt_machdep.c,v 1.113 2026/07/25 15:49:49 skrll Exp $ */
 
 /*-
  * Copyright (c) 2015-2017 Jared McNeill <jmcneill@invisible.ca>
@@ -28,7 +28,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: fdt_machdep.c,v 1.109.2.1 2026/08/02 13:29:51 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: fdt_machdep.c,v 1.113 2026/07/25 15:49:49 skrll Exp $");
 
 #include "opt_arm_debug.h"
 #include "opt_bootconfig.h"
@@ -96,8 +96,10 @@ __KERNEL_RCSID(0, "$NetBSD: fdt_machdep.c,v 1.109.2.1 2026/08/02 13:29:51 martin
 
 #include <dev/fdt/fdtvar.h>
 #include <dev/fdt/fdt_boot.h>
+#include <dev/fdt/fdt_console.h>
 #include <dev/fdt/fdt_private.h>
 #include <dev/fdt/fdt_memory.h>
+#include <dev/fdt/fdt_platform.h>
 
 #ifdef EFI_RUNTIME
 #include <arm/arm/efi_runtime.h>
@@ -608,8 +610,7 @@ fdt_device_register(device_t self, void *aux)
 
 		if (PCI_CLASS(pa->pa_class) == PCI_CLASS_DISPLAY &&
 		    !found_pci_console) {
-			prop_dictionary_t dict = device_properties(self);
-			prop_dictionary_set_bool(dict, "is_console", true);
+			device_setprop_bool(self, "is_console", true);
 			found_pci_console = true;
 		}
 	}

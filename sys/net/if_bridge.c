@@ -1,4 +1,4 @@
-/*	$NetBSD: if_bridge.c,v 1.199 2025/04/22 05:47:51 ozaki-r Exp $	*/
+/*	$NetBSD: if_bridge.c,v 1.201 2026/12/04 06:29:13 ozaki-r Exp $	*/
 
 /*
  * Copyright 2001 Wasabi Systems, Inc.
@@ -80,7 +80,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: if_bridge.c,v 1.199 2025/04/22 05:47:51 ozaki-r Exp $");
+__KERNEL_RCSID(0, "$NetBSD: if_bridge.c,v 1.201 2026/12/04 06:29:13 ozaki-r Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_inet.h"
@@ -2034,6 +2034,12 @@ bridge_input(struct ifnet *ifp, struct mbuf *m)
 			m->m_flags |= M_MCAST;
 	}
 
+	/* If the CRC is still on the packet, trim it off. */
+	if (m->m_flags & M_HASFCS) {
+		m_adj(m, -ETHER_CRC_LEN);
+		m->m_flags &= ~M_HASFCS;
+	}
+
 	/*
 	 * A 'fast' path for packets addressed to interfaces that are
 	 * part of this bridge.
@@ -2517,7 +2523,7 @@ bridge_rtdaddr(struct bridge_softc *sc, const uint8_t *addr)
 /*
  * bridge_rtdelete:
  *
- *	Delete routes to a speicifc member interface.
+ *	Delete routes to a specified member interface.
  */
 static void
 bridge_rtdelete(struct bridge_softc *sc, struct ifnet *ifp)

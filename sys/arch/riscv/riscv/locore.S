@@ -1,4 +1,4 @@
-/* $NetBSD: locore.S,v 1.46.2.1 2025/10/26 12:26:27 martin Exp $ */
+/* $NetBSD: locore.S,v 1.47 2025/10/12 04:08:26 thorpej Exp $ */
 
 /*-
  * Copyright (c) 2014, 2022 The NetBSD Foundation, Inc.

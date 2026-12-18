@@ -1,4 +1,4 @@
-/*	$NetBSD: isc.h,v 1.4.2.1 2026/05/07 16:18:55 martin Exp $	*/
+/*	$NetBSD: isc.h,v 1.6 2026/04/08 00:16:17 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

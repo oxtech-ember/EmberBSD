@@ -15,7 +15,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: ssh-ed25519.c,v 1.10.4.3 2026/10/24 17:33:07 martin Exp $");
+__RCSID("$NetBSD: ssh-ed25519.c,v 1.14 2026/10/07 17:32:08 christos Exp $");
 
 #include <sys/types.h>
 #include <limits.h>

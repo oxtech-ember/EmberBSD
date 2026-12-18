@@ -1,4 +1,4 @@
-/*	$NetBSD: cpu.h,v 1.13.8.1 2026/08/25 20:10:47 martin Exp $	*/
+/*	$NetBSD: cpu.h,v 1.14 2026/08/21 14:01:17 tls Exp $	*/
 
 /*	$OpenBSD: cpu.h,v 1.55 2008/07/23 17:39:35 kettenis Exp $	*/
 

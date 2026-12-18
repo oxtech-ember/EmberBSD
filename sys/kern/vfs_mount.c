@@ -1,4 +1,4 @@
-/*	$NetBSD: vfs_mount.c,v 1.110.2.1 2026/04/03 12:53:54 martin Exp $	*/
+/*	$NetBSD: vfs_mount.c,v 1.111 2026/03/22 13:03:26 yamt Exp $	*/
 
 /*-
  * Copyright (c) 1997-2020 The NetBSD Foundation, Inc.
@@ -67,7 +67,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: vfs_mount.c,v 1.110.2.1 2026/04/03 12:53:54 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: vfs_mount.c,v 1.111 2026/03/22 13:03:26 yamt Exp $");
 
 #include "veriexec.h"
 

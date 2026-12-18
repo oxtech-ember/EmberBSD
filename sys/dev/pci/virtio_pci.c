@@ -1,4 +1,4 @@
-/* $NetBSD: virtio_pci.c,v 1.55.2.1 2026/06/27 15:28:30 martin Exp $ */
+/* $NetBSD: virtio_pci.c,v 1.56 2026/05/13 02:40:56 riastradh Exp $ */
 
 /*
  * Copyright (c) 2020 The NetBSD Foundation, Inc.
@@ -28,7 +28,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: virtio_pci.c,v 1.55.2.1 2026/06/27 15:28:30 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: virtio_pci.c,v 1.56 2026/05/13 02:40:56 riastradh Exp $");
 
 #include <sys/param.h>
 #include <sys/types.h>

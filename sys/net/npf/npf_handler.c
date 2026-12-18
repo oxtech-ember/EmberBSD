@@ -46,7 +46,7 @@
 
 #ifdef _KERNEL
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: npf_handler.c,v 1.54 2025/07/08 15:56:23 joe Exp $");
+__KERNEL_RCSID(0, "$NetBSD: npf_handler.c,v 1.58 2026/11/17 19:46:46 joe Exp $");
 
 #include <sys/types.h>
 #include <sys/param.h>
@@ -309,8 +309,14 @@ out:
 		npf_rproc_release(rp);
 	}
 
-	/* Get the new mbuf pointer. */
+	/*
+	 * Get the new mbuf pointer.
+	 * don't be quick to judge, check to see if it not consumed by a procedure
+	 */
 	if ((*mp = nbuf_head_mbuf(&nbuf)) == NULL) {
+		if (nbuf_flag_p(&nbuf, NBUF_RPROC_CONSUMED)) {
+			return 0;
+		}
 		return error ? error : ENOMEM;
 	}
 

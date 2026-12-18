@@ -1,4 +1,4 @@
-/*	$NetBSD: monitor_wrap.c,v 1.36.2.3 2026/10/24 17:33:06 martin Exp $	*/
+/*	$NetBSD: monitor_wrap.c,v 1.41 2026/10/08 14:25:36 christos Exp $	*/
 /* $OpenBSD: monitor_wrap.c,v 1.151 2026/09/16 06:23:16 djm Exp $ */
 
 /*
@@ -28,7 +28,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: monitor_wrap.c,v 1.36.2.3 2026/10/24 17:33:06 martin Exp $");
+__RCSID("$NetBSD: monitor_wrap.c,v 1.41 2026/10/08 14:25:36 christos Exp $");
 #include <sys/types.h>
 #include <sys/uio.h>
 #include <sys/queue.h>

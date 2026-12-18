@@ -1,4 +1,4 @@
-# $NetBSD: GENERIC,v 1.1260.2.2 2026/02/03 20:51:25 snj Exp $
+# $NetBSD: GENERIC,v 1.1263 2026/07/02 17:56:49 riastradh Exp $
 #
 # GENERIC machine description file
 #
@@ -22,7 +22,7 @@ include 	"arch/i386/conf/std.i386"
 
 options 	INCLUDE_CONFIG_FILE	# embed config file in kernel binary
 
-#ident		"GENERIC-$Revision: 1.1260.2.2 $"
+#ident		"GENERIC-$Revision: 1.1263 $"
 
 maxusers	64		# estimated number of users
 
@@ -118,7 +118,7 @@ options 	SYSCTL_INCLUDE_DESCR	# Include sysctl descriptions in kernel
 options 	BUFQ_PRIOCSCAN
 
 # Diagnostic/debugging support options
-#options 	DIAGNOSTIC	# inexpensive kernel consistency checks
+options 	DIAGNOSTIC	# inexpensive kernel consistency checks
 				# XXX to be commented out on release branch
 #options 	DEBUG		# expensive debugging checks/support
 #options 	LOCKDEBUG	# expensive locking checks/support
@@ -414,7 +414,7 @@ pci*	at elansc? bus ?
 					# on anything else.
 #options 	PCIINTR_DEBUG		# super-verbose PCI interrupt fixup
 
-#options 	PCI_RESOURCE		# Allocate unconfigured PCI resources
+options 	PCI_RESOURCE		# Allocate unconfigured PCI resources
 
 # PCI fixups, for both PCIBIOS and ACPI
 #options 	PCI_ADDR_FIXUP		# fixup PCI I/O addresses
@@ -427,6 +427,8 @@ elansc* at mainbus? bus ?		# AMD Elan SC520 System Controller
 # Temperatures
 amdnb_misc* at pci?			# AMD NB Misc Configuration
 amdtemp* at amdnb_misc?			# AMD CPU Temperature sensors
+
+pchtemp* at pci?			# Intel PCH Thermal Subsystem
 
 # PCI bridges
 #amdpcib* at pci? dev ? function ?	# AMD 8111 PCI-ISA w/ HPET

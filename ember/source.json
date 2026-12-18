@@ -1,13 +1,9 @@
 {
   "upstreamRepository": "https://github.com/NetBSD/src.git",
-  "upstreamRevision": "4198f5370c187384b1de46b9b0fcd04462a420e0",
-  "kernelRelease": "11.1",
+  "upstreamRevision": "3793889c9808638d5de229e77b4fb1b26e61f7a0",
+  "kernelRelease": "11.99.11",
   "x11SourceUrl": "https://cdn.netbsd.org/pub/NetBSD/NetBSD-11.1/source/sets/xsrc.tgz",
   "x11SourceSha512": "ab859e7cb7197e759f75c4df4a0eb6d78f99673d46b0614eb187d0902c337556094ce012b97065f1422a8c8354365671ab13581a65522d7431e1acdf252b7f2b",
-  "kernelSourceUrl": "https://cdn.netbsd.org/pub/NetBSD/NetBSD-11.1/source/sets/syssrc.tgz",
-  "kernelSourceSha512": "11ae0c68cd662659d10abd6dd110cbc77bdc073ab03d878e931b3b7fe85ad0882bd51ec677fc0410a386cd14e45997e94b029e0ec2429d539d4707e6de332454",
-  "releaseBaselineChanges": [],
-  "releaseBaselineRemovedFiles": [],
   "adaptationSourceRepository": "https://github.com/oxtech-ember/EmberBSD",
   "adaptationSourceCommit": "eec188ba620dfb4f43dc8c3eb60fa67cd4e4ce52",
   "kernelPatches": [

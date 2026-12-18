@@ -1,4 +1,4 @@
-/*	$NetBSD: subr.S,v 1.43.4.1 2026/06/30 09:41:27 martin Exp $	   */
+/*	$NetBSD: subr.S,v 1.44 2026/03/19 04:34:03 riastradh Exp $	   */
 
 /*
  * Copyright (c) 1994 Ludd, University of Lule}, Sweden.

@@ -1,4 +1,4 @@
-/*	$NetBSD: parse.c,v 1.5.6.1 2026/05/18 16:58:49 martin Exp $	*/
+/*	$NetBSD: parse.c,v 1.6 2025/12/27 08:06:38 mlelstv Exp $	*/
 
 /*-
  * Copyright (c) 1998, 2003 The NetBSD Foundation, Inc.
@@ -64,7 +64,7 @@
 #if 0
 static char sccsid[] = "@(#)inetd.c	8.4 (Berkeley) 4/13/94";
 #else
-__RCSID("$NetBSD: parse.c,v 1.5.6.1 2026/05/18 16:58:49 martin Exp $");
+__RCSID("$NetBSD: parse.c,v 1.6 2025/12/27 08:06:38 mlelstv Exp $");
 #endif
 #endif /* not lint */
 

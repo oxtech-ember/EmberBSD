@@ -1,4 +1,4 @@
-/*	$NetBSD: if_l2tp.c,v 1.49.8.1 2026/10/24 11:19:52 martin Exp $	*/
+/*	$NetBSD: if_l2tp.c,v 1.51 2026/09/19 02:15:13 riastradh Exp $	*/
 
 /*
  * Copyright (c) 2017 Internet Initiative Japan Inc.
@@ -31,7 +31,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: if_l2tp.c,v 1.49.8.1 2026/10/24 11:19:52 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: if_l2tp.c,v 1.51 2026/09/19 02:15:13 riastradh Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_inet.h"

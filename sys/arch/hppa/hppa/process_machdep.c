@@ -1,4 +1,4 @@
-/*	$NetBSD: process_machdep.c,v 1.18.68.1 2026/08/25 20:10:47 martin Exp $	*/
+/*	$NetBSD: process_machdep.c,v 1.19 2026/08/21 14:01:16 tls Exp $	*/
 
 /*	$OpenBSD: process_machdep.c,v 1.3 1999/06/18 05:19:52 mickey Exp $	*/
 
@@ -29,7 +29,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: process_machdep.c,v 1.18.68.1 2026/08/25 20:10:47 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: process_machdep.c,v 1.19 2026/08/21 14:01:16 tls Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

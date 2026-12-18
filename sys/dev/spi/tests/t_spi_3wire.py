@@ -19,7 +19,7 @@ if not cc.is_relative_to(host) or not ld.is_relative_to(host):
     p.error('compiler and linker must resolve within host prefix')
 env = dict(os.environ, PATH=os.pathsep.join((str(host / 'bin'), str(host / 'gnu/bin'))))
 src = (a.source / 'sys/dev/spi/spi.c').read_text()
-start = src.index('\nint\nspi_transfer(struct spi_handle *sh, struct spi_transfer *st)')
+start = src.index('\nint\nspi_transfer(spi_handle_t sh, struct spi_transfer *st)')
 end = src.index('\n}', start) + 2
 transfer = src[start:end]
 header = (a.source / 'sys/dev/spi/spivar.h').read_text()
@@ -68,6 +68,7 @@ struct spi_softc {
     int sc_slave, sc_mode, sc_speed;
     int configure_calls, transfer_calls, acquire_calls, done_calls;
 };
+typedef struct spi_handle *spi_handle_t;
 struct spi_handle {
     struct spi_softc *sh_sc;
     struct spi_controller *sh_controller;

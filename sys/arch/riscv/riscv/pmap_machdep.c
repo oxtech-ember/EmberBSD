@@ -1,4 +1,4 @@
-/* $NetBSD: pmap_machdep.c,v 1.21.2.3 2026/06/03 18:17:02 martin Exp $ */
+/* $NetBSD: pmap_machdep.c,v 1.30 2026/11/27 08:40:44 skrll Exp $ */
 
 /*
  * Copyright (c) 2014, 2019, 2021 The NetBSD Foundation, Inc.
@@ -36,7 +36,7 @@
 #define	__PMAP_PRIVATE
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: pmap_machdep.c,v 1.21.2.3 2026/06/03 18:17:02 martin Exp $");
+__RCSID("$NetBSD: pmap_machdep.c,v 1.30 2026/11/27 08:40:44 skrll Exp $");
 
 #include <sys/param.h>
 #include <sys/buf.h>
@@ -158,39 +158,6 @@ pmap_md_tlb_info_attach(struct pmap_tlb_info *ti, struct cpu_info *ci)
 }
 #endif
 
-
-void
-pmap_md_xtab_activate(struct pmap *pmap, struct lwp *l)
-{
-//	UVMHIST_FUNC(__func__); UVMHIST_CALLED(maphist);
-
-//	struct cpu_info * const ci = curcpu();
-	struct pmap_tlb_info * const ti = cpu_tlb_info(ci);
-	struct pmap_asid_info * const pai = PMAP_PAI(pmap, ti);
-
-	uint64_t satp =
-#ifdef _LP64
-	    __SHIFTIN(SATP_MODE_SV39, SATP_MODE) |
-#else
-	    __SHIFTIN(SATP_MODE_SV32, SATP_MODE) |
-#endif
-	    __SHIFTIN(pai->pai_asid, SATP_ASID) |
-	    __SHIFTIN(pmap->pm_md.md_ppn, SATP_PPN);
-
-	csr_satp_write(satp);
-
-	if (l && !tlbinfo_asids_p(ti)) {
-		tlb_invalidate_all();
-	}
-}
-
-void
-pmap_md_xtab_deactivate(struct pmap *pmap)
-{
-
-	/* switch to kernel pmap */
-	pmap_md_xtab_activate(pmap_kernel(), NULL);
-}
 
 /*
  * Every user pmap carries a copy of the kernel's top-level entries.  The
@@ -385,12 +352,6 @@ pmap_bootstrap(vaddr_t vstart, vaddr_t vend)
 	VPRINTF("common ");
 	pmap_bootstrap_common();
 
-#ifdef MULTIPROCESSOR
-	VPRINTF("cpusets ");
-	struct cpu_info * const ci = curcpu();
-	kcpuset_create(&ci->ci_shootdowncpus, true);
-#endif
-
 	VPRINTF("bs_pde %p ", bootstrap_pde);
 
 //	kend = (kend + 0x200000 - 1) & -0x200000;
@@ -405,7 +366,6 @@ pmap_bootstrap(vaddr_t vstart, vaddr_t vend)
 //	uvm_md_init();
 
 	/* init the lock */
-	// XXXNH per cpu?
 	pmap_tlb_info_init(&pmap_tlb0_info);
 
 	VPRINTF("ASID max %x ", pmap_tlb0_info.ti_asid_max);
@@ -418,6 +378,7 @@ pmap_bootstrap(vaddr_t vstart, vaddr_t vend)
 	KASSERT(pm->pm_onproc != NULL);
 	KASSERT(pm->pm_active != NULL);
 
+	struct cpu_info * const ci = curcpu();
 	kcpuset_set(pm->pm_onproc, cpu_index(ci));
 	kcpuset_set(pm->pm_active, cpu_index(ci));
 #endif

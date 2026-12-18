@@ -1,4 +1,4 @@
-/*	$NetBSD: rtld.c,v 1.221.2.5 2026/07/20 09:21:43 martin Exp $	 */
+/*	$NetBSD: rtld.c,v 1.228 2026/07/19 19:56:06 riastradh Exp $	 */
 
 /*
  * Copyright 1996 John D. Polstra.
@@ -40,7 +40,7 @@
 
 #include <sys/cdefs.h>
 #ifndef lint
-__RCSID("$NetBSD: rtld.c,v 1.221.2.5 2026/07/20 09:21:43 martin Exp $");
+__RCSID("$NetBSD: rtld.c,v 1.228 2026/07/19 19:56:06 riastradh Exp $");
 #endif /* not lint */
 
 #include <sys/param.h>

@@ -1,4 +1,4 @@
-/*	$NetBSD: linux_dma_fence.c,v 1.42 2022/09/01 09:37:06 riastradh Exp $	*/
+/*	$NetBSD: linux_dma_fence.c,v 1.43 2026/12/05 05:28:32 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2018 The NetBSD Foundation, Inc.
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: linux_dma_fence.c,v 1.42 2022/09/01 09:37:06 riastradh Exp $");
+__KERNEL_RCSID(0, "$NetBSD: linux_dma_fence.c,v 1.43 2026/12/05 05:28:32 riastradh Exp $");
 
 #include <sys/atomic.h>
 #include <sys/condvar.h>

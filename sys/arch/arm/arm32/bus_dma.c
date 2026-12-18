@@ -1,4 +1,4 @@
-/*	$NetBSD: bus_dma.c,v 1.149.2.1 2025/10/01 16:41:13 martin Exp $	*/
+/*	$NetBSD: bus_dma.c,v 1.156 2026/04/26 12:52:34 tsutsui Exp $	*/
 
 /*-
  * Copyright (c) 1996, 1997, 1998, 2020 The NetBSD Foundation, Inc.
@@ -36,7 +36,7 @@
 #include "opt_cputypes.h"
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: bus_dma.c,v 1.149.2.1 2025/10/01 16:41:13 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: bus_dma.c,v 1.156 2026/04/26 12:52:34 tsutsui Exp $");
 
 #include <sys/param.h>
 
@@ -153,14 +153,14 @@ int	_bus_dmamap_load_buffer(bus_dma_tag_t, bus_dmamap_t, void *,
  */
 static inline struct arm32_dma_range *
 _bus_dma_paddr_inrange(struct arm32_dma_range *ranges, int nranges,
-    bus_addr_t curaddr)
+    paddr_t pa)
 {
 	struct arm32_dma_range *dr;
 	int i;
 
 	for (i = 0, dr = ranges; i < nranges; i++, dr++) {
-		if (curaddr >= dr->dr_sysbase &&
-		    curaddr < (dr->dr_sysbase + dr->dr_len))
+		if (pa >= dr->dr_sysbase &&
+		    pa - dr->dr_sysbase < dr->dr_len)
 			return dr;
 	}
 
@@ -180,11 +180,11 @@ _bus_dma_busaddr_to_paddr(bus_dma_tag_t t, bus_addr_t curaddr)
 		return curaddr;
 
 	for (i = 0, dr = t->_ranges; i < t->_nranges; i++, dr++) {
-		if (dr->dr_busbase <= curaddr
-		    && curaddr < dr->dr_busbase + dr->dr_len)
+		if (curaddr >= dr->dr_busbase &&
+		    curaddr - dr->dr_busbase < dr->dr_len)
 			return curaddr - dr->dr_busbase + dr->dr_sysbase;
 	}
-	panic("%s: curaddr %#" PRIxBUSADDR "not in range", __func__, curaddr);
+	panic("%s: curaddr %#" PRIxBUSADDR " not in range", __func__, curaddr);
 }
 
 /*
@@ -1269,7 +1269,7 @@ _bus_dmamap_sync(bus_dma_tag_t t, bus_dmamap_t map, bus_addr_t offset,
 			STAT_INCR(sync_coherent_postread);
 			break;
 
-		/* BUS_DMASYNC_POSTWRITE was aleady handled as a fastpath */
+		/* BUS_DMASYNC_POSTWRITE was already handled as a fastpath */
 		}
 
 		/*
@@ -2026,8 +2026,6 @@ _bus_dmatag_subregion(bus_dma_tag_t tag, bus_addr_t min_addr,
 		struct arm32_dma_range *pdr;
 
 		for (i = 0, pdr = tag->_ranges; i < tag->_nranges; i++, pdr++) {
-			KASSERT(nranges != 0);
-
 			if (min_addr > pdr->dr_sysbase + pdr->dr_len
 			    || max_addr < pdr->dr_sysbase) {
 				/*
@@ -2036,6 +2034,9 @@ _bus_dmatag_subregion(bus_dma_tag_t tag, bus_addr_t min_addr,
 				 */
 				continue;
 			}
+			/* Check we're expecting to add this range */
+			KASSERT(nranges != 0);
+
 			/*
 			 * Copy the range and adjust to fit within the new
 			 * limits

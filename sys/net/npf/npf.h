@@ -111,6 +111,7 @@ typedef uint8_t			npf_netmask_t;
  */
 
 #define	NBUF_DATAREF_RESET	0x01
+#define	NBUF_RPROC_CONSUMED	0x02
 
 struct mbuf;
 struct nbuf;
@@ -334,6 +335,7 @@ typedef struct npf_ioctl_table {
 #define	IOC_NPF_RULE		_IOWR('N', 107, nvlist_ref_t)
 #define	IOC_NPF_CONN_LOOKUP	_IOWR('N', 108, nvlist_ref_t)
 #define	IOC_NPF_TABLE_REPLACE	_IOWR('N', 109, nvlist_ref_t)
+#define	IOC_NPF_STATS_RESET	_IO('N', 110)
 
 /*
  * NPF error report.
@@ -373,8 +375,12 @@ typedef enum {
 	NPF_STAT_RACE_NAT,
 	/* Fragments. */
 	NPF_STAT_FRAGMENTS,
+	NPF_STAT_NOFRAGMENT,
 	NPF_STAT_REASSEMBLY,
 	NPF_STAT_REASSFAIL,
+	/* routing */
+	NPF_STAT_REROUTE,
+	NPF_STAT_NOREROUTE,
 	/* Other errors. */
 	NPF_STAT_ERROR,
 	/* nbuf non-contiguous cases. */

@@ -1,4 +1,4 @@
-/*	$NetBSD: time.c,v 1.9.2.1 2026/05/07 16:18:39 martin Exp $	*/
+/*	$NetBSD: time.c,v 1.10 2026/04/08 00:16:14 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

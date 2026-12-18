@@ -1,4 +1,4 @@
-#	$NetBSD: t_hello.sh,v 1.13.2.1 2026/04/02 15:59:59 martin Exp $
+#	$NetBSD: t_hello.sh,v 1.14 2026/03/09 20:29:25 skrll Exp $
 #
 # Copyright (c) 2011 The NetBSD Foundation, Inc.
 # All rights reserved.

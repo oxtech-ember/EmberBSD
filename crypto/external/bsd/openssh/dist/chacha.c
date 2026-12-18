@@ -6,7 +6,7 @@ Public domain.
 */
 
 #include "includes.h"
-__RCSID("$NetBSD: chacha.c,v 1.6.4.1 2026/10/24 17:33:05 martin Exp $");
+__RCSID("$NetBSD: chacha.c,v 1.7 2026/09/21 21:30:59 christos Exp $");
 
 #include <stdio.h>	/* for NULL */
 #include "chacha.h"

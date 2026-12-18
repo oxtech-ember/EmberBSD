@@ -1,4 +1,4 @@
-/*	$NetBSD: lua.c,v 1.28.12.1 2026/06/29 19:52:22 martin Exp $ */
+/*	$NetBSD: lua.c,v 1.29 2026/06/27 20:05:06 riastradh Exp $ */
 
 /*
  * Copyright (c) 2011 - 2017 by Marc Balmer <mbalmer@NetBSD.org>.

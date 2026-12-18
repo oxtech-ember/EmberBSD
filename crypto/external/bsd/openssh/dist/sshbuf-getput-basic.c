@@ -15,7 +15,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: sshbuf-getput-basic.c,v 1.12.6.1 2026/05/07 17:49:26 martin Exp $");
+__RCSID("$NetBSD: sshbuf-getput-basic.c,v 1.13 2026/04/08 18:58:41 christos Exp $");
 
 #include <sys/types.h>
 

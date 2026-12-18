@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.14 2025/07/06 06:47:59 nat Exp $
+#	$NetBSD: Makefile,v 1.16 2026/03/21 02:25:09 nat Exp $
 
 USE_FORT?=	yes # data-driven bugs?
 
@@ -69,10 +69,6 @@ PKGDIST=	${LIB}
 
 CWARNFLAGS.clang+=	-Wno-tautological-compare -Wno-string-plus-int
 COPTS.ftfuncs.c+=	${${ACTIVE_CC} == "gcc" && ${HAVE_GCC:U0} >= 10:? -Wno-error=overflow :}
-
-.if ${HAVE_GCC:U0} >= 12 && ${MACHINE_ARCH} == "m68k"
-COPTS.fontxlfd.c+=	-fno-stack-protector
-.endif
 
 .include <bsd.x11.mk>
 .include <bsd.lib.mk>

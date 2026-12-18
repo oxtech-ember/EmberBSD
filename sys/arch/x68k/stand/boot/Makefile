@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.34 2020/08/10 07:00:49 rin Exp $
+#	$NetBSD: Makefile,v 1.36 2026/11/25 09:32:35 isaki Exp $
 
 NOMAN=		# defined
 
@@ -21,7 +21,7 @@ BINDIR=		/usr/mdec
 BINMODE=	444
 STRIPFLAG=
 
-SRCS=		srt0.S boot.c conf.c switch.c exec_image.S
+SRCS=		srt0.S boot.c conf.c switch.c
 SRCS+=		if_ne.c ne.c dp8390.c
 S=		${.CURDIR}/../../../..
 M=		${.CURDIR}/../..
@@ -47,7 +47,7 @@ ELF2AOUT_OPTS=	-O
 LIBIOCS!=	cd $M/stand/libiocs && ${PRINTOBJDIR}
 LIBSA!=		cd $M/stand/libsa && ${PRINTOBJDIR}
 L=		${LIBSA}/lib
-LDLIBS= 	${L}/sa/libsa.a ${L}/kern/libkern.a ${L}/z/libz.a
+LDLIBS= 	${L}/sa/libsa.a ${L}/z/libz.a ${L}/kern/libkern.a
 LDLIBS+=	${LIBIOCS}/libiocs.a
 
 .include "../Makefile.booters"

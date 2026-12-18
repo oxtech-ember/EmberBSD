@@ -1,4 +1,4 @@
-/*	$NetBSD: lang.c,v 1.1.1.1.30.1 2026/09/06 17:53:30 martin Exp $	*/
+/*	$NetBSD: lang.c,v 1.4 2025/12/31 22:18:50 oster Exp $	*/
 
 /* lang.c -- language-dependent support.
    Id: lang.c,v 1.14 2004/11/22 23:57:33 karl Exp 

@@ -33,8 +33,10 @@ typedef struct {
 #define URQ_REQUEST 1
 #define UE_ISOCHRONOUS 1
 #define UE_BULK 2
+#define UE_INTERRUPT 3
 #define UE_GET_SIZE(a) ((a) & 0x7ff)
 #define UGETW(x) (x)
+#define USB_SPEED_LOW 1
 #define USB_SPEED_FULL 2
 #define USB_SPEED_HIGH 3
 #define USB_UFRAMES_PER_FRAME 8
@@ -69,7 +71,7 @@ typedef struct {
 #define container_of(p, t, m) ((t *)((char *)(p) - offsetof(t, m)))
 #define SIMPLEQ_FIRST(q) ((q)->first)
 
-struct xhci_softc { kmutex_t sc_lock; int sc_dev; uint32_t sc_hcc; bool sc_dying; };
+struct xhci_softc { kmutex_t sc_lock; int sc_dev; uint32_t sc_hcc, sc_isthresh; bool sc_dying; };
 struct usbd_bus { struct xhci_softc *sc; };
 struct usbd_xfer;
 struct xhci_ring { kmutex_t xr_lock; };
@@ -187,6 +189,7 @@ counting_start(struct usbd_xfer *xfer)
 	return USBD_IN_PROGRESS;
 }
 
+#include "xhci_bival2ival.h"
 #include "xhci_pipe_restart_async_task.h"
 #include "xhci_device_isoc_enter.h"
 #ifdef XHCI_HAVE_XFER_STALLED
@@ -218,6 +221,7 @@ reset(int speed, uint8_t interval, bool frame_id_capable,
 	test_pipe.xp_pipe.up_endpoint = &endpoint;
 	test_pipe.xp_pipe.up_methods = methods;
 	test_pipe.xp_isoc_next = -1;
+	test_pipe.xp_ival = xhci_bival2ival(interval, speed, UE_ISOCHRONOUS);
 	test_pipe.xp_maxb = 1;
 	for (int i = 0; i < NFRAMES; i++)
 		lengths[i] = 800;

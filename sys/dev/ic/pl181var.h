@@ -1,4 +1,4 @@
-/* $NetBSD: pl181var.h,v 1.3.44.1 2026/10/02 11:44:05 martin Exp $ */
+/* $NetBSD: pl181var.h,v 1.4 2026/09/29 19:58:32 skrll Exp $ */
 
 /*-
  * Copyright (c) 2015 Jared D. McNeill <jmcneill@invisible.ca>

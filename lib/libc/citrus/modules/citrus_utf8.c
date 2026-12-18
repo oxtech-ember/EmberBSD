@@ -1,4 +1,4 @@
-/*	$NetBSD: citrus_utf8.c,v 1.18.42.2 2026/07/04 15:44:50 martin Exp $	*/
+/*	$NetBSD: citrus_utf8.c,v 1.22 2026/07/04 13:21:05 riastradh Exp $	*/
 
 /*-
  * Copyright (c)2002 Citrus Project,
@@ -60,7 +60,7 @@
 
 #include <sys/cdefs.h>
 #if defined(LIBC_SCCS) && !defined(lint)
-__RCSID("$NetBSD: citrus_utf8.c,v 1.18.42.2 2026/07/04 15:44:50 martin Exp $");
+__RCSID("$NetBSD: citrus_utf8.c,v 1.22 2026/07/04 13:21:05 riastradh Exp $");
 #endif /* LIBC_SCCS and not lint */
 
 #include <assert.h>

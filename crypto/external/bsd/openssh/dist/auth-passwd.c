@@ -1,4 +1,4 @@
-/*	$NetBSD: auth-passwd.c,v 1.13.4.1 2026/02/02 18:07:58 martin Exp $	*/
+/*	$NetBSD: auth-passwd.c,v 1.14 2025/10/11 15:45:06 christos Exp $	*/
 /* $OpenBSD: auth-passwd.c,v 1.49 2025/05/08 17:32:53 tedu Exp $ */
 
 /*
@@ -39,7 +39,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: auth-passwd.c,v 1.13.4.1 2026/02/02 18:07:58 martin Exp $");
+__RCSID("$NetBSD: auth-passwd.c,v 1.14 2025/10/11 15:45:06 christos Exp $");
 #include <sys/types.h>
 
 #include <login_cap.h>

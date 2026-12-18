@@ -1,4 +1,4 @@
-#	$NetBSD: man.inc,v 1.3.2.2 2026/07/04 15:29:32 martin Exp $
+#	$NetBSD: man.inc,v 1.7 2026/06/09 19:20:32 christos Exp $
 
 .PATH:	${.CURDIR}/man
 

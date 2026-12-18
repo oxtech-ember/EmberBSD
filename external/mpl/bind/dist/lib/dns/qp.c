@@ -1,4 +1,4 @@
-/*	$NetBSD: qp.c,v 1.4.2.2 2026/06/27 10:14:32 martin Exp $	*/
+/*	$NetBSD: qp.c,v 1.8 2026/12/05 17:21:16 bouyer Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")
@@ -77,7 +77,8 @@ static isc_mutex_t qp_mutex = PTHREAD_MUTEX_INITIALIZER;
 #define ISC_QP_ADD(v, a) \
 	({ \
 		isc_mutex_lock(&qp_mutex); \
-		uint64_t x = (v) + (a); \
+		uint64_t x = (v); \
+		(v) = x + (a); \
 		isc_mutex_unlock(&qp_mutex); \
 		x; \
 	})
@@ -114,8 +115,8 @@ static isc_mutex_t qp_mutex = PTHREAD_MUTEX_INITIALIZER;
 				      DNS_LOGMODULE_QP, ISC_LOG_DEBUG(7),      \
 				      "%s:%d:%s(qp %p uctx \"%s\"):t%u: " fmt, \
 				      __FILE__, __LINE__, __func__, qp,        \
-				      qp ? TRIENAME(qp) : "(null)", isc_tid(), \
-				      ##__VA_ARGS__);                          \
+				      qp ? TRIENAME(qp) : "(null)",            \
+				      isc_tid(), ##__VA_ARGS__);               \
 		}                                                              \
 	} while (0)
 #else

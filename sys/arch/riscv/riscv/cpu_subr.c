@@ -1,4 +1,4 @@
-/*	$NetBSD: cpu_subr.c,v 1.5.4.1 2025/10/19 10:29:19 martin Exp $	*/
+/*	$NetBSD: cpu_subr.c,v 1.6 2025/09/06 02:53:23 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2020 The NetBSD Foundation, Inc.
@@ -34,7 +34,7 @@
 #include "opt_riscv_debug.h"
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: cpu_subr.c,v 1.5.4.1 2025/10/19 10:29:19 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: cpu_subr.c,v 1.6 2025/09/06 02:53:23 riastradh Exp $");
 
 #include <sys/param.h>
 #include <sys/atomic.h>

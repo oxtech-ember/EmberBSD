@@ -1,4 +1,4 @@
-/* $NetBSD: ihidev.c,v 1.33 2024/12/09 22:06:31 jmcneill Exp $ */
+/* $NetBSD: ihidev.c,v 1.36 2026/11/14 20:28:39 yurix Exp $ */
 /* $OpenBSD ihidev.c,v 1.13 2017/04/08 02:57:23 deraadt Exp $ */
 
 /*-
@@ -57,7 +57,7 @@
 #include "acpica.h"
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: ihidev.c,v 1.33 2024/12/09 22:06:31 jmcneill Exp $");
+__KERNEL_RCSID(0, "$NetBSD: ihidev.c,v 1.36 2026/11/14 20:28:39 yurix Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>
@@ -110,6 +110,7 @@ static int I2C_HID_POWER_OFF	= 0x1;
 
 static int	ihidev_match(device_t, cfdata_t, void *);
 static void	ihidev_attach(device_t, device_t, void *);
+static void	ihidev_attach_interrupts(device_t);
 static int	ihidev_detach(device_t, int);
 static void	ihidev_childdet(device_t, device_t);
 CFATTACH_DECL2_NEW(ihidev, sizeof(struct ihidev_softc),
@@ -159,19 +160,15 @@ ihidev_attach(device_t parent, device_t self, void *aux)
 {
 	struct ihidev_softc *sc = device_private(self);
 	struct i2c_attach_args *ia = aux;
-	struct ihidev_attach_arg iha;
-	device_t dev;
 	int repid, repsz;
 	int isize;
-	int locs[IHIDBUSCF_NLOCS];
 
 	sc->sc_dev = self;
 	sc->sc_tag = ia->ia_tag;
 	sc->sc_addr = ia->ia_addr;
 	mutex_init(&sc->sc_lock, MUTEX_DEFAULT, IPL_NONE);
 
-	sc->sc_phandle = ia->ia_cookie;
-	if (ia->ia_cookietype != I2C_COOKIE_ACPI) {
+	if (devhandle_type(device_handle(self)) != DEVHANDLE_TYPE_ACPI) {
 		aprint_error(": unsupported device tree type\n");
 		return;
 	}
@@ -216,11 +213,23 @@ ihidev_attach(device_t parent, device_t self, void *aux)
 		    device_xname(sc->sc_dev), repid, repsz));
 	}
 	sc->sc_ibuf = kmem_zalloc(sc->sc_isize, KM_SLEEP);
+
+	config_interrupts(self, ihidev_attach_interrupts);
+}
+
+static void
+ihidev_attach_interrupts(device_t self)
+{
+	struct ihidev_softc *sc = device_private(self);
+	struct ihidev_attach_arg iha;
+	device_t dev;
+	int repid;
+	int locs[IHIDBUSCF_NLOCS];
+
 	if (!ihidev_intr_init(sc)) {
 		return;
 	}
 
-	iha.iaa = ia;
 	iha.parent = sc;
 
 	/* Look for a driver claiming all report IDs first. */
@@ -708,7 +717,7 @@ static bool
 ihidev_intr_init(struct ihidev_softc *sc)
 {
 #if NACPICA > 0
-	ACPI_HANDLE hdl = (void *)(uintptr_t)sc->sc_phandle;
+	ACPI_HANDLE hdl = devhandle_to_acpi(device_handle(sc->sc_dev));
 	struct acpi_resources res;
 	ACPI_STATUS rv;
 	char buf[100];
@@ -736,8 +745,9 @@ ihidev_intr_init(struct ihidev_softc *sc)
 
 	acpi_resource_cleanup(&res);
 
-	sc->sc_ih = acpi_intr_establish(sc->sc_dev, sc->sc_phandle, IPL_TTY,
-	    false, ihidev_intr, sc, device_xname(sc->sc_dev));
+	sc->sc_ih = acpi_intr_establish(sc->sc_dev,
+	    (uint64_t)(uintptr_t)hdl,
+	    IPL_TTY, false, ihidev_intr, sc, device_xname(sc->sc_dev));
 	if (sc->sc_ih == NULL) {
 		aprint_error_dev(sc->sc_dev, "can't establish interrupt\n");
 		return false;
@@ -1124,7 +1134,7 @@ static bool
 ihidev_acpi_get_info(struct ihidev_softc *sc)
 {
 #if NACPICA > 0
-	ACPI_HANDLE hdl = (void *)(uintptr_t)sc->sc_phandle;
+	ACPI_HANDLE hdl = devhandle_to_acpi(device_handle(sc->sc_dev));
 	ACPI_STATUS status;
 	ACPI_INTEGER val;
 

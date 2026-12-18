@@ -1,4 +1,4 @@
-/*	$NetBSD: strptime.c,v 1.67.4.1 2026/06/27 10:54:07 martin Exp $	*/
+/*	$NetBSD: strptime.c,v 1.68 2026/06/22 14:37:29 wiz Exp $	*/
 
 /*-
  * Copyright (c) 1997, 1998, 2005, 2008 The NetBSD Foundation, Inc.
@@ -31,7 +31,7 @@
 
 #include <sys/cdefs.h>
 #if defined(LIBC_SCCS) && !defined(lint)
-__RCSID("$NetBSD: strptime.c,v 1.67.4.1 2026/06/27 10:54:07 martin Exp $");
+__RCSID("$NetBSD: strptime.c,v 1.68 2026/06/22 14:37:29 wiz Exp $");
 #endif
 
 #include "namespace.h"

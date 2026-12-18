@@ -1,4 +1,4 @@
-/*	$NetBSD: externs.h,v 1.44.14.1 2026/04/02 17:54:31 martin Exp $	*/
+/*	$NetBSD: externs.h,v 1.45 2026/03/13 19:41:02 christos Exp $	*/
 
 /*
  * Copyright (c) 1988, 1990, 1993

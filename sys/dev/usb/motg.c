@@ -1,4 +1,4 @@
-/*	$NetBSD: motg.c,v 1.43.4.1 2026/08/02 14:08:58 martin Exp $	*/
+/*	$NetBSD: motg.c,v 1.44 2026/07/31 15:35:18 skrll Exp $	*/
 
 /*
  * Copyright (c) 1998, 2004, 2011, 2012, 2014 The NetBSD Foundation, Inc.
@@ -40,7 +40,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: motg.c,v 1.43.4.1 2026/08/02 14:08:58 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: motg.c,v 1.44 2026/07/31 15:35:18 skrll Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_usb.h"

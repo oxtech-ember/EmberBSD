@@ -1,4 +1,4 @@
-/*	$NetBSD: x86_machdep.c,v 1.159.2.1 2026/02/02 17:46:18 martin Exp $	*/
+/*	$NetBSD: x86_machdep.c,v 1.160 2025/12/05 17:58:12 khorben Exp $	*/
 
 /*-
  * Copyright (c) 2002, 2006, 2007 YAMAMOTO Takashi,
@@ -31,7 +31,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: x86_machdep.c,v 1.159.2.1 2026/02/02 17:46:18 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: x86_machdep.c,v 1.160 2025/12/05 17:58:12 khorben Exp $");
 
 #include "opt_modular.h"
 #include "opt_physmem.h"

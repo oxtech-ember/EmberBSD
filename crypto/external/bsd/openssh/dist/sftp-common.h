@@ -1,4 +1,4 @@
-/*	$NetBSD: sftp-common.h,v 1.8.6.1 2026/05/07 17:49:25 martin Exp $	*/
+/*	$NetBSD: sftp-common.h,v 1.9 2026/04/08 18:58:41 christos Exp $	*/
 /* $OpenBSD: sftp-common.h,v 1.14 2026/03/03 09:57:25 dtucker Exp $ */
 
 /*

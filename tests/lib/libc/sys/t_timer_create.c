@@ -1,4 +1,4 @@
-/*	$NetBSD: t_timer_create.c,v 1.10.2.1 2026/03/04 19:10:31 martin Exp $ */
+/*	$NetBSD: t_timer_create.c,v 1.11 2026/02/07 01:47:23 riastradh Exp $ */
 
 /*-
  * Copyright (c) 2010 The NetBSD Foundation, Inc.

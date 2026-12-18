@@ -1,4 +1,4 @@
-/*	$NetBSD: packet.c,v 1.55.2.3 2026/10/24 17:33:06 martin Exp $	*/
+/*	$NetBSD: packet.c,v 1.59 2026/10/07 17:32:07 christos Exp $	*/
 /* $OpenBSD: packet.c,v 1.346 2026/09/22 22:51:43 job Exp $ */
 
 /*
@@ -40,7 +40,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: packet.c,v 1.55.2.3 2026/10/24 17:33:06 martin Exp $");
+__RCSID("$NetBSD: packet.c,v 1.59 2026/10/07 17:32:07 christos Exp $");
 
 #include <sys/param.h>	/* MIN roundup */
 #include <sys/types.h>

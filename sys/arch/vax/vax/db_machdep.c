@@ -1,4 +1,4 @@
-/*	$NetBSD: db_machdep.c,v 1.61.2.2 2026/02/24 00:26:26 mrg Exp $	*/
+/*	$NetBSD: db_machdep.c,v 1.64 2026/11/10 03:43:27 thorpej Exp $	*/
 
 /*
  * :set tabs=4
@@ -39,12 +39,12 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: db_machdep.c,v 1.61.2.2 2026/02/24 00:26:26 mrg Exp $");
+__KERNEL_RCSID(0, "$NetBSD: db_machdep.c,v 1.64 2026/11/10 03:43:27 thorpej Exp $");
 
 #include "opt_multiprocessor.h"
 
 #include <sys/param.h>
-#include <sys/systm.h>		 /* just for boothowto --eichin */
+#include <sys/systm.h>
 #include <sys/cpu.h>
 #include <sys/device.h>
 #include <sys/intr.h>
@@ -59,12 +59,12 @@ __KERNEL_RCSID(0, "$NetBSD: db_machdep.c,v 1.61.2.2 2026/02/24 00:26:26 mrg Exp 
 #include <machine/rpb.h>
 #include <vax/vax/gencons.h>
 
-#include <ddb/db_active.h>
 #include <ddb/db_sym.h>
 #include <ddb/db_command.h>
 #include <ddb/db_output.h>
 #include <ddb/db_extern.h>
 #include <ddb/db_access.h>
+#include <ddb/db_active.h>
 #include <ddb/db_interface.h>
 #include <ddb/db_variables.h>
 #include <ddb/db_proc.h>
@@ -74,8 +74,6 @@ __KERNEL_RCSID(0, "$NetBSD: db_machdep.c,v 1.61.2.2 2026/02/24 00:26:26 mrg Exp 
 db_regs_t ddb_regs;
 
 void	kdbprinttrap(int, int);
-
-int	db_active = 0;
 
 static	int splsave; /* IPL before entering debugger */
 
@@ -350,6 +348,7 @@ db_dump_stack(VAX_CALLFRAME *fp, void (*pr)(const char *, ...))
 
 	while (!IN_USERLAND(fp->vax_fp) &&
 	    db_validate_address((vaddr_t)fp->vax_fp)) {
+#define VAX_NUMARGS(x)	((x) & 0xff)
 		u_int pc = fp->vax_pc;
 
 		/*
@@ -401,11 +400,16 @@ db_dump_stack(VAX_CALLFRAME *fp, void (*pr)(const char *, ...))
 		/* First get the frame that called this function ... */
 		tmp_frame = fp->vax_fp;
 
+		if (!tmp_frame->vax_calls) {
+			(*pr)("(Found CALLG, giving up)\n");
+			return;
+		}
+
 		/* Count saved register bits */
 		arg_base = popcount(tmp_frame->vax_regs);
 
 		/* number of arguments is then pointed to by vax_args[arg_base] */
-		nargs = tmp_frame->vax_args[arg_base];
+		nargs = VAX_NUMARGS(tmp_frame->vax_args[arg_base]);
 		if (nargs) {
 			nargs--; /* reduce by one for formatting niceties */
 			arg_base++; /* skip past the actual number of arguments */

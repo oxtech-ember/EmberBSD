@@ -1,4 +1,4 @@
-/* $NetBSD: t_memchr.c,v 1.3.46.1 2026/10/24 11:24:30 martin Exp $ */
+/* $NetBSD: t_memchr.c,v 1.7 2026/09/20 17:39:43 riastradh Exp $ */
 
 /*
  * Written by J.T. Conklin <jtc@acorntoolworks.com>
@@ -6,7 +6,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: t_memchr.c,v 1.3.46.1 2026/10/24 11:24:30 martin Exp $");
+__RCSID("$NetBSD: t_memchr.c,v 1.7 2026/09/20 17:39:43 riastradh Exp $");
 
 #include <atf-c.h>
 #include <limits.h>

@@ -1,4 +1,4 @@
-/*	$NetBSD: fpu.c,v 1.27.28.1 2026/08/25 20:10:47 martin Exp $	*/
+/*	$NetBSD: fpu.c,v 1.28 2026/08/21 14:01:16 tls Exp $	*/
 
 /*
  * Copyright (c) 2002 The NetBSD Foundation, Inc.
@@ -34,7 +34,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: fpu.c,v 1.27.28.1 2026/08/25 20:10:47 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: fpu.c,v 1.28 2026/08/21 14:01:16 tls Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_hppa_fpu.h"

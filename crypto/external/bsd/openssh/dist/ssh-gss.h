@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-gss.h,v 1.11.2.1 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: ssh-gss.h,v 1.12 2026/10/07 17:32:08 christos Exp $	*/
 /* $OpenBSD: ssh-gss.h,v 1.18 2026/09/16 00:37:52 djm Exp $ */
 
 /*

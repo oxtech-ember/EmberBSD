@@ -1,4 +1,4 @@
-/*      $NetBSD: byte_swap.h,v 1.4.200.1 2025/12/18 19:57:52 martin Exp $      */
+/*      $NetBSD: byte_swap.h,v 1.5 2025/12/15 22:10:34 nia Exp $      */
 
 /* Written by Manuel Bouyer. Public domain */
 

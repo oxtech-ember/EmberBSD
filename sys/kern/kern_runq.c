@@ -1,4 +1,4 @@
-/*	$NetBSD: kern_runq.c,v 1.71.2.1 2026/04/02 18:24:34 martin Exp $	*/
+/*	$NetBSD: kern_runq.c,v 1.73 2026/03/15 04:19:11 yamt Exp $	*/
 
 /*-
  * Copyright (c) 2019, 2020 The NetBSD Foundation, Inc.
@@ -56,7 +56,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: kern_runq.c,v 1.71.2.1 2026/04/02 18:24:34 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: kern_runq.c,v 1.73 2026/03/15 04:19:11 yamt Exp $");
 
 #include "opt_dtrace.h"
 
@@ -252,7 +252,7 @@ sched_enqueue(struct lwp *l)
 }
 
 /*
- * Remove and LWP from the run queue it's on.  The LWP must be in state
+ * Remove an LWP from the run queue it's on.  The LWP must be in state
  * LSRUN.
  */
 void

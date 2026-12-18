@@ -1,4 +1,4 @@
-/* $NetBSD: fdt_platform.c,v 1.1.8.1 2025/09/12 14:51:40 snj Exp $ */
+/* $NetBSD: fdt_platform.c,v 1.3 2025/09/08 23:38:18 rin Exp $ */
 
 /*-
  * Copyright (c) 2017 Jared D. McNeill <jmcneill@invisible.ca>
@@ -27,13 +27,14 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: fdt_platform.c,v 1.1.8.1 2025/09/12 14:51:40 snj Exp $");
+__KERNEL_RCSID(0, "$NetBSD: fdt_platform.c,v 1.3 2025/09/08 23:38:18 rin Exp $");
 
 #include <sys/param.h>
 
 #include <dev/ofw/openfirm.h>
 
 #include <dev/fdt/fdtvar.h>
+#include <dev/fdt/fdt_platform.h>
 
 const struct fdt_platform *
 fdt_platform_find(void)

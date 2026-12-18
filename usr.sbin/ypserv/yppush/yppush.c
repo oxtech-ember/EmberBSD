@@ -1,4 +1,4 @@
-/*	$NetBSD: yppush.c,v 1.25.6.1 2026/01/30 10:53:51 martin Exp $	*/
+/*	$NetBSD: yppush.c,v 1.26 2025/12/03 08:26:10 mlelstv Exp $	*/
 
 /*
  * Copyright (c) 1997 Charles D. Cranor

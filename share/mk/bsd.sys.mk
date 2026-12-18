@@ -1,4 +1,4 @@
-#	$NetBSD: bsd.sys.mk,v 1.317 2025/01/13 15:40:18 riastradh Exp $
+#	$NetBSD: bsd.sys.mk,v 1.319 2026/02/03 19:39:37 christos Exp $
 #
 # Build definitions used for NetBSD source tree builds.
 
@@ -54,9 +54,9 @@ CPPFLAGS+=	-Wp,-iremap,${NETBSDSRCDIR}:/usr/src
 CPPFLAGS+=	-Wp,-iremap,${X11SRCDIR}:/usr/xsrc
 
 REPROFLAGS+=	-fdebug-prefix-map=\$$NETBSDSRCDIR=/usr/src
-REPROFLAGS+=	-fmacro-prefix-map=\$$NETBSDSRCDIR=/usr/src
+CREPROFLAGS+=	-fmacro-prefix-map=\$$NETBSDSRCDIR=/usr/src
 REPROFLAGS+=	-fdebug-prefix-map=\$$X11SRCDIR=/usr/xsrc
-REPROFLAGS+=	-fmacro-prefix-map=\$$X11SRCDIR=/usr/xsrc
+CREPROFLAGS+=	-fmacro-prefix-map=\$$X11SRCDIR=/usr/xsrc
 .if defined(MAKEOBJDIRPREFIX)
 NETBSDOBJDIR=	${MAKEOBJDIRPREFIX}${NETBSDSRCDIR}
 .endif
@@ -139,8 +139,9 @@ REPROFLAGS+=	-ffile-prefix-map=${${_var}}=${_path}
 LINTFLAGS+=	-R${NETBSDSRCDIR}=/usr/src -R${X11SRCDIR}=/usr/xsrc
 LINTFLAGS+=	-R${DESTDIR}=
 
-CFLAGS+=	${REPROFLAGS}
-CXXFLAGS+=	${REPROFLAGS}
+CFLAGS+=	${REPROFLAGS} ${CREPROFLAGS}
+CXXFLAGS+=	${REPROFLAGS} ${CREPROFLAGS}
+FFLAGS+=	${REPROFLAGS}
 .endif
 
 # NetBSD sources use C99 style, with some GCC extensions.
@@ -336,7 +337,7 @@ CFLAGS+=	-Wa,-Av8plus
 .endif
 
 .if !defined(NOGCCERROR)
-.if ${MACHINE_MIPS64}
+.if ${MACHINE_MIPS64} || ${MACHINE_CPU} == "m68k"
 CPUFLAGS+=	-Wa,--fatal-warnings
 .endif
 .endif

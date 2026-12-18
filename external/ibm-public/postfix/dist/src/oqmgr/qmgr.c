@@ -1,4 +1,4 @@
-/*	$NetBSD: qmgr.c,v 1.3.10.1 2026/05/11 17:13:52 martin Exp $	*/
+/*	$NetBSD: qmgr.c,v 1.4 2026/05/09 18:49:18 christos Exp $	*/
 
 /*++
 /* NAME

@@ -1,4 +1,4 @@
-/*	$NetBSD: tcp_timer.h,v 1.30.34.1 2026/07/19 15:51:03 martin Exp $	*/
+/*	$NetBSD: tcp_timer.h,v 1.31 2026/05/20 21:12:36 kbowling Exp $	*/
 
 /*-
  * Copyright (c) 2001, 2005 The NetBSD Foundation, Inc.

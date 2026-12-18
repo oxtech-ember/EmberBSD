@@ -1,4 +1,4 @@
-/*	$NetBSD: headers.c,v 1.75.2.3 2026/03/04 19:29:37 martin Exp $	 */
+/*	$NetBSD: headers.c,v 1.79 2026/02/10 18:35:59 skrll Exp $	 */
 
 /*
  * Copyright 1996 John D. Polstra.
@@ -40,7 +40,7 @@
 
 #include <sys/cdefs.h>
 #ifndef lint
-__RCSID("$NetBSD: headers.c,v 1.75.2.3 2026/03/04 19:29:37 martin Exp $");
+__RCSID("$NetBSD: headers.c,v 1.79 2026/02/10 18:35:59 skrll Exp $");
 #endif /* not lint */
 
 #include <err.h>

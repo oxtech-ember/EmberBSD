@@ -1,4 +1,4 @@
-/* $NetBSD: meson_usbctrl.c,v 1.6.4.1 2025/10/26 13:05:37 martin Exp $ */
+/* $NetBSD: meson_usbctrl.c,v 1.7 2025/10/25 06:57:10 skrll Exp $ */
 
 /*
  * Copyright (c) 2021 Ryo Shimizu
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: meson_usbctrl.c,v 1.6.4.1 2025/10/26 13:05:37 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: meson_usbctrl.c,v 1.7 2025/10/25 06:57:10 skrll Exp $");
 
 #include <sys/param.h>
 #include <sys/types.h>

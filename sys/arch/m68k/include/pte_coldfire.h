@@ -1,4 +1,4 @@
-/* $NetBSD: pte_coldfire.h,v 1.2.72.1 2026/06/03 18:17:03 martin Exp $ */
+/* $NetBSD: pte_coldfire.h,v 1.5 2026/10/05 07:07:20 skrll Exp $ */
 /*-
  * Copyright (c) 2013 The NetBSD Foundation, Inc.
  * All rights reserved.
@@ -109,7 +109,7 @@ pte_wired_p(pt_entry_t pt_entry)
 }
 
 static inline pt_entry_t
-pte_nv_entry(bool kernel)
+pte_nv_entry(bool kernel_p)
 {
 	return 0;
 }
@@ -171,6 +171,8 @@ pte_clear_modify(pt_entry_t pt_entry)
 static inline pt_entry_t
 pte_prot_downgrade(pt_entry_t pt_entry, vm_prot_t newprot)
 {
+	KASSERT((newprot & VM_PROT_READ) != 0);
+
 	pt_entry &= ~MMUDR_W;
 	if ((newprot & VM_PROT_EXECUTE) == 0)
 		pt_entry &= ~MMUDR_X;

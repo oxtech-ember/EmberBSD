@@ -1,4 +1,4 @@
-/*	$NetBSD: atomic_cas_64_cas.c,v 1.2.52.1 2026/05/07 18:21:15 martin Exp $	*/
+/*	$NetBSD: atomic_cas_64_cas.c,v 1.4 2026/05/03 11:48:02 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2014 The NetBSD Foundation, Inc.
@@ -32,6 +32,9 @@
 #if !defined(_KERNEL) && !defined(_STANDALONE)
 #include <stdbool.h>
 #endif
+
+#include "atomic_op_namespace.h"
+
 #include <sys/atomic.h>
 
 #ifdef __HAVE_ATOMIC64_OPS

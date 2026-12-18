@@ -1,4 +1,4 @@
-/* $NetBSD: devpath.c,v 1.1.2.1 2026/07/05 07:34:58 martin Exp $ */
+/* $NetBSD: devpath.c,v 1.2 2026/07/04 18:27:17 kre Exp $ */
 
 /*
  * Redistribution and use in source and binary forms, with or without
@@ -25,7 +25,7 @@
 
 #include <sys/cdefs.h>
 #ifndef lint
-__RCSID("$NetBSD: devpath.c,v 1.1.2.1 2026/07/05 07:34:58 martin Exp $");
+__RCSID("$NetBSD: devpath.c,v 1.2 2026/07/04 18:27:17 kre Exp $");
 #endif /* not lint */
 
 #include <sys/queue.h>

@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-rsa.c,v 1.20.2.2 2026/05/07 17:49:26 martin Exp $	*/
+/*	$NetBSD: ssh-rsa.c,v 1.22 2026/04/08 18:58:41 christos Exp $	*/
 /* $OpenBSD: ssh-rsa.c,v 1.84 2026/02/14 00:18:34 jsg Exp $ */
 
 /*
@@ -18,7 +18,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: ssh-rsa.c,v 1.20.2.2 2026/05/07 17:49:26 martin Exp $");
+__RCSID("$NetBSD: ssh-rsa.c,v 1.22 2026/04/08 18:58:41 christos Exp $");
 #include <sys/types.h>
 
 #include <openssl/bn.h>

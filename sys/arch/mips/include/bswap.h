@@ -1,4 +1,4 @@
-/*      $NetBSD: bswap.h,v 1.5.28.1 2025/12/05 13:03:52 martin Exp $      */
+/*      $NetBSD: bswap.h,v 1.6 2025/11/30 17:43:04 nia Exp $      */
 
 /*-
  * Copyright (c) 2013 The NetBSD Foundation, Inc.

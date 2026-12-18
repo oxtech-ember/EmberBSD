@@ -1,4 +1,4 @@
-/* $NetBSD: syscall.c,v 1.45.8.1 2026/08/25 20:04:59 martin Exp $ */
+/* $NetBSD: syscall.c,v 1.46 2026/05/10 23:51:37 tls Exp $ */
 
 /*-
  * Copyright (c) 2000 The NetBSD Foundation, Inc.
@@ -89,7 +89,7 @@
 
 #include <sys/cdefs.h>			/* RCS ID & Copyright macro defns */
 
-__KERNEL_RCSID(0, "$NetBSD: syscall.c,v 1.45.8.1 2026/08/25 20:04:59 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: syscall.c,v 1.46 2026/05/10 23:51:37 tls Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

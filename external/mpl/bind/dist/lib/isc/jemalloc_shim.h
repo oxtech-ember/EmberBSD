@@ -1,4 +1,4 @@
-/*	$NetBSD: jemalloc_shim.h,v 1.4.2.2 2026/05/07 16:18:49 martin Exp $	*/
+/*	$NetBSD: jemalloc_shim.h,v 1.6 2026/04/05 13:33:18 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

@@ -1,6 +1,6 @@
-/*	$NetBSD: stratix10-clock.h,v 1.1.1.2.34.2 2026/10/02 18:07:16 martin Exp $	*/
+/*	$NetBSD: stratix10-clock.h,v 1.1.1.3 2026/01/18 05:21:41 skrll Exp $	*/
 
-/* SPDX-License-Identifier:	GPL-2.0 */
+/* SPDX-License-Identifier: GPL-2.0 */
 /*
  * Copyright (C) 2017, Intel Corporation
  */

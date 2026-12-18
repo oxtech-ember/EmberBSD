@@ -1,4 +1,4 @@
-/*	$NetBSD: kpasswdd.c,v 1.5.4.1 2026/10/24 17:12:39 martin Exp $	*/
+/*	$NetBSD: kpasswdd.c,v 1.6 2026/09/02 16:35:08 riastradh Exp $	*/
 
 /*
  * Copyright (c) 1997-2005 Kungliga Tekniska Högskolan
@@ -34,7 +34,7 @@
  */
 
 #include "kpasswd_locl.h"
-__RCSID("$NetBSD: kpasswdd.c,v 1.5.4.1 2026/10/24 17:12:39 martin Exp $");
+__RCSID("$NetBSD: kpasswdd.c,v 1.6 2026/09/02 16:35:08 riastradh Exp $");
 
 #include <kadm5/admin.h>
 #ifdef HAVE_SYS_UN_H

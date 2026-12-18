@@ -1,4 +1,4 @@
-/*	$NetBSD: mpt_netbsd.c,v 1.40.4.1 2026/09/19 16:05:28 martin Exp $	*/
+/*	$NetBSD: mpt_netbsd.c,v 1.45 2026/07/31 07:00:41 jdc Exp $	*/
 
 /*
  * Copyright (c) 2003 Wasabi Systems, Inc.
@@ -77,7 +77,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: mpt_netbsd.c,v 1.40.4.1 2026/09/19 16:05:28 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: mpt_netbsd.c,v 1.45 2026/07/31 07:00:41 jdc Exp $");
 
 #include "bio.h"
 

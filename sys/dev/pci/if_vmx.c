@@ -1,4 +1,4 @@
-/*	$NetBSD: if_vmx.c,v 1.17.2.1 2026/10/25 12:16:19 martin Exp $	*/
+/*	$NetBSD: if_vmx.c,v 1.19 2026/10/22 18:23:41 joe Exp $	*/
 /*	$OpenBSD: if_vmx.c,v 1.16 2014/01/22 06:04:17 brad Exp $	*/
 
 /*
@@ -19,7 +19,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: if_vmx.c,v 1.17.2.1 2026/10/25 12:16:19 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: if_vmx.c,v 1.19 2026/10/22 18:23:41 joe Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_if_vmx.h"
@@ -1982,7 +1982,7 @@ vmxnet3_setup_stats(struct vmxnet3_softc *sc)
 		evcnt_attach_dynamic(&txq->vxtxq_watchdogto, EVCNT_TYPE_MISC,
 		    NULL, txq->vxtxq_name, "Watchdog timeout");
 		evcnt_attach_dynamic(&txq->vxtxq_defragged, EVCNT_TYPE_MISC,
-		    NULL, txq->vxtxq_name, "m_defrag successed");
+		    NULL, txq->vxtxq_name, "m_defrag succeeded");
 		evcnt_attach_dynamic(&txq->vxtxq_defrag_failed, EVCNT_TYPE_MISC,
 		    NULL, txq->vxtxq_name, "m_defrag failed");
 	}

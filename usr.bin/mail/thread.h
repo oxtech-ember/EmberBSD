@@ -1,4 +1,4 @@
-/*	$NetBSD: thread.h,v 1.3.4.1 2026/06/27 16:28:36 martin Exp $	*/
+/*	$NetBSD: thread.h,v 1.4 2026/06/25 22:27:52 kre Exp $	*/
 
 /*-
  * Copyright (c) 2006 The NetBSD Foundation, Inc.

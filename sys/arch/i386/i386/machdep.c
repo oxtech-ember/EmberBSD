@@ -1,4 +1,4 @@
-/*	$NetBSD: machdep.c,v 1.849.2.1 2026/07/19 15:57:28 martin Exp $	*/
+/*	$NetBSD: machdep.c,v 1.854 2026/11/10 03:43:25 thorpej Exp $	*/
 
 /*
  * Copyright (c) 1996, 1997, 1998, 2000, 2004, 2006, 2008, 2009, 2017
@@ -67,7 +67,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: machdep.c,v 1.849.2.1 2026/07/19 15:57:28 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: machdep.c,v 1.854 2026/11/10 03:43:25 thorpej Exp $");
 
 #include "opt_beep.h"
 #include "opt_compat_freebsd.h"
@@ -155,12 +155,11 @@ __KERNEL_RCSID(0, "$NetBSD: machdep.c,v 1.849.2.1 2026/07/19 15:57:28 martin Exp
 #include <machine/isa_machdep.h>
 #include <dev/ic/i8042reg.h>
 
-#include <ddb/db_active.h>
-
 #ifdef DDB
 #include <machine/db_machdep.h>
 #include <ddb/db_extern.h>
 #endif
+#include <ddb/db_active.h>
 
 #include "acpica.h"
 #include "bioscall.h"
@@ -895,7 +894,7 @@ haltsys:
 		}
 #endif
 
-		cnpollc(1);	/* for proper keyboard command handling */
+		cnpollc(true);	/* for proper keyboard command handling */
 		if (cngetc() == 0) {
 			/* no console attached, so just hlt */
 			printf("No keyboard - cannot reboot after all.\n");
@@ -903,7 +902,7 @@ haltsys:
 				x86_hlt();
 			}
 		}
-		cnpollc(0);
+		cnpollc(false);
 	}
 
 	printf("rebooting...\n");
@@ -1505,7 +1504,7 @@ init386(paddr_t first_avail)
 	for (x = 0; x < 32; x++) {
 		/* Reset to default. Special cases below */
 		int sel;
-#ifdef XENPV		
+#ifdef XENPV
 		sel = SEL_XEN;
 #else
 		sel = SEL_KPL;
@@ -1568,7 +1567,7 @@ init386(paddr_t first_avail)
 #endif /* XENPV */
 
 #if NMCA > 0
-	/* 
+	/*
 	 * check for MCA bus, needed to be done before ISA stuff - if
 	 * MCA is detected, ISA needs to use level triggered interrupts
 	 * by default

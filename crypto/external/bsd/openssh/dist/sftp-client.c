@@ -1,4 +1,4 @@
-/*	$NetBSD: sftp-client.c,v 1.37.2.3 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: sftp-client.c,v 1.41 2026/10/07 17:32:08 christos Exp $	*/
 /* $OpenBSD: sftp-client.c,v 1.188 2026/10/01 03:11:49 djm Exp $ */
 
 /*
@@ -23,7 +23,7 @@
 /* XXX: copy between two remote sites */
 
 #include "includes.h"
-__RCSID("$NetBSD: sftp-client.c,v 1.37.2.3 2026/10/24 17:33:07 martin Exp $");
+__RCSID("$NetBSD: sftp-client.c,v 1.41 2026/10/07 17:32:08 christos Exp $");
 
 #include <sys/param.h>	/* MIN MAX */
 #include <sys/types.h>

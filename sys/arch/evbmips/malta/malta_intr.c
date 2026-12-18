@@ -1,4 +1,4 @@
-/*	$NetBSD: malta_intr.c,v 1.27.26.1 2026/08/25 19:57:31 martin Exp $	*/
+/*	$NetBSD: malta_intr.c,v 1.30 2026/05/10 14:56:39 tls Exp $	*/
 
 /*
  * Copyright 2001, 2002 Wasabi Systems, Inc.
@@ -40,7 +40,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: malta_intr.c,v 1.27.26.1 2026/08/25 19:57:31 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: malta_intr.c,v 1.30 2026/05/10 14:56:39 tls Exp $");
 
 #define	__INTR_PRIVATE
 

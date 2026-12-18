@@ -1,5 +1,5 @@
 #! /usr/bin/env sh
-#	$NetBSD: build.sh,v 1.399.2.1 2026/10/10 11:01:47 martin Exp $
+#	$NetBSD: build.sh,v 1.406 2026/10/10 01:41:05 tls Exp $
 #
 # Copyright (c) 2001-2023 The NetBSD Foundation, Inc.
 # All rights reserved.
@@ -786,6 +786,7 @@ initdefaults()
 valid_MACHINE_ARCH='
 MACHINE=acorn32		MACHINE_ARCH=earmv4	ALIAS=eacorn32 DEFAULT
 MACHINE=algor		MACHINE_ARCH=mips64el	ALIAS=algor64
+MACHINE=algor		MACHINE_ARCH=mipsn64el	ALIAS=algorn64
 MACHINE=algor		MACHINE_ARCH=mipsel	DEFAULT
 MACHINE=alpha		MACHINE_ARCH=alpha
 MACHINE=amd64		MACHINE_ARCH=x86_64
@@ -833,6 +834,8 @@ MACHINE=evbsh3		MACHINE_ARCH=		NO_DEFAULT
 MACHINE=evbsh3		MACHINE_ARCH=sh3eb	ALIAS=evbsh3-eb
 MACHINE=evbsh3		MACHINE_ARCH=sh3el	ALIAS=evbsh3-el
 MACHINE=ews4800mips	MACHINE_ARCH=mipseb
+MACHINE=hb68k		MACHINE_ARCH=m68000	ALIAS=hb68010
+MACHINE=hb68k		MACHINE_ARCH=m68k	DEFAULT
 MACHINE=hp300		MACHINE_ARCH=m68k
 MACHINE=hppa		MACHINE_ARCH=hppa
 MACHINE=hpcarm		MACHINE_ARCH=earmv4	ALIAS=hpcearm DEFAULT
@@ -844,7 +847,8 @@ MACHINE=ibmnws		MACHINE_ARCH=powerpc
 MACHINE=iyonix		MACHINE_ARCH=earm	ALIAS=eiyonix DEFAULT
 MACHINE=landisk		MACHINE_ARCH=sh3el
 MACHINE=luna68k		MACHINE_ARCH=m68k
-MACHINE=mac68k		MACHINE_ARCH=m68k
+MACHINE=mac68k		MACHINE_ARCH=m68ksf	ALIAS=mac68ksf
+MACHINE=mac68k		MACHINE_ARCH=m68k	DEFAULT
 MACHINE=macppc		MACHINE_ARCH=powerpc	DEFAULT
 MACHINE=macppc		MACHINE_ARCH=powerpc64	ALIAS=macppc64
 MACHINE=mipsco		MACHINE_ARCH=mipseb
@@ -860,6 +864,7 @@ MACHINE=ofppc		MACHINE_ARCH=powerpc64	ALIAS=ofppc64
 MACHINE=or1k		MACHINE_ARCH=or1k
 MACHINE=playstation2	MACHINE_ARCH=mipsel
 MACHINE=pmax		MACHINE_ARCH=mips64el	ALIAS=pmax64
+MACHINE=pmax		MACHINE_ARCH=mipsn64el	ALIAS=pmaxn64
 MACHINE=pmax		MACHINE_ARCH=mipsel	DEFAULT
 MACHINE=prep		MACHINE_ARCH=powerpc
 MACHINE=riscv		MACHINE_ARCH=riscv64	ALIAS=riscv64 DEFAULT
@@ -2134,7 +2139,8 @@ rebuildmake()
 	make="$(print_tooldir_make)"
 	if [ -n "${make}" ] && [ -x "${make}" ]
 	then
-		for f in usr.bin/make/*.[ch]
+		for f in tools/make/configure tools/make/*.in \
+                        usr.bin/make/*.[ch]
 		do
 			if [ "${f}" -nt "${make}" ]
 			then
@@ -2156,7 +2162,7 @@ rebuildmake()
 	fi
 
 	# Silent configure with MAKEVERBOSE==0
-	if [ ${MAKEVERBOSE:-2} -eq 0 ]
+	if [ "${MAKEVERBOSE:-2}" -eq 0 ]
 	then
 		configure_args=--silent
 	fi
@@ -2507,7 +2513,7 @@ createmakewrapper()
 	eval cat <<EOF ${makewrapout}
 #! ${HOST_SH}
 # Set proper variables to allow easy "make" building of a NetBSD subtree.
-# Generated from:  \$NetBSD: build.sh,v 1.399.2.1 2026/10/10 11:01:47 martin Exp $
+# Generated from:  \$NetBSD: build.sh,v 1.406 2026/10/10 01:41:05 tls Exp $
 # with these arguments: ${_args}
 #
 
@@ -2788,7 +2794,7 @@ buildpkg()
 		;;
 	esac
 
-	if [ "${MAKEVERBOSE}" -eq 0 ]
+	if [ "${MAKEVERBOSE:-2}" -eq 0 ]
 	then
 		quiet="--quiet"
 	else

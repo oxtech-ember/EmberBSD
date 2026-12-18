@@ -1,4 +1,4 @@
-/*	$NetBSD: byte_swap.h,v 1.8.102.1 2025/12/18 19:57:53 martin Exp $	*/
+/*	$NetBSD: byte_swap.h,v 1.9 2025/12/15 22:10:33 nia Exp $	*/
 
 /*	$OpenBSD: endian.h,v 1.8 2004/04/07 18:24:19 mickey Exp $	*/
 

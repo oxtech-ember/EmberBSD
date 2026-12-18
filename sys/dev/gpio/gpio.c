@@ -1,4 +1,4 @@
-/* $NetBSD: gpio.c,v 1.75 2024/12/17 12:39:39 martin Exp $ */
+/* $NetBSD: gpio.c,v 1.76 2025/12/12 03:12:13 msaitoh Exp $ */
 /*	$OpenBSD: gpio.c,v 1.6 2006/01/14 12:33:49 grange Exp $	*/
 
 /*
@@ -23,7 +23,7 @@
 #endif
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: gpio.c,v 1.75 2024/12/17 12:39:39 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: gpio.c,v 1.76 2025/12/12 03:12:13 msaitoh Exp $");
 
 /*
  * General Purpose Input/Output framework.

@@ -1,4 +1,4 @@
-/*	$NetBSD: thread.c,v 1.16.4.1 2026/06/27 16:28:36 martin Exp $	*/
+/*	$NetBSD: thread.c,v 1.17 2026/06/25 22:27:52 kre Exp $	*/
 
 /*-
  * Copyright (c) 2006 The NetBSD Foundation, Inc.
@@ -37,7 +37,7 @@
 
 #include <sys/cdefs.h>
 #ifndef __lint__
-__RCSID("$NetBSD: thread.c,v 1.16.4.1 2026/06/27 16:28:36 martin Exp $");
+__RCSID("$NetBSD: thread.c,v 1.17 2026/06/25 22:27:52 kre Exp $");
 #endif /* not __lint__ */
 
 #include <assert.h>

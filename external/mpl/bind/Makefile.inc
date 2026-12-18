@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile.inc,v 1.17.2.2 2026/05/07 16:15:05 martin Exp $
+#	$NetBSD: Makefile.inc,v 1.19 2026/03/15 17:42:51 rillig Exp $
 
 .if !defined(BIND9_MAKEFILE_INC)
 BIND9_MAKEFILE_INC=yes

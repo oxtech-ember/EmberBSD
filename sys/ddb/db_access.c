@@ -1,4 +1,4 @@
-/*	$NetBSD: db_access.c,v 1.27.8.1 2026/03/04 20:26:00 martin Exp $	*/
+/*	$NetBSD: db_access.c,v 1.28 2026/02/25 05:34:42 skrll Exp $	*/
 
 /*
  * Mach Operating System
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: db_access.c,v 1.27.8.1 2026/03/04 20:26:00 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: db_access.c,v 1.28 2026/02/25 05:34:42 skrll Exp $");
 
 #if defined(_KERNEL_OPT)
 #include "opt_kgdb.h"

@@ -1,4 +1,4 @@
-/* $NetBSD: isctype.c,v 1.28.2.1 2025/10/01 17:41:15 martin Exp $ */
+/* $NetBSD: isctype.c,v 1.29 2025/09/15 00:11:54 riastradh Exp $ */
 
 /*-
  * Copyright (c)2008 Citrus Project,
@@ -28,7 +28,7 @@
 
 #include <sys/cdefs.h>
 #if defined(LIBC_SCCS) && !defined(lint)
-__RCSID("$NetBSD: isctype.c,v 1.28.2.1 2025/10/01 17:41:15 martin Exp $");
+__RCSID("$NetBSD: isctype.c,v 1.29 2025/09/15 00:11:54 riastradh Exp $");
 #endif /* LIBC_SCCS and not lint */
 
 #include "namespace.h"

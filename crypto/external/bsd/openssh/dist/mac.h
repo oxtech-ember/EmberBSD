@@ -1,4 +1,4 @@
-/*	$NetBSD: mac.h,v 1.8.26.1 2026/05/07 17:49:24 martin Exp $	*/
+/*	$NetBSD: mac.h,v 1.9 2026/04/08 18:58:40 christos Exp $	*/
 /* $OpenBSD: mac.h,v 1.11 2026/03/03 09:57:25 dtucker Exp $ */
 
 /*

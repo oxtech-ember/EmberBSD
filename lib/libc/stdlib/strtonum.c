@@ -1,4 +1,4 @@
-/*	$NetBSD: strtonum.c,v 1.7.4.1 2026/01/08 10:50:59 martin Exp $	*/
+/*	$NetBSD: strtonum.c,v 1.8 2025/09/20 12:19:31 christos Exp $	*/
 /*-
  * Copyright (c) 2014 The NetBSD Foundation, Inc.
  * All rights reserved.
@@ -34,7 +34,7 @@
 
 #include <sys/cdefs.h>
 #if defined(LIBC_SCCS) && !defined(lint)
-__RCSID("$NetBSD: strtonum.c,v 1.7.4.1 2026/01/08 10:50:59 martin Exp $");
+__RCSID("$NetBSD: strtonum.c,v 1.8 2025/09/20 12:19:31 christos Exp $");
 #endif
 
 #include "namespace.h"

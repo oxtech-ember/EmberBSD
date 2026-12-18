@@ -1,4 +1,4 @@
-/*	$NetBSD: sysctl.h,v 1.241 2025/07/13 20:13:39 christos Exp $	*/
+/*	$NetBSD: sysctl.h,v 1.243 2026/11/24 17:35:55 msaitoh Exp $	*/
 
 /*
  * Copyright (c) 1989, 1993
@@ -276,6 +276,7 @@ struct ctlname {
 #define	KERN_EVCNT		84	/* struct: evcnts */
 #define	KERN_SOFIXEDBUF		85	/* bool: fixed socket buffer sizes */
 #define	KERN_ENTROPY		86	/* node: entropy(9) subsystem */
+#define	KERN_MSGBUFCLR		87	/* int: clear message buffer */
 
 /*
  *  KERN_CLOCKRATE structure
@@ -889,6 +890,10 @@ struct kinfo_vmentry {
 #define	USER_STREAM_MAX		19	/* int: POSIX2_STREAM_MAX */
 #define	USER_TZNAME_MAX		20	/* int: _POSIX_TZNAME_MAX */
 #define	USER_ATEXIT_MAX		21	/* int: {ATEXIT_MAX} */
+#define	USER_OSTYPE		22	/* str: "NetBSD" */
+#define	USER_OSREVISION		23	/* int: __NetBSD_Version__ */
+#define	USER_OSRELEASE		24	/* str: "11.0_RC6" (or whatever) */
+#define	USER_BUILDTIME		25	/* str: YYYY-MM-DD hh:mm:ss UTC [!] */
 
 /*
  * CTL_DDB definitions

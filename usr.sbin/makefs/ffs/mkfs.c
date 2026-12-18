@@ -1,4 +1,4 @@
-/*	$NetBSD: mkfs.c,v 1.42.4.1 2026/01/22 20:15:57 martin Exp $	*/
+/*	$NetBSD: mkfs.c,v 1.43 2026/01/10 08:58:47 tsutsui Exp $	*/
 
 /*
  * Copyright (c) 2002 Networks Associates Technology, Inc.
@@ -48,7 +48,7 @@
 static char sccsid[] = "@(#)mkfs.c	8.11 (Berkeley) 5/3/95";
 #else
 #ifdef __RCSID
-__RCSID("$NetBSD: mkfs.c,v 1.42.4.1 2026/01/22 20:15:57 martin Exp $");
+__RCSID("$NetBSD: mkfs.c,v 1.43 2026/01/10 08:58:47 tsutsui Exp $");
 #endif
 #endif
 #endif /* not lint */

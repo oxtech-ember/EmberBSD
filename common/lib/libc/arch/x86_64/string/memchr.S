@@ -1,4 +1,4 @@
-/*	$NetBSD: memchr.S,v 1.6.48.1 2026/10/24 11:24:30 martin Exp $	*/
+/*	$NetBSD: memchr.S,v 1.8 2026/09/20 17:43:13 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2009 The NetBSD Foundation, Inc.
@@ -32,7 +32,7 @@
 #include <machine/asm.h>
 
 #if defined(LIBC_SCCS)
-	RCSID("$NetBSD: memchr.S,v 1.6.48.1 2026/10/24 11:24:30 martin Exp $")
+	RCSID("$NetBSD: memchr.S,v 1.8 2026/09/20 17:43:13 riastradh Exp $")
 #endif
 
 /*

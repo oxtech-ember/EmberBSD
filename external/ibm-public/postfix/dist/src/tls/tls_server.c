@@ -1,4 +1,4 @@
-/*	$NetBSD: tls_server.c,v 1.13.2.1 2026/05/11 17:14:00 martin Exp $	*/
+/*	$NetBSD: tls_server.c,v 1.14 2026/05/09 18:49:21 christos Exp $	*/
 
 /*++
 /* NAME

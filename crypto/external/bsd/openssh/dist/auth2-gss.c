@@ -1,4 +1,4 @@
-/*	$NetBSD: auth2-gss.c,v 1.18.2.2 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: auth2-gss.c,v 1.20 2026/09/21 21:30:59 christos Exp $	*/
 /* $OpenBSD: auth2-gss.c,v 1.42 2026/07/07 02:17:18 djm Exp $ */
 
 /*
@@ -26,7 +26,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: auth2-gss.c,v 1.18.2.2 2026/10/24 17:33:05 martin Exp $");
+__RCSID("$NetBSD: auth2-gss.c,v 1.20 2026/09/21 21:30:59 christos Exp $");
 
 #ifdef GSSAPI
 

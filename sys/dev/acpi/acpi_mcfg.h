@@ -1,4 +1,4 @@
-/*	$NetBSD: acpi_mcfg.h,v 1.5.10.1 2025/10/20 14:09:34 martin Exp $	*/
+/*	$NetBSD: acpi_mcfg.h,v 1.6 2025/10/06 12:27:52 riastradh Exp $	*/
 
 /*-
  * Copyright (C) 2015 NONAKA Kimihiro <nonaka@NetBSD.org>

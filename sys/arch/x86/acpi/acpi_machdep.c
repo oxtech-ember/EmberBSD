@@ -1,4 +1,4 @@
-/* $NetBSD: acpi_machdep.c,v 1.39.2.1 2025/10/20 14:09:34 martin Exp $ */
+/* $NetBSD: acpi_machdep.c,v 1.40 2025/10/06 12:27:52 riastradh Exp $ */
 
 /*
  * Copyright 2001 Wasabi Systems, Inc.
@@ -40,7 +40,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: acpi_machdep.c,v 1.39.2.1 2025/10/20 14:09:34 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: acpi_machdep.c,v 1.40 2025/10/06 12:27:52 riastradh Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

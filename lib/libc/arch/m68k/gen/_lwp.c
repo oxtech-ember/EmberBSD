@@ -1,4 +1,4 @@
-/*	$NetBSD: _lwp.c,v 1.10.2.1 2026/09/06 18:00:46 martin Exp $	*/
+/*	$NetBSD: _lwp.c,v 1.11 2026/08/30 00:16:10 thorpej Exp $	*/
 
 /*-
  * Copyright (c) 2001 The NetBSD Foundation, Inc.
@@ -31,7 +31,7 @@
 
 #include <sys/cdefs.h>
 #if defined(LIBC_SCCS) && !defined(lint)
-__RCSID("$NetBSD: _lwp.c,v 1.10.2.1 2026/09/06 18:00:46 martin Exp $");
+__RCSID("$NetBSD: _lwp.c,v 1.11 2026/08/30 00:16:10 thorpej Exp $");
 #endif /* LIBC_SCCS and not lint */
 
 #include "namespace.h"

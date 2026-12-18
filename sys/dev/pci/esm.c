@@ -1,4 +1,4 @@
-/*      $NetBSD: esm.c,v 1.66.12.1 2026/04/02 17:58:37 martin Exp $      */
+/*      $NetBSD: esm.c,v 1.67 2025/09/01 17:44:29 mlelstv Exp $      */
 
 /*-
  * Copyright (c) 2002, 2003 Matt Fredette
@@ -66,7 +66,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: esm.c,v 1.66.12.1 2026/04/02 17:58:37 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: esm.c,v 1.67 2025/09/01 17:44:29 mlelstv Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

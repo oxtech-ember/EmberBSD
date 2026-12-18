@@ -1,4 +1,4 @@
-/*	$NetBSD: dnssec-keygen.c,v 1.15.2.2 2026/06/27 10:13:55 martin Exp $	*/
+/*	$NetBSD: dnssec-keygen.c,v 1.17 2026/06/19 20:09:58 christos Exp $	*/
 
 /*
  * Portions Copyright (C) Internet Systems Consortium, Inc. ("ISC")

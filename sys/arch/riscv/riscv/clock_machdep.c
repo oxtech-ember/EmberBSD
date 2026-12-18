@@ -1,4 +1,4 @@
-/*	$NetBSD: clock_machdep.c,v 1.9.2.1 2026/02/02 20:02:04 martin Exp $	*/
+/*	$NetBSD: clock_machdep.c,v 1.10 2025/11/08 16:20:17 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2014 The NetBSD Foundation, Inc.
@@ -33,7 +33,7 @@
 
 #include <sys/cdefs.h>
 
-__RCSID("$NetBSD: clock_machdep.c,v 1.9.2.1 2026/02/02 20:02:04 martin Exp $");
+__RCSID("$NetBSD: clock_machdep.c,v 1.10 2025/11/08 16:20:17 skrll Exp $");
 
 #include <sys/param.h>
 #include <sys/cpu.h>

@@ -1,4 +1,4 @@
-/*	$NetBSD: auth-bsdauth.c,v 1.9.14.1 2026/05/07 17:49:22 martin Exp $	*/
+/*	$NetBSD: auth-bsdauth.c,v 1.10 2026/04/08 18:58:40 christos Exp $	*/
 /* $OpenBSD: auth-bsdauth.c,v 1.16 2026/02/06 01:24:36 djm Exp $ */
 
 /*
@@ -26,7 +26,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: auth-bsdauth.c,v 1.9.14.1 2026/05/07 17:49:22 martin Exp $");
+__RCSID("$NetBSD: auth-bsdauth.c,v 1.10 2026/04/08 18:58:40 christos Exp $");
 #include <sys/types.h>
 #include <stdarg.h>
 #include <stdio.h>

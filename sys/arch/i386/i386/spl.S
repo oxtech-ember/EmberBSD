@@ -1,4 +1,4 @@
-/*	$NetBSD: spl.S,v 1.58.8.1 2026/01/25 16:36:40 martin Exp $	*/
+/*	$NetBSD: spl.S,v 1.59 2026/01/17 10:59:09 bouyer Exp $	*/
 
 /*
  * Copyright (c) 1998, 2007, 2008, 2020 The NetBSD Foundation, Inc.
@@ -30,7 +30,7 @@
  */
 
 #include <machine/asm.h>
-__KERNEL_RCSID(0, "$NetBSD: spl.S,v 1.58.8.1 2026/01/25 16:36:40 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: spl.S,v 1.59 2026/01/17 10:59:09 bouyer Exp $");
 
 #include "opt_ddb.h"
 #include "opt_spldebug.h"

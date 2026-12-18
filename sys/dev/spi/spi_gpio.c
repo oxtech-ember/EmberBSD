@@ -34,7 +34,6 @@ struct spigpio_softc {
 
 static int spigpio_match(device_t, cfdata_t, void *);
 static void spigpio_attach(device_t, device_t, void *);
-static struct spi_controller *spigpio_get_controller(device_t);
 static int spigpio_configure(void *, int, int, int);
 static int spigpio_validate(const struct spigpio_softc *,
 	const struct spi_transfer *);
@@ -47,10 +46,6 @@ CFATTACH_DECL_NEW(spigpio, sizeof(struct spigpio_softc),
 static const struct device_compatible_entry spigpio_compat[] = {
 	{ .compat = "spi-gpio" },
 	DEVICE_COMPAT_EOL
-};
-
-static const struct fdtbus_spi_controller_func spigpio_funcs = {
-	.get_controller = spigpio_get_controller,
 };
 
 static int
@@ -128,24 +123,15 @@ spigpio_attach(device_t parent, device_t self, void *aux)
 	sc->sc_controller.sct_configure = spigpio_configure;
 	sc->sc_controller.sct_transfer = spigpio_transfer;
 	sc->sc_controller.sct_caps = 0;
-	fdtbus_register_spi_controller(self, phandle, &spigpio_funcs);
 	aprint_naive("\n");
 	aprint_normal(": GPIO bit-banged SPI, maximum %u Hz%s\n",
 	    SPIGPIO_MAX_FREQUENCY, sc->sc_miso == NULL ? ", transmit only" : "");
-	fdtbus_attach_spibus(self, phandle, spibus_print);
+	spibus_attach(self, &sc->sc_controller);
 	return;
 
 fail:
 	spigpio_release_pins(sc);
 	aprint_error(": cannot acquire GPIO pins\n");
-}
-
-static struct spi_controller *
-spigpio_get_controller(device_t dev)
-{
-	struct spigpio_softc *sc = device_private(dev);
-
-	return &sc->sc_controller;
 }
 
 static int

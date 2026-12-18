@@ -1,4 +1,4 @@
-#	$NetBSD: shlib_version,v 1.3.30.1 2026/05/07 17:41:57 martin Exp $
+#	$NetBSD: shlib_version,v 1.4 2026/04/08 21:00:52 christos Exp $
 #
 major=2
 minor=1

@@ -1,4 +1,4 @@
-/* $NetBSD: am3_prcm.c,v 1.14.26.1 2026/10/25 12:21:26 martin Exp $ */
+/* $NetBSD: am3_prcm.c,v 1.15 2026/10/24 12:40:13 yurix Exp $ */
 
 /*-
  * Copyright (c) 2017 Jared McNeill <jmcneill@invisible.ca>
@@ -28,7 +28,7 @@
 
 #include <sys/cdefs.h>
 
-__KERNEL_RCSID(1, "$NetBSD: am3_prcm.c,v 1.14.26.1 2026/10/25 12:21:26 martin Exp $");
+__KERNEL_RCSID(1, "$NetBSD: am3_prcm.c,v 1.15 2026/10/24 12:40:13 yurix Exp $");
 
 #include <sys/param.h>
 #include <sys/bus.h>

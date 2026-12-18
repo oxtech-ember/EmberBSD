@@ -27,6 +27,18 @@ cat >> "$work/test.c" <<'EOF'
 #define __unused __attribute__((unused))
 #endif
 typedef void *device_t;
+#define SPI_GET_TRANSFER_MODE(a) (a)
+#define aprint_debug_dev(...) ((void)0)
+EOF
+sed -n '/^struct spi_get_transfer_mode_args {/,/^};/p' \
+    "$(dirname -- "$source")/spi_calls.h" >> "$work/test.c"
+cat >> "$work/test.c" <<'EOF'
+static int
+device_call(device_t dev, struct spi_get_transfer_mode_args *args)
+{
+        assert(dev == NULL && args != NULL);
+        return ENOTSUP;
+}
 typedef int kmutex_t;
 typedef int kcondvar_t;
 typedef unsigned int u_int;
@@ -56,6 +68,7 @@ struct spi_softc {
 	kmutex_t sc_lock;
 	kcondvar_t sc_cv;
 };
+typedef struct spi_handle *spi_handle_t;
 struct spi_handle {
 	struct spi_softc *sh_sc;
 	struct spi_controller *sh_controller;

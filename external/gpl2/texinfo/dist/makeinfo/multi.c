@@ -1,4 +1,4 @@
-/*	$NetBSD: multi.c,v 1.2.6.1 2026/09/06 17:53:31 martin Exp $	*/
+/*	$NetBSD: multi.c,v 1.5 2025/12/31 22:18:50 oster Exp $	*/
 
 /* multi.c -- multiple-column tables (@multitable) for makeinfo.
    Id: multi.c,v 1.8 2004/04/11 17:56:47 karl Exp 

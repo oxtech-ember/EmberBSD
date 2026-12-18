@@ -1,4 +1,4 @@
-/*	$NetBSD: kern_proc.c,v 1.280.2.3 2026/10/25 11:29:23 martin Exp $	*/
+/*	$NetBSD: kern_proc.c,v 1.289 2026/12/12 16:33:06 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 1999, 2006, 2007, 2008, 2020, 2023
@@ -63,7 +63,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: kern_proc.c,v 1.280.2.3 2026/10/25 11:29:23 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: kern_proc.c,v 1.289 2026/12/12 16:33:06 riastradh Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_kstack.h"
@@ -117,7 +117,46 @@ __KERNEL_RCSID(0, "$NetBSD: kern_proc.c,v 1.280.2.3 2026/10/25 11:29:23 martin E
 #include <uvm/uvm_extern.h>
 
 /*
- * Process lists.
+ * Process lists.  Access to lists is protected by proc_lock.
+ *
+ * Lock order:
+ *
+ *	struct proc::p_reflock
+ *	  -> proc_lock
+ *	  -> struct proc::p_lock
+ *	  -> struct proc::p_stmutex
+ *	struct proc::p_auxlock
+ *	  -> struct proc::p_stmutex
+ *
+ * Note: p_reflock functions a little more like a reference count.
+ * General pattern:
+ *
+ *	// exit/exec -- making changes to a process's address space,
+ *	// requires blocking new references via sysctl and waiting
+ *	// until all existing ones have drained
+ *	rw_enter(&p->p_reflock, RW_WRITER);
+ *	...
+ *	mutex_enter(&proc_lock);
+ *	... update things ...
+ *	mutex_exit(&proc_lock);
+ *	...
+ *	// allow references again
+ *	rw_exit(&p->p_reflock);
+ *
+ *	// sysctl -- looking up a process under proc_lock and then
+ *	// reading and copying out information about its address space
+ *	// with p held referenced by having a read lock on p_reflock,
+ *	// blocking concurrent exit or exec
+ *	mutex_enter(&proc_lock);
+ *	p = proc_find(pid);
+ *	if (!rw_tryenter(&p->p_reflock, RW_READER)) {
+ *		error = EBUSY;
+ *		goto out;
+ *	}
+ *	mutex_exit(&proc_lock);
+ *	... uiomove/copyin/copyout while p is referenced ...
+ *	// allow exit/exec again
+ *	rw_exit(&p->p_reflock);
  */
 
 struct proclist		allproc		__cacheline_aligned;
@@ -1603,7 +1642,7 @@ fixjobc(struct proc *p, struct pgrp *pgrp, int entering)
 				child->p_lflag &= ~PL_ORPHANPG;
 				hispgrp->pg_jobc++;
 			} else {
-				KASSERT(hispgrp->pg_jobc > 0);
+				/* KASSERT(hispgrp->pg_jobc > 0); */
 				if (--hispgrp->pg_jobc == 0)
 					orphanpg(hispgrp);
 			}
@@ -2186,7 +2225,7 @@ sysctl_doeproc(SYSCTLFN_ARGS)
 		}
 
 		/*
-		 * Hande all the operations in one switch on the cost of
+		 * Handle all the operations in one switch on the cost of
 		 * algorithm complexity is on purpose. The win splitting this
 		 * function into several similar copies makes maintenance
 		 * burden, code grow and boost is negligible in practical
@@ -3029,35 +3068,44 @@ out:	KASSERT(error != 0 || pid == -1 || mutex_owned((*p)->p_lock));
  *		pid == -1 || op != RW_READER || rw_read_held(p->p_lock)
  *		pid == -1 || op != RW_WRITER || rw_write_held(p->p_lock)
  *
- *	Caller is responsible for rw_exit(&p->p_reflock) iff pid != -1.
+ *	Caller is responsible for rw_exit(&p->p_reflock) iff pid != -1
+ *	and proc_find_reflocked succeeded.
  */
 int
 proc_find_reflocked(struct lwp *l, struct proc **p, pid_t pid, krw_t op)
 {
+	bool proc_locked = false;
 	int error;
 
 	mutex_enter(&proc_lock);
+	proc_locked = true;
 	if (pid == -1)
 		*p = l->l_proc;
 	else
 		*p = proc_find(pid);
 
 	if (*p == NULL) {
-		mutex_exit(&proc_lock);
 		error = SET_ERROR(ESRCH);
 		goto out;
 	}
 	if (pid != -1) {
-		rw_enter(&(*p)->p_reflock, op);
+		if (!rw_tryenter(&(*p)->p_reflock, op)) {
+			*p = NULL;
+			error = SET_ERROR(EBUSY);
+			goto out;
+		}
 		mutex_enter((*p)->p_lock);
 	}
 	mutex_exit(&proc_lock);
+	proc_locked = false;
 
 	error = kauth_authorize_process(l->l_cred,
 	    KAUTH_PROCESS_CANSEE, *p,
 	    KAUTH_ARG(KAUTH_REQ_PROCESS_CANSEE_ENTRY), NULL, NULL);
 
-out:	if (pid != -1 && *p != NULL) {
+out:	if (proc_locked)
+		mutex_exit(&proc_lock);
+	if (pid != -1 && *p != NULL) {
 		mutex_exit((*p)->p_lock);
 		if (error)
 			rw_exit(&(*p)->p_reflock);

@@ -1,4 +1,4 @@
-/*	$NetBSD: chacha_ref.c,v 1.1.28.1 2025/11/26 16:57:30 martin Exp $	*/
+/*	$NetBSD: chacha_ref.c,v 1.2 2025/11/24 23:54:18 nia Exp $	*/
 
 /*-
  * Copyright (c) 2020 The NetBSD Foundation, Inc.

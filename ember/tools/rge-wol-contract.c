@@ -38,6 +38,8 @@ typedef void *pci_chipset_tag_t;
 typedef unsigned int pcitag_t;
 typedef unsigned int pci_intr_handle_t;
 typedef unsigned int callout_t;
+typedef unsigned short u_short;
+typedef unsigned int kmutex_t;
 struct lwp { int dummy; };
 struct ifnet { void *if_softc, *if_sadl, *if_percpuq; unsigned int if_mtu, if_flags, if_capabilities; };
 struct ethercom { struct ifnet ec_if; unsigned int ec_capabilities, ec_rx_mowner; };

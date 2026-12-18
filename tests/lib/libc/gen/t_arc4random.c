@@ -1,4 +1,4 @@
-/*	$NetBSD: t_arc4random.c,v 1.5.2.1 2026/10/20 19:12:06 martin Exp $	*/
+/*	$NetBSD: t_arc4random.c,v 1.6 2026/10/20 14:04:44 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2024 The NetBSD Foundation, Inc.
@@ -29,7 +29,7 @@
 #define	_REENTRANT
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: t_arc4random.c,v 1.5.2.1 2026/10/20 19:12:06 martin Exp $");
+__RCSID("$NetBSD: t_arc4random.c,v 1.6 2026/10/20 14:04:44 riastradh Exp $");
 
 #include <sys/resource.h>
 #include <sys/stat.h>

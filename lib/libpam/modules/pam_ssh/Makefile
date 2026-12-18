@@ -1,4 +1,4 @@
-# $NetBSD: Makefile,v 1.14.2.1 2026/01/22 19:51:54 martin Exp $
+# $NetBSD: Makefile,v 1.15 2025/12/17 00:49:55 riastradh Exp $
 # PAM module for SSH
 # $FreeBSD: src/lib/libpam/modules/pam_ssh/Makefile,v 1.18 2004/08/06 07:27:04 cperciva Exp $
 

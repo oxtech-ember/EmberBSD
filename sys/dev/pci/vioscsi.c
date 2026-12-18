@@ -1,4 +1,4 @@
-/*	$NetBSD: vioscsi.c,v 1.36.8.1 2026/08/25 20:08:58 martin Exp $	*/
+/*	$NetBSD: vioscsi.c,v 1.37 2026/08/16 23:39:51 tls Exp $	*/
 /*	$OpenBSD: vioscsi.c,v 1.3 2015/03/14 03:38:49 jsg Exp $	*/
 
 /*
@@ -18,7 +18,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: vioscsi.c,v 1.36.8.1 2026/08/25 20:08:58 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: vioscsi.c,v 1.37 2026/08/16 23:39:51 tls Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_vioscsi.h"

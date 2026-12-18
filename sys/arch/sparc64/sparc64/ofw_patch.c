@@ -1,4 +1,4 @@
-/*	$NetBSD: ofw_patch.c,v 1.7.26.4 2026/10/08 19:12:35 martin Exp $ */
+/*	$NetBSD: ofw_patch.c,v 1.19 2026/10/07 11:18:09 jdc Exp $ */
 
 /*-
  * Copyright (c) 2020 The NetBSD Foundation, Inc.
@@ -29,7 +29,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: ofw_patch.c,v 1.7.26.4 2026/10/08 19:12:35 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: ofw_patch.c,v 1.19 2026/10/07 11:18:09 jdc Exp $");
 
 #include <sys/param.h>
 
@@ -85,6 +85,7 @@ add_i2c_device(prop_array_t cfg, const char *name, const char *compat,
     uint32_t addr, uint64_t node)
 {
 	prop_dictionary_t dev;
+	devhandle_t child_devhandle;
 
 	DPRINTF(ACDB_PROBE, ("\nAdding i2c device: %s (%s) @ 0x%x (%lx)\n",
 	    name, compat == NULL ? "NULL" : compat, addr, node & 0xffffffff));
@@ -94,7 +95,15 @@ add_i2c_device(prop_array_t cfg, const char *name, const char *compat,
 		prop_dictionary_set_data(dev, "compatible", compat,
 		    strlen(compat) + 1);
 	prop_dictionary_set_uint32(dev, "addr", addr);
-	prop_dictionary_set_uint64(dev, "cookie", node);
+	if (node != 0) {
+		child_devhandle =
+		    devhandle_from_of(devhandle_invalid(), node);
+	} else {
+		child_devhandle = devhandle_invalid();
+	}
+	prop_dictionary_set_data(dev, "devhandle",
+	    &child_devhandle, sizeof(child_devhandle));
+
 	prop_array_add(cfg, dev);
 	prop_object_release(dev);
 }
@@ -537,6 +546,43 @@ fix_properties_v245(device_t busdev)
 	}
 }
 
+/*
+ * Fix-up V445 incorrect properties in the OFW tree.
+ */
+static void
+fix_properties_v445(device_t busdev)
+{
+	prop_dictionary_t props = device_properties(busdev);
+	prop_array_t cfg;
+	prop_object_t dev;
+	uint32_t addr;
+	const char *name;
+	int i, n;
+
+	cfg = prop_dictionary_get(props, "i2c-child-devices");
+	if (!cfg)
+		return;
+
+	n = prop_array_count(cfg);
+	for (i = 0; i < n; i++) {
+		dev = prop_array_get(cfg, i);
+		if (prop_object_type(dev) == PROP_TYPE_DICTIONARY &&
+		    prop_dictionary_get_uint32(dev, "addr", &addr) &&
+		    prop_dictionary_get_string(dev, "name", &name)) {
+			/* Change power-supply-fru-prom to a standard eeprom */
+			if (addr == 0x12 || addr == 0x19 ||
+			    addr == 0x29 || addr == 0x39)
+				prop_dictionary_set_data(dev, "compatible",
+				    "i2c-at24c02", strlen("i2c-at24c02") + 1);
+			/* Remove "I2c-lm75" from hardware-monitor */
+			if (addr == 0x4d)
+//				prop_dictionary_remove(dev, "compatible");
+				prop_dictionary_set_data(dev, "compatible",
+				    "i2c-unknown", strlen("i2c-unknown") + 1);
+		}
+	}
+}
+
 /* Hardware specific i2c bus properties */
 void
 set_i2c_bus_props(device_t busdev, uint64_t busnode)
@@ -573,6 +619,9 @@ set_i2c_bus_props(device_t busdev, uint64_t busnode)
 			    ? 215 : 245);
 			fix_properties_v245(busdev);
 		}
+
+		if (!strcmp(machine_model, "SUNW,Sun-Fire-V445"))
+			fix_properties_v445(busdev);
 	}
 }
 
@@ -599,11 +648,11 @@ set_i2c_dev_props(device_t dev, device_t busdev, void *aux)
 
 	if (!strcmp(machine_model, "SUNW,Sun-Fire-V245") ||
 	    !strcmp(machine_model, "SUNW,Sun-Fire-V215")) {
-		/* CPU temperatures are offset by 30C */
+		/* CPU temperatures are offset by 29C */
 		if (device_is_a(dev, "adt7462sm")){
 			prop_dictionary_t props = device_properties(dev);
 			prop_dictionary_set_uint32(props,
-			    "temp_off", 0x001e1e00);
+			    "temp_off", 0x001d1d00);
 		}
 		/* Disk status / LED's */
 		if (device_is_a(dev, "pcagpio") ||
@@ -647,6 +696,15 @@ set_i2c_dev_props(device_t dev, device_t busdev, void *aux)
 	if (!strcmp(machine_model, "SUNW,Ultra-250"))
 		if (device_is_a(dev, "pcf8574io"))
 			add_gpio_props_e250(dev, aux);
+
+	if (!strcmp(machine_model, "SUNW,Sun-Fire-V445")) {
+		/* CPU temperatures are offset by 29C */
+		if (device_is_a(dev, "admtemp")) {
+			prop_dictionary_t props = device_properties(dev);
+			prop_dictionary_set_uint16(props,
+			    "temp_off", 0x1d00);
+		}
+	}
 
 	/* Sun use offsets from 2000 but range 1970 to 2069 */
 	if (device_is_a(dev, "dsrtc")) {

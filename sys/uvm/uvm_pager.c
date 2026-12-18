@@ -1,4 +1,4 @@
-/*	$NetBSD: uvm_pager.c,v 1.131.4.1 2026/04/03 12:38:34 martin Exp $	*/
+/*	$NetBSD: uvm_pager.c,v 1.137 2026/07/18 01:06:15 thorpej Exp $	*/
 
 /*
  * Copyright (c) 1997 Charles D. Cranor and Washington University.
@@ -32,7 +32,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: uvm_pager.c,v 1.131.4.1 2026/04/03 12:38:34 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: uvm_pager.c,v 1.137 2026/07/18 01:06:15 thorpej Exp $");
 
 #include "opt_uvmhist.h"
 #include "opt_readahead.h"
@@ -187,7 +187,7 @@ uvm_pagermapin(struct vm_page **pps, int npages, int flags)
 	vaddr_t cva;
 	struct vm_page *pp;
 	vm_prot_t prot;
-	const bool pdaemon = (curlwp == uvm.pagedaemon_lwp);
+	const bool pdaemon = uvm_lwp_is_pagedaemon(curlwp);
 	const u_int first_color = VM_PGCOLOR(*pps);
 	UVMHIST_FUNC(__func__);
 	UVMHIST_CALLARGS(maphist,"(pps=%#jx, npages=%jd, first_color=%ju)",
@@ -517,7 +517,6 @@ uvm_aio_aiodone_pages(struct vm_page **pgs, int npages, bool write, int error)
 			else
 				uvm_swap_free(swslot, npages);
 		}
-		atomic_dec_uint(&uvmexp.pdpending);
 #endif /* defined(VMSWAP) */
 	}
 }
@@ -548,7 +547,7 @@ uvm_aio_aiodone(struct buf *bp)
 		    (uintptr_t)pgs[i], 0, 0);
 	}
 
-#if defined(VMSWAP)
+#if defined(VMSWAP) && defined(VMSWAP_ENCRYPTION)
 	if (__predict_false(error != 0) &&
 	    ((pgs[0]->flags & PG_SWAPBACKED) != 0)) {
 		int swslot = uvm_page_swapslot(pgs[0]);

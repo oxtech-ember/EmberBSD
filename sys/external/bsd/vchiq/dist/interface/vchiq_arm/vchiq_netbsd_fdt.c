@@ -1,4 +1,4 @@
-/* $NetBSD: vchiq_netbsd_fdt.c,v 1.7.14.1 2025/12/28 16:19:23 martin Exp $ */
+/* $NetBSD: vchiq_netbsd_fdt.c,v 1.8 2025/12/21 10:31:08 tsutsui Exp $ */
 
 /*-
  * Copyright (c) 2013 The NetBSD Foundation, Inc.
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: vchiq_netbsd_fdt.c,v 1.7.14.1 2025/12/28 16:19:23 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: vchiq_netbsd_fdt.c,v 1.8 2025/12/21 10:31:08 tsutsui Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

@@ -1,4 +1,4 @@
-/*	$NetBSD: nsec3_50.c,v 1.10.2.1 2026/05/07 16:18:45 martin Exp $	*/
+/*	$NetBSD: nsec3_50.c,v 1.12 2026/04/08 00:16:15 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

@@ -1,4 +1,4 @@
-/*	$NetBSD: cmd4.c,v 1.6 2009/04/11 14:22:32 christos Exp $	*/
+/*	$NetBSD: cmd4.c,v 1.8 2025/09/18 21:26:44 rillig Exp $	*/
 
 /*-
  * Copyright (c) 2006 The NetBSD Foundation, Inc.
@@ -35,7 +35,7 @@
 #if 0
 static char sccsid[] = "@(#)cmd3.c	8.2 (Berkeley) 4/20/95";
 #else
-__RCSID("$NetBSD: cmd4.c,v 1.6 2009/04/11 14:22:32 christos Exp $");
+__RCSID("$NetBSD: cmd4.c,v 1.8 2025/09/18 21:26:44 rillig Exp $");
 #endif
 #endif /* not lint */
 
@@ -257,7 +257,7 @@ free_name(struct name *np)
 static void
 delsmopts(char *name)
 {
-	struct smopts_s *sp;
+	struct smopts_s *sp, *next;
 	struct smopts_s **last_link;
 
 	last_link = &smoptstbl[hashcase(name)];

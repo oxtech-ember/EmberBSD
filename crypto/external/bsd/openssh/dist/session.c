@@ -1,4 +1,4 @@
-/*	$NetBSD: session.c,v 1.43.2.3 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: session.c,v 1.47 2026/10/07 17:32:08 christos Exp $	*/
 /* $OpenBSD: session.c,v 1.351 2026/09/16 00:25:50 djm Exp $ */
 
 /*
@@ -36,7 +36,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: session.c,v 1.43.2.3 2026/10/24 17:33:07 martin Exp $");
+__RCSID("$NetBSD: session.c,v 1.47 2026/10/07 17:32:08 christos Exp $");
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <sys/un.h>

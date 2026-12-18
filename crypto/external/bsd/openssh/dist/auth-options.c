@@ -1,4 +1,4 @@
-/*	$NetBSD: auth-options.c,v 1.29.4.2 2026/10/24 17:33:04 martin Exp $	*/
+/*	$NetBSD: auth-options.c,v 1.31 2026/10/07 17:32:06 christos Exp $	*/
 /* $OpenBSD: auth-options.c,v 1.103 2026/09/16 00:33:44 djm Exp $ */
 
 /*
@@ -18,7 +18,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: auth-options.c,v 1.29.4.2 2026/10/24 17:33:04 martin Exp $");
+__RCSID("$NetBSD: auth-options.c,v 1.31 2026/10/07 17:32:06 christos Exp $");
 #include <sys/types.h>
 #include <sys/queue.h>
 

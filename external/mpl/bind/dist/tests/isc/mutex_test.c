@@ -1,4 +1,4 @@
-/*	$NetBSD: mutex_test.c,v 1.2.2.1 2026/05/07 16:18:56 martin Exp $	*/
+/*	$NetBSD: mutex_test.c,v 1.3 2026/04/08 00:16:17 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

@@ -1,4 +1,4 @@
-/*	$NetBSD: openssl_link.c,v 1.12.2.1 2026/05/07 16:18:37 martin Exp $	*/
+/*	$NetBSD: openssl_link.c,v 1.13 2026/01/29 18:37:49 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

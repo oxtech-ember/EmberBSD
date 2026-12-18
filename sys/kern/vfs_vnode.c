@@ -1,4 +1,4 @@
-/*	$NetBSD: vfs_vnode.c,v 1.156.2.2 2026/10/25 11:29:23 martin Exp $	*/
+/*	$NetBSD: vfs_vnode.c,v 1.160 2026/09/27 22:00:05 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 1997-2011, 2019, 2020 The NetBSD Foundation, Inc.
@@ -148,7 +148,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: vfs_vnode.c,v 1.156.2.2 2026/10/25 11:29:23 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: vfs_vnode.c,v 1.160 2026/09/27 22:00:05 riastradh Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_pax.h"
@@ -926,7 +926,7 @@ retry:
 	 * it explicitly, is the pagedaemon or the lock failed.
 	 */
 	defer = false;
-	if ((curlwp == uvm.pagedaemon_lwp) || async) {
+	if (uvm_lwp_is_pagedaemon(curlwp) || async) {
 		defer = true;
 	} else if (lktype == LK_SHARED) {
 		/* Excellent chance of getting, if the last ref. */
@@ -1960,7 +1960,7 @@ vcache_reclaim(vnode_t *vp)
 	}
 
 	if (vip->vi_key.vk_key_len > 0) {
-	/* Remove from vnode cache. */
+		/* Remove from vnode cache. */
 		hash = vcache_hash(&vip->vi_key);
 		mutex_enter(&vcache_lock);
 		KASSERT(vip == vcache_hash_lookup(&vip->vi_key, hash));

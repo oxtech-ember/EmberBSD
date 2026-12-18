@@ -1,4 +1,4 @@
-/*	$NetBSD: wsmux.c,v 1.68.2.1 2025/11/24 16:50:18 martin Exp $	*/
+/*	$NetBSD: wsmux.c,v 1.69 2025/11/22 15:39:23 riastradh Exp $	*/
 
 /*
  * Copyright (c) 1998, 2005 The NetBSD Foundation, Inc.
@@ -37,7 +37,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: wsmux.c,v 1.68.2.1 2025/11/24 16:50:18 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: wsmux.c,v 1.69 2025/11/22 15:39:23 riastradh Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_compat_netbsd.h"

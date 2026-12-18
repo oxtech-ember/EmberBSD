@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-ed25519-sk.c,v 1.5.6.2 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: ssh-ed25519-sk.c,v 1.7 2026/10/07 17:32:08 christos Exp $	*/
 /* $OpenBSD: ssh-ed25519-sk.c,v 1.17 2026/09/16 00:43:00 djm Exp $ */
 
 /*
@@ -17,7 +17,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: ssh-ed25519-sk.c,v 1.5.6.2 2026/10/24 17:33:07 martin Exp $");
+__RCSID("$NetBSD: ssh-ed25519-sk.c,v 1.7 2026/10/07 17:32:08 christos Exp $");
 
 /* #define DEBUG_SK 1 */
 

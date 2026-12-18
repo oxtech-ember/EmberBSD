@@ -1,4 +1,4 @@
-/* $NetBSD: t_getitimer.c,v 1.5.2.1 2026/03/04 19:10:31 martin Exp $ */
+/* $NetBSD: t_getitimer.c,v 1.6 2026/02/07 01:47:23 riastradh Exp $ */
 
 /*-
  * Copyright (c) 2011 The NetBSD Foundation, Inc.
@@ -29,7 +29,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: t_getitimer.c,v 1.5.2.1 2026/03/04 19:10:31 martin Exp $");
+__RCSID("$NetBSD: t_getitimer.c,v 1.6 2026/02/07 01:47:23 riastradh Exp $");
 
 #include <sys/time.h>
 

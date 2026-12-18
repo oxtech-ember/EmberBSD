@@ -1,4 +1,4 @@
-/*	$NetBSD: partman.c,v 1.57.4.1 2026/06/24 07:14:09 jdc Exp $ */
+/*	$NetBSD: partman.c,v 1.58 2026/06/21 16:47:37 martin Exp $ */
 
 /*
  * Copyright 2012 Eugene Lozovoy

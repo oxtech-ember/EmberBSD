@@ -1,4 +1,4 @@
-/*	$NetBSD: sshsig.c,v 1.15.2.2 2026/05/07 17:49:27 martin Exp $	*/
+/*	$NetBSD: sshsig.c,v 1.17 2026/04/08 18:58:41 christos Exp $	*/
 /* $OpenBSD: sshsig.c,v 1.41 2025/12/22 01:49:03 djm Exp $ */
 
 /*
@@ -17,7 +17,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: sshsig.c,v 1.15.2.2 2026/05/07 17:49:27 martin Exp $");
+__RCSID("$NetBSD: sshsig.c,v 1.17 2026/04/08 18:58:41 christos Exp $");
 
 #include <stdio.h>
 #include <stdlib.h>

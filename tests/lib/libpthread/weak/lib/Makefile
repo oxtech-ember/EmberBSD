@@ -1,8 +1,9 @@
-#	$NetBSD: Makefile,v 1.1.2.2 2025/11/20 18:46:47 martin Exp $
+#	$NetBSD: Makefile,v 1.2 2026/01/21 17:57:27 christos Exp $
 #
 
 MKPROFILE=	no		# XXX hack -- should be NOPROFILE
 NOLINT=		# defined
+NOPICINSTALL=	# defined
 NOMAN=		# defined
 NOSTATICLIB=	# defined
 

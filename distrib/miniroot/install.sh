@@ -1,5 +1,5 @@
 #!/bin/sh
-#	$NetBSD: install.sh,v 1.28.6.1 2025/09/02 17:43:34 martin Exp $
+#	$NetBSD: install.sh,v 1.29 2025/08/30 15:14:32 thorpej Exp $
 #
 # Copyright (c) 1996,1997,1999,2000,2006 The NetBSD Foundation, Inc.
 # All rights reserved.

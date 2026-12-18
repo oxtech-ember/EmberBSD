@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.4 2025/01/08 19:59:40 christos Exp $
+#	$NetBSD: Makefile,v 1.7 2026/11/13 16:41:48 christos Exp $
 
 .include "../Makefile.inc"
 
@@ -17,6 +17,7 @@ eap.c \
 eap-tls.c \
 event-handler.c \
 ecp.c \
+event-handler.c \
 fsm.c \
 ipcp.c \
 lcp.c \

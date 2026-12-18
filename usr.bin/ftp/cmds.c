@@ -1,4 +1,4 @@
-/*	$NetBSD: cmds.c,v 1.144.2.1 2026/03/04 18:56:15 martin Exp $	*/
+/*	$NetBSD: cmds.c,v 1.145 2026/02/07 03:11:20 lukem Exp $	*/
 
 /*-
  * Copyright (c) 1996-2026 The NetBSD Foundation, Inc.
@@ -96,7 +96,7 @@
 #if 0
 static char sccsid[] = "@(#)cmds.c	8.6 (Berkeley) 10/9/94";
 #else
-__RCSID("$NetBSD: cmds.c,v 1.144.2.1 2026/03/04 18:56:15 martin Exp $");
+__RCSID("$NetBSD: cmds.c,v 1.145 2026/02/07 03:11:20 lukem Exp $");
 #endif
 #endif /* not lint */
 

@@ -570,6 +570,7 @@ static void sysctl_relock(void) { abort(); }
 #define IPL_NONE 0
 static void mutex_init(kmutex_t *m, int type, int ipl) { *m = 0; }
 #define mutex_destroy(m) ((void)0)
+#define SET_ERROR(error) (error)
 #include "autoconf.h"
 static int prepare_error, reserve_error, wait_error, retain_error;
 static int request_error;

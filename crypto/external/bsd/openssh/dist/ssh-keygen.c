@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-keygen.c,v 1.49.2.3 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: ssh-keygen.c,v 1.53 2026/10/07 17:32:08 christos Exp $	*/
 /* $OpenBSD: ssh-keygen.c,v 1.496 2026/09/15 08:00:01 djm Exp $ */
 
 /*
@@ -15,7 +15,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: ssh-keygen.c,v 1.49.2.3 2026/10/24 17:33:07 martin Exp $");
+__RCSID("$NetBSD: ssh-keygen.c,v 1.53 2026/10/07 17:32:08 christos Exp $");
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/stat.h>

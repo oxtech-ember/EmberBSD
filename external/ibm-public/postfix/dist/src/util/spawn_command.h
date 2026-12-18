@@ -1,4 +1,4 @@
-/*	$NetBSD: spawn_command.h,v 1.2.26.1 2026/05/11 17:14:04 martin Exp $	*/
+/*	$NetBSD: spawn_command.h,v 1.3 2026/05/09 18:49:23 christos Exp $	*/
 
 #ifndef _SPAWN_COMMAND_H_INCLUDED_
 #define _SPAWN_COMMAND_H_INCLUDED_

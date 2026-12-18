@@ -1,4 +1,4 @@
-/*	$NetBSD: sftp-common.c,v 1.14.4.1 2026/05/07 17:49:25 martin Exp $	*/
+/*	$NetBSD: sftp-common.c,v 1.15 2026/04/08 18:58:41 christos Exp $	*/
 /* $OpenBSD: sftp-common.c,v 1.36 2026/02/11 17:05:32 dtucker Exp $ */
 
 /*
@@ -27,7 +27,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: sftp-common.c,v 1.14.4.1 2026/05/07 17:49:25 martin Exp $");
+__RCSID("$NetBSD: sftp-common.c,v 1.15 2026/04/08 18:58:41 christos Exp $");
 
 #include <sys/param.h>	/* MAX */
 #include <sys/types.h>

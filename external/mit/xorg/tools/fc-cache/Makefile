@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.23.2.2 2026/06/16 08:55:54 martin Exp $
+#	$NetBSD: Makefile,v 1.25 2026/06/13 16:54:40 jdc Exp $
 # Origin: EmberBSD host FreeType system-zlib selection, prepared with AI assistance.
 
 .include <bsd.hostinit.mk>

@@ -26,7 +26,8 @@ for path in sys/arch/arm/sunxi/sunxi_rtcvar.h \
     sys/external/bsd/drm2/powervr/pvr_query.h \
     sys/external/bsd/drm2/powervr/pvr_backend.h \
     sys/arch/arm/sunxi/sun60i_a733_pck600.h sys/arch/arm/sunxi/sun60i_a733_pck600.c \
-    sys/dev/fdt/fdtvar.h sys/dev/fdt/fdt_powerdomain.c sys/kern/subr_autoconf.c \
+    sys/dev/fdt/fdtvar.h sys/dev/fdt/fdt_powerdomain.h sys/dev/fdt/fdt_regulator.h \
+    sys/dev/fdt/fdt_powerdomain.c sys/kern/subr_autoconf.c \
     sys/external/gpl2/dts/dist/include/dt-bindings/clock/allwinner,sun60i-a733-ccu.h \
     sys/external/gpl2/dts/dist/include/dt-bindings/reset/allwinner,sun60i-a733-ccu.h; do
     mkdir -p "$work/source/$(dirname -- "$path")"

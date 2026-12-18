@@ -1,4 +1,4 @@
-/*	$NetBSD: uipc_socket2.c,v 1.147.2.1 2026/10/24 15:47:21 martin Exp $	*/
+/*	$NetBSD: uipc_socket2.c,v 1.152 2026/11/10 03:43:28 thorpej Exp $	*/
 
 /*-
  * Copyright (c) 2008 The NetBSD Foundation, Inc.
@@ -58,7 +58,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: uipc_socket2.c,v 1.147.2.1 2026/10/24 15:47:21 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: uipc_socket2.c,v 1.152 2026/11/10 03:43:28 thorpej Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_ddb.h"
@@ -86,9 +86,10 @@ __KERNEL_RCSID(0, "$NetBSD: uipc_socket2.c,v 1.147.2.1 2026/10/24 15:47:21 marti
 #include <sys/systm.h>
 #include <sys/uidinfo.h>
 
+#include <ddb/db_active.h>
+
 #ifdef DDB
 #include <sys/filedesc.h>
-#include <ddb/db_active.h>
 #endif
 
 /*
@@ -297,7 +298,7 @@ sonewconn(struct socket *head, bool soready)
 				break;
 			}
 
-			/* If nothing was nudged out of the acept filter, bail
+			/* If nothing was nudged out of the accept filter, bail
 			 * out; otherwise proceed allocating the socket. */
 			if (so2 == NULL) {
 				return NULL;
@@ -1223,7 +1224,7 @@ bad:
 }
 
 
-int
+void
 sbappendcontrol(struct sockbuf *sb, struct mbuf *m0, struct mbuf *control)
 {
 	struct mbuf	*m, *mlast, *n;
@@ -1254,8 +1255,6 @@ sbappendcontrol(struct sockbuf *sb, struct mbuf *m0, struct mbuf *control)
 	sb->sb_mbtail = mlast;
 	SBLASTMBUFCHK(sb, "sbappendcontrol");
 	SBLASTRECORDCHK(sb, "sbappendcontrol 2");
-
-	return (1);
 }
 
 /*

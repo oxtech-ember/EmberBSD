@@ -1,4 +1,4 @@
-/*	$NetBSD: db_interface.c,v 1.89 2024/09/18 22:29:39 rin Exp $	*/
+/*	$NetBSD: db_interface.c,v 1.93 2026/11/10 03:43:25 thorpej Exp $	*/
 
 /*
  * Mach Operating System
@@ -33,7 +33,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: db_interface.c,v 1.89 2024/09/18 22:29:39 rin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: db_interface.c,v 1.93 2026/11/10 03:43:25 thorpej Exp $");
 
 #include "opt_ddb.h"
 #include "opt_multiprocessor.h"
@@ -61,18 +61,17 @@ __KERNEL_RCSID(0, "$NetBSD: db_interface.c,v 1.89 2024/09/18 22:29:39 rin Exp $"
 #include <machine/i82489var.h>
 #endif
 
-#include <ddb/db_active.h>
 #include <ddb/db_sym.h>
 #include <ddb/db_command.h>
 #include <ddb/db_extern.h>
 #include <ddb/db_access.h>
+#include <ddb/db_active.h>
 #include <ddb/db_output.h>
 #include <ddb/ddbvar.h>
 
 extern const char *const trap_type[];
 extern int trap_types;
 
-int	db_active = 0;
 #ifdef MULTIPROCESSOR
 /* ddb_regs defined as a macro */
 db_regs_t *ddb_regp = NULL;
@@ -155,9 +154,9 @@ db_suspend_others(void)
 #ifdef XENPV
 		xen_broadcast_ipi(XEN_IPI_DDB);
 #else
-#if NLAPIC > 0		
+#if NLAPIC > 0
 		x86_ipi(ddb_vec, LAPIC_DEST_ALLEXCL, LAPIC_DLMODE_FIXED);
-#endif		
+#endif
 #endif /* XENPV */
 	}
 	ddb_mp_online = x86_mp_online;
@@ -377,6 +376,10 @@ ddb_suspend(struct trapframe *frame)
 
 extern void cpu_debug_dump(void); /* XXX */
 
+/*
+ * XXX sync with sys/arch/amd64/amd64/db_interface.c
+ * XXX sync with usr.sbin/crash/arch/x86.c
+ */
 void
 db_mach_cpu(db_expr_t addr, bool have_addr, db_expr_t count, const char *modif)
 {

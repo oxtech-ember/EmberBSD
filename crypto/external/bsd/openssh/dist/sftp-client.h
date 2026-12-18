@@ -1,4 +1,4 @@
-/*	$NetBSD: sftp-client.h,v 1.18.4.3 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: sftp-client.h,v 1.21 2026/10/07 17:32:08 christos Exp $	*/
 /* $OpenBSD: sftp-client.h,v 1.42 2026/09/07 20:24:22 job Exp $ */
 
 /*

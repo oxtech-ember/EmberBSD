@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.4.6.1 2026/05/15 09:29:11 martin Exp $
+#	$NetBSD: Makefile,v 1.6 2026/04/28 15:21:14 tsutsui Exp $
 
 .include <bsd.hostinit.mk>
 

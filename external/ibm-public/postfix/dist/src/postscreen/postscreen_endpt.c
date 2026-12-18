@@ -1,4 +1,4 @@
-/*	$NetBSD: postscreen_endpt.c,v 1.5.2.1 2026/05/11 17:13:56 martin Exp $	*/
+/*	$NetBSD: postscreen_endpt.c,v 1.6 2026/05/09 18:49:19 christos Exp $	*/
 
 /*++
 /* NAME

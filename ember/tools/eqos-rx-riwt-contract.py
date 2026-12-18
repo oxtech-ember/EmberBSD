@@ -27,12 +27,12 @@ mock = r'''
 #define WR4(sc, reg, value) do { (sc)->hardware = value; ++(sc)->writes; } while (0)
 #define bus_dmamap_sync(...)
 typedef uint64_t bus_addr_t;
-struct desc { uint32_t tdes0, tdes1, tdes2, tdes3; };
+struct eqos_dma_desc { uint32_t tdes0, tdes1, tdes2, tdes3; };
 struct eqos_softc {
 	int sc_rx_riwt, sc_rx_riwt_programmed, sc_rx_moderated_count;
 	int hardware, writes;
 	bool sc_rx_moderated[32];
-	struct { struct desc desc_ring[32]; } sc_rx;
+	struct { struct eqos_dma_desc desc_ring[32]; } sc_rx;
 };
 '''
 cases = r'''

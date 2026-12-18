@@ -1,4 +1,4 @@
-/*	$NetBSD: error.c,v 1.3.10.1 2026/05/11 17:13:46 martin Exp $	*/
+/*	$NetBSD: error.c,v 1.4 2026/05/09 18:49:15 christos Exp $	*/
 
 /*++
 /* NAME

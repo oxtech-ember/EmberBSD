@@ -1,4 +1,4 @@
-/*	$NetBSD: hci.h,v 1.46.34.1 2025/08/25 16:09:27 martin Exp $	*/
+/*	$NetBSD: hci.h,v 1.47 2025/08/19 10:41:45 plunky Exp $	*/
 
 /*-
  * Copyright (c) 2005 Iain Hibbert.
@@ -54,7 +54,7 @@
  * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
  * SUCH DAMAGE.
  *
- * $Id: hci.h,v 1.46.34.1 2025/08/25 16:09:27 martin Exp $
+ * $Id: hci.h,v 1.47 2025/08/19 10:41:45 plunky Exp $
  * $FreeBSD: src/sys/netgraph/bluetooth/include/ng_hci.h,v 1.6 2005/01/07 01:45:43 imp Exp $
  */
 

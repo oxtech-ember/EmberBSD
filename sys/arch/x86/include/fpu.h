@@ -1,4 +1,4 @@
-/*	$NetBSD: fpu.h,v 1.23.28.1 2026/07/19 15:57:27 martin Exp $	*/
+/*	$NetBSD: fpu.h,v 1.24 2026/07/10 15:11:25 riastradh Exp $	*/
 
 #ifndef	_X86_FPU_H_
 #define	_X86_FPU_H_

@@ -1,4 +1,4 @@
-/*	$NetBSD: stringops.h,v 1.6.2.1 2026/05/11 17:14:04 martin Exp $	*/
+/*	$NetBSD: stringops.h,v 1.7 2026/05/09 18:49:23 christos Exp $	*/
 
 #ifndef _STRINGOPS_H_INCLUDED_
 #define _STRINGOPS_H_INCLUDED_

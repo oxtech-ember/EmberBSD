@@ -1,4 +1,4 @@
-/*	$NetBSD: hex_code.c,v 1.4.2.1 2026/05/11 17:14:03 martin Exp $	*/
+/*	$NetBSD: hex_code.c,v 1.5 2026/05/09 18:49:22 christos Exp $	*/
 
 /*++
 /* NAME

@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-ecdsa-sk.c,v 1.5.2.1 2026/05/07 17:49:25 martin Exp $	*/
+/*	$NetBSD: ssh-ecdsa-sk.c,v 1.6 2026/04/08 18:58:41 christos Exp $	*/
 /* $OpenBSD: ssh-ecdsa-sk.c,v 1.21 2026/02/06 22:59:18 dtucker Exp $ */
 
 /*
@@ -27,7 +27,7 @@
  * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: ssh-ecdsa-sk.c,v 1.5.2.1 2026/05/07 17:49:25 martin Exp $");
+__RCSID("$NetBSD: ssh-ecdsa-sk.c,v 1.6 2026/04/08 18:58:41 christos Exp $");
 
 /* #define DEBUG_SK 1 */
 

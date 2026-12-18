@@ -1,4 +1,4 @@
-/*	$NetBSD: cd9660.c,v 1.60.4.1 2026/01/22 20:35:30 martin Exp $	*/
+/*	$NetBSD: cd9660.c,v 1.61 2026/01/07 16:04:51 nia Exp $	*/
 
 /*
  * Copyright (c) 2005 Daniel Watt, Walter Deignan, Ryan Gabrys, Alan
@@ -103,7 +103,7 @@
 
 #include <sys/cdefs.h>
 #if defined(__RCSID) && !defined(__lint)
-__RCSID("$NetBSD: cd9660.c,v 1.60.4.1 2026/01/22 20:35:30 martin Exp $");
+__RCSID("$NetBSD: cd9660.c,v 1.61 2026/01/07 16:04:51 nia Exp $");
 #endif  /* !__lint */
 
 #include <string.h>

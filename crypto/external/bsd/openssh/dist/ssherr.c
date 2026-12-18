@@ -15,7 +15,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: ssherr.c,v 1.10.6.2 2026/10/24 17:33:08 martin Exp $");
+__RCSID("$NetBSD: ssherr.c,v 1.13 2026/10/07 17:32:09 christos Exp $");
 
 #include <errno.h>
 #include <stdio.h>

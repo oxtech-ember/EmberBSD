@@ -1,4 +1,4 @@
-/*	$NetBSD: sftp-usergroup.c,v 1.3.6.1 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: sftp-usergroup.c,v 1.4 2026/10/07 17:32:08 christos Exp $	*/
 
 /*
  * Copyright (c) 2022 Damien Miller <djm@mindrot.org>
@@ -18,7 +18,7 @@
 
 /* sftp client user/group lookup and caching */
 #include "includes.h"
-__RCSID("$NetBSD: sftp-usergroup.c,v 1.3.6.1 2026/10/24 17:33:07 martin Exp $");
+__RCSID("$NetBSD: sftp-usergroup.c,v 1.4 2026/10/07 17:32:08 christos Exp $");
 
 #include <sys/types.h>
 #include <sys/tree.h>

@@ -1,4 +1,4 @@
-/* $NetBSD: sfb.c,v 1.89.12.1 2025/11/24 17:09:06 martin Exp $ */
+/* $NetBSD: sfb.c,v 1.90 2025/11/18 04:42:28 macallan Exp $ */
 
 /*-
  * Copyright (c) 1998, 1999 The NetBSD Foundation, Inc.
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: sfb.c,v 1.89.12.1 2025/11/24 17:09:06 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: sfb.c,v 1.90 2025/11/18 04:42:28 macallan Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

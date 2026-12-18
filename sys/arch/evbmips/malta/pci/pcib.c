@@ -1,4 +1,4 @@
-/*	$NetBSD: pcib.c,v 1.25.4.1 2026/08/25 19:57:31 martin Exp $	*/
+/*	$NetBSD: pcib.c,v 1.29 2026/05/10 14:56:40 tls Exp $	*/
 
 /*
  * Copyright 2002 Wasabi Systems, Inc.
@@ -36,7 +36,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: pcib.c,v 1.25.4.1 2026/08/25 19:57:31 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: pcib.c,v 1.29 2026/05/10 14:56:40 tls Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>
@@ -353,7 +353,7 @@ pcib_bridge_callback(device_t self)
 	iba.iba_ic->ic_attach_hook = pcib_isa_attach_hook;
 	iba.iba_ic->ic_detach_hook = pcib_isa_detach_hook;
 
-	config_found(self, &iba, isabusprint, CFARGS_NONE);
+	isabus_attach(self, &iba);
 }
 
 static void

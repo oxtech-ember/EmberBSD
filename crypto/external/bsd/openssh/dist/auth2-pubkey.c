@@ -1,4 +1,4 @@
-/*	$NetBSD: auth2-pubkey.c,v 1.36.2.3 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: auth2-pubkey.c,v 1.40 2026/10/07 17:32:07 christos Exp $	*/
 /* $OpenBSD: auth2-pubkey.c,v 1.131 2026/10/01 02:01:51 djm Exp $ */
 
 /*
@@ -27,7 +27,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: auth2-pubkey.c,v 1.36.2.3 2026/10/24 17:33:05 martin Exp $");
+__RCSID("$NetBSD: auth2-pubkey.c,v 1.40 2026/10/07 17:32:07 christos Exp $");
 #include <sys/types.h>
 
 #include <stdlib.h>

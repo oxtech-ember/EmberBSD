@@ -1,4 +1,4 @@
-/*	$NetBSD: ssherr-libcrypto.c,v 1.1.1.1.2.3 2026/10/24 17:33:08 martin Exp $	*/
+/*	$NetBSD: ssherr-libcrypto.c,v 1.2 2026/09/21 23:01:54 christos Exp $	*/
 /* $OpenBSD: ssherr-libcrypto.c,v 1.2 2026/06/30 03:42:53 tb Exp $ */
 
 /*
@@ -18,7 +18,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: ssherr-libcrypto.c,v 1.1.1.1.2.3 2026/10/24 17:33:08 martin Exp $");
+__RCSID("$NetBSD: ssherr-libcrypto.c,v 1.2 2026/09/21 23:01:54 christos Exp $");
 
 #include <sys/types.h>
 

@@ -1,4 +1,4 @@
-/*	$NetBSD: run.c,v 1.16.2.1 2026/07/05 13:35:35 martin Exp $	*/
+/*	$NetBSD: run.c,v 1.17 2026/06/28 11:03:14 gson Exp $	*/
 
 /*
  * Copyright 1997 Piermont Information Systems Inc.

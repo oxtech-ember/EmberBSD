@@ -1,4 +1,4 @@
-/* $NetBSD: sunxi_mmc.c,v 1.48.14.2 2026/04/02 18:17:26 martin Exp $ */
+/* $NetBSD: sunxi_mmc.c,v 1.50 2026/03/18 06:42:35 skrll Exp $ */
 
 /*-
  * Copyright (c) 2014-2017 Jared McNeill <jmcneill@invisible.ca>
@@ -29,7 +29,7 @@
 #include "opt_sunximmc.h"
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: sunxi_mmc.c,v 1.48.14.2 2026/04/02 18:17:26 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: sunxi_mmc.c,v 1.50 2026/03/18 06:42:35 skrll Exp $");
 
 #include <sys/param.h>
 #include <sys/bus.h>

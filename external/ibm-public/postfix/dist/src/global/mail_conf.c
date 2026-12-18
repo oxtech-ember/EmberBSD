@@ -1,4 +1,4 @@
-/*	$NetBSD: mail_conf.c,v 1.4.2.1 2026/05/11 17:13:48 martin Exp $	*/
+/*	$NetBSD: mail_conf.c,v 1.5 2026/05/09 18:49:16 christos Exp $	*/
 
 /*++
 /* NAME

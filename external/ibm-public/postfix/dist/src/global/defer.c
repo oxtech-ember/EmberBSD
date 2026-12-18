@@ -1,4 +1,4 @@
-/*	$NetBSD: defer.c,v 1.4.2.1 2026/05/11 17:13:47 martin Exp $	*/
+/*	$NetBSD: defer.c,v 1.5 2026/05/09 18:49:15 christos Exp $	*/
 
 /*++
 /* NAME

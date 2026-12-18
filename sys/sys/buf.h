@@ -1,4 +1,4 @@
-/*     $NetBSD: buf.h,v 1.135.4.1 2026/04/03 12:38:34 martin Exp $ */
+/*     $NetBSD: buf.h,v 1.136 2026/03/31 09:08:05 yamt Exp $ */
 
 /*-
  * Copyright (c) 1999, 2000, 2007, 2008 The NetBSD Foundation, Inc.

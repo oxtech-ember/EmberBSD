@@ -1,4 +1,4 @@
-/* $NetBSD: sunxi_mixer.c,v 1.19.12.1 2026/05/06 17:47:11 martin Exp $ */
+/* $NetBSD: sunxi_mixer.c,v 1.21 2026/04/21 10:32:16 jmcneill Exp $ */
 
 /*-
  * Copyright (c) 2019 Jared D. McNeill <jmcneill@invisible.ca>
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: sunxi_mixer.c,v 1.19.12.1 2026/05/06 17:47:11 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: sunxi_mixer.c,v 1.21 2026/04/21 10:32:16 jmcneill Exp $");
 
 #include <sys/param.h>
 #include <sys/bus.h>

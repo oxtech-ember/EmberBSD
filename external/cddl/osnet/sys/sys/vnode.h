@@ -1,4 +1,4 @@
-/*	$NetBSD: vnode.h,v 1.21.6.1 2026/04/03 12:53:54 martin Exp $	*/
+/*	$NetBSD: vnode.h,v 1.23 2026/03/23 23:43:28 yamt Exp $	*/
 
 /*
  * CDDL HEADER START

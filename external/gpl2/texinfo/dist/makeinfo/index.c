@@ -1,4 +1,4 @@
-/*	$NetBSD: index.c,v 1.3.4.1 2026/09/06 17:53:30 martin Exp $	*/
+/*	$NetBSD: index.c,v 1.6 2025/12/31 22:18:50 oster Exp $	*/
 
 /* index.c -- indexing for Texinfo.
    Id: index.c,v 1.17 2004/11/30 02:03:23 karl Exp 

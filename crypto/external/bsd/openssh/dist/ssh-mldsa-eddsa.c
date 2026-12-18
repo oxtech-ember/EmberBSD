@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-mldsa-eddsa.c,v 1.3.2.2 2026/10/24 17:33:08 martin Exp $	*/
+/*	$NetBSD: ssh-mldsa-eddsa.c,v 1.3 2026/10/07 17:32:08 christos Exp $	*/
 /* $OpenBSD: ssh-mldsa-eddsa.c,v 1.7 2026/10/01 04:17:39 djm Exp $ */
 
 /*
@@ -19,7 +19,7 @@
 
 /* draft-miller-sshm-mldsa44-ed25519-composite-sigs-00 */
 #include "includes.h"
-__RCSID("$NetBSD: ssh-mldsa-eddsa.c,v 1.3.2.2 2026/10/24 17:33:08 martin Exp $");
+__RCSID("$NetBSD: ssh-mldsa-eddsa.c,v 1.3 2026/10/07 17:32:08 christos Exp $");
 
 #include <sys/types.h>
 #include <stdint.h>

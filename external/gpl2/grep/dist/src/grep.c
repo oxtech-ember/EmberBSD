@@ -1,4 +1,4 @@
-/*	$NetBSD: grep.c,v 1.5.6.1 2026/08/17 15:54:14 martin Exp $	*/
+/*	$NetBSD: grep.c,v 1.7 2026/08/11 02:44:19 gutteridge Exp $	*/
 
 /* grep.c - main driver file for grep.
    Copyright 1992, 1997-1999, 2000 Free Software Foundation, Inc.

@@ -1,4 +1,4 @@
-/* $NetBSD: plmmc_ifpga.c,v 1.2.18.1 2026/10/02 11:44:05 martin Exp $ */
+/* $NetBSD: plmmc_ifpga.c,v 1.3 2026/09/29 19:58:32 skrll Exp $ */
 
 /*-
  * Copyright (c) 2015 Jared D. McNeill <jmcneill@invisible.ca>
@@ -27,7 +27,7 @@
  */
 #include <sys/cdefs.h>
 
-__KERNEL_RCSID(0, "$NetBSD: plmmc_ifpga.c,v 1.2.18.1 2026/10/02 11:44:05 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: plmmc_ifpga.c,v 1.3 2026/09/29 19:58:32 skrll Exp $");
 
 #include <sys/param.h>
 #include <sys/types.h>

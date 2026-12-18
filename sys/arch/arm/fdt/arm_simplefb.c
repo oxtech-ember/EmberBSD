@@ -1,4 +1,4 @@
-/* $NetBSD: arm_simplefb.c,v 1.13 2022/10/14 22:10:15 jmcneill Exp $ */
+/* $NetBSD: arm_simplefb.c,v 1.14 2026/04/26 13:14:07 tsutsui Exp $ */
 
 /*-
  * Copyright (c) 2019 The NetBSD Foundation, Inc.
@@ -36,7 +36,7 @@
 #include "opt_wsdisplay_bootfb.h"
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: arm_simplefb.c,v 1.13 2022/10/14 22:10:15 jmcneill Exp $");
+__KERNEL_RCSID(0, "$NetBSD: arm_simplefb.c,v 1.14 2026/04/26 13:14:07 tsutsui Exp $");
 
 #include <sys/param.h>
 #include <sys/bus.h>

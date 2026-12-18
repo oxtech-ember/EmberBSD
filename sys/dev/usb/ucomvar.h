@@ -1,5 +1,5 @@
 /* Origin: EmberBSD opt-in external ucom transport interface, 2026-10-10. */
-/*	$NetBSD: ucomvar.h,v 1.23 2019/05/09 02:43:35 mrg Exp $	*/
+/*	$NetBSD: ucomvar.h,v 1.28 2025/12/13 10:20:20 kre Exp $	*/
 
 /*
  * Copyright (c) 1999 The NetBSD Foundation, Inc.
@@ -36,6 +36,7 @@
 #define UCOM_UNK_PORTNO (-1)
 
 struct	ucom_softc;
+struct	termios;
 
 /*
  * External transports own their I/O resources, shared across child ports.
@@ -124,7 +125,7 @@ struct ucom_methods {
 	void (*ucom_close)(void *, int);
 	/*
 	 * arg2: port number
-	 * arg3: pointer to buffer pointer 
+	 * arg3: pointer to buffer pointer
 	 * arg4: pointer to buffer count
 	 *
 	 * Note: The 'ptr' (3nd arg) and 'count' (4rd arg) pointers can be
@@ -206,3 +207,4 @@ void ucom_transport_done(struct ucom_softc *, uint64_t, uint64_t, size_t, int);
 void ucom_transport_fault(struct ucom_softc *, uint64_t, int);
 /* Includes TTY output queued before parent submission; no sleep or I/O. */
 bool ucom_transport_idle(struct ucom_softc *);
+int ucom_cnattach(int, int);

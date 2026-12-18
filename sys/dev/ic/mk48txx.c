@@ -1,4 +1,4 @@
-/*	$NetBSD: mk48txx.c,v 1.28.34.2 2026/09/22 10:45:26 martin Exp $ */
+/*	$NetBSD: mk48txx.c,v 1.31 2026/11/30 12:13:20 jdc Exp $ */
 /*-
  * Copyright (c) 2000 The NetBSD Foundation, Inc.
  * All rights reserved.
@@ -33,7 +33,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: mk48txx.c,v 1.28.34.2 2026/09/22 10:45:26 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: mk48txx.c,v 1.31 2026/11/30 12:13:20 jdc Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>
@@ -87,12 +87,10 @@ mk48txx_attach(struct mk48txx_softc *sc)
 	sc->sc_nvramsz = mk48txx_models[i].nvramsz;
 	sc->sc_clkoffset = mk48txx_models[i].clkoff;
 	sc->sc_flag |= mk48txx_models[i].flags;
-	sc->sc_name = "clock0";
 
 	handle = &sc->sc_handle;
-	handle->cookie = sc;
-	handle->todr_gettime = NULL;
-	handle->todr_settime = NULL;
+	KASSERT(sc->sc_dev != NULL);
+	handle->todr_dev = sc->sc_dev;
 	handle->todr_gettime_ymdhms = mk48txx_gettime_ymdhms;
 	handle->todr_settime_ymdhms = mk48txx_settime_ymdhms;
 
@@ -104,7 +102,8 @@ mk48txx_attach(struct mk48txx_softc *sc)
 	csr = (*sc->sc_nvrd)(sc, sc->sc_clkoffset + MK48TXX_ISEC);
 	if (csr & MK48TXX_SEC_STOP) {
 		aprint_normal("\n");
-		aprint_error("WARNING: oscillator is stopped (0x%02x)", csr);
+		aprint_error_dev(sc->sc_dev,
+		    "WARNING: oscillator is stopped (0x%02x)", csr);
 		sc->sc_osc_stp = 1;
 	} else
 		sc->sc_osc_stp = 0;
@@ -122,15 +121,16 @@ mk48txx_attach(struct mk48txx_softc *sc)
 		if (sysmon_envsys_sensor_attach(sc->sc_sme, &sc->sc_sensor)) {
 			sysmon_envsys_destroy(sc->sc_sme);
 			sc->sc_sme = NULL;
-			aprint_error("unable to attach sensor to sysmon\n");
+			aprint_error_dev(sc->sc_dev,
+			    "unable to attach sensor to sysmon\n");
 		} else {
-			sc->sc_sme->sme_name = sc->sc_name;
+			sc->sc_sme->sme_name = device_xname(sc->sc_dev);
 			sc->sc_sme->sme_cookie = sc;
 			sc->sc_sme->sme_refresh = mk48txx_refresh;
 			if (sysmon_envsys_register(sc->sc_sme)) {
 				sysmon_envsys_destroy(sc->sc_sme);
 				sc->sc_sme = NULL;
-				aprint_error(
+				aprint_error_dev(sc->sc_dev,
 				    "unable to register with sysmon\n");
 				sysmon_envsys_destroy(sc->sc_sme);
 			}
@@ -140,7 +140,7 @@ mk48txx_attach(struct mk48txx_softc *sc)
 	/* Setup sysctl for the oscillator control */
 	sysctl_createv(NULL, 0, NULL, &me,
 	    CTLFLAG_READWRITE,
-	    CTLTYPE_NODE, sc->sc_name, NULL,
+	    CTLTYPE_NODE, device_xname(sc->sc_dev), NULL,
 	    NULL, 0, NULL, 0,
 	    CTL_HW, CTL_CREATE, CTL_EOL);
  
@@ -149,7 +149,8 @@ mk48txx_attach(struct mk48txx_softc *sc)
 	else {
 		sysctl_createv(NULL, 0, NULL, &node,
 		    CTLFLAG_READWRITE | CTLFLAG_OWNDESC,
-		    CTLTYPE_INT, "stop_oscillator", "Stop the chip oscillator",
+		    CTLTYPE_INT, "stop_oscillator",
+		    SYSCTL_DESCR("Stop the chip oscillator"),
 		    sysctl_mk48txx_osc, 1, (void *)sc, 0,
 		    CTL_HW, me->sysctl_num, CTL_CREATE, CTL_EOL);
 		if (node == NULL)
@@ -167,12 +168,11 @@ mk48txx_attach(struct mk48txx_softc *sc)
 int
 mk48txx_gettime_ymdhms(todr_chip_handle_t handle, struct clock_ymdhms *dt)
 {
-	struct mk48txx_softc *sc;
+	struct mk48txx_softc *sc = device_private(handle->todr_dev);
 	bus_size_t clkoff;
 	int year;
 	uint8_t csr;
 
-	sc = handle->cookie;
 	clkoff = sc->sc_clkoffset;
 
 	/* enable read (stop time) */
@@ -180,7 +180,8 @@ mk48txx_gettime_ymdhms(todr_chip_handle_t handle, struct clock_ymdhms *dt)
 	csr |= MK48TXX_CSR_READ;
 	(*sc->sc_nvwr)(sc, clkoff + MK48TXX_ICSR, csr);
 
-	dt->dt_sec = bcdtobin((*sc->sc_nvrd)(sc, clkoff + MK48TXX_ISEC));
+	dt->dt_sec = bcdtobin((*sc->sc_nvrd)(sc, clkoff + MK48TXX_ISEC) &
+	    ~MK48TXX_SEC_STOP);
 	dt->dt_min = bcdtobin((*sc->sc_nvrd)(sc, clkoff + MK48TXX_IMIN));
 	dt->dt_hour = bcdtobin((*sc->sc_nvrd)(sc, clkoff + MK48TXX_IHOUR));
 	dt->dt_day = bcdtobin((*sc->sc_nvrd)(sc, clkoff + MK48TXX_IDAY));
@@ -214,13 +215,12 @@ mk48txx_gettime_ymdhms(todr_chip_handle_t handle, struct clock_ymdhms *dt)
 int
 mk48txx_settime_ymdhms(todr_chip_handle_t handle, struct clock_ymdhms *dt)
 {
-	struct mk48txx_softc *sc;
+	struct mk48txx_softc *sc = device_private(handle->todr_dev);
 	bus_size_t clkoff;
 	uint8_t csr;
 	int year;
 	int cent;
 
-	sc = handle->cookie;
 	clkoff = sc->sc_clkoffset;
 
 	if ((sc->sc_flag & MK48TXX_HAVE_CENT_REG) == 0) {
@@ -269,9 +269,8 @@ mk48txx_settime_ymdhms(todr_chip_handle_t handle, struct clock_ymdhms *dt)
 int
 mk48txx_get_nvram_size(todr_chip_handle_t handle, bus_size_t *vp)
 {
-	struct mk48txx_softc *sc;
+	struct mk48txx_softc *sc = device_private(handle->todr_dev);
 
-	sc = handle->cookie;
 	*vp = sc->sc_nvramsz;
 	return 0;
 }

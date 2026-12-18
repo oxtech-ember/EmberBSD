@@ -1,4 +1,4 @@
-/*	$NetBSD: ntp_proto.c,v 1.20.2.1 2026/10/02 11:52:34 martin Exp $	*/
+/*	$NetBSD: ntp_proto.c,v 1.21 2026/10/01 05:23:57 jnemeth Exp $	*/
 
 /*
  * ntp_proto.c - NTP version 4 protocol machinery

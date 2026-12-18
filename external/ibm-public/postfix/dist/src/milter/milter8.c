@@ -1,4 +1,4 @@
-/*	$NetBSD: milter8.c,v 1.6.2.1 2026/05/11 17:13:50 martin Exp $	*/
+/*	$NetBSD: milter8.c,v 1.7 2026/05/09 18:49:17 christos Exp $	*/
 
 /*++
 /* NAME

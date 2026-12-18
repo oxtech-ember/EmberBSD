@@ -1,4 +1,4 @@
-/*	$NetBSD: authfd.h,v 1.17.4.2 2026/05/07 17:49:22 martin Exp $	*/
+/*	$NetBSD: authfd.h,v 1.19 2026/04/08 18:58:40 christos Exp $	*/
 /* $OpenBSD: authfd.h,v 1.55 2026/03/05 05:44:15 djm Exp $ */
 
 /*

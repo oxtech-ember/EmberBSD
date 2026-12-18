@@ -1,4 +1,4 @@
-/*	$NetBSD: packet.h,v 1.28.2.3 2026/10/24 17:33:06 martin Exp $	*/
+/*	$NetBSD: packet.h,v 1.31 2026/10/07 17:32:08 christos Exp $	*/
 /* $OpenBSD: packet.h,v 1.108 2026/09/22 00:24:47 dtucker Exp $ */
 
 /*

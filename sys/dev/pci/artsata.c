@@ -1,4 +1,4 @@
-/*	$NetBSD: artsata.c,v 1.30.8.1 2026/08/25 19:06:48 martin Exp $	*/
+/*	$NetBSD: artsata.c,v 1.31 2026/03/30 16:43:45 tls Exp $	*/
 
 /*-
  * Copyright (c) 2003 The NetBSD Foundation, Inc.
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: artsata.c,v 1.30.8.1 2026/08/25 19:06:48 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: artsata.c,v 1.31 2026/03/30 16:43:45 tls Exp $");
 
 #include "opt_pciide.h"
 

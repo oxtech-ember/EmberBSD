@@ -1,4 +1,4 @@
-/* $NetBSD: hdaudio.c,v 1.18.12.1 2026/08/02 13:21:37 martin Exp $ */
+/* $NetBSD: hdaudio.c,v 1.19 2026/07/23 22:07:44 riastradh Exp $ */
 
 /*
  * Copyright (c) 2009 Precedence Technologies Ltd <support@precedence.co.uk>
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: hdaudio.c,v 1.18.12.1 2026/08/02 13:21:37 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: hdaudio.c,v 1.19 2026/07/23 22:07:44 riastradh Exp $");
 
 #include <sys/param.h>
 #include <sys/types.h>

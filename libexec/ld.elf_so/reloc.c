@@ -1,4 +1,4 @@
-/*	$NetBSD: reloc.c,v 1.120.2.2 2026/07/19 16:17:13 martin Exp $	 */
+/*	$NetBSD: reloc.c,v 1.122 2026/07/18 04:26:42 riastradh Exp $	 */
 
 /*
  * Copyright 1996 John D. Polstra.
@@ -39,7 +39,7 @@
 
 #include <sys/cdefs.h>
 #ifndef lint
-__RCSID("$NetBSD: reloc.c,v 1.120.2.2 2026/07/19 16:17:13 martin Exp $");
+__RCSID("$NetBSD: reloc.c,v 1.122 2026/07/18 04:26:42 riastradh Exp $");
 #endif /* not lint */
 
 #include <err.h>

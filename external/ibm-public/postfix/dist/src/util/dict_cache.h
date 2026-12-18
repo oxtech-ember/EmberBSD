@@ -1,4 +1,4 @@
-/*	$NetBSD: dict_cache.h,v 1.2.26.1 2026/05/11 17:14:01 martin Exp $	*/
+/*	$NetBSD: dict_cache.h,v 1.3 2026/05/09 18:49:22 christos Exp $	*/
 
 #ifndef _DICT_CACHE_H_INCLUDED_
 #define _DICT_CACHE_H_INCLUDED_

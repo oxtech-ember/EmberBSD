@@ -1,4 +1,4 @@
-/*	$NetBSD: pte.h,v 1.11.28.1 2026/06/03 18:17:03 martin Exp $	*/
+/*	$NetBSD: pte.h,v 1.16 2026/10/05 07:07:20 skrll Exp $	*/
 /*-
  * Copyright (c) 2010, 2011 The NetBSD Foundation, Inc.
  * All rights reserved.
@@ -133,7 +133,7 @@ pte_wired_p(pt_entry_t pt_entry)
 }
 
 static __inline pt_entry_t
-pte_nv_entry(bool kernel)
+pte_nv_entry(bool kernel_p)
 {
 	return 0;
 }
@@ -201,7 +201,9 @@ pte_clear_reference(pt_entry_t pt_entry)
 static __inline pt_entry_t
 pte_prot_downgrade(pt_entry_t pt_entry, vm_prot_t newprot)
 {
-	pt_entry &= ~(PTE_xW|PTE_UNMODIFIED);
+	KASSERT((newprot & VM_PROT_READ) != 0);
+
+	pt_entry &= ~(PTE_xW | PTE_UNMODIFIED);
 	if ((newprot & VM_PROT_EXECUTE) == 0)
 		pt_entry &= ~(PTE_xX|PTE_UNSYNCED);
 	return pt_entry;

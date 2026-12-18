@@ -1,4 +1,4 @@
-/*	$NetBSD: mm.c,v 1.25.2.1 2026/06/29 20:08:40 martin Exp $	*/
+/*	$NetBSD: mm.c,v 1.26 2026/06/27 20:33:41 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2002, 2008, 2010 The NetBSD Foundation, Inc.
@@ -34,7 +34,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: mm.c,v 1.25.2.1 2026/06/29 20:08:40 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: mm.c,v 1.26 2026/06/27 20:33:41 riastradh Exp $");
 
 #include "opt_compat_netbsd.h"
 

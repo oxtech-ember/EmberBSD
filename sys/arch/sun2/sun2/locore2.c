@@ -1,4 +1,4 @@
-/*	$NetBSD: locore2.c,v 1.29 2024/01/13 18:51:38 thorpej Exp $	*/
+/*	$NetBSD: locore2.c,v 1.37 2026/11/14 02:43:48 thorpej Exp $	*/
 
 /*-
  * Copyright (c) 1996 The NetBSD Foundation, Inc.
@@ -30,7 +30,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: locore2.c,v 1.29 2024/01/13 18:51:38 thorpej Exp $");
+__KERNEL_RCSID(0, "$NetBSD: locore2.c,v 1.37 2026/11/14 02:43:48 thorpej Exp $");
 
 #include "opt_ddb.h"
 #include "opt_modular.h"
@@ -49,6 +49,7 @@ __KERNEL_RCSID(0, "$NetBSD: locore2.c,v 1.29 2024/01/13 18:51:38 thorpej Exp $")
 #include <machine/cpu.h>
 #include <machine/db_machdep.h>
 #include <machine/dvma.h>
+#include <machine/fcode.h>
 #include <machine/idprom.h>
 #include <machine/leds.h>
 #include <machine/promlib.h>
@@ -86,28 +87,17 @@ const char *cpu_string = NULL;
 int cpu_has_multibus = 0;
 int cpu_has_vme = 0;
 
-/*
- * XXX - Should empirically estimate the divisor...
- * Note that the value of delay_divisor is roughly
- * 2048 / cpuclock	(where cpuclock is in MHz).
- */
-int delay_divisor = 82;		/* assume the fastest (3/260) */
-
-extern struct pcb *curpcb;
+/* XXX This is probably overkill. */
+int delay_divisor = delay_divisor_est(25);
 
 /* First C code called by locore.s */
-void _bootstrap(void);
-
-static void _verify_hardware(void);
-static void _vm_init(void);
+void *_bootstrap(void);
 
 #if NKSYMS || defined(DDB) || defined(MODULAR)
-static void _save_symtab(void);
-
 /*
  * Preserve symbols and strings by setting esym.
  */
-static void 
+static void __attribute__((no_instrument_function))
 _save_symtab(void)
 {
 	int i;
@@ -157,11 +147,14 @@ _save_symtab(void)
  * things that may be needed very early (lwp0 upages).
  * Once that is done, pmap_bootstrap() is called to do the
  * usual preparations for our use of the MMU.
+ *
+ * Returns the new kernel %sp value for lwp0.
  */
-static void 
+static void * __attribute__((no_instrument_function))
 _vm_init(void)
 {
 	vaddr_t nextva;
+	paddr_t nextpa;
 
 	/*
 	 * First preserve our symbol table, which might have been
@@ -189,16 +182,19 @@ _vm_init(void)
 	uvm_lwp_setuarea(&lwp0, nextva);
 	memset((void *)nextva, 0, USPACE);
 
+	/* Create a fake exception frame so that cpu_lwp_fork() can copy it. */
+	struct trapframe *tf = (struct trapframe *)(nextva + USPACE) - 1;
+	tf->tf_sr = PSL_USER;
+	lwp0.l_md.md_regs = (int *)tf;
+
 	nextva += USPACE;
 
-	/*
-	 * Now that lwp0 exists, make it the "current" one.
-	 */
-	curlwp = &lwp0;
-	curpcb = lwp_getpcb(&lwp0);
-
 	/* This does most of the real work. */
-	pmap_bootstrap(nextva);
+	nextpa = pmap_bootstrap(nextva);
+
+	machine_init_common(nextpa);
+
+	return tf;
 }
 
 /*
@@ -208,7 +204,7 @@ _vm_init(void)
  * XXX: move the rest of this to identifycpu().
  * XXX: Move cache_size stuff to cache.c.
  */
-static void 
+static void __attribute__((no_instrument_function))
 _verify_hardware(void)
 {
 	unsigned char machtype;
@@ -226,14 +222,16 @@ _verify_hardware(void)
 	case ID_SUN2_120 :
 		cpu_match++;
 		cpu_string = "{120,170}";
-		delay_divisor = 205;	/* 10 MHz */
+		cpuspeed_khz = 10000;
+		delay_divisor = delay_divisor_est(10);
 		cpu_has_multibus = true;
 		break;
 
 	case ID_SUN2_50 :
 		cpu_match++;
 		cpu_string = "50";
-		delay_divisor = 205;	/* 10 MHz */
+		cpuspeed_khz = 10000;
+		delay_divisor = delay_divisor_est(10);
 		cpu_has_vme = true;
 		break;
 
@@ -254,7 +252,7 @@ _verify_hardware(void)
  * hp300 port (and other m68k) but which we prefer to do in C code.
  * Also do setup specific to the Sun PROM monitor and IDPROM here.
  */
-void 
+void * __attribute__((no_instrument_function))
 _bootstrap(void)
 {
 	extern struct consdev consdev_prom;	/* XXX */
@@ -279,7 +277,7 @@ _bootstrap(void)
 	_verify_hardware();
 
 	/* Handle kernel mapping, pmap_bootstrap(), etc. */
-	_vm_init();
+	void *ksp = _vm_init();
 
 	/*
 	 * Point interrupts/exceptions to our vector table.
@@ -289,8 +287,8 @@ _bootstrap(void)
 	/* Interrupts are enabled later, after autoconfig. */
 
 	/*
- 	* Now unmap the PROM's physical/virtual pages zero through three.
- 	*/
+ 	 * Now unmap the PROM's physical/virtual pages zero through three.
+ 	 */
 	for(va = 0; va < PAGE_SIZE * 4; va += PAGE_SIZE)
 		set_pte(va, PG_INVAL);
 
@@ -299,4 +297,13 @@ _bootstrap(void)
 	 * Needs idprom_init and obio_init earlier.
 	 */
 	leds_init();
+
+	/*
+	 * Initialize the source/destination control registers for
+	 * movs.
+	 */
+	setsfc(FC_USERD);
+	setdfc(FC_USERD);
+
+	return ksp;
 }

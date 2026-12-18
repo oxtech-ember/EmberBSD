@@ -172,7 +172,12 @@ checked_copy "$kernel" "$stage/kernel"
 check_kernel "$stage/kernel" || fail 'invalid staged kernel'
 # newvers.sh includes this kernel identification in reproducible builds too.
 release=$(LC_ALL=C grep -a -E -o -m1 '@\(#\)NetBSD [0-9]+\.[0-9]+[[:alnum:]_.-]* \([^()[:cntrl:]]+\)' "$stage/kernel" |
-	sed -nE '1s/.*NetBSD ([0-9]+\.[0-9]+).*/\1/p')
+	sed -nE '1s/.*NetBSD ([0-9]+\.[0-9]+[[:alnum:]_.-]*) .*/\1/p')
+# Match sys/conf/osrelease.sh -k. Each -current kernel has its own modules.
+case $release in
+*.99.*) ;;
+*) release=$(printf '%s\n' "$release" | sed -nE 's/^([0-9]+\.[0-9]+).*/\1/p') ;;
+esac
 [ -n "$release" ] || fail "$kernel has no NetBSD kernel identification"
 
 # Keep a bootable recovery entry at each step.

@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-keyscan.c,v 1.36.2.2 2026/10/24 17:33:08 martin Exp $	*/
+/*	$NetBSD: ssh-keyscan.c,v 1.39 2026/10/07 17:32:08 christos Exp $	*/
 /* $OpenBSD: ssh-keyscan.c,v 1.171 2026/09/02 00:37:59 djm Exp $ */
 
 /*
@@ -10,7 +10,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: ssh-keyscan.c,v 1.36.2.2 2026/10/24 17:33:08 martin Exp $");
+__RCSID("$NetBSD: ssh-keyscan.c,v 1.39 2026/10/07 17:32:08 christos Exp $");
 
 #include <sys/param.h>
 #include <sys/types.h>

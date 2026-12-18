@@ -1,4 +1,4 @@
-/*	$NetBSD: check-tool.c,v 1.11.2.2 2026/06/27 10:13:55 martin Exp $	*/
+/*	$NetBSD: check-tool.c,v 1.13 2026/05/20 16:53:43 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

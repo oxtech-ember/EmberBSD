@@ -1,4 +1,4 @@
-/*	$NetBSD: tls.h,v 1.3.18.1 2026/07/07 13:53:37 sborrill Exp $	*/
+/*	$NetBSD: tls.h,v 1.4 2026/07/03 10:08:40 msaitoh Exp $	*/
 
 /*-
  * Copyright (c) 2008 The NetBSD Foundation, Inc.

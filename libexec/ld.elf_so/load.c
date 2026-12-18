@@ -1,4 +1,4 @@
-/*	$NetBSD: load.c,v 1.49.10.2 2026/07/07 15:01:15 martin Exp $	 */
+/*	$NetBSD: load.c,v 1.52 2026/07/07 14:10:23 riastradh Exp $	 */
 
 /*
  * Copyright 1996 John D. Polstra.
@@ -40,7 +40,7 @@
 
 #include <sys/cdefs.h>
 #ifndef lint
-__RCSID("$NetBSD: load.c,v 1.49.10.2 2026/07/07 15:01:15 martin Exp $");
+__RCSID("$NetBSD: load.c,v 1.52 2026/07/07 14:10:23 riastradh Exp $");
 #endif /* not lint */
 
 #include <sys/types.h>

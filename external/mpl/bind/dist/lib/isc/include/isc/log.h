@@ -1,4 +1,4 @@
-/*	$NetBSD: log.h,v 1.9.2.1 2026/05/07 16:18:50 martin Exp $	*/
+/*	$NetBSD: log.h,v 1.10 2026/01/29 18:37:55 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

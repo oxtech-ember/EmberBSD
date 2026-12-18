@@ -15,7 +15,6 @@ typedef unsigned int u_int;
 typedef void *device_t;
 typedef void *cfdata_t;
 typedef unsigned int devhandle_t;
-typedef void *prop_dictionary_t;
 struct fdt_attach_args {
 	int faa_phandle;
 	bool faa_quiet;
@@ -41,7 +40,7 @@ static bool match_available, match_requires_provider;
 static int property_length, checked_error, pin_error, last_error;
 static unsigned int checked_calls, legacy_calls, power_disables;
 static unsigned int attach_calls, found_calls, post_calls, pin_calls;
-static unsigned int init_calls, errors, diagnostics, checks;
+static unsigned int errors, diagnostics, checks;
 static unsigned int search_calls;
 static char event_log[128];
 static size_t event_count;
@@ -158,7 +157,6 @@ fdt_init_attach_args(struct fdt_attach_args *tmpl,
 	*faa = *tmpl;
 	faa->faa_phandle = n->n_phandle;
 	faa->faa_quiet = quiet;
-	init_calls++;
 }
 static bool
 fdtbus_pinctrl_has_config(int phandle, const char *name)
@@ -253,29 +251,19 @@ config_found(device_t parent, void *aux,
 	record('F');
 	return attach_fails ? NULL : (device_t)&bus;
 }
-static prop_dictionary_t
-device_properties(device_t dev)
+static int fdt_pre_attach(struct fdt_node *);
+static void fdt_post_attach(struct fdt_node *);
+#include "attach.h"
+
+static void
+fdt_post_attach(struct fdt_node *node)
 {
 
 	post_calls++;
 	record('O');
-	return NULL;
-}
-static bool
-fdtbus_get_path(int phandle, char *buf, size_t size)
-{
-
-	return false;
+	fdt_post_attach_impl(node);
 }
 
-static void
-prop_dictionary_set_string(prop_dictionary_t dict,
-    const char *key, const char *value)
-{
-}
-static int fdt_pre_attach(struct fdt_node *);
-static void fdt_post_attach(struct fdt_node *);
-#include "attach.h"
 #define CHECK(c) do { assert(c); checks++; } while (0)
 
 static void
@@ -310,7 +298,7 @@ reset(int pass)
 	managed_length = 0;
 	checked_calls = legacy_calls = power_disables = 0;
 	attach_calls = found_calls = post_calls = pin_calls = 0;
-	init_calls = errors = diagnostics = 0;
+	errors = diagnostics = 0;
 	search_calls = 0;
 	event_count = 0;
 	event_log[0] = '\0';

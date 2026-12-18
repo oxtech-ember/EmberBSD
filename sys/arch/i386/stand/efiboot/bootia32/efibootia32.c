@@ -1,4 +1,4 @@
-/*	$NetBSD: efibootia32.c,v 1.8.8.1 2026/06/30 09:52:57 martin Exp $	*/
+/*	$NetBSD: efibootia32.c,v 1.9 2026/05/21 16:59:03 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2016 Kimihiro Nonaka <nonaka@netbsd.org>

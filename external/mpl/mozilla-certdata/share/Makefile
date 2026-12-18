@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.5.2.1 2026/10/20 19:19:03 martin Exp $
+#	$NetBSD: Makefile,v 1.6 2026/10/20 17:39:19 riastradh Exp $
 #
 
 MOZCERTS=	/usr/share/certs/mozilla

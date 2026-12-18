@@ -1,4 +1,4 @@
-/*	$NetBSD: machdep.c,v 1.47.4.1 2026/08/25 19:57:31 martin Exp $	*/
+/*	$NetBSD: machdep.c,v 1.51 2026/05/10 14:56:39 tls Exp $	*/
 
 /*
  * Copyright 2001, 2002 Wasabi Systems, Inc.
@@ -74,7 +74,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: machdep.c,v 1.47.4.1 2026/08/25 19:57:31 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: machdep.c,v 1.51 2026/05/10 14:56:39 tls Exp $");
 
 #include "opt_ddb.h"
 #include "opt_execfmt.h"
@@ -350,9 +350,9 @@ haltsys:
 		printf("\n");
 		printf("The operating system has halted.\n");
 		printf("Please press any key to reboot.\n\n");
-		cnpollc(1);	/* For proper keyboard command handling */
+		cnpollc(true);	/* For proper keyboard command handling */
 		cngetc();
-		cnpollc(0);
+		cnpollc(false);
 	}
 
 	printf("%s\n\n", ((howto & RB_HALT) != 0) ? "halted." : "rebooting...");

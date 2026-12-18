@@ -1,4 +1,4 @@
-/*	$NetBSD: nfs_srvsocket.c,v 1.6.2.1 2026/06/27 09:46:05 martin Exp $	*/
+/*	$NetBSD: nfs_srvsocket.c,v 1.7 2026/06/18 19:59:41 christos Exp $	*/
 
 /*
  * Copyright (c) 1989, 1991, 1993, 1995
@@ -39,7 +39,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: nfs_srvsocket.c,v 1.6.2.1 2026/06/27 09:46:05 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: nfs_srvsocket.c,v 1.7 2026/06/18 19:59:41 christos Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

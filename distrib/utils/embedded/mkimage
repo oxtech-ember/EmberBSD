@@ -1,5 +1,5 @@
 #!/bin/sh
-# $NetBSD: mkimage,v 1.92.2.1 2026/10/08 18:56:26 martin Exp $
+# $NetBSD: mkimage,v 1.98 2026/08/02 02:59:14 brook Exp $
 #
 # Copyright (c) 2013, 2014 The NetBSD Foundation, Inc.
 # All rights reserved.
@@ -218,17 +218,25 @@ Usage: $PROG -h <host-arch> [-bdmx] [-U <update-profile.json>] [-B <byte-order>]
 -F	Use the prepared root from -D and its mtree specification
 -r	root device kind (sd, wd, ld)
 -d	Add the debug sets
--m	Optimize the OS installation to mimimize disk writes for SSDs
+-m	Optimize the OS installation to minimize disk writes for SSDs
 -x	Load the X sets too, not just the base ones
 EOF
 	exit 1
 }
 
 # First pass for options to get the host and src directories
-OPTS="B:D:F:K:S:U:bc:dh:mr:s:x"
+OPTS="B:C:D:F:K:S:U:bc:dh:mr:s:x"
 while getopts "$OPTS" f
 do
 	case $f in
+	C)	conf="$OPTARG"
+		# Take -C relative to working directory; don't search
+		# in PATH.
+		case $conf in
+		/*)	;;
+		*)	conf=./"$conf";;
+		esac
+		;;
 	h)	h="$OPTARG";;
 	S)	src="$OPTARG";;
 	*)	;;
@@ -240,9 +248,10 @@ then
 	usage
 fi
 
-if [ ! -f "${DIR}/conf/${h}.conf" ]
+: ${conf:=${DIR}/conf/${h}.conf}
+if [ ! -f "$conf" ]
 then
-	echo $PROG: ${DIR}/conf/${h}.conf is not present 1>&2
+	echo $PROG: $conf is not present 1>&2
 	exit 1
 fi
 
@@ -262,7 +271,7 @@ root_overlay_dir=
 supports_root_spec=false
 root_spec=
 
-. "${DIR}/conf/${h}.conf"
+. "$conf"
 release=
 
 selected_sets="$sets"
@@ -277,6 +286,7 @@ while getopts "$OPTS" f
 do
 	case $f in
 	B)	endian="-B $OPTARG";;
+	C)	;;
 	D)	release="$OPTARG";;
 	F)	[ -n "$OPTARG" ] || fail "Provide the root mtree specification"
 		root_spec="$OPTARG";;
@@ -475,7 +485,7 @@ if [ "${size}" = 0 ]; then
 	alignsize=$((alignunit*((size + alignunit - 1)/alignunit)))
 	alignsize=$((alignsize + 1024*1024))
 	if [ "${size}" -lt "${alignsize}" ]; then
-		dd bs=1 count="$((alignsize - size))" if=/dev/zero \
+		dd bs="$((alignsize - size))" count=1 if=/dev/zero conv=sync \
 			>> "${image}" 2> /dev/null
 		size="${alignsize}"
 	fi

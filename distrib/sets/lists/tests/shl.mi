@@ -1,4 +1,4 @@
-# $NetBSD: shl.mi,v 1.16.4.2 2026/07/19 16:17:13 martin Exp $
+# $NetBSD: shl.mi,v 1.18 2026/07/16 02:50:10 riastradh Exp $
 #
 ./usr/tests/lib/csu/h_initfini3_dso.so		tests-lib-tests		compattestfile,atf
 ./usr/tests/lib/csu/h_initfini3_dso.so.1	tests-lib-tests		compattestfile,atf

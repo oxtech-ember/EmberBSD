@@ -1,4 +1,4 @@
-/*	$NetBSD: tcp_subr.c,v 1.298.2.1 2026/07/19 15:51:03 martin Exp $	*/
+/*	$NetBSD: tcp_subr.c,v 1.300 2026/05/20 21:12:36 kbowling Exp $	*/
 
 /*
  * Copyright (C) 1995, 1996, 1997, and 1998 WIDE Project.
@@ -91,7 +91,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: tcp_subr.c,v 1.298.2.1 2026/07/19 15:51:03 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: tcp_subr.c,v 1.300 2026/05/20 21:12:36 kbowling Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_inet.h"
@@ -862,6 +862,7 @@ tcp_respond(struct tcpcb *tp, struct mbuf *mtemplate, struct mbuf *m,
 		break;
 #endif
 	default:
+		m_freem(m);
 		error = EAFNOSUPPORT;
 		break;
 	}

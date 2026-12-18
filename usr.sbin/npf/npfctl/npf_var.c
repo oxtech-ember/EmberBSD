@@ -34,7 +34,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: npf_var.c,v 1.15.2.1 2025/12/05 12:56:22 martin Exp $");
+__RCSID("$NetBSD: npf_var.c,v 1.16 2025/08/20 11:03:59 joe Exp $");
 
 #include <stdlib.h>
 #include <string.h>

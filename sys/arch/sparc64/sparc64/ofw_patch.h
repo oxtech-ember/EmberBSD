@@ -1,4 +1,4 @@
-/*	$NetBSD: ofw_patch.h,v 1.4.28.2 2026/09/18 15:27:32 martin Exp $ */
+/*	$NetBSD: ofw_patch.h,v 1.6 2026/06/05 04:42:48 jdc Exp $ */
 
 /*-
  * Copyright (c) 2020 The NetBSD Foundation, Inc.

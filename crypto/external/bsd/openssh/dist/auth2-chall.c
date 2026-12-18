@@ -1,4 +1,4 @@
-/*	$NetBSD: auth2-chall.c,v 1.19.10.3 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: auth2-chall.c,v 1.23 2026/09/21 21:30:59 christos Exp $	*/
 /* $OpenBSD: auth2-chall.c,v 1.61 2026/07/06 07:44:48 djm Exp $ */
 
 /*
@@ -27,7 +27,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: auth2-chall.c,v 1.19.10.3 2026/10/24 17:33:05 martin Exp $");
+__RCSID("$NetBSD: auth2-chall.c,v 1.23 2026/09/21 21:30:59 christos Exp $");
 #include <sys/types.h>
 
 #include <stdlib.h>

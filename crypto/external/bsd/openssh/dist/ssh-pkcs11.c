@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-pkcs11.c,v 1.29.2.2 2026/05/07 17:49:26 martin Exp $	*/
+/*	$NetBSD: ssh-pkcs11.c,v 1.31 2026/04/08 18:58:41 christos Exp $	*/
 /* $OpenBSD: ssh-pkcs11.c,v 1.78 2026/03/03 09:57:25 dtucker Exp $ */
 
 /*
@@ -18,7 +18,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: ssh-pkcs11.c,v 1.29.2.2 2026/05/07 17:49:26 martin Exp $");
+__RCSID("$NetBSD: ssh-pkcs11.c,v 1.31 2026/04/08 18:58:41 christos Exp $");
 
 #include <sys/types.h>
 #include <sys/queue.h>

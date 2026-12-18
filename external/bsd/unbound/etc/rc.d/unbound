@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# $NetBSD: unbound,v 1.2.18.2 2026/07/19 16:31:37 martin Exp $
+# $NetBSD: unbound,v 1.4 2026/07/15 03:34:13 riastradh Exp $
 #
 
 # PROVIDE: named

@@ -1,4 +1,4 @@
-/*	$NetBSD: nfs_clntsubs.c,v 1.7.8.1 2026/06/03 18:46:36 martin Exp $	*/
+/*	$NetBSD: nfs_clntsubs.c,v 1.8 2026/05/28 13:38:06 christos Exp $	*/
 
 /*
  * Copyright (c) 1989, 1993
@@ -70,7 +70,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: nfs_clntsubs.c,v 1.7.8.1 2026/06/03 18:46:36 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: nfs_clntsubs.c,v 1.8 2026/05/28 13:38:06 christos Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_nfs.h"

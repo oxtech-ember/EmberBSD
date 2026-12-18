@@ -1,4 +1,4 @@
-/*	$NetBSD: uvm_pmap.h,v 1.43 2022/08/20 23:08:53 riastradh Exp $	*/
+/*	$NetBSD: uvm_pmap.h,v 1.50 2026/12/05 14:29:03 skrll Exp $	*/
 
 /*
  * Copyright (c) 1991, 1993
@@ -116,9 +116,11 @@ extern struct pmap	*const kernel_pmap_ptr;
 /* = PMAP_NOCACHE but overrideable (e.g. on x86 by MTRRs) */
 #define PMAP_NOCACHE_OVR	0x00000400	/* [BOTH] */
 
-#ifdef _KERNEL
-#include <machine/pmap.h>
-#endif
+/* On reads, cachelines become shared or exclusive if allocated on cache miss.
+ * On writes, cachelines are allocated on a cache miss but are never dirty
+ * because the writes pass-through to the backing store.  Implies that
+ * no burst writes are made to backing store.  */
+#define	PMAP_WRITE_THROUGH	0x00000500	/* [BOTH] */
 
 /*
  * Flags passed to pmap_enter().  Note the bottom 3 bits are VM_PROT_*
@@ -131,20 +133,83 @@ extern struct pmap	*const kernel_pmap_ptr;
  */
 #define	PMAP_WIRED	0x00000010	/* wired mapping */
 #define	PMAP_CANFAIL	0x00000020	/* can fail if resource shortage */
-#if defined(PMAP_ENABLE_PMAP_KMPAGE)
 #define	PMAP_KMPAGE	0x00000040	/* [PA] page used for kernel memory */
-#else
-#define	PMAP_KMPAGE	0x00000000
-#endif /* PMAP_ENABLE_PMAP_KMPAGE */
-
 #define	PMAP_MD_MASK	0xff000000	/* [BOTH] Machine-dependent bits */
 #define PMAP_PROT_MASK	0x0000000f	/* [BOTH] VM_PROT_* bit mask */
 
-#ifndef PMAP_EXCLUDE_DECLS	/* Used in Sparc port to virtualize pmap mod */
 #ifdef _KERNEL
+#include <machine/pmap.h>
+#endif
+
+#ifndef PMAP_EXCLUDE_DECLS	/* Used in Sparc port to virtualize pmap mod */
+#if defined(_KERNEL)
+
+#if defined(PMAP_ENABLE_PMAP_KMPAGE)
+static inline bool
+pmap_is_kmpage_p(u_int flags)
+{
+	return (flags & PMAP_KMPAGE) != 0;
+}
+#else
+static inline bool
+pmap_is_kmpage_p(u_int flags)
+{
+	return false;
+}
+#endif /* PMAP_ENABLE_PMAP_KMPAGE */
+
+#if !defined(_MODULE) || defined(_RUMPKERNEL)
+/*
+ * Modules have no business interacting with these pmap interfaces.
+ */
+struct pmap	*pmap_create(void);
+#if !defined(pmap_reference)
+void		pmap_reference(pmap_t);
+#endif
+void		pmap_destroy(pmap_t);
+bool		pmap_remove_all(struct pmap *);
+
+#if defined(PMAP_FORK)
+void		pmap_fork(pmap_t, pmap_t);
+#endif
+
+#if defined(PMAP_DIRECT)
+int		pmap_direct_process(paddr_t, voff_t, size_t,
+		    int (*)(void *, size_t, void *),
+		    void *);
+#endif
+
+void		pmap_init(void);
+void		pmap_virtual_space(vaddr_t *, vaddr_t *);
+#if defined(PMAP_STEAL_MEMORY)
+vaddr_t		pmap_steal_memory(vsize_t, vaddr_t *, vaddr_t *);
+#endif
+#if defined(PMAP_GROWKERNEL)
+vaddr_t		pmap_growkernel(vaddr_t);
+#endif
+
 void		pmap_activate(struct lwp *);
 void		pmap_deactivate(struct lwp *);
 void		pmap_unwire(pmap_t, vaddr_t);
+
+#if !defined(pmap_copy)
+void		pmap_copy(pmap_t, pmap_t, vaddr_t, vsize_t, vaddr_t);
+#endif
+
+#if !defined(pmap_copy_page)
+void		pmap_copy_page(paddr_t, paddr_t);
+#endif
+#if !defined(pmap_zero_page)
+void		pmap_zero_page(paddr_t);
+#endif
+
+#if !defined(pmap_resident_count)
+long		pmap_resident_count(pmap_t);
+#endif
+#if !defined(pmap_wired_count)
+long		pmap_wired_count(pmap_t);
+#endif
+#endif /* ! _MODULE */
 
 #if !defined(pmap_clear_modify)
 bool		pmap_clear_modify(struct vm_page *);
@@ -153,26 +218,17 @@ bool		pmap_clear_modify(struct vm_page *);
 bool		pmap_clear_reference(struct vm_page *);
 #endif
 
-#if !defined(pmap_copy)
-void		pmap_copy(pmap_t, pmap_t, vaddr_t, vsize_t, vaddr_t);
-#endif
-#if !defined(pmap_copy_page)
-void		pmap_copy_page(paddr_t, paddr_t);
-#endif
-struct pmap	*pmap_create(void);
-void		pmap_destroy(pmap_t);
 int		pmap_enter(pmap_t, vaddr_t, paddr_t, vm_prot_t, u_int);
+void		pmap_protect(pmap_t, vaddr_t, vaddr_t, vm_prot_t);
 bool		pmap_extract(pmap_t, vaddr_t, paddr_t *);
-#if defined(PMAP_GROWKERNEL)
-vaddr_t		pmap_growkernel(vaddr_t);
+#if !defined(pmap_remove)
+void		pmap_remove(pmap_t, vaddr_t, vaddr_t);
 #endif
-
-void		pmap_init(void);
-
 #if !defined(pmap_kenter_pa)
 void		pmap_kenter_pa(vaddr_t, paddr_t, vm_prot_t, u_int);
 #endif
 void		pmap_kremove(vaddr_t, vsize_t);
+
 #if !defined(pmap_is_modified)
 bool		pmap_is_modified(struct vm_page *);
 #endif
@@ -189,43 +245,11 @@ paddr_t		pmap_phys_address(paddr_t);
 #if !defined(pmap_mmap_flags)
 #define		pmap_mmap_flags(x)	0
 #endif
-void		pmap_protect(pmap_t, vaddr_t, vaddr_t, vm_prot_t);
-#if !defined(pmap_reference)
-void		pmap_reference(pmap_t);
-#endif
-#if !defined(pmap_remove)
-void		pmap_remove(pmap_t, vaddr_t, vaddr_t);
-#endif
-bool		pmap_remove_all(struct pmap *);
 #if !defined(pmap_update)
 void		pmap_update(pmap_t);
 #endif
-#if !defined(pmap_resident_count)
-long		pmap_resident_count(pmap_t);
-#endif
-#if !defined(pmap_wired_count)
-long		pmap_wired_count(pmap_t);
-#endif
-#if !defined(pmap_zero_page)
-void		pmap_zero_page(paddr_t);
-#endif
 
-void		pmap_virtual_space(vaddr_t *, vaddr_t *);
-#if defined(PMAP_STEAL_MEMORY)
-vaddr_t		pmap_steal_memory(vsize_t, vaddr_t *, vaddr_t *);
-#endif
-
-#if defined(PMAP_FORK)
-void		pmap_fork(pmap_t, pmap_t);
-#endif
-
-#if defined(PMAP_DIRECT)
-int		pmap_direct_process(paddr_t, voff_t, size_t,
-		    int (*)(void *, size_t, void *),
-		    void *);
-#endif
-
-#endif	/* kernel*/
+#endif	/* _KERNEL */
 #endif  /* PMAP_EXCLUDE_DECLS */
 
 #endif /* _PMAP_VM_ */

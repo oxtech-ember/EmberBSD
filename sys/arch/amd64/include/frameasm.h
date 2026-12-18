@@ -1,4 +1,4 @@
-/*	$NetBSD: frameasm.h,v 1.55.12.1 2026/01/25 16:36:40 martin Exp $	*/
+/*	$NetBSD: frameasm.h,v 1.56 2026/01/17 10:53:19 bouyer Exp $	*/
 
 #ifndef _AMD64_MACHINE_FRAMEASM_H
 #define _AMD64_MACHINE_FRAMEASM_H

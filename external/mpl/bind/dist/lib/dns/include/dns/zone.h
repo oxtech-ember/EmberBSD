@@ -1,4 +1,4 @@
-/*	$NetBSD: zone.h,v 1.15.2.2 2026/06/27 10:14:34 martin Exp $	*/
+/*	$NetBSD: zone.h,v 1.17 2026/06/19 20:10:01 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

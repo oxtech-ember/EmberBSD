@@ -1,4 +1,4 @@
-/*	$NetBSD: cd9660_rrip.c,v 1.18.56.1 2026/05/07 18:14:51 martin Exp $	*/
+/*	$NetBSD: cd9660_rrip.c,v 1.19 2026/05/05 08:39:45 mrg Exp $	*/
 
 /*-
  * Copyright (c) 1993, 1994
@@ -37,7 +37,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: cd9660_rrip.c,v 1.18.56.1 2026/05/07 18:14:51 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: cd9660_rrip.c,v 1.19 2026/05/05 08:39:45 mrg Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

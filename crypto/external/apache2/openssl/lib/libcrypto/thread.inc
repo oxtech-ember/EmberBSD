@@ -1,4 +1,4 @@
-#	$NetBSD: thread.inc,v 1.1.2.1 2025/11/20 18:46:44 martin Exp $
+#	$NetBSD: thread.inc,v 1.2 2025/10/19 00:59:57 riastradh Exp $
 
 .PATH.c:	${OPENSSLSRC}/crypto/thread ${OPENSSLSRC}/crypto/thread/arch
 

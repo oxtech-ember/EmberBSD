@@ -1,4 +1,4 @@
-/*	$NetBSD: sent.h,v 1.2.2.1 2026/05/11 17:13:50 martin Exp $	*/
+/*	$NetBSD: sent.h,v 1.3 2026/05/09 18:49:17 christos Exp $	*/
 
 #ifndef _SENT_H_INCLUDED_
 #define _SENT_H_INCLUDED_

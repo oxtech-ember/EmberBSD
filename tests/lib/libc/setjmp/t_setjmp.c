@@ -1,4 +1,4 @@
-/* $NetBSD: t_setjmp.c,v 1.13.2.1 2026/04/02 18:34:39 martin Exp $ */
+/* $NetBSD: t_setjmp.c,v 1.14 2026/03/18 18:24:59 skrll Exp $ */
 
 /*-
  * Copyright (c) 2008 The NetBSD Foundation, Inc.
@@ -63,7 +63,7 @@
 #include <sys/cdefs.h>
 __COPYRIGHT("@(#) Copyright (c) 2008\
  The NetBSD Foundation, inc. All rights reserved.");
-__RCSID("$NetBSD: t_setjmp.c,v 1.13.2.1 2026/04/02 18:34:39 martin Exp $");
+__RCSID("$NetBSD: t_setjmp.c,v 1.14 2026/03/18 18:24:59 skrll Exp $");
 
 #include <sys/types.h>
 

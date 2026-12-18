@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.1.2.2 2026/07/04 15:29:46 martin Exp $
+#	$NetBSD: Makefile,v 1.5 2026/06/09 19:20:38 christos Exp $
 
 # the makefile is not, and should not be visited during normal build process.
 # try to use latest pod2man, which comes with the latest perl.

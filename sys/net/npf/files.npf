@@ -1,4 +1,4 @@
-# $NetBSD: files.npf,v 1.24.2.1 2026/09/13 13:37:14 martin Exp $
+# $NetBSD: files.npf,v 1.26 2026/09/05 17:43:56 tls Exp $
 #
 # Public Domain.
 #
@@ -44,6 +44,7 @@ file	net/npf/lpm.c				npf
 file	net/npf/npf_ext_log.c			npf
 file	net/npf/npf_ext_normalize.c		npf
 file	net/npf/npf_ext_rndblock.c		npf
+file	net/npf/npf_ext_route.c			npf
 
 # ALGs
 file	net/npf/npf_alg_icmp.c			npf

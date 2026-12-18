@@ -1,4 +1,4 @@
-/*	$NetBSD: includes.h,v 1.10.2.1 2026/02/02 18:07:59 martin Exp $	*/
+/*	$NetBSD: includes.h,v 1.11 2025/12/28 09:54:06 nia Exp $	*/
 #include <sys/cdefs.h>
 #ifndef __OpenBSD__
 #define __bounded__(a, b, c)

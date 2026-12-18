@@ -1,4 +1,4 @@
-/* $NetBSD: t_ptm.c,v 1.2.4.1 2025/08/08 16:37:02 martin Exp $ */
+/* $NetBSD: t_ptm.c,v 1.3 2025/08/05 23:59:42 gutteridge Exp $ */
 
 /*
  * Copyright (c) 2004, 2008 The NetBSD Foundation, Inc.
@@ -32,7 +32,7 @@
 #include <sys/cdefs.h>
 __COPYRIGHT("@(#) Copyright (c) 2008\
  The NetBSD Foundation, inc. All rights reserved.");
-__RCSID("$NetBSD: t_ptm.c,v 1.2.4.1 2025/08/08 16:37:02 martin Exp $");
+__RCSID("$NetBSD: t_ptm.c,v 1.3 2025/08/05 23:59:42 gutteridge Exp $");
 
 #include <sys/ioctl.h>
 #include <sys/stat.h>

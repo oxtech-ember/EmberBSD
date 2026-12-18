@@ -1,4 +1,4 @@
-/*	$NetBSD: ftp.c,v 1.178.2.3 2026/03/04 18:56:15 martin Exp $	*/
+/*	$NetBSD: ftp.c,v 1.181 2026/02/07 03:11:20 lukem Exp $	*/
 
 /*-
  * Copyright (c) 1996-2026 The NetBSD Foundation, Inc.
@@ -92,7 +92,7 @@
 #if 0
 static char sccsid[] = "@(#)ftp.c	8.6 (Berkeley) 10/27/94";
 #else
-__RCSID("$NetBSD: ftp.c,v 1.178.2.3 2026/03/04 18:56:15 martin Exp $");
+__RCSID("$NetBSD: ftp.c,v 1.181 2026/02/07 03:11:20 lukem Exp $");
 #endif
 #endif /* not lint */
 

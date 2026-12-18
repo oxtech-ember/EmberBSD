@@ -1,4 +1,4 @@
-/*	$NetBSD: histo_test.c,v 1.2.2.1 2026/05/07 16:18:56 martin Exp $	*/
+/*	$NetBSD: histo_test.c,v 1.3 2026/01/29 18:37:57 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

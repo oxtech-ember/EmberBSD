@@ -1,4 +1,4 @@
-/*	$NetBSD: ssh-sk-helper.c,v 1.7.6.1 2026/02/02 18:08:01 martin Exp $	*/
+/*	$NetBSD: ssh-sk-helper.c,v 1.8 2025/10/11 15:45:08 christos Exp $	*/
 /* $OpenBSD: ssh-sk-helper.c,v 1.15 2025/07/24 05:44:55 djm Exp $ */
 
 /*
@@ -27,7 +27,7 @@
  * protocol changes.
  */
 #include "includes.h"
-__RCSID("$NetBSD: ssh-sk-helper.c,v 1.7.6.1 2026/02/02 18:08:01 martin Exp $");
+__RCSID("$NetBSD: ssh-sk-helper.c,v 1.8 2025/10/11 15:45:08 christos Exp $");
 
 #include <limits.h>
 #include <stdarg.h>

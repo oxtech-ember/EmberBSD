@@ -1,4 +1,4 @@
-/*	$NetBSD: ehci.c,v 1.332.2.2 2026/05/07 18:13:20 martin Exp $ */
+/*	$NetBSD: ehci.c,v 1.335 2026/05/02 07:23:00 tsutsui Exp $ */
 
 /*
  * Copyright (c) 2004-2012,2016,2020 The NetBSD Foundation, Inc.
@@ -54,7 +54,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: ehci.c,v 1.332.2.2 2026/05/07 18:13:20 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: ehci.c,v 1.335 2026/05/02 07:23:00 tsutsui Exp $");
 
 #include "ohci.h"
 #include "uhci.h"
@@ -3323,7 +3323,7 @@ ehci_alloc_sitd(ehci_softc_t *sc)
 		 */
 		int err = usb_allocmem(sc->sc_dmatag,
 		    EHCI_SITD_SIZE * EHCI_SITD_CHUNK,
-		    EHCI_PAGE_SIZE, USBMALLOC_COHERENT, &dma);
+		    EHCI_PAGE_SIZE, 0, &dma);
 
 		if (err) {
 			DPRINTF("alloc returned %jd", err, 0, 0, 0);

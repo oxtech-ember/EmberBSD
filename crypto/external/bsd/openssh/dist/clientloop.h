@@ -1,4 +1,4 @@
-/*	$NetBSD: clientloop.h,v 1.19.2.2 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: clientloop.h,v 1.21 2026/10/07 17:32:07 christos Exp $	*/
 /* $OpenBSD: clientloop.h,v 1.43 2026/09/23 21:42:39 djm Exp $ */
 
 /*

@@ -1,4 +1,4 @@
-/*	$NetBSD: filter-aaaa.c,v 1.11.2.1 2026/05/07 16:15:12 martin Exp $	*/
+/*	$NetBSD: filter-aaaa.c,v 1.12 2026/01/29 18:36:27 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

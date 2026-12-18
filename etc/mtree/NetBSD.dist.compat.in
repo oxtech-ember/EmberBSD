@@ -1,4 +1,4 @@
-#	$NetBSD: NetBSD.dist.compat.in,v 1.8.4.1 2026/01/22 19:51:54 martin Exp $
+#	$NetBSD: NetBSD.dist.compat.in,v 1.9 2025/12/17 00:49:55 riastradh Exp $
 
 ./lib/@ARCH_SUBDIR@
 ./lib/@ARCH_SUBDIR@/npf

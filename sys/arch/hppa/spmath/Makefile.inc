@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile.inc,v 1.12.40.1 2026/10/14 17:43:17 martin Exp $
+#	$NetBSD: Makefile.inc,v 1.13 2026/10/13 05:16:04 tls Exp $
 
 #	$OpenBSD: Makefile.inc,v 1.4 2001/03/29 03:58:17 mickey Exp $
 #

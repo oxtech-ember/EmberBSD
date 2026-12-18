@@ -1,4 +1,4 @@
-/*	$NetBSD: pmap.h,v 1.39.4.1 2026/07/03 17:51:59 martin Exp $	*/
+/*	$NetBSD: pmap.h,v 1.40 2026/06/30 17:21:18 rkujawa Exp $	*/
 
 /*-
  * Copyright (C) 1995, 1996 Wolfgang Solfrank.

@@ -1,4 +1,4 @@
-/*	$NetBSD: vstream.h,v 1.4.6.1 2026/05/11 17:14:05 martin Exp $	*/
+/*	$NetBSD: vstream.h,v 1.5 2026/05/09 18:49:23 christos Exp $	*/
 
 #ifndef _VSTREAM_H_INCLUDED_
 #define _VSTREAM_H_INCLUDED_

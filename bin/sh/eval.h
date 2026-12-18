@@ -1,4 +1,4 @@
-/*	$NetBSD: eval.h,v 1.24.2.1 2026/06/03 18:21:41 martin Exp $	*/
+/*	$NetBSD: eval.h,v 1.25 2026/05/20 00:50:00 kre Exp $	*/
 
 /*-
  * Copyright (c) 1991, 1993

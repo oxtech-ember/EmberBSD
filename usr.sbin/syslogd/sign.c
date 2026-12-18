@@ -1,4 +1,4 @@
-/*	$NetBSD: sign.c,v 1.9.6.1 2026/07/07 13:53:36 sborrill Exp $	*/
+/*	$NetBSD: sign.c,v 1.10 2026/07/03 10:08:40 msaitoh Exp $	*/
 
 /*-
  * Copyright (c) 2008 The NetBSD Foundation, Inc.
@@ -66,7 +66,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: sign.c,v 1.9.6.1 2026/07/07 13:53:36 sborrill Exp $");
+__RCSID("$NetBSD: sign.c,v 1.10 2026/07/03 10:08:40 msaitoh Exp $");
 
 #ifndef DISABLE_SIGN
 #include "syslogd.h"

@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile.inc,v 1.32.2.1 2026/10/08 18:56:26 martin Exp $
+#	$NetBSD: Makefile.inc,v 1.33 2026/08/02 02:59:14 brook Exp $
 #
 #	etc.evbmips/Makefile.inc -- evbmips-specific etc Makefile targets
 #

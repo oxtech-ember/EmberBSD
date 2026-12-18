@@ -1,4 +1,4 @@
-/*	$NetBSD: init_main.c,v 1.552 2025/05/08 05:31:16 imil Exp $	*/
+/*	$NetBSD: init_main.c,v 1.554 2026/09/20 13:46:48 riastradh Exp $	*/
 /* Origin: EmberBSD quiet console product banner, prepared with AI assistance. */
 
 /*-
@@ -98,7 +98,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: init_main.c,v 1.552 2025/05/08 05:31:16 imil Exp $");
+__KERNEL_RCSID(0, "$NetBSD: init_main.c,v 1.554 2026/09/20 13:46:48 riastradh Exp $");
 
 #include "opt_cnmagic.h"
 #include "opt_ddb.h"
@@ -117,6 +117,7 @@ __KERNEL_RCSID(0, "$NetBSD: init_main.c,v 1.552 2025/05/08 05:31:16 imil Exp $")
 #include "opt_splash.h"
 #include "opt_kernhist.h"
 #include "opt_gprof.h"
+#include "opt_multiprocessor.h"
 
 #if defined(SPLASHSCREEN) && defined(makeoptions_SPLASHSCREEN_IMAGE)
 extern void *_binary_splash_image_start;
@@ -363,8 +364,10 @@ main(void)
 	 */
 	bpf_setops();
 
+#if defined(MULTIPROCESSOR)
 	/* Initialize what we can in ipi(9) before CPUs are detected. */
 	ipi_sysinit();
+#endif
 
 	/* Start module system. */
 	module_init();
@@ -574,8 +577,10 @@ main(void)
 
 	configure2();
 
+#if defined(MULTIPROCESSOR)
 	/* Initialize the rest of ipi(9) after CPUs have been detected. */
 	ipi_percpu_init();
+#endif
 
 	futex_sys_init();
 
@@ -1111,6 +1116,7 @@ start_init(void *arg)
 		 */
 		ucp = (void *)STACK_ALIGN(ucp, STACK_ALIGNBYTES);
 		uap = (char **)STACK_ALLOC(ucp, sizeof(argv));
+		memset(&args, 0, sizeof(args));
 		SCARG(&args, path) = arg0;
 		SCARG(&args, argp) = uap;
 		SCARG(&args, envp) = NULL;

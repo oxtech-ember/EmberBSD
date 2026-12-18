@@ -1,4 +1,4 @@
-/*	$NetBSD: t_dlopen.c,v 1.1.48.1 2025/11/29 16:08:01 martin Exp $ */
+/*	$NetBSD: t_dlopen.c,v 1.3 2025/11/23 22:11:41 riastradh Exp $ */
 /*-
  * Copyright (c) 2013 The NetBSD Foundation, Inc.
  * All rights reserved.
@@ -32,7 +32,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: t_dlopen.c,v 1.1.48.1 2025/11/29 16:08:01 martin Exp $");
+__RCSID("$NetBSD: t_dlopen.c,v 1.3 2025/11/23 22:11:41 riastradh Exp $");
 
 #include <atf-c.h>
 #include <dlfcn.h>

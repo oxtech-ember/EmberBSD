@@ -1,4 +1,4 @@
-/*	$NetBSD: h_getstack.c,v 1.1.2.2 2026/10/24 10:26:00 martin Exp $	*/
+/*	$NetBSD: h_getstack.c,v 1.1 2026/08/28 06:35:26 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 2026 The NetBSD Foundation, Inc.
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: h_getstack.c,v 1.1.2.2 2026/10/24 10:26:00 martin Exp $");
+__RCSID("$NetBSD: h_getstack.c,v 1.1 2026/08/28 06:35:26 riastradh Exp $");
 
 #include "getstack.h"
 

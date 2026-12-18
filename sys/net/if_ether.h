@@ -1,4 +1,4 @@
-/*	$NetBSD: if_ether.h,v 1.91 2024/02/05 21:46:06 andvar Exp $	*/
+/*	$NetBSD: if_ether.h,v 1.94 2026/11/26 09:38:31 msaitoh Exp $	*/
 
 /*
  * Copyright (c) 1982, 1986, 1993
@@ -92,8 +92,14 @@ struct ether_header {
 
 #include <net/ethertypes.h>
 
-#define	ETHER_IS_MULTICAST(addr) (*(addr) & 0x01) /* is address mcast/bcast? */
-#define	ETHER_IS_LOCAL(addr) (*(addr) & 0x02) /* is address local? */
+#define ETHER_MACADDR_IG	0x01 /* I/G: Individual(unset) or Group(set) */
+#define ETHER_MACADDR_UL	0x02 /* U/L: Universal(unset) or Local(set)  */
+
+/* Is address mcast/bcast? */
+#define	ETHER_IS_MULTICAST(addr) (*(addr) & ETHER_MACADDR_IG)
+
+/* Is address local? */
+#define	ETHER_IS_LOCAL(addr) (*(addr) & ETHER_MACADDR_UL)
 
 #define	ETHERMTU_JUMBO	(ETHER_MAX_LEN_JUMBO - ETHER_HDR_LEN - ETHER_CRC_LEN)
 #define	ETHERMTU	(ETHER_MAX_LEN - ETHER_HDR_LEN - ETHER_CRC_LEN)
@@ -212,8 +218,8 @@ struct ethercom {
 #define	ETHERCAP_VLAN_MTU	0x00000001 /* VLAN-compatible MTU */
 #define	ETHERCAP_VLAN_HWTAGGING	0x00000002 /* hardware VLAN tag support */
 #define	ETHERCAP_JUMBO_MTU	0x00000004 /* 9000 byte MTU supported */
-#define	ETHERCAP_VLAN_HWFILTER	0x00000008 /* iface hw can filter vlan tag */
-#define	ETHERCAP_EEE		0x00000010 /* Energy Efficiency Ethernet */
+#define	ETHERCAP_VLAN_HWFILTER	0x00000008 /* iface hw can filter VLAN tag */
+#define	ETHERCAP_EEE		0x00000010 /* Energy-Efficient Ethernet */
 #define	ETHERCAP_MASK		0x0000001f
 
 #define	ECCAPBITS		\
@@ -239,6 +245,8 @@ struct ether_multi_sysctl {
 };
 
 #ifdef	_KERNEL
+#include <sys/device.h>
+
 /*
  * Flags for ec_flags
  */
@@ -249,6 +257,8 @@ extern const uint8_t etherbroadcastaddr[ETHER_ADDR_LEN];
 extern const uint8_t ethermulticastaddr_slowprotocols[ETHER_ADDR_LEN];
 extern const uint8_t ether_ipmulticast_min[ETHER_ADDR_LEN];
 extern const uint8_t ether_ipmulticast_max[ETHER_ADDR_LEN];
+
+bool	ether_getaddr(device_t, uint8_t [ETHER_ADDR_LEN]);
 
 void	ether_set_ifflags_cb(struct ethercom *, ether_cb_t);
 void	ether_set_vlan_cb(struct ethercom *, ether_vlancb_t);

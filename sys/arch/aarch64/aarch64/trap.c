@@ -1,4 +1,4 @@
-/* $NetBSD: trap.c,v 1.53 2025/07/21 08:46:17 skrll Exp $ */
+/* $NetBSD: trap.c,v 1.55 2026/12/12 07:22:41 skrll Exp $ */
 
 /*-
  * Copyright (c) 2014, 2023 The NetBSD Foundation, Inc.
@@ -31,7 +31,7 @@
 
 #include <sys/cdefs.h>
 
-__KERNEL_RCSID(1, "$NetBSD: trap.c,v 1.53 2025/07/21 08:46:17 skrll Exp $");
+__KERNEL_RCSID(1, "$NetBSD: trap.c,v 1.55 2026/12/12 07:22:41 skrll Exp $");
 
 #include "opt_arm_intr_impl.h"
 #include "opt_compat_netbsd32.h"
@@ -246,8 +246,8 @@ trap_el1h_sync(struct trapframe *tf)
 		break;
 
 	case ESR_EC_FP_ACCESS:
-		if ((curlwp->l_flag & (LW_SYSTEM|LW_SYSTEM_FPU)) ==
-		    (LW_SYSTEM|LW_SYSTEM_FPU)) {
+		if ((curlwp->l_flag & (LW_SYSTEM | LW_SYSTEM_FPU)) ==
+		    (LW_SYSTEM | LW_SYSTEM_FPU)) {
 			fpu_load(curlwp);
 			break;
 		}
@@ -275,7 +275,7 @@ trap_el1h_sync(struct trapframe *tf)
 uint64_t ctr_el0_usr __read_mostly;
 
 static void
-configure_cpu_traps0(void *arg1, void *arg2)
+cpu_configure_traps0(void *arg1, void *arg2)
 {
 	struct cpu_info * const ci = curcpu();
 	uint64_t sctlr;
@@ -320,7 +320,7 @@ configure_cpu_traps0(void *arg1, void *arg2)
 }
 
 void
-configure_cpu_traps(void)
+cpu_configure_traps(void)
 {
 	CPU_INFO_ITERATOR cii;
 	struct cpu_info *ci;
@@ -372,7 +372,7 @@ configure_cpu_traps(void)
 		}
 	}
 
-	where = xc_broadcast(0, configure_cpu_traps0, NULL, NULL);
+	where = xc_broadcast(0, cpu_configure_traps0, NULL, NULL);
 	xc_wait(where);
 }
 

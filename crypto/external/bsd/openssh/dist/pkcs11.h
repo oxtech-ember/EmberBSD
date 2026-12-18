@@ -1,4 +1,4 @@
-/*	$NetBSD: pkcs11.h,v 1.6.26.1 2026/02/02 18:08:00 martin Exp $	*/
+/*	$NetBSD: pkcs11.h,v 1.7 2025/10/11 15:45:07 christos Exp $	*/
 /* $OpenBSD: pkcs11.h,v 1.4 2025/07/25 13:06:07 djm Exp $ */
 
 /* pkcs11.h

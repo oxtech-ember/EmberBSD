@@ -1,4 +1,4 @@
-/* $NetBSD: machdep.c,v 1.383.2.1 2026/10/25 11:44:10 martin Exp $ */
+/* $NetBSD: machdep.c,v 1.386 2026/10/22 10:47:30 rin Exp $ */
 
 /*-
  * Copyright (c) 1998, 1999, 2000, 2019, 2020 The NetBSD Foundation, Inc.
@@ -69,7 +69,7 @@
 
 #include <sys/cdefs.h>			/* RCS ID & Copyright macro defns */
 
-__KERNEL_RCSID(0, "$NetBSD: machdep.c,v 1.383.2.1 2026/10/25 11:44:10 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: machdep.c,v 1.386 2026/10/22 10:47:30 rin Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>
@@ -861,15 +861,6 @@ nobootinfo:
 #endif
 }
 
-#ifdef MODULAR
-/* Push any modules loaded by the boot loader */
-void
-module_init_md(void)
-{
-	/* nada. */
-}
-#endif /* MODULAR */
-
 void
 consinit(void)
 {
@@ -1112,9 +1103,9 @@ haltsys:
 
 #ifdef BOOTKEY
 	printf("hit any key to %s...\n", howto & RB_HALT ? "halt" : "reboot");
-	cnpollc(1);	/* for proper keyboard command handling */
+	cnpollc(true);	/* for proper keyboard command handling */
 	cngetc();
-	cnpollc(0);
+	cnpollc(false);
 	printf("\n");
 #endif
 

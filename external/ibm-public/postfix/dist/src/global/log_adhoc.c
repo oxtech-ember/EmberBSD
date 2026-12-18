@@ -1,4 +1,4 @@
-/*	$NetBSD: log_adhoc.c,v 1.3.10.1 2026/05/11 17:13:48 martin Exp $	*/
+/*	$NetBSD: log_adhoc.c,v 1.4 2026/05/09 18:49:16 christos Exp $	*/
 
 /*++
 /* NAME

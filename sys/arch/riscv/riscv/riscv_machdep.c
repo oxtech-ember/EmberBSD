@@ -1,4 +1,4 @@
-/*	$NetBSD: riscv_machdep.c,v 1.43.2.4 2026/08/25 18:49:24 martin Exp $	*/
+/*	$NetBSD: riscv_machdep.c,v 1.51 2026/07/25 15:49:49 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2014, 2019, 2022 The NetBSD Foundation, Inc.
@@ -35,7 +35,7 @@
 #include "opt_riscv_debug.h"
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: riscv_machdep.c,v 1.43.2.4 2026/08/25 18:49:24 martin Exp $");
+__RCSID("$NetBSD: riscv_machdep.c,v 1.51 2026/07/25 15:49:49 skrll Exp $");
 
 #include <sys/param.h>
 
@@ -74,8 +74,10 @@ __RCSID("$NetBSD: riscv_machdep.c,v 1.43.2.4 2026/08/25 18:49:24 martin Exp $");
 #include <libfdt.h>
 #include <dev/fdt/fdtvar.h>
 #include <dev/fdt/fdt_boot.h>
+#include <dev/fdt/fdt_console.h>
 #include <dev/fdt/fdt_memory.h>
 #include <dev/fdt/fdt_private.h>
+#include <dev/fdt/fdt_platform.h>
 
 int cpu_printfataltraps = 1;
 char machine[] = MACHINE;
@@ -141,16 +143,6 @@ SYSCTL_SETUP(sysctl_machdep_setup, "sysctl machdep subtree setup")
 	    NULL, 0, NULL, 0,
 	    CTL_MACHDEP, CTL_EOL);
 }
-
-#ifdef MODULAR
-/*
- * Push any modules loaded by the boot loader.
- */
-void
-module_init_md(void)
-{
-}
-#endif /* MODULAR */
 
 /*
  * Set registers on exec.
@@ -957,7 +949,6 @@ init_riscv(register_t hartid, paddr_t dtb)
 
 	/* Finish setting up lwp0 on our end before we call main() */
 	riscv_init_lwp0_uarea();
-
 
 	error = 0;
 	if ((boothowto & RB_MD1) == 0) {

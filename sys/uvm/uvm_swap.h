@@ -1,4 +1,4 @@
-/*	$NetBSD: uvm_swap.h,v 1.29.4.1 2026/04/03 12:38:34 martin Exp $	*/
+/*	$NetBSD: uvm_swap.h,v 1.30 2026/03/27 07:14:46 yamt Exp $	*/
 
 /*
  * Copyright (c) 1997 Matthew R. Green

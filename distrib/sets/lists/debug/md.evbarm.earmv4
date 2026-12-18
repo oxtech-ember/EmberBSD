@@ -1,4 +1,4 @@
-# $NetBSD: md.evbarm.earmv4,v 1.1.2.1 2026/08/25 19:51:32 martin Exp $
+# $NetBSD: md.evbarm.earmv4,v 1.2 2026/05/10 14:19:10 tls Exp $
 #
 ./usr/libdata/debug/netbsd-GEMINI.debug			comp-sysutil-debug	debugkernel
 ./usr/libdata/debug/netbsd-GEMINI_INSTALL.debug		comp-sysutil-debug	debugkernel

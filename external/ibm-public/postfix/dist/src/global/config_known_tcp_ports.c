@@ -1,4 +1,4 @@
-/*	$NetBSD: config_known_tcp_ports.c,v 1.2.8.1 2026/05/11 17:13:47 martin Exp $	*/
+/*	$NetBSD: config_known_tcp_ports.c,v 1.3 2026/05/09 18:49:15 christos Exp $	*/
 
 /*++
 /* NAME

@@ -1,4 +1,4 @@
-/* $NetBSD: emit1.c,v 1.96 2024/08/29 20:35:19 rillig Exp $ */
+/* $NetBSD: emit1.c,v 1.97 2026/01/11 18:11:38 rillig Exp $ */
 
 /*
  * Copyright (c) 1996 Christopher G. Demetriou.  All Rights Reserved.
@@ -38,7 +38,7 @@
 
 #include <sys/cdefs.h>
 #if defined(__RCSID)
-__RCSID("$NetBSD: emit1.c,v 1.96 2024/08/29 20:35:19 rillig Exp $");
+__RCSID("$NetBSD: emit1.c,v 1.97 2026/01/11 18:11:38 rillig Exp $");
 #endif
 
 #include <stdlib.h>

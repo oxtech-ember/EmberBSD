@@ -7,7 +7,7 @@ src=${POWER_SOURCE_ROOT:-$(CDPATH= cd -- "$tools/../.." && pwd)}
 work=$(mktemp -d "${TMPDIR:-/tmp}/a733-power.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 sed -n '/^struct fdtbus_powerdomain_controller_func {/,/^};/p' \
-    "$src/sys/dev/fdt/fdtvar.h" > "$work/power-interface.h"
+    "$src/sys/dev/fdt/fdt_powerdomain.h" > "$work/power-interface.h"
 sed '/^#include /d; /^__KERNEL_RCSID(/d' \
     "$src/sys/dev/fdt/fdt_powerdomain.c" > "$work/power-fdt.h"
 sed '/^#include /d; /^__KERNEL_RCSID(/d' \

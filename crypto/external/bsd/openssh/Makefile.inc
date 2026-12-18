@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile.inc,v 1.16.4.4 2026/10/24 17:33:04 martin Exp $
+#	$NetBSD: Makefile.inc,v 1.21 2026/07/28 23:49:07 mrg Exp $
 
 WARNS?=	4
 

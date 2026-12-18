@@ -1,4 +1,4 @@
-/* $NetBSD: mcclock.c,v 1.23.4.1 2026/08/25 18:52:13 martin Exp $ */
+/* $NetBSD: mcclock.c,v 1.24 2026/03/29 12:29:37 tls Exp $ */
 
 /*-
  * Copyright (c) 2024 The NetBSD Foundation, Inc.
@@ -58,7 +58,7 @@
 
 #include <sys/cdefs.h>			/* RCS ID & Copyright macro defns */
 
-__KERNEL_RCSID(0, "$NetBSD: mcclock.c,v 1.23.4.1 2026/08/25 18:52:13 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: mcclock.c,v 1.24 2026/03/29 12:29:37 tls Exp $");
 
 #include "opt_clock_compat_osf1.h"
 #include "opt_multiprocessor.h"

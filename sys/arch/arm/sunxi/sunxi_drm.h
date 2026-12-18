@@ -1,4 +1,4 @@
-/* $NetBSD: sunxi_drm.h,v 1.3.12.1 2026/05/06 17:47:11 martin Exp $ */
+/* $NetBSD: sunxi_drm.h,v 1.4 2026/04/19 10:55:21 jmcneill Exp $ */
 
 /*-
  * Copyright (c) 2019 Jared D. McNeill <jmcneill@invisible.ca>

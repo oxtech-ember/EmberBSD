@@ -1,5 +1,5 @@
 /*	$OpenBSD: if_rum.c,v 1.40 2006/09/18 16:20:20 damien Exp $	*/
-/*	$NetBSD: if_rum.c,v 1.71.2.1 2026/10/24 14:33:34 martin Exp $	*/
+/*	$NetBSD: if_rum.c,v 1.72 2026/08/29 01:59:51 maya Exp $	*/
 
 /*-
  * Copyright (c) 2005-2007 Damien Bergamini <damien.bergamini@free.fr>
@@ -24,7 +24,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: if_rum.c,v 1.71.2.1 2026/10/24 14:33:34 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: if_rum.c,v 1.72 2026/08/29 01:59:51 maya Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_usb.h"

@@ -1,4 +1,4 @@
-/*	$NetBSD: canohost.c,v 1.16.4.1 2026/05/07 17:49:22 martin Exp $	*/
+/*	$NetBSD: canohost.c,v 1.17 2026/04/08 18:58:40 christos Exp $	*/
 /* $OpenBSD: canohost.c,v 1.78 2026/02/14 00:18:34 jsg Exp $ */
 
 /*
@@ -15,7 +15,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: canohost.c,v 1.16.4.1 2026/05/07 17:49:22 martin Exp $");
+__RCSID("$NetBSD: canohost.c,v 1.17 2026/04/08 18:58:40 christos Exp $");
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/un.h>

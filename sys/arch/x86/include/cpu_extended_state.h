@@ -1,4 +1,4 @@
-/*	$NetBSD: cpu_extended_state.h,v 1.19.2.1 2026/07/19 15:57:27 martin Exp $	*/
+/*	$NetBSD: cpu_extended_state.h,v 1.20 2026/07/10 15:11:25 riastradh Exp $	*/
 
 #ifndef _X86_CPU_EXTENDED_STATE_H_
 #define _X86_CPU_EXTENDED_STATE_H_

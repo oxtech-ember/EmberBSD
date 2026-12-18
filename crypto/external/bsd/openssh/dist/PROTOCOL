@@ -719,4 +719,4 @@ OpenSSH extends the usual agent protocol. These changes are documented
 in the PROTOCOL.agent file.
 
 $OpenBSD: PROTOCOL,v 1.60 2026/02/09 22:09:48 dtucker Exp $
-$NetBSD: PROTOCOL,v 1.24.4.2 2026/05/07 17:49:22 martin Exp $
+$NetBSD: PROTOCOL,v 1.26 2026/04/08 18:58:40 christos Exp $

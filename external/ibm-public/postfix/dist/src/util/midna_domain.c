@@ -1,4 +1,4 @@
-/*	$NetBSD: midna_domain.c,v 1.5.2.1 2026/05/11 17:14:03 martin Exp $	*/
+/*	$NetBSD: midna_domain.c,v 1.6 2026/05/09 18:49:22 christos Exp $	*/
 
 /*++
 /* NAME

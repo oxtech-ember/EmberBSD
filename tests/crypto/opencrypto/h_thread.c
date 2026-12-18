@@ -1,4 +1,4 @@
-/* $NetBSD: h_thread.c,v 1.2.2.2 2026/06/27 15:23:23 martin Exp $ */
+/* $NetBSD: h_thread.c,v 1.2 2026/05/19 15:57:51 riastradh Exp $ */
 
 /*-
  * Copyright (c) 2026 The NetBSD Foundation, Inc.

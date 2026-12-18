@@ -1,4 +1,4 @@
-/*	$NetBSD: lock_stubs_ras.S,v 1.12.2.1 2026/07/03 18:29:25 martin Exp $	*/
+/*	$NetBSD: lock_stubs_ras.S,v 1.13 2026/07/02 12:47:52 rkujawa Exp $	*/
 
 /*-
  * Copyright (c) 2007 The NetBSD Foundation, Inc.
@@ -37,7 +37,7 @@
 
 #include <machine/asm.h>
 
-RCSID("$NetBSD: lock_stubs_ras.S,v 1.12.2.1 2026/07/03 18:29:25 martin Exp $")
+RCSID("$NetBSD: lock_stubs_ras.S,v 1.13 2026/07/02 12:47:52 rkujawa Exp $")
 
 #include "assym.h"
 

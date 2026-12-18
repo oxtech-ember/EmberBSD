@@ -1,4 +1,4 @@
-/*	$NetBSD: syslogd.c,v 1.147.2.3 2026/08/17 15:40:14 martin Exp $	*/
+/*	$NetBSD: syslogd.c,v 1.158 2026/09/01 20:12:19 andvar Exp $	*/
 
 /*
  * Copyright (c) 1983, 1988, 1993, 1994
@@ -39,7 +39,7 @@ __COPYRIGHT("@(#) Copyright (c) 1983, 1988, 1993, 1994\
 #if 0
 static char sccsid[] = "@(#)syslogd.c	8.3 (Berkeley) 4/4/94";
 #else
-__RCSID("$NetBSD: syslogd.c,v 1.147.2.3 2026/08/17 15:40:14 martin Exp $");
+__RCSID("$NetBSD: syslogd.c,v 1.158 2026/09/01 20:12:19 andvar Exp $");
 #endif
 #endif /* not lint */
 
@@ -56,7 +56,7 @@ __RCSID("$NetBSD: syslogd.c,v 1.147.2.3 2026/08/17 15:40:14 martin Exp $");
  *
  * Defined Constants:
  *
- * MAXLINE -- the maximimum line length that can be handled.
+ * MAXLINE -- the maximum line length that can be handled.
  * DEFUPRI -- the default priority for user messages
  * DEFSPRI -- the default priority for kernel messages
  *
@@ -4462,7 +4462,7 @@ send_queue(int fd, short event, void *arg)
  * finds the next queue element to delete
  *
  * has stateful behaviour, before using it call once with reset = true
- * after that every call will return one next queue elemen to delete,
+ * after that every call will return one next queue element to delete,
  * depending on strategy either the oldest or the one with the lowest priority
  */
 static struct buf_queue *

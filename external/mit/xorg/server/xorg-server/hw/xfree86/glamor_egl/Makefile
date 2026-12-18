@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.3.6.2 2025/12/10 16:41:28 martin Exp $
+#	$NetBSD: Makefile,v 1.5 2025/12/09 05:51:46 mrg Exp $
 
 XMODULEDIR=	${X11USRLIBDIR}/modules
 

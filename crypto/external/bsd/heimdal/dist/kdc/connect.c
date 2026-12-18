@@ -1,4 +1,4 @@
-/*	$NetBSD: connect.c,v 1.5.4.1 2026/10/24 17:16:55 martin Exp $	*/
+/*	$NetBSD: connect.c,v 1.6 2026/10/03 04:49:34 riastradh Exp $	*/
 
 /*
  * Copyright (c) 1997-2005 Kungliga Tekniska Högskolan

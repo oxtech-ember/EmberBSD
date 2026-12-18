@@ -1,4 +1,4 @@
-/*	$NetBSD: acpi_mcfg.c,v 1.32.2.1 2026/07/07 14:28:33 sborrill Exp $	*/
+/*	$NetBSD: acpi_mcfg.c,v 1.33 2026/07/05 01:51:58 riastradh Exp $	*/
 
 /*-
  * Copyright (C) 2015 NONAKA Kimihiro <nonaka@NetBSD.org>
@@ -28,7 +28,7 @@
 #include "opt_pci.h"
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: acpi_mcfg.c,v 1.32.2.1 2026/07/07 14:28:33 sborrill Exp $");
+__KERNEL_RCSID(0, "$NetBSD: acpi_mcfg.c,v 1.33 2026/07/05 01:51:58 riastradh Exp $");
 
 #include <sys/param.h>
 #include <sys/device.h>

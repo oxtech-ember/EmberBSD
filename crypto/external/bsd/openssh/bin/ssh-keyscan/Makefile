@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.6.4.1 2026/02/02 18:07:58 martin Exp $
+#	$NetBSD: Makefile,v 1.7 2025/12/28 09:39:35 nia Exp $
 
 BINDIR=	/usr/bin
 

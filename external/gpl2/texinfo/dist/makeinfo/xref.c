@@ -1,4 +1,4 @@
-/*	$NetBSD: xref.c,v 1.1.1.1.30.1 2026/09/06 17:53:31 martin Exp $	*/
+/*	$NetBSD: xref.c,v 1.4 2025/12/31 22:18:50 oster Exp $	*/
 
 /* xref.c -- cross references for Texinfo.
    Id: xref.c,v 1.4 2004/12/21 17:28:35 karl Exp 

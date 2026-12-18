@@ -1,4 +1,4 @@
-/*	$NetBSD: sshpty.h,v 1.7.26.1 2026/10/24 17:33:09 martin Exp $	*/
+/*	$NetBSD: sshpty.h,v 1.8 2026/10/07 17:32:09 christos Exp $	*/
 /* $OpenBSD: sshpty.h,v 1.14 2026/09/15 06:47:42 djm Exp $ */
 
 /*

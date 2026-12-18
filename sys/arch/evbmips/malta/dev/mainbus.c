@@ -1,4 +1,4 @@
-/*	$NetBSD: mainbus.c,v 1.18.4.1 2026/08/25 19:57:31 martin Exp $	*/
+/*	$NetBSD: mainbus.c,v 1.21 2026/05/10 14:56:39 tls Exp $	*/
 
 /*
  * Copyright 2002 Wasabi Systems, Inc.
@@ -36,7 +36,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: mainbus.c,v 1.18.4.1 2026/08/25 19:57:31 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: mainbus.c,v 1.21 2026/05/10 14:56:39 tls Exp $");
 
 #include "opt_pci.h"
 

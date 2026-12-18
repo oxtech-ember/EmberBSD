@@ -1,4 +1,4 @@
-# $NetBSD: Makefile,v 1.9.2.4 2026/09/20 10:08:26 martin Exp $
+# $NetBSD: Makefile,v 1.13 2026/09/07 07:43:42 jdc Exp $
 
 MANSUBDIR=/sparc64
 

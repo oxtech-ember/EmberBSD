@@ -1,4 +1,4 @@
-/*	$NetBSD: cipher.c,v 1.24.2.3 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: cipher.c,v 1.28 2026/09/21 21:30:59 christos Exp $	*/
 /* $OpenBSD: cipher.c,v 1.129 2026/06/19 05:26:04 djm Exp $ */
 
 /*
@@ -38,7 +38,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: cipher.c,v 1.24.2.3 2026/10/24 17:33:05 martin Exp $");
+__RCSID("$NetBSD: cipher.c,v 1.28 2026/09/21 21:30:59 christos Exp $");
 #include <sys/types.h>
 
 #include <string.h>

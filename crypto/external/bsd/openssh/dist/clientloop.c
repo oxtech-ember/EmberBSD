@@ -1,4 +1,4 @@
-/*	$NetBSD: clientloop.c,v 1.43.2.3 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: clientloop.c,v 1.47 2026/10/07 17:32:07 christos Exp $	*/
 /* $OpenBSD: clientloop.c,v 1.427 2026/09/16 23:26:41 jsg Exp $ */
 
 /*
@@ -62,7 +62,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: clientloop.c,v 1.43.2.3 2026/10/24 17:33:05 martin Exp $");
+__RCSID("$NetBSD: clientloop.c,v 1.47 2026/10/07 17:32:07 christos Exp $");
 
 #include <sys/types.h>
 #include <sys/ioctl.h>

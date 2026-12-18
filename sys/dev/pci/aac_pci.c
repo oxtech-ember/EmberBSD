@@ -1,4 +1,4 @@
-/*	$NetBSD: aac_pci.c,v 1.42.12.1 2025/11/14 13:06:55 martin Exp $	*/
+/*	$NetBSD: aac_pci.c,v 1.43 2025/11/07 18:29:57 riz Exp $	*/
 
 /*-
  * Copyright (c) 2002 The NetBSD Foundation, Inc.
@@ -65,7 +65,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: aac_pci.c,v 1.42.12.1 2025/11/14 13:06:55 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: aac_pci.c,v 1.43 2025/11/07 18:29:57 riz Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

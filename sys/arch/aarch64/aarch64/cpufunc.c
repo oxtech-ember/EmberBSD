@@ -1,4 +1,4 @@
-/*	$NetBSD: cpufunc.c,v 1.36 2024/02/07 04:20:26 msaitoh Exp $	*/
+/*	$NetBSD: cpufunc.c,v 1.41 2026/12/12 15:55:55 skrll Exp $	*/
 
 /*
  * Copyright (c) 2017 Ryo Shimizu
@@ -26,11 +26,10 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include "opt_cpuoptions.h"
 #include "opt_multiprocessor.h"
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: cpufunc.c,v 1.36 2024/02/07 04:20:26 msaitoh Exp $");
+__KERNEL_RCSID(0, "$NetBSD: cpufunc.c,v 1.41 2026/12/12 15:55:55 skrll Exp $");
 
 #include <sys/param.h>
 #include <sys/types.h>
@@ -95,7 +94,6 @@ extract_cacheunit(int level, bool insn, int cachetype,
 	cunit->cache_way_size = cunit->cache_line_size * cunit->cache_sets;
 	cunit->cache_size = cunit->cache_way_size * cunit->cache_ways;
 }
-
 
 /* Must be called on each processor */
 void __noasan
@@ -175,7 +173,6 @@ aarch64_getcacheinfo(struct cpu_info *ci)
 		cachetype = CACHE_TYPE_PIPT;
 	}
 }
-
 
 void
 aarch64_parsecacheinfo(struct cpu_info *ci)
@@ -306,60 +303,55 @@ aarch64_printcacheinfo(device_t dev, struct cpu_info *ci)
 			break;
 }
 
-
-
 static inline void
 ln_dcache_wb_all(int level, struct aarch64_cache_unit *cunit)
 {
-	uint64_t x;
-	unsigned int set, way, setshift, wayshift;
+	unsigned int setshift = ffs(cunit->cache_line_size) - 1;
+	unsigned int wayshift = 32 - (ffs(cunit->cache_ways) - 1);
 
-	setshift = ffs(cunit->cache_line_size) - 1;
-	wayshift = 32 - (ffs(cunit->cache_ways) - 1);
-
-	for (way = 0; way < cunit->cache_ways; way++) {
-		for (set = 0; set < cunit->cache_sets; set++) {
-			x = (way << wayshift) | (set << setshift) |
+	for (unsigned int way = 0; way < cunit->cache_ways; way++) {
+		for (unsigned int set = 0; set < cunit->cache_sets; set++) {
+			uint64_t x = (way << wayshift) | (set << setshift) |
 			    (level << 1);
-			__asm __volatile ("dc csw, %0; dsb sy" :: "r"(x));
+			__asm __volatile ("dc csw, %0" :: "r"(x));
 		}
 	}
+	/* Complete all set/way operations for this cache level. */
+	dsb(sy);
 }
 
 static inline void
 ln_dcache_wbinv_all(int level, struct aarch64_cache_unit *cunit)
 {
-	uint64_t x;
-	unsigned int set, way, setshift, wayshift;
+	unsigned int setshift = ffs(cunit->cache_line_size) - 1;
+	unsigned int wayshift = 32 - (ffs(cunit->cache_ways) - 1);
 
-	setshift = ffs(cunit->cache_line_size) - 1;
-	wayshift = 32 - (ffs(cunit->cache_ways) - 1);
-
-	for (way = 0; way < cunit->cache_ways; way++) {
-		for (set = 0; set < cunit->cache_sets; set++) {
-			x = (way << wayshift) | (set << setshift) |
+	for (unsigned int way = 0; way < cunit->cache_ways; way++) {
+		for (unsigned int set = 0; set < cunit->cache_sets; set++) {
+			uint64_t x = (way << wayshift) | (set << setshift) |
 			    (level << 1);
-			__asm __volatile ("dc cisw, %0; dsb sy" :: "r"(x));
+			__asm __volatile ("dc cisw, %0" :: "r"(x));
 		}
 	}
+	/* Complete all set/way operations for this cache level. */
+	dsb(sy);
 }
 
 static inline void
 ln_dcache_inv_all(int level, struct aarch64_cache_unit *cunit)
 {
-	uint64_t x;
-	unsigned int set, way, setshift, wayshift;
+	unsigned int setshift = ffs(cunit->cache_line_size) - 1;
+	unsigned int wayshift = 32 - (ffs(cunit->cache_ways) - 1);
 
-	setshift = ffs(cunit->cache_line_size) - 1;
-	wayshift = 32 - (ffs(cunit->cache_ways) - 1);
-
-	for (way = 0; way < cunit->cache_ways; way++) {
-		for (set = 0; set < cunit->cache_sets; set++) {
-			x = (way << wayshift) | (set << setshift) |
+	for (unsigned int way = 0; way < cunit->cache_ways; way++) {
+		for (unsigned int set = 0; set < cunit->cache_sets; set++) {
+			uint64_t x = (way << wayshift) | (set << setshift) |
 			    (level << 1);
-			__asm __volatile ("dc isw, %0; dsb sy" :: "r"(x));
+			__asm __volatile ("dc isw, %0" :: "r"(x));
 		}
 	}
+	/* Complete all set/way operations for this cache level. */
+	dsb(sy);
 }
 
 void
@@ -369,9 +361,8 @@ aarch64_dcache_wbinv_all(void)
 
 	struct cpu_info * const ci = curcpu();
 	struct aarch64_cache_info * const cinfo = ci->ci_cacheinfo;
-	int level;
 
-	for (level = 0; level < MAX_CACHE_LEVEL; level++) {
+	for (unsigned int level = 0; level < MAX_CACHE_LEVEL; level++) {
 		if (cinfo[level].cacheable == CACHE_CACHEABLE_NONE)
 			break;
 
@@ -388,9 +379,8 @@ aarch64_dcache_inv_all(void)
 
 	struct cpu_info * const ci = curcpu();
 	struct aarch64_cache_info * const cinfo = ci->ci_cacheinfo;
-	int level;
 
-	for (level = 0; level < MAX_CACHE_LEVEL; level++) {
+	for (unsigned int level = 0; level < MAX_CACHE_LEVEL; level++) {
 		if (cinfo[level].cacheable == CACHE_CACHEABLE_NONE)
 			break;
 
@@ -407,9 +397,8 @@ aarch64_dcache_wb_all(void)
 
 	struct cpu_info * const ci = curcpu();
 	struct aarch64_cache_info * const cinfo = ci->ci_cacheinfo;
-	int level;
 
-	for (level = 0; level < MAX_CACHE_LEVEL; level++) {
+	for (unsigned int level = 0; level < MAX_CACHE_LEVEL; level++) {
 		if (cinfo[level].cacheable == CACHE_CACHEABLE_NONE)
 			break;
 
@@ -419,14 +408,19 @@ aarch64_dcache_wb_all(void)
 	dsb(ish);
 }
 
-int
-set_cpufuncs(void)
+bool
+aarch64_earlydevice_va_p(void)
 {
-	// This is only called from the BP
+	/* This function may be called before enabling MMU, or mapping KVA */
+	if ((reg_sctlr_el1_read() & SCTLR_M) == 0)
+		return false;
 
-	return aarch64_setcpufuncs(&cpu_info_store[0]);
+	/* device mapping will be available after pmap_devmap_bootstrap() */
+	if (!pmap_devmap_bootstrapped_p())
+		return false;
+
+	return true;
 }
-
 
 int
 aarch64_setcpufuncs(struct cpu_info *ci)

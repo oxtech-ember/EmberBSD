@@ -1,4 +1,4 @@
-/*	$NetBSD: locore.S,v 1.7.2.1 2026/08/25 20:10:47 martin Exp $	*/
+/*	$NetBSD: locore.S,v 1.8 2026/08/21 14:01:16 tls Exp $	*/
 /*	$OpenBSD: locore.S,v 1.158 2008/07/28 19:08:46 miod Exp $	*/
 
 /*

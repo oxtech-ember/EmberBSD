@@ -1,4 +1,4 @@
-/* $NetBSD: pcagpio.c,v 1.13.2.1 2026/09/20 10:05:24 martin Exp $ */
+/* $NetBSD: pcagpio.c,v 1.16 2026/09/03 07:55:10 jdc Exp $ */
 
 /*-
  * Copyright (c) 2020 Michael Lorenz
@@ -31,7 +31,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: pcagpio.c,v 1.13.2.1 2026/09/20 10:05:24 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: pcagpio.c,v 1.16 2026/09/03 07:55:10 jdc Exp $");
 
 #include <sys/param.h>
 #include <sys/systm.h>

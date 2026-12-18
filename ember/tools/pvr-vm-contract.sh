@@ -28,7 +28,7 @@ SHIM
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter \
     ${CFLAGS:-} -DRBTEST -DRBDEBUG -D'__unused=__attribute__((unused))' \
     -D'__predict_false(x)=__builtin_expect((x) != 0, 0)' -include "$work/host-shim.h" -I"$work" \
-    -c "$src/common/lib/libc/gen/rb.c" -o "$work/rb.o"
+    -c "$src/common/lib/libc/gen/rbtree.c" -o "$work/rb.o"
 # shellcheck disable=SC2086
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter \
     ${CFLAGS:-} -DRBDEBUG -DPVR_VM_TEST_MAP_PAGES="$has_pages" -I"$work" -I"$src/sys/arch/arm/sunxi" \

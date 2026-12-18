@@ -1,4 +1,4 @@
-/*	$NetBSD: sshkey.c,v 1.35.2.3 2026/10/24 17:33:08 martin Exp $	*/
+/*	$NetBSD: sshkey.c,v 1.39 2026/10/07 17:32:09 christos Exp $	*/
 /* $OpenBSD: sshkey.c,v 1.165 2026/10/01 07:07:49 djm Exp $ */
 
 /*
@@ -27,7 +27,7 @@
  * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: sshkey.c,v 1.35.2.3 2026/10/24 17:33:08 martin Exp $");
+__RCSID("$NetBSD: sshkey.c,v 1.39 2026/10/07 17:32:09 christos Exp $");
 
 #include <sys/types.h>
 #include <sys/mman.h>

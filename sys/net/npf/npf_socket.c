@@ -25,7 +25,7 @@
 
 #ifdef _KERNEL
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: npf_socket.c,v 1.3.2.2 2026/04/02 16:15:32 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: npf_socket.c,v 1.5 2026/03/07 17:34:14 joe Exp $");
 
 #include <sys/param.h>
 #include <sys/types.h>

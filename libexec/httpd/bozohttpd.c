@@ -1,4 +1,4 @@
-/*	$NetBSD: bozohttpd.c,v 1.149.2.2 2026/05/08 19:48:27 martin Exp $	*/
+/*	$NetBSD: bozohttpd.c,v 1.154 2026/05/08 16:46:40 mrg Exp $	*/
 
 /*	$eterna: bozohttpd.c,v 1.178 2011/11/18 09:21:15 mrg Exp $	*/
 

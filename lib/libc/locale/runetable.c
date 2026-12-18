@@ -1,4 +1,4 @@
-/*	$NetBSD: runetable.c,v 1.29.40.1 2026/07/20 08:52:03 martin Exp $	*/
+/*	$NetBSD: runetable.c,v 1.30 2026/07/10 06:48:54 kre Exp $	*/
 
 /*-
  * Copyright (c) 1993
@@ -39,7 +39,7 @@
 #if 0
 static char sccsid[] = "@(#)table.c	8.1 (Berkeley) 6/27/93";
 #else
-__RCSID("$NetBSD: runetable.c,v 1.29.40.1 2026/07/20 08:52:03 martin Exp $");
+__RCSID("$NetBSD: runetable.c,v 1.30 2026/07/10 06:48:54 kre Exp $");
 #endif
 #endif /* LIBC_SCCS and not lint */
 

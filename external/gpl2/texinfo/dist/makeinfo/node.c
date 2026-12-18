@@ -1,4 +1,4 @@
-/*	$NetBSD: node.c,v 1.2.30.1 2026/09/06 17:53:31 martin Exp $	*/
+/*	$NetBSD: node.c,v 1.5 2025/12/31 22:18:50 oster Exp $	*/
 
 /* node.c -- nodes for Texinfo.
    Id: node.c,v 1.27 2004/12/20 23:56:07 karl Exp 

@@ -1,4 +1,4 @@
-/*	$NetBSD: cur_hash.c,v 1.14.6.1 2026/07/07 14:34:01 sborrill Exp $	*/
+/*	$NetBSD: cur_hash.c,v 1.15 2026/06/29 06:01:44 blymn Exp $	*/
 
 /*
  * Copyright (c) 1992, 1993
@@ -34,7 +34,7 @@
 #if 0
 static char sccsid[] = "@(#)cur_hash.c	8.1 (Berkeley) 6/4/93";
 #else
-__RCSID("$NetBSD: cur_hash.c,v 1.14.6.1 2026/07/07 14:34:01 sborrill Exp $");
+__RCSID("$NetBSD: cur_hash.c,v 1.15 2026/06/29 06:01:44 blymn Exp $");
 #endif
 #endif				/* not lint */
 

@@ -1,4 +1,4 @@
-/*	$NetBSD: uvm_pdpolicy_clockpro.c,v 1.27.12.1 2026/09/13 10:28:53 martin Exp $	*/
+/*	$NetBSD: uvm_pdpolicy_clockpro.c,v 1.30 2026/09/05 17:39:23 tls Exp $	*/
 
 /*-
  * Copyright (c)2005, 2006 YAMAMOTO Takashi,
@@ -43,7 +43,7 @@
 #else /* defined(PDSIM) */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: uvm_pdpolicy_clockpro.c,v 1.27.12.1 2026/09/13 10:28:53 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: uvm_pdpolicy_clockpro.c,v 1.30 2026/09/05 17:39:23 tls Exp $");
 
 #include "opt_ddb.h"
 

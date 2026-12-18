@@ -1,4 +1,4 @@
-/*	$NetBSD: startprog32.S,v 1.3.8.1 2026/06/30 09:52:57 martin Exp $	*/
+/*	$NetBSD: startprog32.S,v 1.4 2026/05/21 16:59:03 riastradh Exp $	*/
 /*	NetBSD: startprog.S,v 1.4 2016/12/04 08:21:08 maxv Exp	*/
 
 /*

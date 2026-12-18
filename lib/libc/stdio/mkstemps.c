@@ -1,4 +1,4 @@
-/*	$NetBSD: mkstemps.c,v 1.1.42.1 2025/10/19 09:37:13 martin Exp $	*/
+/*	$NetBSD: mkstemps.c,v 1.2 2025/09/18 21:08:27 christos Exp $	*/
 
 /*-
  * Copyright (c) 2014 The NetBSD Foundation, Inc.

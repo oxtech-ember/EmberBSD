@@ -1,4 +1,4 @@
-#	$NetBSD: Makefile,v 1.3.94.1 2025/11/20 19:14:50 martin Exp $
+#	$NetBSD: Makefile,v 1.4 2025/11/16 20:11:46 jmcneill Exp $
 
 .include <../powerpc/Makefile.inc>
 

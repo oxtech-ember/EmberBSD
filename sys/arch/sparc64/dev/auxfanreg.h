@@ -1,4 +1,4 @@
-/*	$NetBSD: auxfanreg.h,v 1.1.2.2 2026/09/19 16:37:06 martin Exp $	*/
+/*	$NetBSD: auxfanreg.h,v 1.1 2026/07/26 12:53:13 jdc Exp $	*/
 
 /*-
  * Copyright (c) 2026 The NetBSD Foundation, Inc.
@@ -35,7 +35,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: auxfanreg.h,v 1.1.2.2 2026/09/19 16:37:06 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: auxfanreg.h,v 1.1 2026/07/26 12:53:13 jdc Exp $");
 
 #define AUXFAN_REG_0		0x00	/* RW */
 #define AUXFAN_REG_1		0x01	/* RO */

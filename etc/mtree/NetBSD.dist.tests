@@ -1,4 +1,4 @@
-#	$NetBSD: NetBSD.dist.tests,v 1.210.2.4 2026/10/25 11:52:38 martin Exp $
+#	$NetBSD: NetBSD.dist.tests,v 1.217 2026/10/22 17:19:59 riastradh Exp $
 
 ./usr/libdata/debug/usr/tests
 ./usr/libdata/debug/usr/tests/atf
@@ -451,6 +451,7 @@
 ./usr/tests/usr.bin/compress
 ./usr/tests/usr.bin/cut
 ./usr/tests/usr.bin/diff
+./usr/tests/usr.bin/diff3
 ./usr/tests/usr.bin/dirname
 ./usr/tests/usr.bin/error
 ./usr/tests/usr.bin/find
@@ -473,7 +474,10 @@
 ./usr/tests/usr.bin/mkdep
 ./usr/tests/usr.bin/mtree
 ./usr/tests/usr.bin/nbperf
+./usr/tests/usr.bin/netpgpkeys
+./usr/tests/usr.bin/netpgpkeys/data
 ./usr/tests/usr.bin/netpgpverify
+./usr/tests/usr.bin/netpgpverify/data
 ./usr/tests/usr.bin/patch
 ./usr/tests/usr.bin/pkill
 ./usr/tests/usr.bin/pr

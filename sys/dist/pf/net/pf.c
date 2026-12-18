@@ -1,4 +1,4 @@
-/*	$NetBSD: pf.c,v 1.87.10.1 2026/08/02 13:26:25 martin Exp $	*/
+/*	$NetBSD: pf.c,v 1.88 2026/07/23 17:17:10 riastradh Exp $	*/
 /*	$OpenBSD: pf.c,v 1.552.2.1 2007/11/27 16:37:57 henning Exp $ */
 
 /*
@@ -37,7 +37,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: pf.c,v 1.87.10.1 2026/08/02 13:26:25 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: pf.c,v 1.88 2026/07/23 17:17:10 riastradh Exp $");
 
 #include "pflog.h"
 

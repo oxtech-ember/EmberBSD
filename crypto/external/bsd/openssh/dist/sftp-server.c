@@ -1,4 +1,4 @@
-/*	$NetBSD: sftp-server.c,v 1.31.2.3 2026/10/24 17:33:07 martin Exp $	*/
+/*	$NetBSD: sftp-server.c,v 1.34 2026/09/21 21:31:00 christos Exp $	*/
 /* $OpenBSD: sftp-server.c,v 1.156 2026/07/01 00:52:23 dtucker Exp $ */
 
 /*
@@ -18,7 +18,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: sftp-server.c,v 1.31.2.3 2026/10/24 17:33:07 martin Exp $");
+__RCSID("$NetBSD: sftp-server.c,v 1.34 2026/09/21 21:31:00 christos Exp $");
 
 #include <sys/param.h>	/* MIN */
 #include <sys/types.h>

@@ -1,4 +1,4 @@
-/*	$NetBSD: trap.c,v 1.30.2.2 2026/06/03 18:17:02 martin Exp $	*/
+/*	$NetBSD: trap.c,v 1.32 2026/05/21 11:37:16 skrll Exp $	*/
 
 /*-
  * Copyright (c) 2014 The NetBSD Foundation, Inc.
@@ -34,7 +34,7 @@
 #define	__PMAP_PRIVATE
 #define	__UFETCHSTORE_PRIVATE
 
-__RCSID("$NetBSD: trap.c,v 1.30.2.2 2026/06/03 18:17:02 martin Exp $");
+__RCSID("$NetBSD: trap.c,v 1.32 2026/05/21 11:37:16 skrll Exp $");
 
 #include <sys/param.h>
 

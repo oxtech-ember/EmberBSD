@@ -38,7 +38,7 @@
  * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
  * SUCH DAMAGE.
  *
- * $Id: sha512.c,v 1.1.1.3.12.1 2026/10/08 18:50:45 martin Exp $
+ * $Id: sha512.c,v 1.1.1.6 2026/09/17 14:22:45 christos Exp $
  */
 #include "config.h"
 

@@ -1,4 +1,4 @@
-/*	$NetBSD: channels.c,v 1.46.2.3 2026/10/24 17:33:05 martin Exp $	*/
+/*	$NetBSD: channels.c,v 1.50 2026/10/07 17:32:07 christos Exp $	*/
 /* $OpenBSD: channels.c,v 1.470 2026/09/16 06:23:15 djm Exp $ */
 
 /*
@@ -42,7 +42,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: channels.c,v 1.46.2.3 2026/10/24 17:33:05 martin Exp $");
+__RCSID("$NetBSD: channels.c,v 1.50 2026/10/07 17:32:07 christos Exp $");
 #include <sys/param.h>
 #include <sys/types.h>
 #include <sys/stat.h>

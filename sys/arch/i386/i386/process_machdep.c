@@ -1,4 +1,4 @@
-/*	$NetBSD: process_machdep.c,v 1.97.4.1 2026/10/24 10:14:08 martin Exp $	*/
+/*	$NetBSD: process_machdep.c,v 1.98 2026/08/20 16:20:54 riastradh Exp $	*/
 
 /*-
  * Copyright (c) 1998, 2000, 2001, 2008 The NetBSD Foundation, Inc.
@@ -78,7 +78,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: process_machdep.c,v 1.97.4.1 2026/10/24 10:14:08 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: process_machdep.c,v 1.98 2026/08/20 16:20:54 riastradh Exp $");
 
 #ifdef _KERNEL_OPT
 #include "opt_ptrace.h"

@@ -1,4 +1,4 @@
-/*	$NetBSD: uvm_mmap.c,v 1.186.2.2 2026/04/03 12:10:19 martin Exp $	*/
+/*	$NetBSD: uvm_mmap.c,v 1.189 2026/03/21 03:17:25 yamt Exp $	*/
 
 /*
  * Copyright (c) 1997 Charles D. Cranor and Washington University.
@@ -46,7 +46,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: uvm_mmap.c,v 1.186.2.2 2026/04/03 12:10:19 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: uvm_mmap.c,v 1.189 2026/03/21 03:17:25 yamt Exp $");
 
 #include "opt_compat_netbsd.h"
 #include "opt_pax.h"
@@ -913,7 +913,7 @@ uvm_mmap(struct vm_map *map, vaddr_t *addr, vsize_t size, vm_prot_t prot,
 	 * Try to see if any requested alignment can even be attemped.
 	 * Make sure we can express the alignment (asking for a >= 4GB
 	 * alignment on an ILP32 architecture make no sense) and the
-	 * alignment is at least for a page sized quanitiy.  If the
+	 * alignment is at least for a page sized quantity.  If the
 	 * request was for a fixed mapping, make sure supplied address
 	 * adheres to the request alignment.
 	 */

@@ -1,4 +1,4 @@
-/*	$NetBSD: xinstall.c,v 1.130.2.1 2026/07/20 08:55:28 martin Exp $	*/
+/*	$NetBSD: xinstall.c,v 1.131 2026/07/10 07:55:50 kre Exp $	*/
 
 /*
  * Copyright (c) 1987, 1993
@@ -78,7 +78,7 @@ __COPYRIGHT("@(#) Copyright (c) 1987, 1993\
 #if 0
 static char sccsid[] = "@(#)xinstall.c	8.1 (Berkeley) 7/21/93";
 #else
-__RCSID("$NetBSD: xinstall.c,v 1.130.2.1 2026/07/20 08:55:28 martin Exp $");
+__RCSID("$NetBSD: xinstall.c,v 1.131 2026/07/10 07:55:50 kre Exp $");
 #endif
 #endif /* not lint */
 

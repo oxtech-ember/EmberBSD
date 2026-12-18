@@ -9,7 +9,7 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/ww-contract.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 sed '/^#include /d' "$src/sys/sys/rbtree.h" > "$work/rbtree-body.h"
-sed '/^#include /d' "$src/common/lib/libc/gen/rb.c" > "$work/rb-body.h"
+sed '/^#include /d' "$src/common/lib/libc/gen/rbtree.c" > "$work/rb-body.h"
 sed '/^#include /d' "$src/sys/external/bsd/drm2/include/linux/ww_mutex.h" > "$work/ww-header-body.h"
 sed '/^#include /d' "$ww_source" > "$work/ww-body.h"
 "${CC:?set CC to the selected native Ports compiler}" -std=c11 -pthread -D_POSIX_C_SOURCE=200809L \

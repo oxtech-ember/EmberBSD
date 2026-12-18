@@ -1,4 +1,4 @@
-/*	$NetBSD: srclimit.c,v 1.6.2.2 2026/05/07 17:49:25 martin Exp $	*/
+/*	$NetBSD: srclimit.c,v 1.8 2026/04/08 18:58:41 christos Exp $	*/
 
 /*
  * Copyright (c) 2020 Darren Tucker <dtucker@openbsd.org>
@@ -17,7 +17,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 #include "includes.h"
-__RCSID("$NetBSD: srclimit.c,v 1.6.2.2 2026/05/07 17:49:25 martin Exp $");
+__RCSID("$NetBSD: srclimit.c,v 1.8 2026/04/08 18:58:41 christos Exp $");
 
 #include <sys/socket.h>
 #include <sys/types.h>

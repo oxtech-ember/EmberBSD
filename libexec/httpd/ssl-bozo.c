@@ -1,4 +1,4 @@
-/*	$NetBSD: ssl-bozo.c,v 1.34.4.1 2026/05/07 15:51:07 martin Exp $	*/
+/*	$NetBSD: ssl-bozo.c,v 1.37 2026/05/03 21:49:10 mrg Exp $	*/
 
 /*	$eterna: ssl-bozo.c,v 1.15 2011/11/18 09:21:15 mrg Exp $	*/
 

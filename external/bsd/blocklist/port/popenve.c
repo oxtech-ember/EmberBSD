@@ -1,4 +1,4 @@
-/*	$NetBSD: popenve.c,v 1.2.2.1 2026/03/04 19:35:10 martin Exp $	*/
+/*	$NetBSD: popenve.c,v 1.3 2026/02/07 14:26:07 christos Exp $	*/
 
 /*
  * Copyright (c) 1988, 1993
@@ -43,7 +43,7 @@
 #if 0
 static char sccsid[] = "@(#)popen.c	8.3 (Berkeley) 5/3/95";
 #else
-__RCSID("$NetBSD: popenve.c,v 1.2.2.1 2026/03/04 19:35:10 martin Exp $");
+__RCSID("$NetBSD: popenve.c,v 1.3 2026/02/07 14:26:07 christos Exp $");
 #endif
 #endif /* LIBC_SCCS and not lint */
 

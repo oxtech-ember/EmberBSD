@@ -1,4 +1,4 @@
-/*	$NetBSD: sshpty.c,v 1.8.12.2 2026/10/24 17:33:09 martin Exp $	*/
+/*	$NetBSD: sshpty.c,v 1.10 2026/10/07 17:32:09 christos Exp $	*/
 /* $OpenBSD: sshpty.c,v 1.36 2026/09/15 06:30:58 djm Exp $ */
 
 /*
@@ -15,7 +15,7 @@
  */
 
 #include "includes.h"
-__RCSID("$NetBSD: sshpty.c,v 1.8.12.2 2026/10/24 17:33:09 martin Exp $");
+__RCSID("$NetBSD: sshpty.c,v 1.10 2026/10/07 17:32:09 christos Exp $");
 #include <sys/types.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>

@@ -1,4 +1,4 @@
-/*	$NetBSD: sdhc_acpi.c,v 1.22.2.1 2026/06/15 17:18:41 martin Exp $	*/
+/*	$NetBSD: sdhc_acpi.c,v 1.25 2026/06/08 06:58:35 skrll Exp $	*/
 
 /*
  * Copyright (c) 2016 Kimihiro Nonaka <nonaka@NetBSD.org>
@@ -26,7 +26,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: sdhc_acpi.c,v 1.22.2.1 2026/06/15 17:18:41 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: sdhc_acpi.c,v 1.25 2026/06/08 06:58:35 skrll Exp $");
 
 #include <sys/param.h>
 #include <sys/device.h>
@@ -146,6 +146,7 @@ static const struct sdhc_acpi_slot {
 	{ .hid = "RKCP0D40",		 .type = SLOT_TYPE_SD,
 					 .flags = SDHC_FLAG_32BIT_ACCESS |
 						  SDHC_FLAG_8BIT_MODE |
+						  SDHC_FLAG_NO_PWR0 |
 						  SDHC_FLAG_SINGLE_POWER_WRITE },
 
 	/* Generic IDs last */

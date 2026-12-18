@@ -1,4 +1,4 @@
-/*	$NetBSD: t_spinlock.c,v 1.5.2.1 2026/01/05 14:29:51 martin Exp $	*/
+/*	$NetBSD: t_spinlock.c,v 1.6 2026/01/04 11:48:02 jmcneill Exp $	*/
 
 /*-
  * Copyright (c) 2022 The NetBSD Foundation, Inc.
@@ -27,7 +27,7 @@
  */
 
 #include <sys/cdefs.h>
-__RCSID("$NetBSD: t_spinlock.c,v 1.5.2.1 2026/01/05 14:29:51 martin Exp $");
+__RCSID("$NetBSD: t_spinlock.c,v 1.6 2026/01/04 11:48:02 jmcneill Exp $");
 
 #include <sys/types.h>
 

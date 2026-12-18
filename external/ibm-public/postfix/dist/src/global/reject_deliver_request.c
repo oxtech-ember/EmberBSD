@@ -1,4 +1,4 @@
-/*	$NetBSD: reject_deliver_request.c,v 1.2.14.1 2026/05/11 17:13:49 martin Exp $	*/
+/*	$NetBSD: reject_deliver_request.c,v 1.3 2026/05/09 18:49:16 christos Exp $	*/
 
 /*++
 /* NAME

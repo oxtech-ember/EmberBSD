@@ -1,4 +1,4 @@
-/*	$NetBSD: fpu.c,v 1.93.2.2 2026/07/19 15:57:27 martin Exp $	*/
+/*	$NetBSD: fpu.c,v 1.95 2026/07/10 15:11:25 riastradh Exp $	*/
 
 /*
  * Copyright (c) 2008, 2019 The NetBSD Foundation, Inc.  All
@@ -96,7 +96,7 @@
  */
 
 #include <sys/cdefs.h>
-__KERNEL_RCSID(0, "$NetBSD: fpu.c,v 1.93.2.2 2026/07/19 15:57:27 martin Exp $");
+__KERNEL_RCSID(0, "$NetBSD: fpu.c,v 1.95 2026/07/10 15:11:25 riastradh Exp $");
 
 #include "opt_ddb.h"
 #include "opt_multiprocessor.h"

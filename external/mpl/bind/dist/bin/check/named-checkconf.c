@@ -1,4 +1,4 @@
-/*	$NetBSD: named-checkconf.c,v 1.13.2.1 2026/05/07 16:15:08 martin Exp $	*/
+/*	$NetBSD: named-checkconf.c,v 1.14 2026/01/29 18:36:26 christos Exp $	*/
 
 /*
  * Copyright (C) Internet Systems Consortium, Inc. ("ISC")

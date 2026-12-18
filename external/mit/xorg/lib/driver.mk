@@ -1,4 +1,4 @@
-#	$NetBSD: driver.mk,v 1.8.2.2 2026/07/20 09:07:59 martin Exp $
+#	$NetBSD: driver.mk,v 1.10 2026/07/10 05:06:56 kre Exp $
 
 # stuff both dri and gallium drivers need.
 
