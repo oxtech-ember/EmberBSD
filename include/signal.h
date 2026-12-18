@@ -204,6 +204,12 @@ int	__sigtimedwait(const sigset_t * __restrict,
 #endif /* _POSIX_C_SOURCE >= 199309L || _XOPEN_SOURCE_EXTENDED || ... */
 
 
+#if (_POSIX_C_SOURCE - 0) >= 202405L || defined(_NETBSD_SOURCE)
+#define	SIG2STR_MAX	32	/* sig2str() buffer size, with the null */
+int	sig2str(int, char *);
+int	str2sig(const char *__restrict, int *__restrict);
+#endif
+
 #if defined(_NETBSD_SOURCE)
 #ifndef __PSIGNAL_DECLARED
 #define __PSIGNAL_DECLARED

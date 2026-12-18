@@ -10884,6 +10884,7 @@
 ./usr/share/man/cat3/show_panel.0		comp-c-catman		.cat
 ./usr/share/man/cat3/shquote.0			comp-c-catman		.cat
 ./usr/share/man/cat3/shquotev.0			comp-c-catman		.cat
+./usr/share/man/cat3/sig2str.0				comp-c-catman		.cat
 ./usr/share/man/cat3/sigaddset.0		comp-c-catman		.cat
 ./usr/share/man/cat3/sigblock.0			comp-c-catman		.cat
 ./usr/share/man/cat3/sigdelset.0		comp-c-catman		.cat
@@ -11309,6 +11310,7 @@
 ./usr/share/man/cat3/stdlib.0			comp-c-catman		.cat
 ./usr/share/man/cat3/stpcpy.0			comp-c-catman		.cat
 ./usr/share/man/cat3/stpncpy.0			comp-c-catman		.cat
+./usr/share/man/cat3/str2sig.0				comp-c-catman		.cat
 ./usr/share/man/cat3/stravis.0			comp-c-catman		.cat
 ./usr/share/man/cat3/strcasecmp.0		comp-c-catman		.cat
 ./usr/share/man/cat3/strcasestr.0		comp-c-catman		.cat
@@ -21314,6 +21316,7 @@
 ./usr/share/man/html3/show_panel.html		comp-c-htmlman		html
 ./usr/share/man/html3/shquote.html		comp-c-htmlman		html
 ./usr/share/man/html3/shquotev.html		comp-c-htmlman		html
+./usr/share/man/html3/sig2str.html			comp-c-htmlman		html
 ./usr/share/man/html3/sigaddset.html		comp-c-htmlman		html
 ./usr/share/man/html3/sigblock.html		comp-c-htmlman		html
 ./usr/share/man/html3/sigdelset.html		comp-c-htmlman		html
@@ -21728,6 +21731,7 @@
 ./usr/share/man/html3/stdlib.html		comp-c-htmlman		html
 ./usr/share/man/html3/stpcpy.html		comp-c-htmlman		html
 ./usr/share/man/html3/stpncpy.html		comp-c-htmlman		html
+./usr/share/man/html3/str2sig.html			comp-c-htmlman		html
 ./usr/share/man/html3/stravis.html		comp-c-htmlman		html
 ./usr/share/man/html3/strcasecmp.html		comp-c-htmlman		html
 ./usr/share/man/html3/strcasestr.html		comp-c-htmlman		html
@@ -31804,6 +31808,7 @@
 ./usr/share/man/man3/show_panel.3		comp-c-man		.man
 ./usr/share/man/man3/shquote.3			comp-c-man		.man
 ./usr/share/man/man3/shquotev.3			comp-c-man		.man
+./usr/share/man/man3/sig2str.3				comp-c-man		.man
 ./usr/share/man/man3/sigaddset.3		comp-c-man		.man
 ./usr/share/man/man3/sigblock.3			comp-c-man		.man
 ./usr/share/man/man3/sigdelset.3		comp-c-man		.man
@@ -32229,6 +32234,7 @@
 ./usr/share/man/man3/stdlib.3			comp-c-man		.man
 ./usr/share/man/man3/stpcpy.3			comp-c-man		.man
 ./usr/share/man/man3/stpncpy.3			comp-c-man		.man
+./usr/share/man/man3/str2sig.3				comp-c-man		.man
 ./usr/share/man/man3/stravis.3			comp-c-man		.man
 ./usr/share/man/man3/strcasecmp.3		comp-c-man		.man
 ./usr/share/man/man3/strcasestr.3		comp-c-man		.man

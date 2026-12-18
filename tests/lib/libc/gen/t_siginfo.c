@@ -524,20 +524,58 @@ ATF_TC_BODY(sigbus_adraln, tc)
 	atf_tc_fail("Test did not fault as expected");
 }
 
-#else
-ATF_TC(dummy);
-ATF_TC_HEAD(dummy, tc)
-{
-	atf_tc_set_md_var(tc, "descr", "A dummy test");
-}
-
-ATF_TC_BODY(dummy, tc)
-{
-
-	// Dummy, skipped
-	// The ATF framework requires at least a single defined test.
-}
 #endif
+
+/*	$NetBSD$	*/
+
+/*-
+ * Copyright (c) 2026 The aiBSD contributors
+ * All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+ATF_TC_WITHOUT_HEAD(signal_names);
+ATF_TC_BODY(signal_names, tc)
+{
+	char name[SIG2STR_MAX];
+	int got;
+
+	for (int sig = 1; sig < NSIG; sig++) {
+		ATF_REQUIRE_EQ(sig2str(sig, name), 0);
+		ATF_REQUIRE_EQ(str2sig(name, &got), 0);
+		ATF_CHECK_EQ(got, sig);
+	}
+	ATF_REQUIRE_EQ(sig2str(SIGRTMIN + 1, name), 0);
+	ATF_CHECK_STREQ(name, "RTMIN+1");
+	ATF_REQUIRE_EQ(sig2str(SIGRTMAX - 1, name), 0);
+	ATF_CHECK_STREQ(name, "RTMAX-1");
+	ATF_REQUIRE_EQ(str2sig("1", &got), 0);
+	ATF_CHECK_EQ(got, SIGHUP);
+	ATF_CHECK_EQ(str2sig("RTMIN+99999999999", &got), -1);
+	ATF_CHECK_EQ(got, SIGHUP);
+	ATF_CHECK_EQ(sig2str(NSIG, name), -1);
+}
 
 ATF_TP_ADD_TCS(tp)
 {
@@ -551,9 +589,8 @@ ATF_TP_ADD_TCS(tp)
 	ATF_TP_ADD_TC(tp, sigfpe_int);
 	ATF_TP_ADD_TC(tp, sigsegv);
 	ATF_TP_ADD_TC(tp, sigbus_adraln);
-#else
-	ATF_TP_ADD_TC(tp, dummy);
 #endif
+	ATF_TP_ADD_TC(tp, signal_names);
 
 	return atf_no_error();
 }

@@ -36,6 +36,7 @@
 #include <gelf.h>
 #include <rtld_db.h>
 #include <limits.h>
+#include <signal.h>
 #include <sys/ptrace.h>
 
 struct ctf_file;
@@ -105,8 +106,6 @@ typedef enum {
 	REG_RVAL1,
 	REG_RVAL2
 } proc_reg_t;
-
-#define SIG2STR_MAX	8
 
 typedef struct lwpstatus {
 	int pr_why;

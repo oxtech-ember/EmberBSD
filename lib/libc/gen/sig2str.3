@@ -1,0 +1,113 @@
+.\" Copyright (c) 2026 The aiBSD contributors
+.\" All rights reserved.
+.\"
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Redistribution and use in source and binary forms, with or without
+.\" modification, are permitted provided that the following conditions
+.\" are met:
+.\" 1. Redistributions of source code must retain the above copyright
+.\"    notice, this list of conditions and the following disclaimer.
+.\" 2. Redistributions in binary form must reproduce the above copyright
+.\"    notice, this list of conditions and the following disclaimer in the
+.\"    documentation and/or other materials provided with the distribution.
+.\"
+.\" THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+.\" ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+.\" IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+.\" ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+.\" FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+.\" DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+.\" OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+.\" HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+.\" LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+.\" OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+.\" SUCH DAMAGE.
+.\"
+.Dd December 17, 2026
+.Dt SIG2STR 3
+.Os
+.Sh NAME
+.Nm sig2str ,
+.Nm str2sig
+.Nd translate between signal numbers and names
+.Sh LIBRARY
+.Lb libc
+.Sh SYNOPSIS
+.In signal.h
+.Ft int
+.Fn sig2str "int signum" "char *str"
+.Ft int
+.Fn str2sig "const char * restrict str" "int * restrict pnum"
+.Sh DESCRIPTION
+The
+.Fn sig2str
+function stores the name of signal
+.Fa signum ,
+without the
+.Dq SIG
+prefix, in the buffer
+.Fa str ,
+which must hold at least
+.Dv SIG2STR_MAX
+bytes.
+Signals below
+.Dv SIGRTMIN
+get the names of their symbolic constants, such as
+.Dq HUP
+or
+.Dq INFO .
+The real-time signals are named
+.Dq RTMIN ,
+.Dq RTMIN+ Ns Ar n
+up to the middle of the range,
+.Dq RTMAX- Ns Ar m
+above it, and
+.Dq RTMAX .
+.Pp
+The
+.Fn str2sig
+function stores in
+.Fa pnum
+the number of the signal named by
+.Fa str .
+It accepts the names
+.Fn sig2str
+produces,
+.Dq RTMIN+ Ns Ar n
+and
+.Dq RTMAX- Ns Ar n
+with a positive offset within the real-time range, and decimal signal numbers.
+As extensions it also accepts a
+.Dq SIG
+prefix, letters in any case, and the
+.Dq RT Ns Ar n
+names of
+.Va sys_signame .
+.Pp
+The
+.Fn sig2str
+function is async-signal-safe.
+.Sh RETURN VALUES
+.Fn sig2str
+returns 0 if
+.Fa signum
+is a valid signal number, and \-1 otherwise.
+.Fn str2sig
+returns 0 if it recognised
+.Fa str ,
+and \-1 otherwise; then
+.Fa pnum
+is left unchanged.
+.Sh SEE ALSO
+.Xr kill 2 ,
+.Xr psignal 3 ,
+.Xr signalname 3 ,
+.Xr signal 7
+.Sh STANDARDS
+The
+.Fn sig2str
+and
+.Fn str2sig
+functions conform to
+IEEE Std 1003.1-2024 (POSIX.1).
