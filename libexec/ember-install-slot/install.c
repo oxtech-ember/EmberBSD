@@ -334,7 +334,10 @@ install_check_kernel(const char *dir, const char *name, const char *commit, cons
 	    (uintmax_t)st.st_size > SIZE_MAX ||
 	    (map = mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0)) == MAP_FAILED)
 		err(1, "%s", path);
-	if ((raw && memcmp(map + 56, "ARMd", 4)) || (!raw && !native_elf(map)))
+	if ((raw == 1 && memcmp(map + 56, "ARMd", 4)) ||
+	    (raw == 2 && memcmp(map, "\x27\x05\x19\x56", 4)) ||
+	    (raw != 0 && raw != 1 && raw != 2) ||
+	    (!raw && !native_elf(map)))
 		errx(1, "unexpected kernel format: %s", path);
 	if (commit) {
 		size = snprintf(id, sizeof(id), "EmberBSD:%s", commit);

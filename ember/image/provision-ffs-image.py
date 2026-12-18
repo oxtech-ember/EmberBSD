@@ -73,7 +73,7 @@ def validate(description, adapter, sets=None):
           all(isinstance(m, str) and m.strip() for m in models), 'invalid hardware models')
     for k in ('arch', 'abi', 'runtime', 'triplet'):
         word(p['target'][k], r'[A-Za-z0-9_+.-]+')
-    for k, pattern in [('trees', r'[A-Za-z0-9_-]+\.dtb'), ('modules', r'[A-Za-z0-9_]+')]:
+    for k, pattern in [('trees', r'(?:[A-Za-z0-9_-]+/)?[A-Za-z0-9_-]+\.dtb'), ('modules', r'[A-Za-z0-9_]+')]:
         check(isinstance(p[k], list) and len(set(p[k])) == len(p[k]), f'invalid {k}')
         for value in p[k]:
             word(value, pattern)
@@ -83,8 +83,8 @@ def validate(description, adapter, sets=None):
     if sets is not None:
         check(set(sets) == selected - {'boot'}, 'release profile differs from the selected distribution sets')
     if adapter == 'uboot-ffs':
-        check(p['target']['arch'] == 'aarch64' and description['uboot_arch'] == 'arm64',
-              'raw ARM64 boot requires an AArch64 release')
+        check((p['target']['arch'], description['uboot_arch']) in (('aarch64', 'arm64'), ('earmv7hf', 'arm')),
+              'unsupported uboot-ffs target architecture')
         check(p['trees'], 'missing boot DTBs')
         word(p['tree_directory'], r'dtb(?:/[A-Za-z0-9_-]+)*')
         for key in ('marker_address', 'script_address'):
@@ -99,9 +99,11 @@ def validate(description, adapter, sets=None):
     return p
 
 
-def verified_kernel(path, commit, tag, raw=False):
+def verified_kernel(path, commit, tag, fmt='elf'):
     with path.open('rb') as fd, mmap.mmap(fd.fileno(), 0, access=mmap.ACCESS_READ) as data:
-        expected = data[56:60] == b'ARMd' if raw else data[:4] == b'\x7fELF'
+        expected = (data[56:60] == b'ARMd' if fmt == 'arm64'
+                    else len(data) >= 64 and data[:4] == b'\x27\x05\x19\x56' if fmt == 'uboot'
+                    else data[:4] == b'\x7fELF')
         check(expected and data.find(tag.encode()) >= 0 and
               re.search(b'EmberBSD:' + commit.encode() + rb'\n?\x00', data), f'incompatible kernel: {path}')
 
@@ -117,7 +119,10 @@ def build_script(tool, source, path, timestamp, description):
 
 def uboot(description, args, root):
     p, boot = description['slots'], root / 'boot'
-    verified_kernel(boot / 'netbsd.img', args.os_commit, p['kernel'], True)
+    if p['target']['arch'] == 'earmv7hf':
+        verified_kernel(boot / 'netbsd.ub', args.os_commit, p['kernel'], 'uboot')
+    else:
+        verified_kernel(boot / 'netbsd.img', args.os_commit, p['kernel'], 'arm64')
     check((boot / 'boot.scr').is_file(), 'missing default recovery boot')
     check(args.boot_script and args.boot_script.is_file(), 'missing board boot script')
     for tree in p['trees']:

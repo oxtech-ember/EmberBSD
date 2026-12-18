@@ -56,8 +56,8 @@ def elf_abi(path):
 
 
 # Machine values from the ELF headers of supported FFS image targets.
-TARGET_ELF = {arch: (bytes((2, 1)), machine.to_bytes(2, 'little'))
-              for arch, machine in {'aarch64': 183, 'x86_64': 62}.items()}
+TARGET_ELF = {arch: (bytes((width, 1)), machine.to_bytes(2, 'little'))
+              for arch, (width, machine) in {'aarch64': (2, 183), 'earmv7hf': (1, 40), 'x86_64': (2, 62)}.items()}
 ANCHOR = Path('etc/openssl/emberbsd-release-root.pem')
 
 

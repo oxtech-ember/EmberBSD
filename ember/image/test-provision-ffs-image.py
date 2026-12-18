@@ -17,7 +17,8 @@ class ProvisionTest(unittest.TestCase):
         for name, adapter, trees in (('a733', 'uboot-ffs',
                                       'sun60i-a733-orangepi-zero3w.dtb sun60i-a733-orangepi-zero4.dtb '
                                       'sun60i-a733-orangepi-zero4-graphics.dtb'),
-                                     ('bcm2712-cm5', 'efiboot', '')):
+                                     ('bcm2712-cm5', 'efiboot', ''),
+                                     ('earmv7hf', 'uboot-ffs', 'rockchip/rk3506b-luckfox-lyra-zero-w.dtb')):
             with self.subTest(description=name):
                 command = [sys.executable, '-IB', str(HERE / 'provision-ffs-image.py'), '--adapter', adapter,
                            '--profile', str(HERE / 'os-profiles' / f'{name}.json'), '--check-image']

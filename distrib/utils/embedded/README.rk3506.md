@@ -7,7 +7,7 @@ Use the embedded image builder with the common earmv7hf `GENERIC` outputs. The c
 - Set `src` to the OS source tree. Set `kernels` to the kernel output directory containing `netbsd-GENERIC.ub` and `rk3506b-luckfox-lyra-zero-w.dtb`.
 - Obtain `u-boot-rockchip.bin` from the board-specific Armbian package. Set `RK3506_UBOOT` to its absolute path. The builder checks the SHA-256 of the loader before placing it at LBA 64.
 - Set `tooldir` to the OS host tools directory and `host_prefix` to the native SDK prefix. Use `HOST_SH` from the selected native tools.
-- For a full image, add the matching ELF kernel `netbsd-GENERIC` to the kernel directory. Supply an earmv7hf DESTDIR with its base and etc manifests. A private root overlay can supply the site configuration.
+- For a full image, add the matching ELF kernel `netbsd-GENERIC` to the kernel directory. Supply an earmv7hf DESTDIR with its `base`, `comp`, and `etc` manifests. A private root overlay can supply the site configuration.
 
 The board profile identifies the loader package, versions, hardware applicability, boot order and recovery limits. [DevBoards boot profile](https://github.com/oxtech-ember/EmberBSD-DevBoards/blob/main/boards/rk3506b-lyra-zero-w/boot.md)
 
@@ -45,7 +45,7 @@ Apply the private configuration in the static root producer. Select the root dev
     -K "$kernels" "$output/lyra-system.img"
 ```
 
-Use a regular output file. The builder prepares a new file before replacing an existing image. The FAT partition starts at 16 MiB. U-Boot reads `boot.scr` there and passes the external DTB to the ARM kernel. The script places the legacy image header at 0x02000000. The first instruction then runs at 0x02000040, as required by the evbarm initial section mapping.
+Use a regular output file. The builder prepares a new file before replacing an existing image. The FAT partition starts at 16 MiB. The builder stages the kernel as `netbsd.ub` and the device tree under `dtb/rockchip/rk3506b-luckfox-lyra-zero-w.dtb`. U-Boot reads `boot.scr` (or `boot.scr.uimg` on a two-slot `-U` image provisioned with the `earmv7hf` family profile), loads `dtb/${fdtfile}` and `netbsd.ub`, and places the legacy image header at 0x02000000. The first instruction then runs at 0x02000040, as required by the evbarm initial section mapping.
 
 The first-stage loader selects the second stage from microSD. The Armbian SPL reads the original FIT at sector 16384. The Rockchip 2017.09 SPL reads the GPT partition named `uboot` at sector 20480. The image builder packs a second FIT for the Rockchip OP-TEE handoff there. It checks the pinned combined loader, the configuration and the SHA-256 of each of the three payloads. Both FITs contain the same U-Boot, OP-TEE and control DTB. The builder accepts the hash-only configuration in the selected package. A signed configuration requires its original signing process.
 

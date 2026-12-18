@@ -1,0 +1,39 @@
+{
+  "health": "ember/image/ssh-route-health",
+  "slots": {
+    "profile": "earmv7hf",
+    "model": [
+      "luckfox,lyra-zero-w"
+    ],
+    "kernel": "(GENERIC)",
+    "watchdog": "dwcwdt0",
+    "module_directory": "stand/evbarm/11.99.11/modules",
+    "modules": [],
+    "tree_directory": "dtb",
+    "trees": [
+      "rockchip/rk3506b-luckfox-lyra-zero-w.dtb"
+    ],
+    "sets": [
+      "boot",
+      "base",
+      "etc",
+      "comp"
+    ],
+    "adapter": "uboot-ffs",
+    "storage": "ffs",
+    "target": {
+      "arch": "earmv7hf",
+      "triplet": "armv7--netbsdelf-eabihf",
+      "abi": "netbsd-11",
+      "runtime": "libc++"
+    },
+    "roots": {
+      "A": "netbsd-root",
+      "B": "ember-root-b"
+    },
+    "esp": "EFI"
+  },
+  "uboot_arch": "arm",
+  "marker_address": "0x00700000",
+  "script_address": "0x00600000"
+}
