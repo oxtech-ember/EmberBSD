@@ -52,20 +52,26 @@
 #define	txdr_unsigned(v)	(htonl((int32_t)(v)))
 
 /*
- * Directory cookies shouldn't really be XDR-ed, these functions
- * are just here to attempt to keep information within 32 bits. And
- * make things look better. See nfs_cookieheuristic.
+ * NFSv3 directory cookies are XDR 64-bit integers, opaque to the client
+ * but handed to programs as directory offsets: decode them, so that the
+ * offset is the server's value (servers keep it below 2^63 for this
+ * reason) and not one with the bytes of each word swapped on
+ * little-endian machines, which may come out negative.  The swap
+ * variants serve servers that put a 32-bit cookie in the wrong word;
+ * see nfs_cookieheuristic.
  */
-#define fxdr_cookie3(v) (((off_t)((v)[0]) << 32) | ((off_t) (v)[1]))
-#define fxdr_swapcookie3(v) (((off_t)((v)[1]) << 32) | ((off_t) (v)[0]))
+#define fxdr_cookie3(v) \
+	((off_t)(((uint64_t)ntohl((v)[0]) << 32) | ntohl((v)[1])))
+#define fxdr_swapcookie3(v) \
+	((off_t)(((uint64_t)ntohl((v)[1]) << 32) | ntohl((v)[0])))
 
 #define txdr_cookie3(f, v) { \
-	(v)[1] = (u_int32_t)((f) & 0xffffffffLL); \
-	(v)[0] = (u_int32_t)((f) >> 32); \
+	(v)[1] = htonl((u_int32_t)((f) & 0xffffffffLL)); \
+	(v)[0] = htonl((u_int32_t)((uint64_t)(f) >> 32)); \
 }
 #define txdr_swapcookie3(f, v) { \
-	(v)[0] = (u_int32_t)((f) & 0xffffffffLL); \
-	(v)[1] = (u_int32_t)((f) >> 32); \
+	(v)[0] = htonl((u_int32_t)((f) & 0xffffffffLL)); \
+	(v)[1] = htonl((u_int32_t)((uint64_t)(f) >> 32)); \
 }
 
 #define	fxdr_nfsv2time(f, t) { \
