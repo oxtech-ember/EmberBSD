@@ -111,7 +111,7 @@ __libc_thr_detach_stub(pthread_t thread)
 	return ESRCH;
 }
 
-__weak_alias(pthread_setname, __libc_mutex_catchall_stub)
+__weak_alias(pthread_setname_np, __libc_mutex_catchall_stub)
 __weak_alias(pthread_setaffinity_np, __libc_mutex_catchall_stub)
 
 /* thread creation attributes */

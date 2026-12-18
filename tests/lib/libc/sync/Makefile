@@ -5,6 +5,8 @@ NOMAN=1
 
 .include <bsd.own.mk>
 
+PROGS+=	pthread_setname_np_linkable
+
 .if "${ACTIVE_CC}" == "clang"
 CXXFLAGS+= -std=c++11
 PROG_CXX+=	cpp_atomic_ops_linkable
