@@ -168,6 +168,7 @@ nbf:
 		fp->_w = 0;
 	}
 	__cleanup = _cleanup;
+	__abort_cleanup = _abort_cleanup;
 
 	FUNLOCKFILE(fp);
 	return ret;

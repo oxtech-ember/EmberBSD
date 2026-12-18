@@ -19,6 +19,9 @@ TESTS_C+=	t_scanf
 
 TESTS_SH+=	t_intr
 
+LDADD.t_fflush+=	-lpthread
+DPADD.t_fflush+=	${LIBPTHREAD}
+
 COPTS.t_printf.c += -Wno-format-nonliteral
 
 PROGS+=		h_intr h_makenumbers h_testnumbers

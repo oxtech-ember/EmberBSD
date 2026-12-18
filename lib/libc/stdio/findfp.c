@@ -169,8 +169,14 @@ __sfp(void)
 		for (fp = g->iobs, n = g->niobs; --n >= 0; fp++)
 			if (fp->_flags == 0)
 				goto found;
-		if (g->next == NULL && (g->next = moreglue(NDYNAMIC)) == NULL)
-			break;
+		if (g->next == NULL) {
+			struct glue *ng;
+
+			if ((ng = moreglue(NDYNAMIC)) == NULL)
+				break;
+			/* _fwalk reads the list without __sfp_lock */
+			__atomic_store_n(&g->next, ng, __ATOMIC_RELEASE);
+		}
 	}
 	rwlock_unlock(&__sfp_lock);
 	return NULL;
@@ -191,10 +197,12 @@ f_prealloc(void)
 	int n;
 
 	n = (int)sysconf(_SC_OPEN_MAX) - FOPEN_MAX + 20; /* 20 for slop. */
+	rwlock_wrlock(&__sfp_lock);
 	for (g = &__sglue; (n -= g->niobs) > 0 && g->next; g = g->next)
 		continue;
 	if (n > 0)
-		g->next = moreglue(n);
+		__atomic_store_n(&g->next, moreglue(n), __ATOMIC_RELEASE);
+	rwlock_unlock(&__sfp_lock);
 }
 
 /*
@@ -211,6 +219,34 @@ _cleanup(void)
 	(void) fflush(NULL);			/* `cheating' */
 }
 
+/* A signal may interrupt a thread that already owns the stream. */
+static int
+abort_flush(FILE *fp)
+{
+#ifdef _REENTRANT
+	if (__isthreaded) {
+		if (mutex_trylock(&_LOCK(fp)) != 0)
+			return 0;
+		if (_LOCKOWNER(fp) == NULL)
+			(void)__sflush(fp);
+		mutex_unlock(&_LOCK(fp));
+		return 0;
+	}
+#endif
+	return __sflush(fp);
+}
+
+void
+_abort_cleanup(void)
+{
+#ifdef _REENTRANT
+	/* A write is a cancellation point. */
+	if (__isthreaded)
+		thr_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
+#endif
+	(void)_fwalk(abort_flush);
+}
+
 /*
  * __sinit() is called whenever stdio's internal variables must be set up.
  */
@@ -224,5 +260,6 @@ __sinit(void)
 
 	/* make sure we clean up on exit */
 	__cleanup = _cleanup;		/* conservative */
+	__abort_cleanup = _abort_cleanup;
 	__sdidinit = 1;
 }

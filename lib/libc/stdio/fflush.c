@@ -48,9 +48,16 @@ __RCSID("$NetBSD: fflush.c,v 1.26 2025/12/18 17:11:03 christos Exp $");
 #include "reentrant.h"
 #include "local.h"
 
-#ifdef _REENTRANT
-extern rwlock_t __sfp_lock;
-#endif
+static int
+sflush_locked(FILE *fp)
+{
+	int r;
+
+	FLOCKFILE(fp);
+	r = __sflush(fp);
+	FUNLOCKFILE(fp);
+	return r;
+}
 
 /* Flush a single file, or (if fp is NULL) all files.  */
 int
@@ -58,12 +65,8 @@ fflush(FILE *fp)
 {
 	int r;
 
-	if (fp == NULL) {
-		rwlock_rdlock(&__sfp_lock);
-		r = _fwalk(__sflush);
-		rwlock_unlock(&__sfp_lock);
-		return r;
-	}
+	if (fp == NULL)
+		return _fwalk(sflush_locked);
 
 	FLOCKFILE(fp);
 	if ((fp->_flags & (__SWR | __SRW)) == 0) {

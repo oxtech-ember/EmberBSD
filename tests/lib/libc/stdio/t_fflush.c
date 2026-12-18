@@ -31,9 +31,14 @@
 #include <sys/cdefs.h>
 __RCSID("$NetBSD: t_fflush.c,v 1.2 2025/12/18 17:09:58 christos Exp $");
 
+#include <sys/wait.h>
+
 #include <atf-c.h>
 #include <errno.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 static const char *path = "fflush";
@@ -167,9 +172,54 @@ ATF_TC_CLEANUP(fpurge_err, tc)
 {
 	(void)unlink(path);
 }
+static void *
+abort_thread(void *arg)
+{
+
+	abort();
+}
+
+ATF_TC_WITHOUT_HEAD(abort_flush);
+ATF_TC_BODY(abort_flush, tc)
+{
+	int fd[2], status;
+	pid_t pid;
+	char buf[2];
+
+	ATF_REQUIRE(pipe(fd) == 0);
+	ATF_REQUIRE((pid = fork()) != -1);
+	if (pid == 0) {
+		FILE *busy = fdopen(fd[1], "w");
+		FILE *idle;
+		int copy = dup(fd[1]);
+		pthread_t thread;
+
+		alarm(5);
+		if (copy == -1)
+			_exit(1);
+		idle = fdopen(copy, "w");
+		if (busy == NULL || idle == NULL ||
+		    fputc('b', busy) == EOF || fputc('i', idle) == EOF)
+			_exit(1);
+		flockfile(busy);
+		if (pthread_create(&thread, NULL, abort_thread, NULL) != 0)
+			_exit(2);
+		(void)pthread_join(thread, NULL);
+		_exit(3);
+	}
+	(void)close(fd[1]);
+	ATF_REQUIRE(waitpid(pid, &status, 0) == pid);
+	ATF_REQUIRE(WIFSIGNALED(status));
+	ATF_REQUIRE_EQ(WTERMSIG(status), SIGABRT);
+	ATF_REQUIRE_EQ(read(fd[0], buf, sizeof(buf)), 1);
+	ATF_CHECK_EQ(buf[0], 'i');
+	(void)close(fd[0]);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 
+	ATF_TP_ADD_TC(tp, abort_flush);
 	ATF_TP_ADD_TC(tp, fflush_err);
 	ATF_TP_ADD_TC(tp, fflush_seek);
 	ATF_TP_ADD_TC(tp, fflush_ro);

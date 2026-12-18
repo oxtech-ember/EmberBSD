@@ -43,7 +43,8 @@ __RCSID("$NetBSD: abort.c,v 1.15 2012/06/08 11:15:26 abs Exp $");
 #include <stdlib.h>
 #include <unistd.h>
 
-extern void (*__cleanup)(void);
+/* set by stdio: flush output streams without blocking (see findfp.c) */
+__dso_hidden void (*__abort_cleanup)(void);
 static int aborting = 0;
 
 void
@@ -59,16 +60,16 @@ abort(void)
 	sigdelset(&mask, SIGABRT);
 	(void)sigprocmask(SIG_SETMASK, &mask, (sigset_t *)NULL);
 
-	/* 
-	 * POSIX.1 requires that stdio buffers be flushed on abort.
-	 * We ensure the cleanup routines are only called once in
-	 * case the user calls abort() in a SIGABRT handler.
+	/*
+	 * POSIX allows abort to flush open streams; we do, so output
+	 * written just before a crash is not lost.  The flush skips
+	 * streams that are in use, as abort may run in a signal handler
+	 * that interrupted one, and it runs only once in case abort is
+	 * called again from a SIGABRT handler.
 	 */
-	if (!aborting) {
-		aborting = 1;
-
-		if (__cleanup)
-			(*__cleanup)();
+	if (!__atomic_exchange_n(&aborting, 1, __ATOMIC_RELAXED)) {
+		if (__abort_cleanup)
+			(*__abort_cleanup)();
 	}
 
 	(void)raise(SIGABRT);

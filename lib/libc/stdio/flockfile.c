@@ -62,8 +62,8 @@ flockfile(FILE *fp)
 	__flockfile_internal(fp, 0);
 }
 
-int
-ftrylockfile(FILE *fp)
+static int
+trylockfile(FILE *fp, int internal)
 {
 	int retval;
 
@@ -72,7 +72,7 @@ ftrylockfile(FILE *fp)
 
 	retval = 0;
 	mutex_lock(&_LOCK(fp));
-		
+
 	if (_LOCKOWNER(fp) == thr_self()) {
 		_LOCKCOUNT(fp)++;
 	} else if (_LOCKOWNER(fp) == NULL) {
@@ -81,9 +81,26 @@ ftrylockfile(FILE *fp)
 	} else
 		retval = -1;
 
+	if (retval == 0 && internal && ++_LOCKINTERNAL(fp) == 1)
+		thr_setcancelstate(PTHREAD_CANCEL_DISABLE,
+		    &_LOCKCANCELSTATE(fp));
 	mutex_unlock(&_LOCK(fp));
 
 	return retval;
+}
+
+int
+ftrylockfile(FILE *fp)
+{
+
+	return trylockfile(fp, 0);
+}
+
+int
+__ftrylockfile_internal(FILE *fp)
+{
+
+	return trylockfile(fp, 1);
 }
 
 void
@@ -164,6 +181,15 @@ flockfile(FILE *fp)
 
 int
 ftrylockfile(FILE *fp)
+{
+	/* LINTED deliberate lack of effect */
+	(void)fp;
+
+	return 0;
+}
+
+int
+__ftrylockfile_internal(FILE *fp)
 {
 	/* LINTED deliberate lack of effect */
 	(void)fp;

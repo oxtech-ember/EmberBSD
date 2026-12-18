@@ -33,7 +33,7 @@
 .\"
 .\"     @(#)fflush.3	8.1 (Berkeley) 6/4/93
 .\"
-.Dd December 18, 2025
+.Dd December 19, 2026
 .Dt FFLUSH 3
 .Os
 .Sh NAME
@@ -66,6 +66,7 @@ argument is
 flushes
 .Em all
 open output streams.
+It locks one stream at a time.
 .Pp
 The function
 .Fn fpurge

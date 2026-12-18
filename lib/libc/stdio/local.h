@@ -57,6 +57,8 @@ extern int	__sclose(void *);
 extern void	__sinit(void);
 extern void	_cleanup(void);
 extern void	(*__cleanup)(void);
+extern __dso_hidden void (*__abort_cleanup)(void);
+__dso_hidden void _abort_cleanup(void);
 extern void	__smakebuf(FILE *);
 extern int	__swhatbuf(FILE *, size_t *, int *);
 extern int	_fwalk(int (*)(FILE *));
@@ -127,6 +129,7 @@ __dso_hidden int __vswscanf_x(const wchar_t * __restrict, locale_t,
 
 extern void __flockfile_internal(FILE *, int);
 extern void __funlockfile_internal(FILE *, int);
+__dso_hidden int __ftrylockfile_internal(FILE *);
 
 extern char *__gets(char *);
 

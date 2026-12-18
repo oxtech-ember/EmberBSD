@@ -48,19 +48,25 @@ __RCSID("$NetBSD: refill.c,v 1.16 2012/03/27 15:05:42 christos Exp $");
 #include "reentrant.h"
 #include "local.h"
 
-#ifdef _REENTRANT
-extern rwlock_t __sfp_lock;
-#endif
-
 static int
 lflush(FILE *fp)
 {
+	int r;
 
 	_DIAGASSERT(fp != NULL);
 
-	if ((fp->_flags & (__SLBF|__SWR)) == (__SLBF|__SWR))
-		return __sflush(fp);
-	return 0;
+	if ((fp->_flags & (__SLBF|__SWR)) != (__SLBF|__SWR))
+		return 0;
+	/*
+	 * A stream another thread holds is in use and gets flushed by
+	 * its user; waiting for it could deadlock against a thread that
+	 * holds it and reads from the stream we hold.
+	 */
+	if (__ftrylockfile_internal(fp) != 0)
+		return 0;
+	r = __sflush(fp);
+	FUNLOCKFILE(fp);
+	return r;
 }
 
 /*
@@ -123,11 +129,8 @@ __srefill(FILE *fp)
 	 * flush all line buffered output files, per the ANSI C
 	 * standard.
 	 */
-	if (fp->_flags & (__SLBF|__SNBF)) {
-		rwlock_rdlock(&__sfp_lock);
+	if (fp->_flags & (__SLBF|__SNBF))
 		(void) _fwalk(lflush);
-		rwlock_unlock(&__sfp_lock);
-	}
 	fp->_p = fp->_bf._base;
 	fp->_r = (int)(*fp->_read)(fp->_cookie, (char *)fp->_p,
 	    (size_t)fp->_bf._size);

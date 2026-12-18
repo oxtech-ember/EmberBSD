@@ -48,6 +48,14 @@ __RCSID("$NetBSD: fwalk.c,v 1.12 2012/03/15 18:22:30 christos Exp $");
 #include "local.h"
 #include "glue.h"
 
+/*
+ * Call function on every stream in use.  The list of streams is walked
+ * without a lock: it only ever grows, its chunks are never freed, and
+ * __sfp publishes a new chunk only once it is set up.  The function
+ * locks each stream as it needs; taking a list lock here as well would
+ * order it against the stream locks and deadlock with a thread that
+ * holds a stream and opens another.
+ */
 int
 _fwalk(int (*function)(FILE *))
 {
@@ -58,7 +66,8 @@ _fwalk(int (*function)(FILE *))
 	_DIAGASSERT(function != NULL);
 
 	ret = 0;
-	for (g = &__sglue; g != NULL; g = g->next)
+	for (g = &__sglue; g != NULL;
+	    g = __atomic_load_n(&g->next, __ATOMIC_ACQUIRE))
 		for (fp = g->iobs, n = g->niobs; --n >= 0; fp++)
 			if (fp->_flags != 0)
 				ret |= (*function)(fp);

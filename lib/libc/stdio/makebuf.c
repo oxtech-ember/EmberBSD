@@ -139,6 +139,7 @@ __smakebuf(FILE *fp)
 		goto unbuf;
 
 	__cleanup = _cleanup;
+	__abort_cleanup = _abort_cleanup;
 	flags |= __SMBF;
 	fp->_bf._base = fp->_p = p;
 	_DIAGASSERT(__type_fit(int, size));
