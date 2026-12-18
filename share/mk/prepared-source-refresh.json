@@ -8,6 +8,12 @@
       "consumer_dirs": [],
       "linked_names": []
     },
+    "EMBER_DIFFUTILS_SOURCE": {
+      "producer_dirs": ["external/gpl2/diffutils/gnu"],
+      "header_prefixes": [],
+      "consumer_dirs": [],
+      "linked_names": []
+    },
     "EMBER_ZLIB_SOURCE": {
       "producer_dirs": [
         "lib/libz"
