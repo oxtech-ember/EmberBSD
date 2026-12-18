@@ -457,9 +457,11 @@ ure_uno_init(struct ifnet *ifp)
 
 	if (un->un_flags & URE_FLAG_8153B) {
 		/* RX early size in 8-byte units, room for one full frame. */
-		reg = (URE_BUFSZ - URE_FRAMELEN(ifp->if_mtu) -
-		    sizeof(struct ure_rxpkt) - URE_RX_BUF_ALIGN) /
-		    URE_RX_BUF_ALIGN;
+		const size_t reserve = URE_FRAMELEN(ifp->if_mtu) +
+		    sizeof(struct ure_rxpkt) + URE_RX_BUF_ALIGN;
+		if (un->un_rx_bufsz < reserve)
+			return EINVAL;
+		reg = (un->un_rx_bufsz - reserve) / URE_RX_BUF_ALIGN;
 		ure_write_2(un, URE_USB_RX_EARLY_SIZE, URE_MCU_TYPE_USB, reg);
 		ure_write_2(un, URE_USB_RX_EARLY_AGG, URE_MCU_TYPE_USB, 158);
 		ure_write_2(un, URE_USB_PM_CTRL_STATUS, URE_MCU_TYPE_USB, 1875);
