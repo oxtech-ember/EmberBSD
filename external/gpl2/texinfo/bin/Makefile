@@ -19,8 +19,9 @@ GNU_HOST_MAKE_DIRS= tools/gnulib/lib tools/info
 GNU_HOST_MAKE_TARGETS.tools/info= makedoc
 GNU_CONFIGURE_ENV= BUILD_CC=${HOST_CC:Q} BUILD_AR=${HOST_AR:Q} \
     BUILD_RANLIB=${HOST_RANLIB:Q} LD_FOR_BUILD=${HOST_LD:Q} \
-    CPPFLAGS_FOR_BUILD=${HOST_CPPFLAGS:Q} CFLAGS_FOR_BUILD=${HOST_CFLAGS:Q} \
-    LDFLAGS_FOR_BUILD=${HOST_LDFLAGS:Q}
+    CPPFLAGS_FOR_BUILD=${_HOST_SELECTED_CPPFLAGS:Q} \
+    CFLAGS_FOR_BUILD=${_HOST_SELECTED_CFLAGS:Q} \
+    LDFLAGS_FOR_BUILD=${_HOST_SELECTED_LDFLAGS:Q}
 # Keep configure probe warnings visible; enforce OS warnings when compiling.
 GNU_CONFIGURE_CFLAGS= ${CFLAGS:N-Werror}
 # The common Ports patch expects the configured package and X11 Info paths.

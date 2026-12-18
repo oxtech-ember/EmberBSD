@@ -5,6 +5,7 @@
 """Check the actual Texinfo GNU target producer's source selection."""
 import argparse
 import os
+import shlex
 from pathlib import Path
 import subprocess
 import tempfile
@@ -37,6 +38,15 @@ with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as temporary:
     assert actual[2].split() == ['gnulib/lib', 'install-info', 'info'], actual
     assert actual[3].split() == ['info', 'install-info'], actual
     assert actual[4].split() == ['tools/gnulib/lib', 'tools/info'] and actual[5] == 'makedoc', actual
+    # The nested tools configure must see the same host ABI as makedoc.
+    abi = {'CPPFLAGS': '-DHOST_CPP', 'CFLAGS': '-DHOST_C', 'LDFLAGS': '-Wl,HOST_LD'}
+    plan = subprocess.run([*base, 'EMBER_TEXINFO_SOURCE=' + str(source),
+                           *['EMBER_HOST_ABI_' + k + '=' + v for k, v in abi.items()],
+                           '-V', '${GNU_CONFIGURE_ENV}'], env=env, capture_output=True,
+                          text=True, check=True)
+    settings = dict(word.split('=', 1) for word in shlex.split(plan.stdout))
+    for name, flag in abi.items():
+        assert flag in settings[name + '_FOR_BUILD'].split(), settings
     for choice in ('yes', 'no'):
         result = subprocess.run([*base, 'EMBER_TEXINFO_SOURCE=' + str(source), 'MKNLS=' + choice,
                                  '-V', '${GNU_CONFIGURE_ARGS}'], env=env, capture_output=True, text=True, check=True)
