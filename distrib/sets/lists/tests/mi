@@ -6832,6 +6832,7 @@
 ./usr/tests/usr.bin/nbperf/t_nbperf			tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/netpgpkeys			tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/netpgpkeys/Atffile			tests-usr.bin-tests	compattestfile,atf
+./usr/tests/usr.bin/netpgpkeys/Kyuafile			tests-usr.bin-tests	compattestfile,atf,kyua
 ./usr/tests/usr.bin/netpgpkeys/data			tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/netpgpkeys/data/testkey-ec.pub			tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/netpgpkeys/data/testkey-rsa.pub			tests-usr.bin-tests	compattestfile,atf
