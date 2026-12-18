@@ -70,7 +70,7 @@ TAILQ_HEAD(locklist, lockf);
 
 struct lockf {
 	kcondvar_t lf_cv;	 /* Signalling */
-	short	lf_flags;	 /* Lock semantics: F_POSIX, F_FLOCK, F_WAIT */
+	short	lf_flags;	 /* F_POSIX, F_FLOCK, F_OFD, F_WAIT */
 	short	lf_type;	 /* Lock type: F_RDLCK, F_WRLCK */
 	off_t	lf_start;	 /* The byte # of the start of the lock */
 	off_t	lf_end;		 /* The byte # of the end of the lock (-1=EOF)*/
@@ -223,6 +223,16 @@ lf_free(struct lockf *lock)
 	kmem_free(lock, sizeof(*lock));
 }
 
+/* flock and OFD locks can have the same file pointer. */
+static inline bool
+lf_sameowner(const struct lockf *a, const struct lockf *b)
+{
+	const int kinds = F_POSIX | F_FLOCK | F_OFD;
+
+	return a->lf_id == b->lf_id &&
+	    ((a->lf_flags ^ b->lf_flags) & kinds) == 0;
+}
+
 /*
  * Walk the list of locks for an inode to
  * find an overlapping lock (if any).
@@ -246,8 +256,8 @@ lf_findoverlap(struct lockf *lf, struct lockf *lock, int type,
 	start = lock->lf_start;
 	end = lock->lf_end;
 	while (lf != NULL) {
-		if (((type == SELF) && lf->lf_id != lock->lf_id) ||
-		    ((type == OTHERS) && lf->lf_id == lock->lf_id)) {
+		if (((type == SELF) && !lf_sameowner(lf, lock)) ||
+		    ((type == OTHERS) && lf_sameowner(lf, lock))) {
 			*prev = &lf->lf_next;
 			*overlap = lf = lf->lf_next;
 			continue;

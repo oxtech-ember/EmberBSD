@@ -241,8 +241,9 @@ do_fcntl_lock(int fd, int cmd, struct flock *fl)
 {
 	struct file *fp = NULL;
 	proc_t *p;
+	void *id;
 	int (*fo_advlock)(struct file *, void *, int, struct flock *, int);
-	int error, flg;
+	int error, flg, owner;
 
 	if ((fp = fd_getfile(fd)) == NULL) {
 		error = SET_ERROR(EBADF);
@@ -253,8 +254,33 @@ do_fcntl_lock(int fd, int cmd, struct flock *fl)
 		goto out;
 	}
 
-	flg = F_POSIX;
 	p = curproc;
+
+	/*
+	 * Process-owned locks (F_GETLK, F_SETLK, F_SETLKW) belong to the
+	 * process and go away when it closes any descriptor of the file;
+	 * OFD locks (F_OFD_*) belong to the open file description and go
+	 * away with its last close.
+	 */
+	switch (cmd) {
+	case F_OFD_GETLK:
+		cmd = F_GETLK;
+		owner = F_OFD;
+		break;
+	case F_OFD_SETLK:
+		cmd = F_SETLK;
+		owner = F_OFD;
+		break;
+	case F_OFD_SETLKW:
+		cmd = F_SETLKW;
+		owner = F_OFD;
+		break;
+	default:
+		owner = F_POSIX;
+		break;
+	}
+	id = owner == F_OFD ? (void *)fp : (void *)p;
+	flg = owner;
 
 	switch (cmd) {
 	case F_SETLKW:
@@ -265,33 +291,24 @@ do_fcntl_lock(int fd, int cmd, struct flock *fl)
 	case F_SETLK:
 		switch (fl->l_type) {
 		case F_RDLCK:
-			if ((fp->f_flag & FREAD) == 0) {
-				error = SET_ERROR(EBADF);
-				break;
-			}
-			if ((p->p_flag & PK_ADVLOCK) == 0) {
-				mutex_enter(p->p_lock);
-				p->p_flag |= PK_ADVLOCK;
-				mutex_exit(p->p_lock);
-			}
-			error = (*fo_advlock)(fp, p, F_SETLK, fl, flg);
-			break;
-
 		case F_WRLCK:
-			if ((fp->f_flag & FWRITE) == 0) {
+			if ((fp->f_flag &
+			    (fl->l_type == F_RDLCK ? FREAD : FWRITE)) == 0) {
 				error = SET_ERROR(EBADF);
 				break;
 			}
-			if ((p->p_flag & PK_ADVLOCK) == 0) {
+			if (owner == F_OFD) {
+				atomic_or_uint(&fp->f_flag, FHASOFDLOCK);
+			} else if ((p->p_flag & PK_ADVLOCK) == 0) {
 				mutex_enter(p->p_lock);
 				p->p_flag |= PK_ADVLOCK;
 				mutex_exit(p->p_lock);
 			}
-			error = (*fo_advlock)(fp, p, F_SETLK, fl, flg);
+			error = (*fo_advlock)(fp, id, F_SETLK, fl, flg);
 			break;
 
 		case F_UNLCK:
-			error = (*fo_advlock)(fp, p, F_UNLCK, fl, F_POSIX);
+			error = (*fo_advlock)(fp, id, F_UNLCK, fl, owner);
 			break;
 
 		default:
@@ -307,7 +324,7 @@ do_fcntl_lock(int fd, int cmd, struct flock *fl)
 			error = SET_ERROR(EINVAL);
 			break;
 		}
-		error = (*fo_advlock)(fp, p, F_GETLK, fl, F_POSIX);
+		error = (*fo_advlock)(fp, id, F_GETLK, fl, owner);
 		break;
 
 	default:
@@ -366,11 +383,14 @@ sys_fcntl(struct lwp *l, const struct sys_fcntl_args *uap, register_t *retval)
 	case F_SETLKW:
 	case F_SETLK:
 	case F_GETLK:
+	case F_OFD_SETLKW:
+	case F_OFD_SETLK:
+	case F_OFD_GETLK:
 		error = copyin(SCARG(uap, arg), &fl, sizeof(fl));
 		if (error)
 			return error;
 		error = do_fcntl_lock(fd, cmd, &fl);
-		if (cmd == F_GETLK && error == 0)
+		if ((cmd == F_GETLK || cmd == F_OFD_GETLK) && error == 0)
 			error = copyout(&fl, SCARG(uap, arg), sizeof(fl));
 		return error;
 

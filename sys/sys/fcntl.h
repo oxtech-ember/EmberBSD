@@ -147,6 +147,7 @@
 #define	FMARK		0x00001000	/* mark during gc() */
 #define	FDEFER		0x00002000	/* defer for next gc pass */
 #define	FHASLOCK	0x00004000	/* descriptor holds advisory lock */
+#define	FHASOFDLOCK	0x10000000	/* description owns OFD byte-range locks */
 #define	FSCAN		0x00100000	/* scan during gc passes */
 #define	FSILENT		0x40000000	/* suppress kernel error messages */
 #define	FKIOCTL		0x80000000	/* kernel originated ioctl */
@@ -218,6 +219,12 @@
 #if defined(_NETBSD_SOURCE)
 #define	F_DUPFD_CLOBOTH	19		/* close on exec/fork duplicated fd */
 #endif
+#if (_POSIX_C_SOURCE - 0) >= 202405L || (_XOPEN_SOURCE - 0 >= 800) || \
+	defined(_NETBSD_SOURCE)
+#define	F_OFD_GETLK	21		/* F_GETLK, open file description owner */
+#define	F_OFD_SETLK	22		/* F_SETLK, open file description owner */
+#define	F_OFD_SETLKW	23		/* F_SETLKW, open file description owner */
+#endif
 
 /* file descriptor flags (F_GETFD, F_SETFD) */
 #define	FD_CLOEXEC	1		/* close-on-exec flag */
@@ -231,6 +238,7 @@
 #define	F_WAIT		0x010		/* Wait until lock is granted */
 #define	F_FLOCK		0x020	 	/* Use flock(2) semantics for lock */
 #define	F_POSIX		0x040	 	/* Use POSIX semantics for lock */
+#define	F_OFD		0x080		/* POSIX semantics, owner is the file */
 #endif
 
 /* types of seals (F_ADD_SEALS, F_GET_SEALS) */

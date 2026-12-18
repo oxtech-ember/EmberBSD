@@ -31,6 +31,7 @@
 
 #include <sys/param.h>
 #include <sys/types.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <atf-c.h>
@@ -173,8 +174,36 @@ ATF_TC_BODY(getfl_gc_marks, tc)
 	ATF_REQUIRE(close(target[0]) == 0);
 }
 
+ATF_TC_WITHOUT_HEAD(ofd_locks);
+ATF_TC_BODY(ofd_locks, tc)
+{
+	struct flock fl = { .l_type = F_WRLCK, .l_whence = SEEK_SET,
+	    .l_start = 2, .l_len = 3 };
+	int fd, copy, other;
+
+	ATF_REQUIRE((fd = open("ofd", O_RDWR | O_CREAT, 0600)) >= 0);
+	ATF_REQUIRE((copy = dup(fd)) >= 0);
+	ATF_REQUIRE((other = open("ofd", O_RDWR)) >= 0);
+	ATF_REQUIRE(fcntl(fd, F_OFD_SETLK, &fl) == 0);
+	ATF_REQUIRE(close(fd) == 0);
+
+	ATF_REQUIRE(fcntl(copy, F_OFD_GETLK, &fl) == 0);
+	ATF_CHECK_EQ(fl.l_type, F_UNLCK);
+	fl.l_type = F_WRLCK;
+	ATF_REQUIRE(fcntl(other, F_OFD_GETLK, &fl) == 0);
+	ATF_CHECK_EQ(fl.l_type, F_WRLCK);
+	ATF_CHECK_EQ(fl.l_pid, -1);
+	fl.l_pid = 0;
+	ATF_CHECK(fcntl(other, F_SETLK, &fl) == -1);
+	ATF_CHECK(flock(copy, LOCK_EX | LOCK_NB) == -1);
+	ATF_REQUIRE(close(copy) == 0);
+	ATF_REQUIRE(fcntl(other, F_OFD_SETLKW, &fl) == 0);
+	ATF_REQUIRE(close(other) == 0);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
+	ATF_TP_ADD_TC(tp, ofd_locks);
 	ATF_TP_ADD_TC(tp, getpath_vnode);
 	ATF_TP_ADD_TC(tp, getpath_memfd);
 	ATF_TP_ADD_TC(tp, getfl_gc_marks);

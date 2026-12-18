@@ -854,13 +854,18 @@ closef(file_t *fp)
 
 	/* We held the last reference - release locks, close and free. */
 	if (fp->f_ops->fo_advlock == NULL) {
-		KASSERT((fp->f_flag & FHASLOCK) == 0);
-	} else if (fp->f_flag & FHASLOCK) {
+		KASSERT((fp->f_flag & (FHASLOCK | FHASOFDLOCK)) == 0);
+	} else if (fp->f_flag & (FHASLOCK | FHASOFDLOCK)) {
 		lf.l_whence = SEEK_SET;
 		lf.l_start = 0;
 		lf.l_len = 0;
 		lf.l_type = F_UNLCK;
-		(void)(*fp->f_ops->fo_advlock)(fp, fp, F_UNLCK, &lf, F_FLOCK);
+		if (fp->f_flag & FHASLOCK)
+			(void)(*fp->f_ops->fo_advlock)(fp, fp, F_UNLCK, &lf,
+			    F_FLOCK);
+		if (fp->f_flag & FHASOFDLOCK)
+			(void)(*fp->f_ops->fo_advlock)(fp, fp, F_UNLCK, &lf,
+			    F_OFD);
 	}
 	if (fp->f_ops != NULL) {
 		error = (*fp->f_ops->fo_close)(fp);

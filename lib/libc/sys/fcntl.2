@@ -292,7 +292,54 @@ will be interrupted if the signal handler has not specified the
 .Dv SA_RESTART
 (see
 .Xr sigaction 2 ) .
+.It Dv F_OFD_GETLK
+Like
+.Dv F_GETLK ,
+for the open file description of
+.Fa fd .
+.It Dv F_OFD_SETLK
+Like
+.Dv F_SETLK ,
+for a lock owned by the open file description of
+.Fa fd .
+.It Dv F_OFD_SETLKW
+Like
+.Dv F_SETLKW ,
+for a lock owned by the open file description of
+.Fa fd .
 .El
+.Pp
+Locks set with
+.Dv F_SETLK
+and
+.Dv F_SETLKW
+belong to the process.
+Locks set with
+.Dv F_OFD_SETLK
+and
+.Dv F_OFD_SETLKW
+belong to the open file description.
+Each lock is shared by every
+descriptor that refers to it, including duplicates made by
+.Xr dup 2
+and descriptors inherited across
+.Xr fork 2 ,
+and they are released only when the last descriptor referring to the
+open file description is closed.
+Two separate
+.Xr open 2
+calls on the same file give two owners, even in one process or thread,
+so their locks conflict.
+Locks of different owners can conflict.
+A process's
+own locks conflict with the locks of an open file description, and
+locks set with
+.Xr flock 2
+on an open file description are a separate owner from its
+.Dv F_OFD_SETLK
+locks.
+No deadlock detection is done for locks owned by an open file
+description.
 .Pp
 When a shared lock has been set on a segment of a file,
 other processes can set shared locks on that segment
@@ -328,9 +375,14 @@ The
 .Fa l_pid
 field is only used with
 .Dv F_GETLK
-to return the process ID of the process holding a blocking lock.
+and
+.Dv F_OFD_GETLK
+to return the process ID of the process holding a blocking lock,
+or \-1 if the blocking lock is owned by an open file description.
 After a successful
 .Dv F_GETLK
+or
+.Dv F_OFD_GETLK
 request, the value of
 .Fa l_whence
 is
@@ -488,6 +540,11 @@ The
 .Xr flock 2
 interface has much more rational last close semantics and
 allows locks to be inherited by child processes.
+The
+.Dv F_OFD_SETLK
+and
+.Dv F_OFD_SETLKW
+commands give byte-range locks with those semantics.
 Calling
 .Xr flock 2
 is recommended for applications that want to ensure the integrity
@@ -719,6 +776,13 @@ The
 .Fn fcntl
 function conforms to
 .St -p1003.1-90 .
+The
+.Dv F_OFD_GETLK ,
+.Dv F_OFD_SETLK ,
+and
+.Dv F_OFD_SETLKW
+operations follow
+.St -p1003.1-2024 .
 .Sh HISTORY
 The
 .Fn fcntl
