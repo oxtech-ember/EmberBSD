@@ -64,10 +64,14 @@ CPPFLAGS+=	-D__SAVAGE_DRM_H__	# Dup ioctls
 CPPFLAGS+=	-D__MACH64_DRM_H__	# Dup ioctls
 CPPFLAGS+=	-D__MGA_DRM_H__		# Dup ioctls
 
+# The header scanners split CPPFLAGS without interpreting shell escapes.
+# Keep the quoted rescue path for the program compiler only.
+KDUMP_HEADER_CPPFLAGS=	${CPPFLAGS:N-DRESCUEDIR=*}
+
 ${PROG}-ioctl.c: mkioctls Makefile ${DEPFILES} ${SETFILES}
 	${_MKTARGET_CREATE}
 	AWK=${TOOL_AWK:q} CC=${CC:q} DESTDIR=${DESTDIR:q} SED=${TOOL_SED:q} \
-	    NETBSDSRCDIR=${NETBSDSRCDIR:q} CPPFLAGS=${CPPFLAGS:q} \
+	    NETBSDSRCDIR=${NETBSDSRCDIR:q} CPPFLAGS=${KDUMP_HEADER_CPPFLAGS:q} \
 	    ${HOST_SH} ${NETBSDSRCDIR}/usr.bin/kdump/mkioctls \
 	    ${DEPFILES} >${.TARGET}
 
