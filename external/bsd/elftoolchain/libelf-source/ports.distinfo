@@ -7,6 +7,7 @@ SHA1 (patch-00-bsd-libelf-common) = 3cff8267b61d5b4477703a3b09d5620b961aeb3c
 SHA1 (patch-01-libelf-version-map) = 5bb90a683f7e83eafe5144360845d6a46b706e86
 SHA1 (patch-01-netbsd-relr) = 03512f2a439d1679835afae463e7807fa45c8a95
 SHA1 (patch-02-symbol-table-indices) = 0395950b76661f64de5d4a109f1ecaa304a1f967
+SHA1 (patch-03-relr-section) = c361694043c6cef761567b3cbf646e2411ab8423
 SHA1 (patch-am) = 67678cb5e9ff5df7ebaa22e7bb1dc9538e1b3063
 SHA1 (patch-libdwarf_Makefile) = bea37cf65de237146dc51a71aed04581bc6c1d95
 SHA1 (patch-libelf_Makefile) = 26ab48a9a035f6115a69812d8114080c1c704ff2

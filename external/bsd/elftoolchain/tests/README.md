@@ -29,6 +29,8 @@ regular-file payload hashes under the sysroot before it compiles the probe. The
 probe checks `STN_UNDEF` and the public `Elf_Data` field layout, links against
 `libelf`, writes and reads ELF32 and ELF64 headers, section headers, and section
 data through libelf/GElf, and checks refusal of malformed ELF identification.
+The objects contain both ordinary bytes and packed relative relocations.
+The ELF64 test uses an address above 4 GiB to detect truncation.
 A cross-built
 probe needs an explicit `--runner` command to run on a compatible target. Use
 `--include-dir`, `--library-dir`, `--cflag`, and `--ldflag` to pass additional

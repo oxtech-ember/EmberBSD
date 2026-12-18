@@ -59,6 +59,9 @@ _Static_assert(sizeof(Elf_Data) ==
     _Alignof(Elf_Data) - 1) / _Alignof(Elf_Data)) * _Alignof(Elf_Data),
     "Elf_Data must not gain trailing ABI fields");
 
+static const Elf32_Relr relr32[] = { 0x1000, 0x15 };
+static const Elf64_Relr relr64[] = { UINT64_C(0x100001000), 0x15 };
+
 static const unsigned char section_bytes[] = {
 	0x45, 0x6d, 0x62, 0x65, 0x72, 0x42, 0x53, 0x44
 };
@@ -127,6 +130,24 @@ write_object(int fd, int elfclass)
 	data->d_type = ELF_T_BYTE;
 	data->d_version = EV_CURRENT;
 
+	scn = elf_newscn(elf);
+	if (scn == NULL || gelf_getshdr(scn, &shdr) == NULL) {
+		(void) elf_end(elf);
+		return (0);
+	}
+	shdr.sh_type = SHT_RELR;
+	shdr.sh_entsize = shdr.sh_addralign = elfclass == ELFCLASS32 ?
+	    sizeof(Elf32_Relr) : sizeof(Elf64_Relr);
+	if (!gelf_update_shdr(scn, &shdr) || (data = elf_newdata(scn)) == NULL) {
+		(void) elf_end(elf);
+		return (0);
+	}
+	data->d_align = shdr.sh_addralign;
+	data->d_buf = elfclass == ELFCLASS32 ? (void *)relr32 : (void *)relr64;
+	data->d_size = elfclass == ELFCLASS32 ? sizeof(relr32) : sizeof(relr64);
+	data->d_type = ELF_T_ADDR;
+	data->d_version = EV_CURRENT;
+
 	if (elf_update(elf, ELF_C_WRITE) < 0) {
 		(void) elf_end(elf);
 		return (0);
@@ -167,6 +188,17 @@ read_object(const char *path, int elfclass)
 	    data->d_size != sizeof(section_bytes) ||
 	    memcmp(data->d_buf, section_bytes, sizeof(section_bytes)) != 0)
 		fail("read ELF section data");
+	scn = elf_getscn(elf, 2);
+	if (scn == NULL || gelf_getshdr(scn, &shdr) == NULL ||
+	    shdr.sh_type != SHT_RELR)
+		fail("read packed relative relocation header");
+	data = elf_getdata(scn, NULL);
+	if (data == NULL || data->d_type != ELF_T_ADDR ||
+	    data->d_size != (elfclass == ELFCLASS32 ?
+	    sizeof(relr32) : sizeof(relr64)) ||
+	    memcmp(data->d_buf, elfclass == ELFCLASS32 ?
+	    (const void *)relr32 : (const void *)relr64, data->d_size) != 0)
+		fail("read packed relative relocation data");
 	if (elf_end(elf) < 0)
 		fail("close ELF descriptor");
 	if (close(fd) < 0)

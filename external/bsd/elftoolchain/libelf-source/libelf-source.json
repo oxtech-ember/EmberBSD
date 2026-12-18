@@ -2,13 +2,13 @@
   "format": "emberbsd-libelf-source",
   "version": 1,
   "recipe": {
-    "ports_commit": "bdb91c09a13b92a0c29e11240852ec2aee7d6e2e",
+    "ports_commit": "eb42ef55f0285bc520281d439f82af6a6a1e4889",
     "recipe": "pkgsrc/devel/elftoolchain",
     "distname": "elftoolchain-0.7.1",
     "url": "https://downloads.sourceforge.net/project/elftoolchain/Sources/elftoolchain-0.7.1/elftoolchain-0.7.1.tar.bz2",
     "makefile_sha256": "f9d608e5640966ca3fa19969ae3be4124d2d9ec625457e6178b640519d2fc47c",
-    "distinfo_sha256": "275a917d716fb7c5fd9a55023bf1af5debe5d03a40303e0cfac3fb3b02860c2d",
-    "base_source_sha256": "457297fe0c59203d2d644608c444791d3dc46d129284b8d96336a7fadd3ef40b",
+    "distinfo_sha256": "03c11c2a315e77924025c4119b5985ddc8e009e86d432c01fa67610b3fa7d8be",
+    "base_source_sha256": "d1568d4826afaa14f3100892ca475ccbd95115f02c0449a35ad62b53f91c6e6f",
     "upstream_svn_revision": 3417,
     "upstream_archive": {
       "size": 5361427,
@@ -45,6 +45,11 @@
         "name": "patch-02-symbol-table-indices",
         "sha1": "0395950b76661f64de5d4a109f1ecaa304a1f967",
         "sha256": "32fcb7900670bd1f645c4a2e9681244473fbd91aab29031327a63515abba23d7"
+      },
+      {
+        "name": "patch-03-relr-section",
+        "sha1": "c361694043c6cef761567b3cbf646e2411ab8423",
+        "sha256": "1318ea33faaef04e652a6992a4b09a44f0c23ef0394c93ba586e7b814ff733da"
       },
       {
         "name": "patch-am",
@@ -656,9 +661,9 @@
       "sha256": "4f354b468f035a87b7cc8ff24b976b414770f92ce57e6ca8af6a19d941f75d4e"
     },
     "libelf/libelf_data.c": {
+      "size": 3436,
       "mode": 420,
-      "size": 3420,
-      "sha256": "d5b5103b9fb1153a8d6d21b49d74cbde181a3e273d2882d390a46e21ca31437b"
+      "sha256": "8a99c35fffe8a618c758d78a7360d84250d92db287b5eedf60363cfbcbfa9a35"
     },
     "libelf/libelf_ehdr.c": {
       "mode": 420,
@@ -726,5 +731,5 @@
       "sha256": "1ae772e44e79022bac43852afba69dbb4ce35b973a79519e3d0728f0059e2fb6"
     }
   },
-  "tree_sha256": "aa707141a67dc339916d9fac4df69d0309605ef3b56a29a5885038a6e29060db"
+  "tree_sha256": "2c25177cac8a638f4030d7350eba480959994a08447bde76baf2b94139fa3609"
 }

@@ -56,6 +56,7 @@ _libelf_xlate_shtype(uint32_t sht)
 		return (ELF_T_WORD);
 	case SHT_HASH:
 		return (ELF_T_WORD);
+	case SHT_RELR:
 	case SHT_INIT_ARRAY:
 		return (ELF_T_ADDR);
 	case SHT_NOBITS:
