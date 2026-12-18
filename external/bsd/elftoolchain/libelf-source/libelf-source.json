@@ -2,13 +2,13 @@
   "format": "emberbsd-libelf-source",
   "version": 1,
   "recipe": {
-    "ports_commit": "eb42ef55f0285bc520281d439f82af6a6a1e4889",
+    "ports_commit": "1808696c6d518fb168debecf222d53398844c1a5",
     "recipe": "pkgsrc/devel/elftoolchain",
     "distname": "elftoolchain-0.7.1",
     "url": "https://downloads.sourceforge.net/project/elftoolchain/Sources/elftoolchain-0.7.1/elftoolchain-0.7.1.tar.bz2",
-    "makefile_sha256": "f9d608e5640966ca3fa19969ae3be4124d2d9ec625457e6178b640519d2fc47c",
-    "distinfo_sha256": "03c11c2a315e77924025c4119b5985ddc8e009e86d432c01fa67610b3fa7d8be",
-    "base_source_sha256": "d1568d4826afaa14f3100892ca475ccbd95115f02c0449a35ad62b53f91c6e6f",
+    "makefile_sha256": "6dc7d22d76dc1c09cfa24ac9245d80a1cc5433091d39d24da3b051df126f04a2",
+    "distinfo_sha256": "1ca800e0191f8c62d57a93aea6a3b24807c0307ed6e1767720c359ccf61d2121",
+    "base_source_sha256": "dc8835224bed8baadcb7477b86a37a6d6ff99cb9343bc109e8740c3ce26da0e0",
     "upstream_svn_revision": 3417,
     "upstream_archive": {
       "size": 5361427,
@@ -35,6 +35,11 @@
         "name": "patch-01-libelf-version-map",
         "sha1": "5bb90a683f7e83eafe5144360845d6a46b706e86",
         "sha256": "54a1c7f23342db5fc0a3915aa26f1e8dee19d84f6808a5c9a1c2a6925d3b602c"
+      },
+      {
+        "name": "patch-01-netbsd-exec-elf-names",
+        "sha1": "7bedd55f35b58637eebc7d46e8a7903280b8d541",
+        "sha256": "17a3c1b4f500c9a322aeac9c1ad6d2d3221fb7cf0c7ddc9b637462e4ad02041c"
       },
       {
         "name": "patch-01-netbsd-relr",
@@ -116,9 +121,9 @@
       "sha256": "0d14e5c3bc08089f90b95c50461282a897264fd838568ae00cf500782858332d"
     },
     "common/sys/elfdefinitions.m4": {
-      "size": 21053,
+      "size": 23547,
       "mode": 420,
-      "sha256": "754e7429afa1eaf82518982770783d9bbbc583621d7ea5d592f1f4f80ff18ddf"
+      "sha256": "4f7925df941ad10aa7c3f144e46972a3e7687154f06849381f1cd8886d404ec2"
     },
     "common/utarray.h": {
       "mode": 420,
@@ -731,5 +736,5 @@
       "sha256": "1ae772e44e79022bac43852afba69dbb4ce35b973a79519e3d0728f0059e2fb6"
     }
   },
-  "tree_sha256": "2c25177cac8a638f4030d7350eba480959994a08447bde76baf2b94139fa3609"
+  "tree_sha256": "7f64754526a55ed33b1f5b70e37af16858f8c83c6041b9a96be938a790e5b32f"
 }

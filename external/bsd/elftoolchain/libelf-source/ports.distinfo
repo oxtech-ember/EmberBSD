@@ -5,6 +5,7 @@ SHA512 (elftoolchain-0.7.1.tar.bz2) = 8226c468b393f0d567167a9dd6b16d2a226227e4d0
 Size (elftoolchain-0.7.1.tar.bz2) = 5361427 bytes
 SHA1 (patch-00-bsd-libelf-common) = 3cff8267b61d5b4477703a3b09d5620b961aeb3c
 SHA1 (patch-01-libelf-version-map) = 5bb90a683f7e83eafe5144360845d6a46b706e86
+SHA1 (patch-01-netbsd-exec-elf-names) = 7bedd55f35b58637eebc7d46e8a7903280b8d541
 SHA1 (patch-01-netbsd-relr) = 03512f2a439d1679835afae463e7807fa45c8a95
 SHA1 (patch-02-symbol-table-indices) = 0395950b76661f64de5d4a109f1ecaa304a1f967
 SHA1 (patch-03-relr-section) = c361694043c6cef761567b3cbf646e2411ab8423

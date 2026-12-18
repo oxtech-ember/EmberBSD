@@ -762,4 +762,65 @@ typedef struct {
 	uint32_t	gh_shift2;	/* Bloom filter `shift' count. */
 } Elf_GNU_Hash_Header;
 
+/*
+ * NetBSD <sys/exec_elf.h> names.
+ *
+ * <elf.h> includes this header before <sys/exec_elf.h>.  The NetBSD
+ * header then omits its own definitions and expects this header to
+ * provide them.  The values are the NetBSD-current values.
+ */
+typedef uint8_t		Elf_Byte;
+typedef int32_t		Elf32_SOff;
+typedef int64_t		Elf64_SOff;
+
+#define ELF_ST_BIND(I)		((uint32_t)(I) >> 4)
+#define ELF_ST_TYPE(I)		((uint32_t)(I) & 0xFU)
+#define ELF_ST_INFO(B,T)	((Elf_Byte)(((B) << 4) | ((T) & 0xFU)))
+#define ELF_ST_VISIBILITY(O)	((uint32_t)(O) & 3U)
+
+#define ELFOSABI_MONTEREY	ELFOSABI_AIX
+#define EM_486			6	/* Intel 80486 [old] */
+#define EM_OLD_ALPHA		41	/* DIGITAL Alpha (obsolete) */
+#define EM_OR1K			92	/* OpenRISC 32-bit embedded processor */
+
+#define PT_NUM			8
+#define PT_MIPS_ABIFLAGS	0x70000003
+#define SHT_GNU_INCREMENTAL_INPUTS 0x6fff4700	/* GNU incremental build data */
+#define SHT_MIPS_XHASH		0x7000002b	/* MIPS version of GNU_HASH */
+#define DT_MIPS_XHASH		0x70000036	/* MIPS version of GNU_HASH */
+
+#define STV_EXPORTED		4
+#define STV_SINGLETON		5
+#define STV_ELIMINATE		6
+
+#define DF_1_NOW		0x00000001	/* Same as DF_BIND_NOW */
+#define DF_1_NODIRECT		0x00020000	/* Has non-direct bindings */
+#define DF_1_IGNMULDEF		0x00040000	/* Used internally */
+#define DF_1_NOKSYMS		0x00080000	/* Used internally */
+#define DF_1_NOHDR		0x00100000	/* Used internally */
+#define DF_1_EDITED		0x00200000	/* Has been modified since build */
+#define DF_1_NORELOC		0x00400000	/* Used internally */
+#define DF_1_SYMINTPOSE		0x00800000	/* Has individual symbol interposers */
+#define DF_1_GLOBAUDIT		0x01000000	/* Require global auditing */
+#define DF_1_SINGLETON		0x02000000	/* Has singleton symbols */
+#define DF_1_STUB		0x04000000	/* Stub */
+#define DF_1_PIE		0x08000000	/* Position Independent Executable */
+
+#define SYMINFO_FLG_PASSTHRU	0x0002	/* ignored - see SYMINFO_FLG_FILTER */
+#define SYMINFO_FLG_FILTER	0x0002	/* symbol ref is associated to a filter */
+#define SYMINFO_FLG_AUXILIARY	0x0040	/* standard or auxiliary filter */
+#define SYMINFO_BT_EXTERN	0xfffc	/* symbol defined as external */
+#define SYMINFO_BT_LOWRESERVE	0xff00	/* beginning of reserved entries */
+#define SYMINFO_NONE		0	/* Syminfo version */
+#define SYMINFO_CURRENT		1
+#define SYMINFO_NUM		2
+
+#define VER_NDX_GIVEN		2
+#define VER_NDX_HIDDEN		0x8000
+#define VER_NDX(X)		((X) & ~VER_NDX_HIDDEN)
+#define VER_DEF_IDX(X)		VER_NDX(X)
+#define VER_NEED_HIDDEN		VER_NDX_HIDDEN
+#define VER_NEED_IDX(X)		VER_NDX(X)
+#define ELF_VER_CHR		'@'
+
 #endif	/* _SYS_ELFDEFINITIONS_H_ */
