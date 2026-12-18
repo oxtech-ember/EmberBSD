@@ -319,6 +319,11 @@ Locks set with
 and
 .Dv F_OFD_SETLKW
 belong to the open file description.
+For all three open file description commands, set
+.Va l_pid
+to zero on input.
+Otherwise the command fails with
+.Er EINVAL .
 Each lock is shared by every
 descriptor that refers to it, including duplicates made by
 .Xr dup 2

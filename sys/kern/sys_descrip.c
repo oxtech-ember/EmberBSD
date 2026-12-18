@@ -282,6 +282,12 @@ do_fcntl_lock(int fd, int cmd, struct flock *fl)
 	id = owner == F_OFD ? (void *)fp : (void *)p;
 	flg = owner;
 
+	/* POSIX has l_pid zero on input for OFD locks */
+	if (owner == F_OFD && fl->l_pid != 0) {
+		error = SET_ERROR(EINVAL);
+		goto out;
+	}
+
 	switch (cmd) {
 	case F_SETLKW:
 		flg |= F_WAIT;

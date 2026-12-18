@@ -193,6 +193,7 @@ ATF_TC_BODY(ofd_locks, tc)
 	ATF_REQUIRE(fcntl(other, F_OFD_GETLK, &fl) == 0);
 	ATF_CHECK_EQ(fl.l_type, F_WRLCK);
 	ATF_CHECK_EQ(fl.l_pid, -1);
+	ATF_REQUIRE_ERRNO(EINVAL, fcntl(other, F_OFD_SETLK, &fl) == -1);
 	fl.l_pid = 0;
 	ATF_CHECK(fcntl(other, F_SETLK, &fl) == -1);
 	ATF_CHECK(flock(copy, LOCK_EX | LOCK_NB) == -1);
