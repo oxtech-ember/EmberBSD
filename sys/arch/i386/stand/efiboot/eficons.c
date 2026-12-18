@@ -457,7 +457,7 @@ efi_theme_sync(void)
 	bool rgb_bytes;
 
 	if (!efi_theme_active || !efi_theme_dirty || efi_gop == NULL ||
-	    iodev != CONSDEV_PC || internal_putchar != efi_cons_putc)
+	    internal_putchar != efi_cons_putc)
 		return;
 	efi_theme_dirty = false;
 	mode = efi_gop->Mode;
@@ -483,7 +483,7 @@ efi_bootcfg_color(int event)
 	static UINTN saved;
 	UINTN attribute;
 
-	if (iodev != CONSDEV_PC || internal_putchar != efi_cons_putc ||
+	if (internal_putchar != efi_cons_putc ||
 	    ST->ConOut == NULL || ST->ConOut->Mode == NULL)
 		return;
 	switch (event) {
