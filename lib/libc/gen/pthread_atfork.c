@@ -63,6 +63,35 @@ __weak_alias(pthread_atfork, _pthread_atfork)
 __weak_alias(fork, _fork)
 #endif /* __weak_alias */
 
+/* libpthread registers an async-signal-safe reset for the new LWP. */
+static void (*fork_child_reset)(void);
+
+void
+__libc_fork_child_reset(void (*fn)(void))
+{
+
+	fork_child_reset = fn;
+}
+
+/* Restore the child's thread identity before any library callbacks. */
+static pid_t
+fork_impl(void)
+{
+	pid_t ret;
+
+	ret = __locked_fork(&errno);
+	if (ret == 0 && fork_child_reset != NULL)
+		(*fork_child_reset)();
+	return ret;
+}
+
+pid_t
+_Fork(void)
+{
+
+	return fork_impl();
+}
+
 pid_t
 __locked_fork(int *my_errno)
 {
@@ -263,7 +292,7 @@ fork(void)
 	if (_malloc_prefork != NULL)
 		_malloc_prefork();
 
-	ret = __locked_fork(&errno);
+	ret = fork_impl();
 
 	if (ret != 0) {
 		/*

@@ -109,6 +109,9 @@ int	 execv(const char *, char * const *);
 int	 execve(const char *, char * const *, char * const *);
 int	 execvp(const char *, char * const *);
 pid_t	 fork(void);
+#if (_POSIX_C_SOURCE - 0) >= 202405L || defined(_NETBSD_SOURCE)
+pid_t	 _Fork(void);
+#endif
 long	 fpathconf(int, int);
 #if __SSP_FORTIFY_LEVEL == 0
 char	*getcwd(char *, size_t);
@@ -429,6 +432,7 @@ extern	 char *suboptarg;	/* getsubopt(3) external variable */
 #ifdef _LIBC_INTERNAL
 pid_t	__fork(void);
 pid_t	__locked_fork(int *) __weak;
+void	__libc_fork_child_reset(void (*)(void));
 #endif
 
 __END_DECLS

@@ -5015,6 +5015,7 @@
 ./usr/share/man/cat1/yacc.0			comp-c-catman		.cat
 ./usr/share/man/cat2/EV_SET.0			comp-c-catman		.cat
 ./usr/share/man/cat2/_Exit.0			comp-c-catman		.cat
+./usr/share/man/cat2/_Fork.0				comp-c-catman		.cat
 ./usr/share/man/cat2/__clone.0			comp-c-catman		.cat
 ./usr/share/man/cat2/__quotactl.0		comp-c-catman		.cat
 ./usr/share/man/cat2/__syscall.0		comp-c-catman		.cat
@@ -13983,6 +13984,7 @@
 ./usr/share/man/html1/yacc.html			comp-c-htmlman		html
 ./usr/share/man/html2/EV_SET.html		comp-c-htmlman		html
 ./usr/share/man/html2/_Exit.html		comp-c-htmlman		html
+./usr/share/man/html2/_Fork.html			comp-c-htmlman		html
 ./usr/share/man/html2/__clone.html		comp-c-htmlman		html
 ./usr/share/man/html2/__quotactl.html		comp-c-htmlman		html
 ./usr/share/man/html2/__syscall.html		comp-c-htmlman		html
@@ -24360,6 +24362,7 @@
 ./usr/share/man/man1/yacc.1			comp-c-man		.man
 ./usr/share/man/man2/EV_SET.2			comp-c-man		.man
 ./usr/share/man/man2/_Exit.2			comp-c-man		.man
+./usr/share/man/man2/_Fork.2				comp-c-man		.man
 ./usr/share/man/man2/__clone.2			comp-c-man		.man
 ./usr/share/man/man2/__quotactl.2		comp-c-man		.man
 ./usr/share/man/man2/__syscall.2		comp-c-man		.man

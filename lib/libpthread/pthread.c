@@ -178,18 +178,23 @@ pthread__fork_parent(void)
 	pthread_mutex_unlock(&pthread__deadqueue_lock);
 }
 
+/* libc calls this before any child handlers, also for _Fork(). */
 static void
-pthread__fork_child(void)
+pthread__fork_child_reset(void)
 {
 	struct __pthread_st *self = pthread__self();
 
-	pthread_mutex_init(&pthread__deadqueue_lock, NULL);
-
-	/* lwpctl state is not copied across fork. */
-	if (_lwp_ctl(LWPCTL_FEATURE_CURCPU, &self->pt_lwpctl)) {
-		err(EXIT_FAILURE, "_lwp_ctl");
-	}
+	/* The child has a new LWP and no inherited lwpctl page. */
+	if (_lwp_ctl(LWPCTL_FEATURE_CURCPU, &self->pt_lwpctl) != 0)
+		_exit(EXIT_FAILURE);
 	self->pt_lid = _lwp_self();
+}
+
+static void
+pthread__fork_child(void)
+{
+
+	pthread_mutex_init(&pthread__deadqueue_lock, NULL);
 }
 
 /*
@@ -293,6 +298,7 @@ pthread__init(void)
 	}
 
 	/* Tell libc that we're here and it should role-play accordingly. */
+	__libc_fork_child_reset(pthread__fork_child_reset);
 	pthread_atfork(pthread__prefork, pthread__fork_parent, pthread__fork_child);
 	__isthreaded = 1;
 }

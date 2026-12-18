@@ -181,6 +181,9 @@ extern int	pthread_keys_max;
 
 extern int	__uselibcstub;
 
+/* libc: the child's thread identity reset after fork() and _Fork(). */
+void	__libc_fork_child_reset(void (*)(void));
+
 struct pthread__waiter {
 	struct pthread__waiter	*volatile next;
 	lwpid_t			volatile lid;
