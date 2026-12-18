@@ -75,7 +75,6 @@ SRCS+= \
 base64.c \
 bitfield.c \
 common.c \
-crc32.c \
 config_line.c \
 crc32.c \
 eloop.c \
