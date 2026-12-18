@@ -28,6 +28,7 @@
 
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <dirent.h>
 #include <sys/time.h>
 
 #include <assert.h>
@@ -193,6 +194,70 @@ do_dir_slash(const atf_tc_t *tc, const char *mountpath, const char *addend)
 		atf_tc_fail_errno("rmdir");
 	if (rump_sys_stat(with_slash, &sb) != -1 || errno != ENOENT)
 		atf_tc_fail("ENOENT expected from stat");
+}
+
+/*
+ * Read a directory with a buffer much smaller than a directory block:
+ * every entry comes back, one call at a time, and a buffer too small
+ * for the next entry is an error, not the end of the directory.
+ */
+static void
+dir_readsmall(const atf_tc_t *tc, const char *mp)
+{
+	char pb[MAXPATHLEN];
+	char buf[64] __aligned(__alignof(struct dirent));
+	char seen[20];
+	struct dirent *dp;
+	int fd, i, n, dot = 0, dotdot = 0, other = 0;
+
+	USES_DIRS;
+
+	FSTEST_ENTER();
+	RL(rump_sys_mkdir("d", 0777));
+	for (i = 0; i < 20; i++) {
+		snprintf(pb, sizeof(pb), "d/readsmall-%02d", i);
+		RL(fd = rump_sys_open(pb, O_CREAT | O_RDWR, 0644));
+		RL(rump_sys_close(fd));
+	}
+	memset(seen, 0, sizeof(seen));
+	RL(fd = rump_sys_open("d", O_RDONLY | O_DIRECTORY));
+
+	/* far too small for any entry */
+	ATF_CHECK_ERRNO(EINVAL, rump_sys_getdents(fd, buf, 8) == -1);
+
+	/* Start with room for just one short entry. */
+	n = rump_sys_getdents(fd, buf,
+	    _DIRENT_RECLEN((struct dirent *)(void *)buf, 1));
+	if (n == -1 && errno == EINVAL)
+		n = rump_sys_getdents(fd, buf, sizeof(buf));
+	for (; n > 0; n = rump_sys_getdents(fd, buf, sizeof(buf))) {
+		for (dp = (struct dirent *)(void *)buf;
+		    (char *)dp < buf + n;
+		    dp = (struct dirent *)(void *)((char *)dp + dp->d_reclen)) {
+			ATF_REQUIRE(dp->d_reclen > 0);
+			ATF_REQUIRE(dot <= 1 && dotdot <= 1);
+			if (dp->d_fileno == 0)
+				continue;
+			if (strcmp(dp->d_name, ".") == 0)
+				dot++;
+			else if (strcmp(dp->d_name, "..") == 0)
+				dotdot++;
+			else if (sscanf(dp->d_name, "readsmall-%d", &i) == 1 &&
+			    i >= 0 && i < 20)
+				seen[i]++;
+			else
+				other++;
+		}
+	}
+	ATF_CHECK_EQ_MSG(n, 0, "getdents: %s", strerror(errno));
+	RL(rump_sys_close(fd));
+	/* . and .. are optional, but at most once each */
+	ATF_CHECK(dot <= 1 && dotdot <= 1);
+	ATF_CHECK_EQ(other, 0);
+	for (i = 0; i < 20; i++)
+		ATF_CHECK_EQ_MSG(seen[i], 1, "entry %d seen %d times",
+		    i, seen[i]);
+	FSTEST_EXIT();
 }
 
 static void
@@ -1133,6 +1198,7 @@ ATF_TC_FSAPPLY(dir_simple, "mkdir/rmdir");
 ATF_TC_FSAPPLY(dir_slash, "mkdir with appended slash");
 ATF_TC_FSAPPLY(dir_2slash, "mkdir with two slashes appended");
 ATF_TC_FSAPPLY(dir_3slash, "mkdir with three slashes appended");
+ATF_TC_FSAPPLY(dir_readsmall, "read a directory with a small buffer");
 ATF_TC_FSAPPLY(dir_notempty, "non-empty directories cannot be removed");
 ATF_TC_FSAPPLY(dir_rmdirdotdot, "remove .. and try to cd out (PR kern/44657)");
 ATF_TC_FSAPPLY(rename_dir, "exercise various directory renaming ops "
@@ -1163,6 +1229,7 @@ ATF_TP_ADD_TCS(tp)
 	ATF_TP_FSAPPLY(lookup_simple);
 	ATF_TP_FSAPPLY(lookup_complex);
 	ATF_TP_FSAPPLY(dir_simple);
+	ATF_TP_FSAPPLY(dir_readsmall);
 	ATF_TP_FSAPPLY(dir_notempty);
 	ATF_TP_FSAPPLY(dir_rmdirdotdot);
 	ATF_TP_FSAPPLY(dir_slash);

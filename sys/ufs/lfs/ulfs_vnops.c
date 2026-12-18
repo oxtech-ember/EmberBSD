@@ -795,7 +795,7 @@ ulfs_readdir(void *v)
 	size_t		numcookies, maxcookies;
 	/* disk buffer */
 	off_t		physstart, physend;
-	size_t		skipstart, dropend;
+	size_t		skipstart;
 	char		*rawbuf;
 	size_t		rawbufmax, rawbytes;
 	struct uio	rawuio;
@@ -816,19 +816,20 @@ ulfs_readdir(void *v)
 		return EINVAL;
 	}
 
-	/* round start and end down to block boundaries */
+	/*
+	 * Read whole directory blocks from the one holding the start
+	 * offset: the blocks the caller's buffer covers, and at least
+	 * that one, so a buffer smaller than a block still gets the
+	 * entries that fit in it.
+	 */
 	physstart = startoffset & ~(off_t)(fs->um_dirblksiz - 1);
 	physend = endoffset & ~(off_t)(fs->um_dirblksiz - 1);
+	if (physend <= physstart)
+		physend = physstart + fs->um_dirblksiz;
 	skipstart = startoffset - physstart;
-	dropend = endoffset - physend;
-
-	if (callerbytes - dropend < LFS_DIRECTSIZ(fs, 0)) {
-		/* no room for even one dirheader + name */
-		return EINVAL;
-	}
 
 	/* how much to actually read */
-	rawbufmax = callerbytes + skipstart - dropend;
+	rawbufmax = physend - physstart;
 
 	/* read it */
 	rawbuf = kmem_alloc(rawbufmax, KM_SLEEP);
@@ -887,6 +888,10 @@ ulfs_readdir(void *v)
 		}
 		if (lfs_dir_getreclen(fs, rawdp) == 0) {
 			struct dirent *save = dirent;
+
+			if ((char *)(void *)dirent + _DIRENT_MINSIZE(dirent) >
+			    (char *)(void *)stopdirent)
+				break;
 			dirent->d_reclen = _DIRENT_MINSIZE(dirent);
 			dirent = _DIRENT_NEXT(dirent);
 			save->d_reclen = 0;
@@ -894,17 +899,15 @@ ulfs_readdir(void *v)
 			break;
 		}
 
-		/* copy the header */
+		/* stop if the entry does not fit */
+		if ((char *)(void *)dirent + _DIRENT_RECLEN(dirent,
+		    lfs_dir_getnamlen(fs, rawdp)) > (char *)(void *)stopdirent)
+			break;
+
+		/* copy the entry */
 		dirent->d_type = lfs_dir_gettype(fs, rawdp);
 		dirent->d_namlen = lfs_dir_getnamlen(fs, rawdp);
 		dirent->d_reclen = _DIRENT_RECLEN(dirent, dirent->d_namlen);
-
-		/* stop if there isn't room for the name AND another header */
-		if ((char *)(void *)dirent + dirent->d_reclen +
-		    _DIRENT_MINSIZE(dirent) > (char *)(void *)stopdirent)
-			break;
-
-		/* copy the name (and inode (XXX: why after the test?)) */
 		dirent->d_fileno = lfs_dir_getino(fs, rawdp);
 		(void)memcpy(dirent->d_name, lfs_dir_nameptr(fs, rawdp),
 			     dirent->d_namlen);
@@ -920,6 +923,15 @@ ulfs_readdir(void *v)
 		}
 		dirent = _DIRENT_NEXT(dirent);
 		rawdp = LFS_NEXTDIR(fs, rawdp);
+	}
+
+	/*
+	 * The next entry does not fit even alone: an error, as
+	 * returning nothing would read as the end of the directory.
+	 */
+	if ((char *)(void *)dirent == direntbuf && rawdp < stoprawdp) {
+		error = EINVAL;
+		goto out;
 	}
 
 	/* transfer the dirents to the caller's buffer */

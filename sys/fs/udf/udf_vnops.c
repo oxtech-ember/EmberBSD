@@ -542,7 +542,7 @@ udf_readdir(void *v)
 	struct dirent *dirent;
 	uint64_t file_size, diroffset, transoffset;
 	uint32_t lb_size;
-	int error;
+	int error, done = 0;
 
 	DPRINTF(READDIR, ("udf_readdir called\n"));
 
@@ -573,7 +573,17 @@ udf_readdir(void *v)
 		dirent->d_type = DT_DIR;
 		dirent->d_namlen = strlen(dirent->d_name);
 		dirent->d_reclen = _DIRENT_SIZE(dirent);
-		uiomove(dirent, _DIRENT_SIZE(dirent), uio);
+		if (uio->uio_resid < _DIRENT_SIZE(dirent)) {
+			/* an empty transfer would read as end of directory */
+			free(dirent, M_UDFTEMP);
+			return EINVAL;
+		}
+		error = uiomove(dirent, _DIRENT_SIZE(dirent), uio);
+		if (error) {
+			free(dirent, M_UDFTEMP);
+			return error;
+		}
+		done++;
 
 		/* mark with magic value that we have done the dummy */
 		uio->uio_offset = UDF_DIRCOOKIE_DOT;
@@ -586,11 +596,9 @@ udf_readdir(void *v)
 		lb_size = udf_rw32(udf_node->ump->logical_vol->lb_size);
 		fid = malloc(lb_size, M_UDFTEMP, M_WAITOK);
 
-		if (uio->uio_offset == UDF_DIRCOOKIE_DOT)
-			uio->uio_offset = 0;
-
-		diroffset   = uio->uio_offset;
-		transoffset = diroffset;
+		/* Keep the dot cookie until the first FID is consumed. */
+		transoffset = uio->uio_offset;
+		diroffset = transoffset == UDF_DIRCOOKIE_DOT ? 0 : transoffset;
 		while (diroffset < file_size) {
 			DPRINTF(READDIR, ("\tread in fid stream\n"));
 			/* transfer a new fid/dirent */
@@ -600,28 +608,24 @@ udf_readdir(void *v)
 			if (error)
 				break;
 
-			/* 
-			 * If there isn't enough space in the uio to return a
-			 * whole dirent, break off read
-			 */
-			if (uio->uio_resid < _DIRENT_SIZE(dirent))
+			if (fid->file_char & (UDF_FILE_CHAR_DEL | UDF_FILE_CHAR_VIS)) {
+				transoffset = diroffset;
+				continue;
+			}
+			if (uio->uio_resid < _DIRENT_SIZE(dirent)) {
+				if (done == 0)
+					error = EINVAL;
 				break;
-
-			/* remember the last entry we transferred */
-			transoffset = diroffset;
-
-			/* skip deleted entries */
-			if (fid->file_char & UDF_FILE_CHAR_DEL)
-				continue;
-
-			/* skip not visible files */
-			if (fid->file_char & UDF_FILE_CHAR_VIS)
-				continue;
+			}
 
 			/* copy dirent to the caller */
 			DPRINTF(READDIR, ("\tread dirent `%s', type %d\n",
 			    dirent->d_name, dirent->d_type));
-			uiomove(dirent, _DIRENT_SIZE(dirent), uio);
+			error = uiomove(dirent, _DIRENT_SIZE(dirent), uio);
+			if (error)
+				break;
+			transoffset = diroffset;
+			done++;
 		}
 
 		/* pass on last transferred offset */

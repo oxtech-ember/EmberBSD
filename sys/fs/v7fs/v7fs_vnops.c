@@ -917,9 +917,9 @@ out:
 struct v7fs_readdir_arg {
 	struct dirent *dp;
 	struct uio *uio;
-	int start;
-	int end;
-	int cnt;
+	int start;	/* index of the first entry to return */
+	int cnt;	/* index of the next entry */
+	int done;	/* entries returned */
 };
 static int readdir_subr(struct v7fs_self *, void *, v7fs_daddr_t, size_t);
 
@@ -941,7 +941,7 @@ readdir_subr(struct v7fs_self *fs, void *ctx, v7fs_daddr_t blk, size_t sz)
 
 	n = sz / sizeof(*dir);
 
-	for (i = 0; (i < n) && (p->cnt < p->end); i++, dir++, p->cnt++) {
+	for (i = 0; i < n; i++, dir++, p->cnt++) {
 		if (p->cnt < p->start)
 			continue;
 
@@ -957,16 +957,19 @@ readdir_subr(struct v7fs_self *fs, void *ctx, v7fs_daddr_t blk, size_t sz)
 		dp->d_type = v7fs_mode_to_d_type(inode.mode);
 		dp->d_namlen = strlen(filename);
 		strcpy(dp->d_name, filename);
-		dp->d_reclen = sizeof(*dp);
+		dp->d_reclen = _DIRENT_RECLEN(dp, dp->d_namlen);
+		if (dp->d_reclen > p->uio->uio_resid) {
+			/* the caller's buffer is full */
+			scratch_free(fs, buf);
+			return V7FS_ITERATOR_BREAK;
+		}
 		if ((error = uiomove(dp, dp->d_reclen, p->uio))) {
 			DPRINTF("uiomove failed.\n");
 			break;
 		}
+		p->done++;
 	}
 	scratch_free(fs, buf);
-
-	if (p->cnt == p->end)
-		return V7FS_ITERATOR_BREAK;
 
 	return error;
 }
@@ -995,18 +998,18 @@ v7fs_readdir(void *v)
 	KDASSERT(vp->v_type == VDIR);
 	KDASSERT(v7fs_inode_isdir(inode));
 
-	if (uio->uio_offset  < 0)
+	/* Keep the original fixed stride for directory offsets. */
+	if (uio->uio_offset < 0 ||
+	    uio->uio_offset / sizeof(*dp) > INT_MAX)
+		return EINVAL;
+	if (uio->uio_resid < _DIRENT_MINSIZE(dp))
 		return EINVAL;
 
 	struct v7fs_readdir_arg arg;
 	arg.start = uio->uio_offset / sizeof(*dp);
-	arg.end = arg.start +  uio->uio_resid / sizeof(*dp);
-	if (arg.start == arg.end) {/* user buffer has not enuf space. */
-		DPRINTF("uio buffer too small\n");
-		return ENOMEM;
-	}
 	dp = kmem_zalloc(sizeof(*dp), KM_SLEEP);
 	arg.cnt = 0;
+	arg.done = 0;
 	arg.dp = dp;
 	arg.uio = uio;
 
@@ -1014,9 +1017,13 @@ v7fs_readdir(void *v)
 	error = v7fs_datablock_foreach(fs, inode, readdir_subr, &arg);
 	if (error == V7FS_ITERATOR_END) {
 		*a->a_eofflag = true;
+	} else if (error == V7FS_ITERATOR_BREAK && arg.done == 0) {
+		/* the next entry does not fit even alone */
+		error = EINVAL;
 	}
 	if (error < 0)
 		error = 0;
+	uio->uio_offset = (off_t)MAX(arg.cnt, arg.start) * sizeof(*dp);
 
 	kmem_free(dp, sizeof(*dp));
 

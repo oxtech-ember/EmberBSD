@@ -1308,7 +1308,10 @@ rump_vop_readdir(void *v)
 	struct rumpfs_dent *rdent;
 	struct dirent *dentp = NULL;
 	unsigned i;
-	int rv = 0;
+	int rv = 0, done = 0;
+
+	if (uio->uio_resid < _DIRENT_MINSIZE(dentp))
+		return EINVAL;
 
 	/* seek to current entry */
 	for (i = 0, rdent = LIST_FIRST(&rnd->rn_dir);
@@ -1334,16 +1337,18 @@ rump_vop_readdir(void *v)
 			dentp->d_type = vtype2dt(rdent->rd_node->rn_va.va_type);
 		}
 
+		/* i stays the index of the first entry not returned */
 		if (uio->uio_resid < dentp->d_reclen) {
-			i--;
+			/* an empty transfer would read as end of directory */
+			if (done == 0)
+				rv = EINVAL;
 			break;
 		}
 
 		rv = uiomove(dentp, dentp->d_reclen, uio);
-		if (rv) {
-			i--;
+		if (rv)
 			break;
-		}
+		done++;
 	}
 	kmem_free(dentp, sizeof(*dentp));
 	dentp = NULL;

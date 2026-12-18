@@ -1591,12 +1591,13 @@ ufs_readdir(void *v)
 	size_t		numcookies, maxcookies;
 	/* disk buffer */
 	off_t		physstart, physend;
-	size_t		skipstart, dropend;
+	size_t		skipstart;
 	char		*rawbuf;
 	size_t		rawbufmax, rawbytes;
 	struct uio	rawuio;
 	struct iovec	rawiov;
 	struct direct	*rawdp, *stoprawdp;
+	uint8_t		namlen;
 	/* general */
 	int		error;
 	bool		skipped;
@@ -1622,91 +1623,22 @@ again:
 	}
 
 	/*
-	 * Now figure out where to actually start reading. Round the
-	 * start down to a block boundary: we need to start at the
-	 * beginning of a block in order to read the directory
-	 * correctly.
-	 *
-	 * We also want to always read a whole number of blocks so
-	 * that the copying code below doesn't have to worry about
-	 * partial entries. (It used to try at one point, and was a
-	 * horrible mess.)
-	 *
-	 * Furthermore, since blocks have to be scanned from the
-	 * beginning, if we go partially into another block now we'll
-	 * just have to rescan it on the next readdir call, which
-	 * doesn't really serve any useful purpose.
-	 *
-	 * So, round down the end as well. It's ok to underpopulate
-	 * the transfer buffer, as long as we send back at least one
-	 * dirent so as to avoid giving a bogus EOF indication.
-	 *
-	 * Note that because dirents are larger than ffs struct
-	 * directs, despite the rounding down we may not be able to
-	 * send all the entries in the blocks we read and may have to
-	 * rescan some of them on the next call anyway. Alternatively
-	 * if there's empty space on disk we might have actually been
-	 * able to fit the next block in, and so forth. None of this
-	 * actually matters that much in practice.
-	 *
-	 * XXX: what does ffs do if a directory block becomes
-	 * completely empty, and what happens if all the blocks we
-	 * read are completely empty even though we aren't at EOF? As
-	 * of this writing I (dholland) can't remember the details.
+	 * Read whole directory blocks, from the one holding the start
+	 * offset: entries never cross a block, and a block has to be
+	 * scanned from its beginning.  Read the blocks the caller's
+	 * buffer covers, and at least the first one, so a buffer
+	 * smaller than a block still gets the entries that fit in it.
+	 * Entries that do not fit are read again by the next call,
+	 * which starts at the first entry not returned.
 	 */
 	physstart = rounddown2(startoffset, ump->um_dirblksiz);
 	physend = rounddown2(endoffset, ump->um_dirblksiz);
+	if (physend <= physstart)
+		physend = physstart + ump->um_dirblksiz;
 
-	if (physstart >= physend) {
-		/* Need at least one block */
-		return SET_ERROR(EINVAL);
-	}
-
-	/*
-	 * skipstart is the number of bytes we need to read in
-	 * (because we need to start at the beginning of a block) but
-	 * not transfer to the user.
-	 *
-	 * dropend is the number of bytes to ignore at the end of the
-	 * user's buffer.
-	 */
+	/* bytes read but not transferred, before the start offset */
 	skipstart = startoffset - physstart;
-	dropend = endoffset - physend;
-
-	/*
-	 * Make a transfer buffer.
-	 *
-	 * Note: rawbufmax = physend - physstart. Proof:
-	 *
-	 * physend - physstart = physend - physstart
-	 *   = physend - physstart + startoffset - startoffset
-	 *   = physend + (startoffset - physstart) - startoffset
-	 *   = physend + skipstart - startoffset
-	 *   = physend + skipstart - startoffset + endoffset - endoffset
-	 *   = skipstart - startoffset + endoffset - (endoffset - physend)
-	 *   = skipstart - startoffset + endoffset - dropend
-	 *   = skipstart - startoffset + (startoffset + callerbytes) - dropend
-	 *   = skipstart + callerbytes - dropend
-	 *   = rawbufmax
-	 * Qed.
-	 *
-	 * XXX: this should just use physend - physstart.
-	 *
-	 * XXX: this should be rewritten to read the directs straight
-	 * out of bufferio buffers instead of copying twice. This would
-	 * also let us adapt better to the user's buffer size.
-	 */
-
-	/* Base buffer space for CALLERBYTES of new data */
-	rawbufmax = callerbytes + skipstart;
-	if (rawbufmax < callerbytes)
-		return SET_ERROR(EINVAL);
-	rawbufmax -= dropend;
-
-	if (rawbufmax < _DIRENT_MINSIZE(rawdp)) {
-		/* no room for even one struct direct */
-		return SET_ERROR(EINVAL);
-	}
+	rawbufmax = physend - physstart;
 
 	/* read it */
 	rawbuf = kmem_alloc(rawbufmax, KM_SLEEP);
@@ -1776,6 +1708,10 @@ again:
 		}
 		if (rawdp->d_reclen == 0) {
 			struct dirent *save = dirent;
+
+			if ((char *)(void *)dirent + _DIRENT_MINSIZE(dirent) >
+			    (char *)(void *)stopdirent)
+				break;
 			dirent->d_reclen = _DIRENT_MINSIZE(dirent);
 			dirent = _DIRENT_NEXT(dirent);
 			save->d_reclen = 0;
@@ -1783,7 +1719,13 @@ again:
 			break;
 		}
 
-		/* copy the header */
+		/* stop if the entry does not fit */
+		namlen = needswap ? rawdp->d_type : rawdp->d_namlen;
+		if ((char *)(void *)dirent + _DIRENT_RECLEN(dirent, namlen) >
+		    (char *)(void *)stopdirent)
+			break;
+
+		/* copy the entry */
 		if (needswap) {
 			dirent->d_type = rawdp->d_namlen;
 			dirent->d_namlen = rawdp->d_type;
@@ -1792,13 +1734,6 @@ again:
 			dirent->d_namlen = rawdp->d_namlen;
 		}
 		dirent->d_reclen = _DIRENT_RECLEN(dirent, dirent->d_namlen);
-
-		/* stop if there isn't room for the name AND another header */
-		if ((char *)(void *)dirent + dirent->d_reclen +
-		    _DIRENT_MINSIZE(dirent) > (char *)(void *)stopdirent)
-			break;
-
-		/* copy the name (and inode (XXX: why after the test?)) */
 		dirent->d_fileno = ufs_rw32(rawdp->d_ino, nswap);
 		(void)memcpy(dirent->d_name, rawdp->d_name, dirent->d_namlen);
 		memset(&dirent->d_name[dirent->d_namlen], 0,
@@ -1817,7 +1752,8 @@ again:
 
 	/* transfer the dirents to the caller's buffer */
 	callerbytes = ((char *)(void *)dirent - direntbuf);
-	if (callerbytes == 0 && skipped && curoffset < VTOI(vp)->i_size) {
+	if (callerbytes == 0 && skipped && rawdp == stoprawdp &&
+	    curoffset < VTOI(vp)->i_size) {
 		/*
 		 * Origin: EmberBSD (AI-assisted).  The skipped entry
 		 * ended the blocks read.  Read the next blocks, because
@@ -1830,7 +1766,11 @@ again:
 		calleruio->uio_offset = curoffset;
 		goto again;
 	}
-	error = uiomove(direntbuf, callerbytes, calleruio);
+	/* A short buffer must not look like the end of the directory. */
+	if (callerbytes == 0 && rawdp < stoprawdp)
+		error = SET_ERROR(EINVAL);
+	else
+		error = uiomove(direntbuf, callerbytes, calleruio);
 
 	calleruio->uio_offset = curoffset;
 	if (ap->a_cookies) {
