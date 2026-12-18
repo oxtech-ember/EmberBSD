@@ -15,7 +15,6 @@ crypto_ms.c \
 demand.c \
 eap.c \
 eap-tls.c \
-event-handler.c \
 ecp.c \
 event-handler.c \
 fsm.c \
