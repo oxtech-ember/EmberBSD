@@ -4,7 +4,9 @@
 .include <bsd.init.mk>
 
 .if defined(EMBER_GETTEXT_SOURCE) && defined(EMBER_LIBXML2_SOURCE) && defined(EMBER_TREE_SITTER_SOURCE)
-.if (make(obj) || make(includes)) && empty(.MAKEFLAGS:M-V*)
+_GETTEXT_OTHER_TARGETS= ${.TARGETS:Nobj:Nincludes:Nclean:Ncleandir}
+_GETTEXT_NON_OBJ_TARGETS= ${.TARGETS:Nobj:Nincludes}
+.if !empty(.TARGETS) && empty(_GETTEXT_NON_OBJ_TARGETS) && empty(.MAKEFLAGS:M-V*)
 .include <bsd.obj.mk>
 .PHONY: includes
 includes:
@@ -49,29 +51,39 @@ GNU_MAKE_DIRS= gettext-runtime/intl gettext-tools/gnulib-lib \
 GNU_MAKE_TARGETS.gettext-runtime/intl= libgnuintl.h
 
 # The common XML producer runs first in the parent subdirectory graph.
-_XML_QUERY_FLAGS=
-.if defined(MAKEOBJDIRPREFIX)
-_XML_QUERY_FLAGS+= MAKEOBJDIRPREFIX=${MAKEOBJDIRPREFIX:Q}
+.if empty(.TARGETS) || !empty(_GETTEXT_OTHER_TARGETS) || !empty(.MAKEFLAGS:M-V*)
+_PRODUCER_FLAGS=
+.for _V in MAKEOBJDIR MAKEOBJDIRPREFIX
+.if defined(${_V})
+_PRODUCER_FLAGS+= ${_V}=${${_V}:Q}
 .endif
-_XML_OBJ!= ${MAKE} -C ${.CURDIR:Q}/../../../bsd/libxml2/gnu ${_XML_QUERY_FLAGS} -V .OBJDIR
-_XML_BUILD= ${_XML_OBJ}/gnu-build
-_TREE_SITTER_OBJ!= ${MAKE} -C ${.CURDIR:Q}/../../../mit/tree-sitter/lib ${_XML_QUERY_FLAGS} -V .OBJDIR
+.endfor
+_XML_QUERY!= ${MAKE} -C ${.CURDIR:Q}/../../../bsd/libxml2/gnu ${_PRODUCER_FLAGS} \
+    EMBER_LIBXML2_SOURCE=${EMBER_LIBXML2_SOURCE:Q} -V .OBJDIR -V GNU_SOURCE
+GETTEXT_XML_OBJDIR= ${_XML_QUERY:[1]}
+GETTEXT_XML_SOURCE= ${_XML_QUERY:[2]}
+_XML_BUILD= ${GETTEXT_XML_OBJDIR}/gnu-build
+_TREE_SITTER_QUERY!= ${MAKE} -C ${.CURDIR:Q}/../../../mit/tree-sitter/lib ${_PRODUCER_FLAGS} \
+    EMBER_TREE_SITTER_SOURCE=${EMBER_TREE_SITTER_SOURCE:Q} -V .OBJDIR -V EMBER_TREE_SITTER_SOURCE
+GETTEXT_TREE_SITTER_OBJDIR= ${_TREE_SITTER_QUERY:[1]}
+GETTEXT_TREE_SITTER_SOURCE= ${_TREE_SITTER_QUERY:[2]}
 GNU_CONFIGURE_ENV+= PKG_CONFIG=${HOST_PKG_CONFIG:Q} \
     PKG_CONFIG_SYSROOT_DIR=${DESTDIR:Q} PKG_CONFIG_PATH= \
-    PKG_CONFIG_LIBDIR=${_TREE_SITTER_OBJ:Q}:${DESTDIR:Q}/usr/lib/pkgconfig:${DESTDIR:Q}/usr/share/pkgconfig
+    PKG_CONFIG_LIBDIR=${GETTEXT_TREE_SITTER_OBJDIR:Q}:${DESTDIR:Q}/usr/lib/pkgconfig:${DESTDIR:Q}/usr/share/pkgconfig
 .if defined(HOST_PKG_CONFIG) && exists(${_XML_BUILD}/libxml-2.0.pc)
 _XML_DEPS!= env PKG_CONFIG_PATH= PKG_CONFIG_SYSROOT_DIR=${DESTDIR:Q} \
     PKG_CONFIG_LIBDIR=${_XML_BUILD:Q}:${DESTDIR:Q}/usr/lib/pkgconfig:${DESTDIR:Q}/usr/share/pkgconfig \
     ${HOST_PKG_CONFIG:Q} --static --libs libxml-2.0
 .endif
-.if empty(.MAKEFLAGS:M-V*) && (make(all) || make(dependall) || make(install)) && empty(_XML_DEPS)
+.if empty(.MAKEFLAGS:M-V*) && (make(all) || make(dependall) || make(install) || make(gnu-target-build)) && empty(_XML_DEPS)
 .error The common libxml2 producer must provide target pkg-config metadata
 .endif
 CPPFLAGS+= -I${_XML_BUILD}/include -I${EMBER_LIBXML2_SOURCE}/include
 LDFLAGS+= -L${_XML_BUILD}/.libs
 GNU_CONFIGURE_ENV+= LIBS=${_XML_DEPS:Q}
 GNU_CONFIGURE_DEPENDENCY= ${_XML_BUILD}/.libs/libxml2.a \
-    ${_TREE_SITTER_OBJ}/libtree-sitter.a ${_TREE_SITTER_OBJ}/tree-sitter-uninstalled.pc
+    ${GETTEXT_TREE_SITTER_OBJDIR}/libtree-sitter.a ${GETTEXT_TREE_SITTER_OBJDIR}/tree-sitter-uninstalled.pc
+.endif
 .include <bsd.gnutarget.mk>
 .PHONY: gettext-host-tools
 gnu-target-config-inputs: gettext-host-tools
