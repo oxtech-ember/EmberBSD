@@ -1,6 +1,6 @@
 # EmberBSD
 
-**Unix for intelligent devices.**
+**Unix for creators and creatures.**
 
 EmberBSD is an independent fork of [NetBSD](https://github.com/NetBSD/src), based on a pinned revision of NetBSD-current.
 It targets embedded devices and computers with a modular BSD system.
