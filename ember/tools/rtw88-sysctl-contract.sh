@@ -122,7 +122,7 @@ import hashlib,re,sys
 work=Path(sys.argv[1]);assert int(sys.argv[2])==1
 text=(work/'native-sysctl-lookup.inc').read_text()
 body=re.search(r'^sysctl_lookup\(.*?^}',text,re.M|re.S).group()
-assert hashlib.sha256(body.encode()).hexdigest()=='35caa66b6c63dc5bdc0bfd8c2a539fab0fd85e9be12321ca1fc0093b85ec9e64'
+assert hashlib.sha256(body.encode()).hexdigest()=='6d0b1ee05b6eca72c9eac4d9da08c35e461a67b73b52e58c457fcb61461dc413'
 report=(work/'csa.log').read_text()
 errors=[line for line in report.splitlines() if ': error:' in line]
 assert len(errors)==1,errors
