@@ -24,7 +24,7 @@
     "target": {
       "arch": "earmv7hf",
       "triplet": "armv7--netbsdelf-eabihf",
-      "abi": "netbsd-11",
+      "abi": "netbsd-11.99.11",
       "runtime": "libc++"
     },
     "roots": {
