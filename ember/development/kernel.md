@@ -199,6 +199,17 @@ An ACPI target needs the corresponding tables and attachment path instead of an 
 
 Use output directories outside the source export, specific to revision, configuration and toolchain.
 Record full source IDs, compiler versions/triplets, firmware IDs, exit status and output hashes.
+
+When an OS release already built the default AArch64 or ARMv7 kernel, the SDK
+may run `build-kernel.sh` in postprocess mode to build matched modules and device
+artifacts without rebuilding the kernel. Set all three variables:
+`EMBER_KERNEL_SETS_OBJECTS` to the release `-O` root,
+`EMBER_KERNEL_SETS_TOOLS` to its `TOOLDIR`, and `EMBER_KERNEL_SETS_ROUTING`
+to the native routing directory under that `TOOLDIR`. The script accepts only
+AArch64 `EMBER64` and ARMv7 `GENERIC`, verifies their kernel files and tools,
+and writes postprocessed outputs to its normal separate output directory.
+It never modifies the release kernel object. User configurations and other
+targets use the normal kernel build path.
 `build-kernel.sh` builds only from a Git checkout and writes its revision,
 `EmberBSD:COMMIT`, into `kern.buildinfo`; uncommitted changes of tracked
 files add `-modified`. A caller cannot set `BUILDINFO`.

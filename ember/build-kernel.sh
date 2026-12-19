@@ -19,7 +19,7 @@ run_cpp() (
     run_native_os --capture -- "$@"
 )
 [ "$#" -ge 1 ] && [ "$#" -le 2 ] ||
-    fail 'usage: build-kernel.sh ABSOLUTE_OUTPUT [CONFIG | ABSOLUTE_CONFIG_PATH] | --outputs [CONFIG]'
+    fail 'usage: build-kernel.sh ABSOLUTE_OUTPUT [CONFIG | ABSOLUTE_CONFIG_PATH] | --outputs [CONFIG]; set all EMBER_KERNEL_SETS_* inputs to postprocess a sets kernel'
 out=$1
 # EMBER_KERNEL_TARGET names the SDK target of the kernel.
 target=${EMBER_KERNEL_TARGET:-aarch64}
@@ -75,9 +75,58 @@ case "$config_arg" in
 */*) fail 'give a configuration name or an absolute configuration path' ;;
 *) [ -f "$conf_dir/$config" ] || fail 'kernel configuration missing' ;;
 esac
+sets_objects=${EMBER_KERNEL_SETS_OBJECTS:-}
+sets_tools=${EMBER_KERNEL_SETS_TOOLS:-}
+sets_routing=${EMBER_KERNEL_SETS_ROUTING:-}
+sets_postprocess=no
+if [ -n "$sets_objects$sets_tools$sets_routing" ]; then
+    [ -n "$sets_objects" ] && [ -n "$sets_tools" ] && [ -n "$sets_routing" ] ||
+        fail 'set all of EMBER_KERNEL_SETS_OBJECTS, EMBER_KERNEL_SETS_TOOLS and EMBER_KERNEL_SETS_ROUTING together'
+    [ "$config_arg" = "$default_config" ] ||
+        fail 'sets kernel postprocess only accepts the target release default configuration'
+    case "$target" in aarch64|earmv7hf) ;; *) fail 'sets kernel postprocess requires aarch64 or earmv7hf';; esac
+    for value in "$sets_objects" "$sets_tools" "$sets_routing"; do
+        case "$value" in
+        /*) case "$value" in *[!A-Za-z0-9_./+@%=-]*) fail 'invalid sets path';; esac;;
+        *) fail 'sets paths must be absolute';;
+        esac
+    done
+    [ -d "$sets_objects" ] && [ -d "$sets_tools" ] && [ -d "$sets_routing" ] ||
+        fail 'sets object, tool and routing directories must exist'
+    sets_objects=$(CDPATH= cd -- "$sets_objects" && pwd -P)
+    sets_tools=$(CDPATH= cd -- "$sets_tools" && pwd -P)
+    sets_routing=$(CDPATH= cd -- "$sets_routing" && pwd -P)
+    case "$sets_objects/" in "$src/"*) fail 'sets object directory must be outside the OS source';; esac
+    case "$sets_tools/" in "$src/"*) fail 'sets tool directory must be outside the OS source';; esac
+    case "$sets_routing/" in "$sets_tools/"*) ;; *) fail 'sets routing must be inside the selected sets TOOLDIR';; esac
+    case "$sets_objects/" in "$sets_tools/"*) fail 'sets object and tool directories overlap';; esac
+    case "$sets_tools/" in "$sets_objects/"*) fail 'sets object and tool directories overlap';; esac
+    sets_kernel_obj="$sets_objects/kernels/$config"
+    [ -d "$sets_objects/kernels" ] && [ ! -L "$sets_objects/kernels" ] &&
+        [ -d "$sets_kernel_obj" ] && [ ! -L "$sets_kernel_obj" ] &&
+        [ -f "$sets_kernel_obj/netbsd" ] && [ ! -L "$sets_kernel_obj/netbsd" ] ||
+        fail 'sets kernel object directory or netbsd kernel is missing or unsafe'
+    [ -x "$sets_tools/bin/nbmake-$machine" ] && [ -f "$sets_tools/bin/nbmake-$machine" ] ||
+        fail 'sets TOOLDIR lacks its target nbmake'
+    [ -f "$sets_routing/contract" ] && [ -x "$sets_routing/make" ] && [ -x "$sets_routing/sh" ] ||
+        fail 'sets native routing lacks its contract, make or shell wrapper'
+    [ ! -e "$sets_kernel_obj/netbsd.img" ] || [ ! -L "$sets_kernel_obj/netbsd.img" ] ||
+        fail 'sets kernel image must not be a symbolic link'
+    [ -f "$sets_kernel_obj/netbsd.img" ] || fail 'sets kernel image is missing'
+    if [ "$target" = earmv7hf ]; then
+        [ -f "$sets_kernel_obj/netbsd.ub" ] && [ ! -L "$sets_kernel_obj/netbsd.ub" ] ||
+            fail 'sets ARMv7 U-Boot kernel is missing or unsafe'
+    fi
+    sets_postprocess=yes
+fi
 mkdir -p "$out"
 out=$(CDPATH= cd -- "$out" && pwd -P)
 case "$out/" in //|"$src/"*) fail 'output must be outside the source tree' ;; esac
+if [ "$sets_postprocess" = yes ]; then
+    case "$out/" in "$sets_objects/"*|"$sets_tools/"*) fail 'kernel postprocess output must not overlap sets objects or tools';; esac
+    case "$sets_objects/" in "$out/"*) fail 'kernel postprocess output must not contain sets objects';; esac
+    case "$sets_tools/" in "$out/"*) fail 'kernel postprocess output must not contain sets tools';; esac
+fi
 mkdir "$out/.build-lock" 2>/dev/null || fail 'output is already in use (or has a stale .build-lock)'
 # The tools and objects of an output belong to one target machine.
 target_record="$out/.ember-kernel-target"
@@ -197,6 +246,18 @@ native_os="$sdk_source/scripts/run-native-os.py"
 [ -f "$native_os" ] || fail 'SDK source lacks the shared native-OS runner'
 python="$host_prefix/bin/python3.15"
 [ -x "$python" ] || fail 'selected prefix lacks its Python 3.15'
+if [ "$sets_postprocess" = yes ]; then
+    "$python" - "$sets_kernel_obj/netbsd" "$target" <<'PY'
+import sys
+with open(sys.argv[1], 'rb') as stream:
+    header = stream.read(20)
+if len(header) != 20 or header[:4] != b'\x7fELF' or header[5] != 1:
+    raise SystemExit('sets kernel is not a little-endian ELF image')
+expected = {'aarch64': (2, 183), 'earmv7hf': (1, 40)}[sys.argv[2]]
+if (header[4], int.from_bytes(header[18:20], 'little')) != expected:
+    raise SystemExit('sets kernel ELF class or machine does not match the requested target')
+PY
+fi
 host_sysroot=${EMBER_HOST_SYSROOT:-}
 case "$host_sysroot" in
     '') ;;
@@ -213,7 +274,7 @@ run_native_os() {
         --host-abi-cflags="$host_abi" --host-abi-cxxflags="$host_abi" \
         --host-abi-cppflags="$host_abi" --host-abi-ldflags="$host_abi" \
         --compiler-family "$host_family" --source "$src" \
-        --routing "$out/native-build-tools" --cwd "$(pwd -P)" "$@"
+        --routing "$native_routing" --cwd "$(pwd -P)" "$@"
 }
 run_artifact_check() {
     log=$1
@@ -243,8 +304,14 @@ except SDKError as exc:
 # native-tool contract can change between invocations. The SDK still
 # validates their reuse within this invocation.
 rm -rf "$out/native-check-commands" "$out/native-build-tools"
+native_routing=$out/native-build-tools
+if [ "$sets_postprocess" = yes ]; then native_routing=$sets_routing; fi
 stage=$(mktemp -d "$out/.artifacts.XXXXXX")
 : > "$out/build.log"
+if [ "$sets_postprocess" = yes ]; then
+    kernel_obj=$sets_kernel_obj
+    make="$sets_tools/bin/nbmake-$machine"
+else
 kernel_obj="$out/obj/kernels/$config"
 # The kernel records its source revision in kern.buildinfo. The builder reads
 # it from the Git checkout of this source tree; a caller cannot supply another.
@@ -305,10 +372,12 @@ fi
 (cd "$src"; run_native_os --log "$out/build.log" --append-log --build-sh -- "$@" tools "kernel=$config_arg")
 printf '%s\n%s' "$repro_timestamp" "$buildinfo" > "$version_record.new"
 mv -f "$version_record.new" "$version_record"
-# Use the same selected command mapping for subsequent orchestration utilities.
-PATH="$out/native-build-tools:$host_prefix/bin:$host_prefix/sbin:$host_prefix/gnu/bin"
+fi
+# Keep using the native routing, tools and objects selected by the sets build
+# when postprocessing; normal builds use the private tools and kernel objects.
+PATH="$native_routing:$host_prefix/bin:$host_prefix/sbin:$host_prefix/gnu/bin"
 export PATH
-make="$out/tools/bin/nbmake-$machine"
+if [ "$sets_postprocess" != yes ]; then make="$out/tools/bin/nbmake-$machine"; fi
 cp "$kernel_obj/netbsd" "$stage/netbsd-$config"
 [ "$kernel_image" = no ] || cp "$kernel_obj/netbsd.img" "$stage/netbsd-$config.img"
 if [ "$machine" = evbarm ]; then

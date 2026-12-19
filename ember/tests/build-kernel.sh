@@ -5,6 +5,7 @@ set -eu
 # An ambient product version must not replace the selected source version.
 export EMBER_VERSION=9.9
 # Fixtures select their own build mode and toolchain, independent of the shell.
+unset EMBER_KERNEL_SETS_OBJECTS EMBER_KERNEL_SETS_ROUTING EMBER_KERNEL_SETS_TOOLS
 unset EMBER_KERNEL_TARGET EMBER_HOST_BFD_CONFIG EMBERBSD_SDK_SOURCE EMBER_HOST_PREFIX EMBER_HOST_COMPILER_FAMILY EMBER_BUILD_MODE EMBER_EXTERNAL_TOOLCHAIN EMBER_COMPILER_FAMILY EMBER_LLVM_SOURCE EMBER_BYACC_SOURCE EMBER_HEIMDAL_SOURCE EMBER_ZLIB_SOURCE PVR_QUERY_FIRMWARE EMBER_WPA_SOURCE EMBER_NATIVE_ASAN_RESOURCE_DIR MKREPRO_TIMESTAMP
 # A fixed source timestamp keeps the fixture kernels reproducible.
 export MKREPRO_TIMESTAMP=1700000000
@@ -66,6 +67,24 @@ cp "$repo/ember/tools/shared-sources.py" "$work/src/ember/tools/"
 cp "$repo/ember/check-kernel.sh" "$work/src/ember/"
 cp "$repo/ember/tools/kernel-contracts.sh" "$repo/ember/tools/kernel-contracts-select.py" \
     "$repo/ember/tools/kernel-contracts-inputs.txt" "$work/src/ember/tools/"
+# Model the native-check contract dispatch without compiling against a partial
+# source fixture. Keep the call and selected host compiler visible to the test.
+cat > "$work/src/ember/tools/dma-memory-contract.sh" <<'SH'
+#!/bin/sh
+set -eu
+echo "dma-contract ${0##*/} $*" >> "$TEST_LOG"
+test "$#" -eq 0
+test "$CC" = "$TEST_ROOT/bin/host-cc"
+test "$CXX" = "$TEST_ROOT/bin/host-cxx"
+test "$CFLAGS" = -Dfixture_host
+test "$CXXFLAGS" = -Dfixture_cxx
+test "$LDFLAGS" = -Lfixture-host
+if [ "${FAIL_AT:-}" = dma-memory-contract.sh ]; then
+    echo 'injected contract failure: dma-memory-contract.sh' >&2
+    exit 1
+fi
+SH
+chmod +x "$work/src/ember/tools/dma-memory-contract.sh"
 cp "$repo/sys/arch/evbarm/conf/EMBER64" "$repo/sys/arch/evbarm/conf/GENERIC" \
     "$work/src/sys/arch/evbarm/conf/"
 for config in GENERIC GENERIC_ARL_TOUCHPAD_HZ1000 GENERIC_ARL_DRM618 GENERIC_ARL_DRM618_DEBUG; do
@@ -157,7 +176,8 @@ SH
 done
 for contract in dwc2-port-reset rk3506-radio net80211-eapol-protect imt-touchpad \
     drm2-firmware-path efidrm-kver genfb-pci-pwm x86-fb-owner amd64-intr-stack \
-    usb-hub-reset-changes usb-hub-address-retry xhci-command-abort acpi-sleep-disabled; do
+    usb-hub-reset-changes usb-hub-address-retry xhci-command-abort acpi-sleep-disabled \
+    virtio-dequeue; do
 cat > "$work/src/ember/tests/$contract.sh" <<'SH'
 #!/bin/sh
 set -eu
@@ -312,16 +332,16 @@ while [ $# -gt 0 ]; do
         CPP) echo '${TOOL_CPP.${ACTIVE_CPP}}';;
         '${CPP}')
             if [ "${TEST_CPP_SINGLE:-no}" = yes ]; then
-                echo "$TEST_OUT/tools/bin/target cpp"
+                echo "${TEST_SETS_TOOLS:-$TEST_OUT/tools}/bin/target cpp"
             else
-                echo "$TEST_OUT/tools/bin/target-cpp --target=aarch64--netbsd -E"
+                echo "${TEST_SETS_TOOLS:-$TEST_OUT/tools}/bin/target-cpp --target=aarch64--netbsd -E"
             fi;;
         TOOL_DTC) echo '${TOOLDIR}/bin/${_TOOL_PREFIX}dtc';;
         REPRO_EXTERNAL_SOURCE_VARS) case $dir in
             */obj/kernels/*) echo EMBER_LLVM_SOURCE;;
             */sys/modules/*) echo "${TEST_MODULE_SOURCE:-}";;
             esac;;
-        '${TOOL_DTC}') echo "$TEST_OUT/tools/bin/nbdtc";;
+        '${TOOL_DTC}') echo "${TEST_SETS_TOOLS:-$TEST_OUT/tools}/bin/nbdtc";;
         .OBJDIR) echo "$TEST_OUT/obj/modules/${dir##*/}";;
         esac
         exit;;
@@ -447,7 +467,7 @@ while args:
         option, value = item.split("=", 1)
         flags[option].append(value)
     elif item == "--required-role":
-        if not args or args[0] not in ("ruby", "awk"):
+        if not args or args[0] not in ("ruby", "awk", "hostname"):
             raise SystemExit(81)
         roles.append(args.pop(0))
     elif item == "--tool":
@@ -472,7 +492,7 @@ if (values["--host-prefix"] != root or
         values["--netbsd-asan-resource-dir"] != os.environ.get("EMBER_NATIVE_ASAN_RESOURCE_DIR", "")):
     raise SystemExit(81)
 # Artifact checks run Python only; the separate source suite still uses Ruby and AWK.
-expected_roles = {"python": [], "sh": ["awk", "ruby"]}
+expected_roles = {"python": [], "sh": ["awk", "hostname", "ruby"]}
 if role not in expected_roles or sorted(roles) != expected_roles[role]:
     print(f"unexpected required native roles for {role}: {roles}", file=sys.stderr)
     raise SystemExit(81)
@@ -527,6 +547,8 @@ while args:
         capture = True
     elif item == "--append-log":
         append = True
+    elif item.startswith("--host-abi-"):
+        pass
     elif item in ("--build-sh", "--shell"):
         mode = "build" if item == "--build-sh" else "shell"
     else:
@@ -537,7 +559,7 @@ root = os.environ["TEST_ROOT"]
 if (values["--host-prefix"] != root or
         values["--compiler-family"] != os.environ.get("EMBER_HOST_COMPILER_FAMILY", "clang") or
         values["--source"] != root + "/src" or
-        values["--routing"] != os.environ["TEST_OUT"] + "/native-build-tools"):
+        values["--routing"] != os.environ.get("TEST_ROUTING", os.environ["TEST_OUT"] + "/native-build-tools")):
     raise SystemExit(85)
 routing = values["--routing"]
 os.makedirs(routing, exist_ok=True)
@@ -610,7 +632,8 @@ count_contracts() {
     test "$(grep -c '^gpu-contract ' "$TEST_LOG")" -eq 44
     test "$(grep -c '^ruby-contract ' "$TEST_LOG")" -eq 15
     test "$(grep -c '^network-contract ' "$TEST_LOG")" -eq 11
-    test "$(grep -c '^device-contract ' "$TEST_LOG")" -eq 13
+    test "$(grep -c '^device-contract ' "$TEST_LOG")" -eq 14
+    test "$(grep -c '^dma-contract ' "$TEST_LOG")" -eq 1
 }
 # The build runs only its DTB boot-mode contract and the shared source check.
 # check-kernel.sh then runs the source contracts: $1 Python contracts on
@@ -639,6 +662,67 @@ commit_fixture() {
 }
 commit_fixture fixture
 export TEST_OUT="$work/cross"
+sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
+# Reuse the sets kernel objects, tools and exact routing for module/DTB postprocess.
+sets_out=$TEST_OUT
+sets_routing="$sets_out/tools/native-routing-test"
+$TEST_PYTHON -c 'from pathlib import Path; import sys
+p=Path(sys.argv[1]); h=bytearray(20); h[:6]=b"\x7fELF\x02\x01"; h[18:20]=(183).to_bytes(2,"little"); p.write_bytes(h)' \
+    "$sets_out/obj/kernels/EMBER64/netbsd"
+cp "$sets_out/obj/kernels/EMBER64/netbsd" "$work/sets-kernel-before"
+mkdir -p "$sets_routing"
+printf fixture > "$sets_routing/contract"
+ln -s "$(command -v sh)" "$sets_routing/sh"
+ln -s "$(command -v make)" "$sets_routing/make"
+: > "$TEST_LOG"
+TEST_OUT="$work/postprocess" TEST_SETS_TOOLS="$sets_out/tools" TEST_ROUTING="$sets_routing" \
+    EMBER_KERNEL_SETS_OBJECTS="$sets_out/obj" EMBER_KERNEL_SETS_TOOLS="$sets_out/tools" \
+    EMBER_KERNEL_SETS_ROUTING="$sets_routing" \
+    sh "$work/src/ember/build-kernel.sh" "$work/postprocess" > "$work/run.log" 2>&1
+! grep -q 'build.sh ' "$TEST_LOG"
+! grep -q 'kernel=' "$TEST_LOG"
+test "$(cat "$work/postprocess/netbsd-EMBER64")" = "$(cat "$sets_out/obj/kernels/EMBER64/netbsd")"
+cmp "$sets_out/obj/kernels/EMBER64/netbsd" "$work/sets-kernel-before"
+test -s "$work/postprocess/rpi5button.kmod"
+test -s "$work/postprocess/sun60i-a733-orangepi-zero3w.dtb"
+cp "$sets_out/obj/kernels/EMBER64/netbsd" "$work/aarch64-kernel"
+$TEST_PYTHON -c 'from pathlib import Path; import sys
+p=Path(sys.argv[1]); h=bytearray(20); h[:6]=b"\x7fELF\x01\x01"; h[18:20]=(40).to_bytes(2,"little"); p.write_bytes(h)' \
+    "$sets_out/obj/kernels/EMBER64/netbsd"
+if EMBER_KERNEL_SETS_OBJECTS="$sets_out/obj" EMBER_KERNEL_SETS_TOOLS="$sets_out/tools" \
+    EMBER_KERNEL_SETS_ROUTING="$sets_routing" sh "$work/src/ember/build-kernel.sh" \
+    "$work/wrong-target-kernel" > "$work/run.log" 2>&1; then
+    echo 'accepted a kernel for a different target' >&2; exit 1
+fi
+grep -q 'ELF class or machine does not match' "$work/run.log"
+test ! -e "$work/wrong-target-kernel/.build-lock"
+cp "$work/aarch64-kernel" "$sets_out/obj/kernels/EMBER64/netbsd"
+# ARMv7 reuses only a target-matching GENERIC kernel and preserves its U-Boot image.
+mkdir -p "$sets_out/obj/kernels/GENERIC"
+$TEST_PYTHON -c 'from pathlib import Path; import sys
+p=Path(sys.argv[1]); h=bytearray(20); h[:6]=b"\x7fELF\x01\x01"; h[18:20]=(40).to_bytes(2,"little"); p.write_bytes(h)' \
+    "$sets_out/obj/kernels/GENERIC/netbsd"
+: > "$sets_out/obj/kernels/GENERIC/netbsd.img"
+printf uboot > "$sets_out/obj/kernels/GENERIC/netbsd.ub"
+EMBER_KERNEL_TARGET=earmv7hf TEST_OUT="$work/postprocess-armv7" TEST_SETS_TOOLS="$sets_out/tools" TEST_ROUTING="$sets_routing" \
+    EMBER_KERNEL_SETS_OBJECTS="$sets_out/obj" EMBER_KERNEL_SETS_TOOLS="$sets_out/tools" \
+    EMBER_KERNEL_SETS_ROUTING="$sets_routing" \
+    sh "$work/src/ember/build-kernel.sh" "$work/postprocess-armv7" > "$work/run.log" 2>&1
+test -s "$work/postprocess-armv7/netbsd-GENERIC"
+test -s "$work/postprocess-armv7/netbsd-GENERIC.ub"
+if EMBER_KERNEL_SETS_OBJECTS="$sets_out/obj" sh "$work/src/ember/build-kernel.sh" "$work/incomplete" > "$work/run.log" 2>&1; then
+    echo 'accepted partial sets postprocess inputs' >&2; exit 1
+fi
+grep -q 'set all of EMBER_KERNEL_SETS' "$work/run.log"
+test ! -e "$work/incomplete/.build-lock"
+if EMBER_KERNEL_SETS_OBJECTS="$sets_out/obj" EMBER_KERNEL_SETS_TOOLS="$sets_out/tools" \
+    EMBER_KERNEL_SETS_ROUTING="$sets_routing" sh "$work/src/ember/build-kernel.sh" "$work/wrong-config" GENERIC > "$work/run.log" 2>&1; then
+    echo 'accepted non-default sets postprocess configuration' >&2; exit 1
+fi
+grep -q 'only accepts the target release default configuration' "$work/run.log"
+test ! -e "$work/wrong-config/.build-lock"
+export TEST_OUT="$sets_out"; unset TEST_SETS_TOOLS TEST_ROUTING
+: > "$TEST_LOG"
 sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
 grep -q '^build.sh .* -j10 ' "$TEST_LOG"
 grep -Fq -- "-V BUILDINFO=EmberBSD:$(git -C "$work/src" rev-parse HEAD) " "$TEST_LOG"
@@ -1236,7 +1320,7 @@ if sh "$work/src/ember/check-kernel.sh" "$TEST_OUT" no-such-commit > "$work/run.
     echo 'accepted an unknown base commit' >&2; exit 1
 fi
 grep -q 'unknown base commit: no-such-commit' "$work/run.log"
-contract_lines() { grep -Ec '^(contract|a733-contract|gpu-contract|ruby-contract|network-contract|pvr-query-contract|device-contract) ' "$TEST_LOG" || :; }
+contract_lines() { grep -Ec '^(contract|a733-contract|gpu-contract|ruby-contract|network-contract|pvr-query-contract|device-contract|dma-contract) ' "$TEST_LOG" || :; }
 # No contract reads a change outside the recorded inputs.
 printf 'note\n' > "$work/src/NOTES"
 : > "$TEST_LOG"
