@@ -39,6 +39,7 @@ __KERNEL_RCSID(0, "$NetBSD: tco.c,v 1.10 2023/04/12 06:39:15 riastradh Exp $");
 #include <sys/types.h>
 #include <sys/param.h>
 #include <sys/systm.h>
+#include <sys/inttypes.h>
 #include <sys/device.h>
 #include <sys/timetc.h>
 #include <sys/module.h>
@@ -73,6 +74,9 @@ struct tco_softc {
 	int			sc_version;
 	bool			sc_attached;
 	bool			sc_handoff;
+	bus_space_tag_t		sc_acpit;
+	bus_space_handle_t	sc_acpih;
+	bool			sc_has_acpi_ctl;
 };
 
 static int tco_match(device_t, cfdata_t, void *);
@@ -89,6 +93,7 @@ static void tcotimer_status_reset(struct tco_softc *);
 static int  tcotimer_disable_noreboot(device_t);
 static bool tcotimer_running(struct tco_softc *);
 static bool tcotimer_counts(struct tco_softc *);
+static bool tcotimer_ensure_counts(struct tco_softc *);
 static bool tco_boot_trial(void);
 
 CFATTACH_DECL3_NEW(tco, sizeof(struct tco_softc),
@@ -137,6 +142,9 @@ tco_attach(device_t parent, device_t self, void *aux)
 	sc->sc_rcbat = ta->ta_rcbat;
 	sc->sc_rcbah = ta->ta_rcbah;
 	sc->sc_pcib = ta->ta_pcib;
+	sc->sc_acpit = ta->ta_acpit;
+	sc->sc_acpih = ta->ta_acpih;
+	sc->sc_has_acpi_ctl = ta->ta_has_acpi_ctl;
 
 	aprint_normal(": TCO (watchdog) timer configured.\n");
 	aprint_naive("\n");
@@ -329,7 +337,8 @@ tcotimer_setmode(struct sysmon_wdog *smw)
 
 	/* The boot handoff must not stop the timer that the loader armed. */
 	if (sc->sc_handoff)
-		return tcotimer_running(sc) && tcotimer_counts(sc) ? 0 : EIO;
+		return tcotimer_running(sc) && tcotimer_ensure_counts(sc) ?
+		    0 : EIO;
 
 	if ((smw->smw_mode & WDOG_MODE_MASK) == WDOG_MODE_DISARMED) {
 		/* Stop the TCO timer. */
@@ -369,7 +378,7 @@ tcotimer_setmode(struct sysmon_wdog *smw)
 		tcotimer_tickle(smw);
 
 		/* Do not report a protection that the hardware lacks. */
-		if (!tcotimer_counts(sc)) {
+		if (!tcotimer_ensure_counts(sc)) {
 			tcotimer_stop(sc);
 			device_printf(sc->sc_dev, "the counter does not run; "
 			    "the timer cannot reset the system\n");
@@ -548,6 +557,38 @@ tcotimer_counts(struct tco_softc *sc)
 			return true;
 		last = count;
 	}
+	return false;
+}
+
+/*
+ * Firmware can disable the ACPI PM timer in the PMC of the chipset, and
+ * the TCO counter stops with it.  If the counter stands for that reason,
+ * enable the PM timer and watch the counter again.  Restore the setting if
+ * that does not start the counter.
+ */
+static bool
+tcotimer_ensure_counts(struct tco_softc *sc)
+{
+	uint8_t ctl;
+
+	if (tcotimer_counts(sc))
+		return true;
+	if (!sc->sc_has_acpi_ctl)
+		return false;
+
+	ctl = bus_space_read_1(sc->sc_acpit, sc->sc_acpih, 0);
+	if (ctl == 0xff || (ctl & PWRM_ACPI_TIM_DIS) == 0)
+		return false;
+	bus_space_write_1(sc->sc_acpit, sc->sc_acpih, 0,
+	    ctl & ~PWRM_ACPI_TIM_DIS);
+	if (tcotimer_counts(sc)) {
+		device_printf(sc->sc_dev, "enabled the PMC ACPI PM timer, "
+		    "which the firmware had disabled\n");
+		return true;
+	}
+	bus_space_write_1(sc->sc_acpit, sc->sc_acpih, 0, ctl);
+	device_printf(sc->sc_dev, "the PMC ACPI PM timer does not start "
+	    "the counter; setting restored\n");
 	return false;
 }
 

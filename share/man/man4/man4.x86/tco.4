@@ -56,7 +56,11 @@ The hardware resets the system when the timer expires the second time.
 .Pp
 The driver arms the timer only if its counter runs.
 Some firmware disables the ACPI PM timer, which also stops this counter.
-The driver then returns
+For the SMBus devices 8086:7a23 and 8086:7f23, the driver then enables the
+PM timer of the PCH again and checks the counter.
+If the counter runs, the PM timer stays enabled and the driver reports it.
+If it does not, the driver restores the setting.
+If the counter does not run, the driver returns
 .Er EIO
 and the timer stays stopped.
 .Sh SEE ALSO

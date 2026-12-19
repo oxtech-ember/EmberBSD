@@ -87,6 +87,9 @@ struct ichsmb_softc {
 	bus_space_tag_t		sc_pmt;
 	bus_space_handle_t	sc_pmh;
 	bus_size_t		sc_pmsz;
+	bus_space_tag_t		sc_acpit;
+	bus_space_handle_t	sc_acpih;
+	bus_size_t		sc_acpisz;
 	bool			sc_tco_probed;
 	bool			sc_tco_cnl;
 	device_t		sc_tco_device;
@@ -99,6 +102,8 @@ static int	ichsmb_rescan(device_t, const char *, const int *);
 static void	ichsmb_chdet(device_t, device_t);
 
 static void	ichsmb_probe_tco(struct ichsmb_softc *,
+		    const struct pci_attach_args *);
+static void	ichsmb_probe_acpi_ctl(struct ichsmb_softc *,
 		    const struct pci_attach_args *);
 
 static int	ichsmb_i2c_exec(void *, i2c_op_t, i2c_addr_t, const void *,
@@ -263,6 +268,112 @@ out:	if (!pmf_device_register(self, NULL, NULL))
 		aprint_error_dev(self, "couldn't establish power handler\n");
 }
 
+static uint64_t
+ichsmb_ssram_read_addr(bus_space_tag_t t, bus_space_handle_t h, bus_size_t o)
+{
+	uint64_t lo, hi;
+
+	lo = bus_space_read_4(t, h, o);
+	hi = bus_space_read_4(t, h, o + 4);
+	return (lo | hi << 32) & PMC_SSRAM_ADDR_MASK;
+}
+
+/* Is this a usable address of a block of PMC registers? */
+static bool
+ichsmb_pmc_addr_ok(uint64_t addr)
+{
+
+	return addr != 0 && addr != PMC_SSRAM_ADDR_MASK &&
+	    addr == (uint64_t)(bus_addr_t)addr;
+}
+
+/*
+ * Return the PWRMBASE of a PCH on its own die, or 0.  The PMC function of
+ * the PCH is hidden.  The shared SRAM of the SoC leads to the PCH block,
+ * which gives the address.
+ */
+static bus_addr_t
+ichsmb_ssram_pwrm(const struct pci_attach_args *pa)
+{
+	const pci_chipset_tag_t pc = pa->pa_pc;
+	bus_space_handle_t h;
+	pcitag_t tag;
+	pcireg_t id, bar;
+	uint64_t addr, pwrm;
+	uint16_t devid;
+	int func;
+
+	for (func = 0; func < 8; func++) {
+		tag = pci_make_tag(pc, /*bus*/0, /*dev*/0x14, func);
+		id = pci_conf_read(pc, tag, PCI_ID_REG);
+		if (PCI_VENDOR(id) == PCI_VENDOR_INTEL &&
+		    PCI_PRODUCT(id) == PMC_SSRAM_SOC_ARL_S)
+			break;
+	}
+	if (func == 8 || (pci_conf_read(pc, tag, PCI_COMMAND_STATUS_REG) &
+	    PCI_COMMAND_MEM_ENABLE) == 0)
+		return 0;
+
+	bar = pci_conf_read(pc, tag, PCI_BAR0);
+	addr = PCI_MAPREG_MEM_ADDR(bar);
+	if (PCI_MAPREG_MEM_TYPE(bar) == PCI_MAPREG_MEM_TYPE_64BIT)
+		addr |= (uint64_t)pci_conf_read(pc, tag, PCI_BAR1) << 32;
+
+	/* The SoC block. */
+	if (!ichsmb_pmc_addr_ok(addr) ||
+	    bus_space_map(pa->pa_memt, addr, PMC_SSRAM_SIZE, 0, &h) != 0)
+		return 0;
+	addr = ichsmb_ssram_read_addr(pa->pa_memt, h, PMC_SSRAM_PCH);
+	bus_space_unmap(pa->pa_memt, h, PMC_SSRAM_SIZE);
+
+	/* The PCH block. */
+	if (!ichsmb_pmc_addr_ok(addr) ||
+	    bus_space_map(pa->pa_memt, addr, PMC_SSRAM_SIZE, 0, &h) != 0)
+		return 0;
+	devid = bus_space_read_2(pa->pa_memt, h, PMC_SSRAM_DEVID);
+	pwrm = ichsmb_ssram_read_addr(pa->pa_memt, h, PMC_SSRAM_PWRM);
+	bus_space_unmap(pa->pa_memt, h, PMC_SSRAM_SIZE);
+
+	if (devid != PMC_SSRAM_PCH_ARL_S || !ichsmb_pmc_addr_ok(pwrm))
+		return 0;
+	return pwrm;
+}
+
+/*
+ * Map the PMC register that disables the ACPI PM timer, on the platforms
+ * where the driver knows PWRMBASE.  tco(4) needs it when firmware sets
+ * that bit.
+ */
+static void
+ichsmb_probe_acpi_ctl(struct ichsmb_softc *sc,
+    const struct pci_attach_args *pa)
+{
+	bus_addr_t pwrm;
+
+	switch (PCI_PRODUCT(pa->pa_id)) {
+	case PCI_PRODUCT_INTEL_7HS_SMB:
+		/* HP Z2 firmware keeps the PMC at the usual address. */
+		pwrm = PWRM_BASE_DEFAULT;
+		break;
+	case PCI_PRODUCT_INTEL_800SERIES_S_SMB:
+		pwrm = ichsmb_ssram_pwrm(pa);
+		break;
+	default:
+		return;
+	}
+	if (pwrm == 0) {
+		aprint_verbose_dev(sc->sc_dev, "PMC registers not found\n");
+		return;
+	}
+	aprint_debug_dev(sc->sc_dev, "PWRMBASE=0x%"PRIx64"\n",
+	    (uint64_t)pwrm);
+
+	sc->sc_acpit = pa->pa_memt;
+	if (bus_space_map(sc->sc_acpit, pwrm + PWRM_ACPI_TMR_CTL, 4, 0,
+	    &sc->sc_acpih) == 0)
+		sc->sc_acpisz = 4;
+}
+
 static void
 ichsmb_probe_tco(struct ichsmb_softc *sc, const struct pci_attach_args *pa)
 {
@@ -330,6 +441,7 @@ ichsmb_probe_tco(struct ichsmb_softc *sc, const struct pci_attach_args *pa)
 	 * driver needs neither the sideband nor the PMC there.
 	 */
 	if (sc->sc_tco_cnl) {
+		ichsmb_probe_acpi_ctl(sc, pa);
 		sc->sc_tco_probed = true;
 		return;
 	}
@@ -476,6 +588,9 @@ ichsmb_rescan(device_t self, const char *ifattr, const int *locators)
 		ta.ta_tcoh = sc->sc_tcoh;
 		if (sc->sc_tco_cnl) {
 			ta.ta_version = TCO_VERSION_CNL;
+			ta.ta_acpit = sc->sc_acpit;
+			ta.ta_acpih = sc->sc_acpih;
+			ta.ta_has_acpi_ctl = sc->sc_acpisz != 0;
 		} else {
 			ta.ta_version = TCO_VERSION_SMBUS;
 			ta.ta_pmt = sc->sc_pmt;
@@ -511,6 +626,8 @@ ichsmb_detach(device_t self, int flags)
 		sc->sc_pihp = NULL;
 	}
 
+	if (sc->sc_acpisz != 0)
+		bus_space_unmap(sc->sc_acpit, sc->sc_acpih, sc->sc_acpisz);
 	if (sc->sc_pmsz != 0)
 		bus_space_unmap(sc->sc_pmt, sc->sc_pmh, sc->sc_pmsz);
 	if (sc->sc_sbregsz != 0)

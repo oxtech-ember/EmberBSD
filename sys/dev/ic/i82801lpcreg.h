@@ -268,6 +268,19 @@
 # define PWRM_ACPI_TIM_DIS	(1U << 1)
 
 /*
+ * Shared SRAM of an SoC that has a separate PCH (Arrow Lake S).  BAR0 of
+ * the SoC function holds the SoC block.  The SoC block points to the PCH
+ * block.  Each block gives the PWRMBASE of its PMC.
+ */
+#define PMC_SSRAM_SIZE		0x100
+#define PMC_SSRAM_PWRM		0x14	/* 64-bit */
+#define PMC_SSRAM_PCH		0x60	/* 64-bit, address of the PCH block */
+#define PMC_SSRAM_DEVID		0x70	/* 16-bit */
+# define PMC_SSRAM_ADDR_MASK	(~(uint64_t)7)
+# define PMC_SSRAM_SOC_ARL_S	0xae7f	/* PCI product of the SoC function */
+# define PMC_SSRAM_PCH_ARL_S	0x7f27
+
+/*
  * System management TCO registers
  */
 #define TCO_RLD			0x00

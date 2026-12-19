@@ -52,6 +52,10 @@ struct tco_attach_args {
 	bus_space_tag_t		ta_tcot;
 	bus_space_handle_t	ta_tcoh;
 	int			(*ta_set_noreboot)(device_t, bool);
+	/* PMC ACPI_TMR_CTL; only if the parent knows PWRMBASE. */
+	bus_space_tag_t		ta_acpit;
+	bus_space_handle_t	ta_acpih;
+	bool			ta_has_acpi_ctl;
 };
 
 #endif
