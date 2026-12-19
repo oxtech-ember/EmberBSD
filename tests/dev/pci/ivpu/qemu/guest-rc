@@ -1,0 +1,61 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# /etc/rc of the test guest: run one test mode, then power off.
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+mount -u -o rw /
+mode=$(dd if=/dev/rld1d bs=512 count=1 2>/dev/null | tr -d ' ')
+[ -e /dev/rld1d ] || echo "IVPU-TEST: FAIL no mode disk"
+cd /test
+echo "IVPU-TEST: mode $mode"
+rc=0
+
+# A hung test must not hang the run: show where it sleeps, then stop.
+(
+	sleep 120
+	echo "IVPU-TEST:" FAIL watchdog
+	ps -axlww
+	sysctl hw.ivpu0
+	halt -q -p
+) &
+watchdog=$!
+
+fail() {
+	echo "IVPU-TEST: FAIL $*"
+	rc=1
+}
+
+[ "$mode" != nofirmware ] ||
+    rm /libdata/firmware/intel/vpu/vpu_37xx_v1.bin
+modload ./ivpu.kmod || fail "modload"
+# Attach must not touch the device.
+[ "$(sysctl -n hw.ivpu0.stage)" = 0 ] || fail "stage after load"
+
+./ivputest "$mode" || rc=1
+sysctl hw.ivpu0
+
+if [ "$mode" = noreset ]; then
+	# The driver cannot stop the device: it must stay loaded.
+	modunload ivpu && fail "unload of a dead device"
+else
+	# An open descriptor keeps the module loaded.
+	exec 3<> /dev/ivpu0
+	modunload ivpu && fail "unload while open"
+	exec 3>&-
+	modunload ivpu || fail "unload"
+	i=0
+	while [ $i -lt 10 ]; do
+		modload ./ivpu.kmod || fail "reload $i"
+		if [ "$mode" = all ]; then
+			sysctl -q -w hw.ivpu0.stage=4 || fail "start $i"
+			sysctl -n hw.ivpu0.heartbeat > /dev/null ||
+			    fail "heartbeat $i"
+		fi
+		modunload ivpu || fail "unload $i"
+		i=$((i + 1))
+	done
+fi
+kill $watchdog
+dmesg | grep -i ivpu
+echo "IVPU-DONE: $rc"
+sync
+halt -p

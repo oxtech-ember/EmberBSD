@@ -190,6 +190,8 @@
 ./@MODULEDIR@/imcsmb/imcsmb.kmod		modules-base-kernel	kmod
 ./@MODULEDIR@/itesio				modules-base-kernel	kmod
 ./@MODULEDIR@/itesio/itesio.kmod		modules-base-kernel	kmod
+./@MODULEDIR@/ivpu				modules-base-kernel	kmod
+./@MODULEDIR@/ivpu/ivpu.kmod			modules-base-kernel	kmod
 ./@MODULEDIR@/ld_nvme				base-obsolete		obsolete
 ./@MODULEDIR@/ld_nvme/ld_nvme.kmod		base-obsolete		obsolete
 ./@MODULEDIR@/lg3303				modules-base-kernel	kmod
