@@ -77,6 +77,28 @@ in the slot. A panic before that point can stop in the kernel debugger.
 The client does not open a watchdog for this provider. It confirms a trial
 only when the loader recorded `none` for the current boot.
 
+### Recovery after failed boots
+
+A profile may name a recovery partition in `recovery` (x86-64 only). The image
+producer then writes `recovery.cfg` and `attempts.dat` to the ESP. The loader
+adds one to the count before each boot of the confirmed slot. A pending trial
+is not counted. `ember-update booted` clears the count when the local health
+check passes, and a confirmation clears it too. After three boots that were not
+cleared, the loader starts the recovery menu. It stays there until a person or
+a tool writes `0` to `attempts.dat`. A kernel that the loader cannot read also
+counts, because the loader restarts the machine. If the loader cannot read the
+recovery kernel, it writes `0` and restarts, so the slot gets new attempts.
+
+An installation without `attempts.dat` or `recovery.cfg` has no boot limit. An
+OS update does not add these files. The installer of the recovery partition
+must add them. Three power losses before the health check passes also start
+recovery.
+
+The counter needs a restart to act. A panic restarts the machine only with
+`ddb.onpanic=0`. `sysctl.conf` applies too late for an early panic, so build
+the kernel with `options DDB_ONPANIC=0`. A hang needs a hardware reset or a
+person. A fault that starts after the health check passes is not counted.
+
 Only a qualification loader built with `EFIBOOT_SLOT_TEST=yes` recognizes
 test markers. Build it in a separate object directory. A test ESP can contain `EFI/EmberBSD/manual-test` with exactly
 one byte, `1`. The test must have no `osplan.dat`. This permits explicit
