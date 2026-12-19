@@ -126,7 +126,9 @@ options 	DIAGNOSTIC	# inexpensive kernel consistency checks
 makeoptions	COPTS="-O2 -fno-omit-frame-pointer"
 options 	DDB		# in-kernel debugger
 #options 	DDB_COMMANDONENTER="bt"	# execute command when ddb is entered
-#options 	DDB_ONPANIC=1	# see also sysctl(7): `ddb.onpanic'
+# A panic restarts the machine.  A panic before rc(8) applies sysctl.conf(5)
+# would otherwise wait at the ddb prompt on a machine without an operator.
+options 	DDB_ONPANIC=0	# see also sysctl(7): `ddb.onpanic'
 options 	DDB_HISTORY_SIZE=512	# enable history editing in DDB
 #options 	KGDB		# remote debugger
 #options 	KGDB_DEVNAME="\"com\"",KGDB_DEVADDR=0x3f8,KGDB_DEVRATE=9600

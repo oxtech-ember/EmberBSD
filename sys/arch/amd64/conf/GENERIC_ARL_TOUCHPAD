@@ -7,7 +7,3 @@
 include "arch/amd64/conf/GENERIC"
 
 options PCI_RESOURCE
-
-# Reboot on a panic.  The machine can run without an operator, and a panic
-# before rc(8) applies sysctl.conf(5) would wait at the ddb prompt.
-options DDB_ONPANIC=0
