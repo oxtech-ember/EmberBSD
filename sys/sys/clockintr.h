@@ -178,6 +178,9 @@ uint64_t clockintr_nsecuptime(void);
 /* Tickless idle. */
 void clockintr_idle_enter(void);
 void clockintr_idle_exit(void);
+#ifdef MULTIPROCESSOR
+bool clockintr_idle_delegate(struct clockintr *, uint64_t);
+#endif
 bool clockintr_hardclock_stop(u_int, uint64_t *, uint64_t *);
 uint64_t clockintr_hardclock_restart(uint64_t, struct clockrequest *);
 void clockintr_hardclock_pull(struct cpu_info *, uint64_t);

@@ -223,6 +223,7 @@ void db_pteinfo(vaddr_t, void (*)(const char *, ...) __printflike(1, 2));
 void db_pte_print(pt_entry_t, int, void (*)(const char *, ...) __printflike(1, 2));
 void db_ttbrdump(bool, vaddr_t, void (*pr)(const char *, ...) __printflike(1, 2));
 void db_machdep_cpu_init(void);
+void db_machdep_cpu_resume(void);
 void db_machdep_init(struct cpu_info * const);
 
 /* hardware breakpoint/watchpoint functions */

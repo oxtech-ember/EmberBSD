@@ -34,17 +34,28 @@
 __KERNEL_RCSID(1, "$NetBSD: cpu_machdep.c,v 1.16 2024/12/30 19:13:48 jmcneill Exp $");
 
 #include "opt_multiprocessor.h"
+#include "opt_ddb.h"
+#include "opt_fdt.h"
+#ifdef FDT
+#include "psci_fdt.h"
+#endif
 
 #define _INTR_PRIVATE
 
 #include <sys/param.h>
 #include <sys/types.h>
 #include <sys/atomic.h>
+#include <sys/clockintr.h>
 #include <sys/cpu.h>
+#include <sys/kernel.h>
+#include <sys/systm.h>
 #include <sys/intr.h>
 #include <sys/kmem.h>
 #include <sys/xcall.h>
 
+#include <uvm/uvm_extern.h>
+
+#include <arm/arm/psci.h>
 #include <aarch64/armreg.h>
 #include <aarch64/db_machdep.h>
 #include <aarch64/frame.h>
@@ -55,6 +66,7 @@ __KERNEL_RCSID(1, "$NetBSD: cpu_machdep.c,v 1.16 2024/12/30 19:13:48 jmcneill Ex
 #include <aarch64/cpufunc.h>
 
 void (*arm_cpu_idle)(void) = aarch64_cpu_idle_wfi;
+void (*aarch64_intr_resume)(struct cpu_info *);
 
 #ifdef __HAVE_FAST_SOFTINTS
 #if IPL_VM != IPL_SOFTSERIAL + 1
@@ -378,6 +390,95 @@ pic_ipi_shootdown(void *arg)
 	return 1;
 }
 #endif /* MULTIPROCESSOR */
+
+#if NPSCI_FDT > 0 && defined(MULTIPROCESSOR) && defined(CLOCKINTR) && \
+    !defined(ARMV83_PAC)
+int aarch64_cpu_suspend(uint32_t, paddr_t);
+void aarch64_cpu_resume(void);
+
+struct psci_idle {
+	struct clockintr wake;
+	struct evcnt resumes;
+	struct evcnt attempts;
+	paddr_t entry;
+	uint64_t min_ns;
+	uint32_t state;
+	bool disabled;
+};
+
+static struct psci_idle *idle_states[MAXCPUS];
+
+static void
+psci_idle(void)
+{
+	struct cpu_info * const ci = curcpu();
+	struct psci_idle * const idle = idle_states[cpu_index(ci)];
+	int ret;
+
+	if (idle == NULL || cold || idle->disabled || aarch64_intr_resume == NULL ||
+	    ci->ci_gic_sgir == 0 ||
+	    __SHIFTOUT(reg_currentel_read(), CURRENTEL_EL) != 1 ||
+	    (reg_mdscr_el1_read() & MDSCR_SS) != 0 ||
+	    reg_pmintenset_el1_read() != 0 ||
+	    (reg_pmcntenset_el0_read() & ~PMCNTEN_C) != 0 ||
+	    !clockintr_idle_delegate(&idle->wake, idle->min_ns)) {
+		aarch64_cpu_idle_wfi();
+		return;
+	}
+
+	/* Release lazy FP/SIMD ownership before power is removed. */
+	pcu_save_all_on_cpu();
+	idle->attempts.ev_count++;
+	ret = aarch64_cpu_suspend(idle->state, idle->entry);
+	if (ret == 1) {
+		aarch64_intr_resume(ci);
+		aarch64_pan_init(false);
+#ifdef DDB
+		db_machdep_cpu_resume();
+#endif
+		idle->resumes.ev_count++;
+	} else if (ret < 0) {
+		idle->disabled = true;
+		aprint_error_dev(ci->ci_dev, "PSCI CPU_SUSPEND error %d\n", ret);
+	}
+	clockintr_cancel(&idle->wake);
+	if (ret < 0)
+		aarch64_cpu_idle_wfi();
+}
+
+void
+aarch64_psci_idle_init(struct cpu_info *ci, uint32_t state, uint32_t min_us)
+{
+	struct psci_idle *idle;
+	paddr_t entry;
+
+	/* Original PSCI format, level 0 power-down with state ID 0. */
+	if (ci == NULL || CPU_IS_PRIMARY(ci) || cpu_index(ci) >= MAXCPUS ||
+	    state != __BIT(16) || !psci_available() ||
+	    psci_version() < __SHIFTIN(1, PSCI_VERSION_MAJOR) ||
+	    psci_cpu_suspend_features() != 0 ||
+	    !pmap_extract(pmap_kernel(), (vaddr_t)aarch64_cpu_resume, &entry))
+		return;
+	const u_int pmuver = __SHIFTOUT(ci->ci_id.ac_aa64dfr0,
+	    ID_AA64DFR0_EL1_PMUVER);
+	if (pmuver == ID_AA64DFR0_EL1_PMUVER_NONE ||
+	    pmuver == ID_AA64DFR0_EL1_PMUVER_IMPL)
+		return;
+
+	idle = kmem_zalloc(sizeof(*idle), KM_SLEEP);
+	idle->entry = entry;
+	idle->state = state;
+	idle->min_ns = (uint64_t)min_us * 1000;
+	evcnt_attach_dynamic(&idle->resumes, EVCNT_TYPE_MISC, NULL,
+	    ci->ci_cpuname, "psci resumes");
+	evcnt_attach_dynamic(&idle->attempts, EVCNT_TYPE_MISC, NULL,
+	    ci->ci_cpuname, "psci attempts");
+	idle_states[cpu_index(ci)] = idle;
+	arm_cpu_idle = psci_idle;
+	aprint_normal_dev(ci->ci_dev, "PSCI idle %#x, minimum %u us\n",
+	    state, min_us);
+}
+#endif
 
 void
 cpu_idle(void)

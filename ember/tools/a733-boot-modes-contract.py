@@ -157,7 +157,7 @@ REFERENCE_ARGS = {
     "clocks": "#clock-cells", "iommus": "#iommu-cells",
     "nsi": 1, "phy-handle": 0, "pinctrl-0": 0, "syscon": 0,
     "resets": "#reset-cells", "mmc-pwrseq": 0, "phys": "#phy-cells",
-    "interrupt-parent": 0,
+    "interrupt-parent": 0, "cpu-idle-states": 0,
     "gpio": "#gpio-cells", "reset-gpios": "#gpio-cells",
     "gpu-supply": 0, "vbus-supply": 0, "vqmmc-supply": 0,
     "npu-supply": 0, "operating-points-v2": 0, "interrupt-affinity": 0,
@@ -252,10 +252,19 @@ def main():
     typec = "/soc/i2c@7084000/typec@22"
     r_pio = "/soc/pinctrl@7025000"
     no_key = ("/soc/i2c@7083000/pmic@36", "netbsd,no-power-key")
+    idle = "/cpus/idle-states/cpu-sleep-0"
     for name, tree in trees.items():
+        require((tree.get((idle, "status")) != b"disabled\0") == name.startswith("zero4"),
+                f"{name}: unexpected CPU idle support")
         require((no_key in tree) == name.startswith("zero4"),
                 f"{name}: unexpected power key configuration")
         if name.startswith("zero4"):
+            require(tree[idle, "arm,psci-suspend-param"] == struct.pack(">I", 0x10000)
+                    and (idle, "local-timer-stop") in tree
+                    and (idle, "netbsd,psci-wakeup-ipi") in tree
+                    and ("/cpus/cpu@0", "cpu-idle-states") not in tree
+                    and all(tree[f"/cpus/cpu@{i}00", "cpu-idle-states"] == tree[idle, "phandle"]
+                            for i in range(1, 8)), f"{name}: secondary CPU power-down")
             require(tree[typec, "interrupt-parent"] == tree[r_pio, "phandle"]
                     and tree[typec, "interrupts"] == struct.pack(">III", 0, 9, 8)
                     and tree[r_pio, "interrupt-controller"] == b""

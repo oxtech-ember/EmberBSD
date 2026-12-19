@@ -563,6 +563,47 @@ clockintr_idle_enter(void)
 	splx(s);
 }
 
+#ifdef MULTIPROCESSOR
+static void
+clockintr_wake(struct clockrequest *cr, void *frame, void *arg)
+{
+
+	ipi_trigger(clockintr_kick_ipi, arg);
+}
+
+/*
+ * Cover a stopped local timer with a one-shot event on the primary CPU.
+ * The queue remains local. An earlier insertion already sends a kick.
+ * Call with interrupts masked. Cancel the event on every return path.
+ */
+bool
+clockintr_idle_delegate(struct clockintr *wake, uint64_t min_ns)
+{
+	struct clockqueue * const cq = clockqueue_cur();
+	struct cpu_info * const primary = cpu_lookup(0);
+	uint64_t deadline, now;
+
+	if (cq == NULL || CPU_IS_PRIMARY(curcpu()) || primary == NULL ||
+	    clockqueue_of(primary) == NULL ||
+	    (atomic_load_relaxed(&clockqueue_of(primary)->cq_flags) &
+	    CQ_INTRCLOCK) == 0)
+		return false;
+
+	mutex_spin_enter(&cq->cq_mtx);
+	deadline = (cq->cq_flags & CQ_TICKLESS) ? cq->cq_timer : 0;
+	mutex_spin_exit(&cq->cq_mtx);
+	if (deadline == 0)
+		return false;
+	now = clockintr_nsecuptime();
+	if (deadline <= now || deadline - now < min_ns)
+		return false;
+	if (wake->cl_queue == NULL)
+		clockintr_bind(wake, primary, clockintr_wake, curcpu());
+	clockintr_schedule(wake, deadline);
+	return true;
+}
+#endif
+
 void
 clockintr_idle_exit(void)
 {

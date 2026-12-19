@@ -119,8 +119,22 @@ psci_cpu_off(void)
 int
 psci_cpu_suspend(uint32_t power_state)
 {
-	return psci_call(psci_functions[PSCI_FUNC_CPU_SUSPEND], power_state,
-	    0, 0);
+	return psci_cpu_suspend_entry(power_state, 0, 0);
+}
+
+int
+psci_cpu_suspend_features(void)
+{
+
+	return psci_features(psci_functions[PSCI_FUNC_CPU_SUSPEND]);
+}
+
+int
+psci_cpu_suspend_entry(uint32_t state, register_t entry, register_t context)
+{
+
+	return psci_call(psci_functions[PSCI_FUNC_CPU_SUSPEND], state,
+	    entry, context);
 }
 
 int

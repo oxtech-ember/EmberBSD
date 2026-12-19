@@ -38,6 +38,9 @@
 
 struct boot_physmem;
 
+/* Restore the local interrupt controller with IRQs masked. */
+extern void (*aarch64_intr_resume)(struct cpu_info *);
+
 static inline paddr_t
 aarch64_kern_vtophys(vaddr_t va)
 {

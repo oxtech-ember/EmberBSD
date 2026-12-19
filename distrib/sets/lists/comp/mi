@@ -22937,6 +22937,7 @@
 ./usr/share/man/html9/clockintr_cancel.html	comp-sys-htmlman	html
 ./usr/share/man/html9/clockintr_cpu_init.html	comp-sys-htmlman	html
 ./usr/share/man/html9/clockintr_dispatch.html	comp-sys-htmlman	html
+./usr/share/man/html9/clockintr_idle_delegate.html	comp-sys-htmlman	html
 ./usr/share/man/html9/clockintr_nsecuptime.html	comp-sys-htmlman	html
 ./usr/share/man/html9/clockintr_schedule.html	comp-sys-htmlman	html
 ./usr/share/man/html9/clockintr_stagger.html	comp-sys-htmlman	html
@@ -33513,6 +33514,7 @@
 ./usr/share/man/man9/clockintr_cancel.9		comp-sys-man		.man
 ./usr/share/man/man9/clockintr_cpu_init.9	comp-sys-man		.man
 ./usr/share/man/man9/clockintr_dispatch.9	comp-sys-man		.man
+./usr/share/man/man9/clockintr_idle_delegate.9	comp-sys-man		.man
 ./usr/share/man/man9/clockintr_nsecuptime.9	comp-sys-man		.man
 ./usr/share/man/man9/clockintr_schedule.9	comp-sys-man		.man
 ./usr/share/man/man9/clockintr_stagger.9	comp-sys-man		.man

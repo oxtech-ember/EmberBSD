@@ -130,9 +130,17 @@ int	psci_affinity_info(uint64_t, uint32_t);
 #define PSCI_AFFINITY_INFO_ON_PENDING	2
 
 /*
- * Suspend a core. Args: power_state
+ * A standby call returns here. Power-down needs a physical entry point
+ * and a context value for the warm start.
  */
 int	psci_cpu_suspend(uint32_t);
+int	psci_cpu_suspend_features(void);
+int	psci_cpu_suspend_entry(uint32_t, register_t, register_t);
+
+#ifdef __aarch64__
+struct cpu_info;
+void	aarch64_psci_idle_init(struct cpu_info *, uint32_t, uint32_t);
+#endif
 
 /*
  * Shut down the system.

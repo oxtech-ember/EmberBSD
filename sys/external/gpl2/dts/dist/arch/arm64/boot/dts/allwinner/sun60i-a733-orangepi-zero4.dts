@@ -399,3 +399,28 @@
 	auto-flow-control;
 	status = "okay";
 };
+
+/* CPU power-down parameters from the Xunlong sun60iw2p1 tree. */
+&{/cpus} {
+	idle-states {
+		entry-method = "arm,psci";
+
+		cpu_sleep: cpu-sleep-0 {
+			compatible = "arm,idle-state";
+			arm,psci-suspend-param = <0x10000>;
+			entry-latency-us = <46>;
+			exit-latency-us = <59>;
+			min-residency-us = <3570>;
+			local-timer-stop;
+			netbsd,psci-wakeup-ipi;
+		};
+	};
+};
+
+&cpu1 { cpu-idle-states = <&cpu_sleep>; };
+&cpu2 { cpu-idle-states = <&cpu_sleep>; };
+&cpu3 { cpu-idle-states = <&cpu_sleep>; };
+&cpu4 { cpu-idle-states = <&cpu_sleep>; };
+&cpu5 { cpu-idle-states = <&cpu_sleep>; };
+&cpu6 { cpu-idle-states = <&cpu_sleep>; };
+&cpu7 { cpu-idle-states = <&cpu_sleep>; };

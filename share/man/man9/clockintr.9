@@ -42,7 +42,8 @@
 .Nm clockintr_cpu_init ,
 .Nm clockintr_trigger ,
 .Nm clockintr_dispatch ,
-.Nm clockintr_active
+.Nm clockintr_active ,
+.Nm clockintr_idle_delegate
 .Nd per-CPU queues of clock interrupt events
 .Sh SYNOPSIS
 .Cd "options CLOCKINTR"
@@ -74,6 +75,8 @@
 .Fn clockintr_dispatch "void *frame"
 .Ft bool
 .Fn clockintr_active "void"
+.Ft bool
+.Fn clockintr_idle_delegate "struct clockintr *wake" "uint64_t min_ns"
 .Sh DESCRIPTION
 Each CPU with a one-shot timer keeps its own queue of events in deadline order.
 Only the owner CPU programs the timer.
@@ -236,6 +239,17 @@ Returns non-zero if any event ran.
 Whether the calling CPU's clock interrupts come through its queue.
 A timer driver that can also run periodically uses this to decide
 what its interrupt handler does.
+.It Fn clockintr_idle_delegate wake min_ns
+On a multiprocessor kernel, before a secondary CPU stops its local timer,
+ask the primary CPU to
+send an interrupt at the next timer deadline.
+The local queue keeps its events.
+Call with interrupts masked and a permanent, initially zeroed event per CPU.
+If the tick is active or the wait is shorter than
+.Fa min_ns
+nanoseconds, the call returns false.
+Keep the local timer running on any false return.
+On success, cancel the event on return from idle, including an aborted entry.
 .El
 .Sh SYSCTLS
 .Bl -tag -width abcd

@@ -858,6 +858,14 @@ db_machdep_cpu_init(void)
 }
 
 void
+db_machdep_cpu_resume(void)
+{
+
+	db_machdep_cpu_init();
+	db_md_breakwatchpoints_reload();
+}
+
+void
 db_machdep_init(struct cpu_info * const ci)
 {
 	struct aarch64_sysctl_cpu_id * const id = &ci->ci_id;

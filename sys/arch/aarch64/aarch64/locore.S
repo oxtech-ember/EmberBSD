@@ -31,6 +31,9 @@
 #include "opt_cpuoptions.h"
 #include "opt_ddb.h"
 #include "opt_fdt.h"
+#ifdef FDT
+#include "psci_fdt.h"
+#endif
 #include "opt_kasan.h"
 #include "opt_multiprocessor.h"
 
@@ -656,6 +659,95 @@ mp_vstart:
 	mov	x0, xzr
 	b	_C_LABEL(idle_loop)	/* never to return */
 END(cpu_mpstart)
+
+#if NPSCI_FDT > 0 && !defined(ARMV83_PAC)
+/*
+ * Suspend from the idle LWP with IRQs masked. Firmware passes the saved
+ * stack pointer to the physical resume entry in x0. Only a warm entry
+ * returns one. A rejected or interrupted SMC returns its PSCI result.
+ */
+ENTRY_NP(aarch64_cpu_suspend)
+	sub	sp, sp, #272
+	stp	x19, x20, [sp, #0]
+	stp	x21, x22, [sp, #16]
+	stp	x23, x24, [sp, #32]
+	stp	x25, x26, [sp, #48]
+	stp	x27, x28, [sp, #64]
+	stp	x29, x30, [sp, #80]
+	.macro	idle_save a, b, off
+	mrs	x3, \a
+	mrs	x4, \b
+	stp	x3, x4, [sp, #\off]
+	.endm
+	idle_save ttbr0_el1, tcr_el1, 96
+	idle_save tpidr_el1, vbar_el1, 112
+	idle_save tpidr_el0, tpidrro_el0, 128
+	idle_save sp_el0, sctlr_el1, 144
+	idle_save contextidr_el1, cntkctl_el1, 160
+	idle_save cntv_cval_el0, cntv_ctl_el0, 176
+	idle_save icc_sre_el1, icc_ctlr_el1, 192
+	idle_save icc_pmr_el1, icc_bpr1_el1, 208
+	idle_save icc_igrpen1_el1, pmcr_el0, 224
+	idle_save pmccntr_el0, pmcntenset_el0, 240
+	idle_save pmccfiltr_el0, pmuserenr_el0, 256
+	mov	x2, sp
+	dsb	sy
+	bl	_C_LABEL(psci_cpu_suspend_entry)
+	b	.Lidle_return
+END(aarch64_cpu_suspend)
+
+/* Use the secondary boot mappings without repeating CPU attachment. */
+ENTRY_NP(aarch64_cpu_resume)
+	mov	x19, x0
+#ifdef LOCORE_EL2
+	bl	drop_to_el1
+#endif
+	bl	mmu_disable
+	bl	init_sysregs
+	bl	load_ttbrs
+	bl	mmu_enable
+	ldr	x0, =.Lidle_virtual
+	br	x0
+.Lidle_virtual:
+	hint	0x24		/* bti j */
+	mov	sp, x19
+	.macro	idle_restore a, b, off
+	ldp	x3, x4, [sp, #\off]
+	msr	\a, x3
+	msr	\b, x4
+	.endm
+	idle_restore ttbr0_el1, tcr_el1, 96
+	isb
+	tlbi	vmalle1
+	dsb	nsh
+	isb
+	idle_restore tpidr_el1, vbar_el1, 112
+	idle_restore tpidr_el0, tpidrro_el0, 128
+	idle_restore sp_el0, sctlr_el1, 144
+	isb
+	idle_restore contextidr_el1, cntkctl_el1, 160
+	idle_restore cntv_cval_el0, cntv_ctl_el0, 176
+	ldp	x3, x4, [sp, #192]
+	msr	icc_sre_el1, x3
+	isb
+	msr	icc_ctlr_el1, x4
+	idle_restore icc_pmr_el1, icc_bpr1_el1, 208
+	idle_restore icc_igrpen1_el1, pmcr_el0, 224
+	idle_restore pmccntr_el0, pmcntenset_el0, 240
+	idle_restore pmccfiltr_el0, pmuserenr_el0, 256
+	isb
+	mov	x0, #1
+.Lidle_return:
+	ldp	x19, x20, [sp, #0]
+	ldp	x21, x22, [sp, #16]
+	ldp	x23, x24, [sp, #32]
+	ldp	x25, x26, [sp, #48]
+	ldp	x27, x28, [sp, #64]
+	ldp	x29, x30, [sp, #80]
+	add	sp, sp, #272
+	ret
+END(aarch64_cpu_resume)
+#endif
 
 toomanycpus:
 	CPU_DPRINT("too many cpus, or MPIDR does not exist in cpu_mpidr[]\n")

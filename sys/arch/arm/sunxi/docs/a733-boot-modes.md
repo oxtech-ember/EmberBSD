@@ -36,6 +36,18 @@ thread. A persistent bus fault can delay a role or VBUS change.
 Zero 3W omits the interrupt until its wiring is verified.
 Without a usable interrupt the same thread checks the port every 250 ms.
 
+Zero 4 uses the [Xunlong core power-down state][vendor-idle] on CPU1–7.
+The firmware must support the original PSCI power state format.
+The board sets `netbsd,psci-wakeup-ipi` when a pending IPI can wake the core.
+This state stops the local timer. CPU0 stays online and covers the deadline.
+On return, GICv3 restores local interrupt priorities before IRQ delivery.
+
+Check `vmstat -ev` for per-CPU `psci attempts` and `psci resumes`.
+Only a return through the physical resume entry counts as a resume.
+Short waits use WFI. Set `kern.clockintr.tickless=0` to keep the periodic
+tick and WFI. Zero 3W keeps WFI until its wake path is verified.
+Cluster power-down needs an independent wake source and stays disabled.
+
 HDMI startup borrows DCDC2 at 800 mV and CLDO2 at 1800 mV from the platform
 boot firmware. The HDMI provider checks the enabled rails without changing them. GPU and KMS
 registration and a visible HDMI session require separate physical checks.
@@ -53,6 +65,7 @@ boot configuration. Its vendor root compatible string remains
 `xunlong,orangepi-4-pro`. The EmberBSD profile retains the native Zero 4
 compatible string.
 
+[vendor-idle]: https://github.com/orangepi-xunlong/linux-orangepi/blob/2ac08e8c7cdc28abbdc5c9a9dd812f887ae9c79f/arch/arm64/boot/dts/allwinner/sun60iw2p1.dtsi
 [vendor-zero4]: https://github.com/orangepi-xunlong/linux-orangepi/blob/2ac08e8c7cdc28abbdc5c9a9dd812f887ae9c79f/arch/arm64/boot/dts/allwinner/sun60i-a733-orangepi-zero4.dts
 [vendor-zero3w]: https://github.com/orangepi-xunlong/linux-orangepi/blob/2ac08e8c7cdc28abbdc5c9a9dd812f887ae9c79f/arch/arm64/boot/dts/allwinner/sun60i-a733-orangepi-zero3w.dts
 [dietpi-zero4]: https://dietpi.com/downloads/images/DietPi_OrangePiZero4-ARMv8-Trixie.img.xz

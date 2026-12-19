@@ -26,6 +26,7 @@
  * SUCH DAMAGE.
  */
 
+#include "opt_clockintr.h"
 #include "opt_multiprocessor.h"
 #include "psci_fdt.h"
 
@@ -53,6 +54,38 @@ __KERNEL_RCSID(0, "$NetBSD: cpu_fdt.c,v 1.44 2024/05/10 14:42:21 riastradh Exp $
 #include <arm/fdt/psci_fdtvar.h>
 
 #include <uvm/uvm_extern.h>
+
+#if defined(__aarch64__) && defined(MULTIPROCESSOR) && NPSCI_FDT > 0 && \
+    defined(CLOCKINTR) && !defined(ARMV83_PAC)
+static void
+cpu_fdt_idle_attach(device_t self, int phandle)
+{
+	static const char * const compat[] = { "arm,idle-state", NULL };
+	const char *method;
+	uint32_t state, min_us;
+	int node;
+
+	/* Require one validated core state. Do not infer cluster support. */
+	if (OF_getproplen(phandle, "cpu-idle-states") != sizeof(uint32_t))
+		return;
+	method = fdtbus_get_string(phandle, "enable-method");
+	if (method == NULL || strcmp(method, "psci") != 0)
+		return;
+	node = fdtbus_get_phandle(phandle, "cpu-idle-states");
+	if (node <= 0 || !fdtbus_status_okay(node) ||
+	    !of_compatible(node, compat) ||
+	    !of_hasprop(node, "netbsd,psci-wakeup-ipi") ||
+	    !of_hasprop(node, "local-timer-stop") ||
+	    of_getprop_uint32(node, "arm,psci-suspend-param", &state) ||
+	    of_getprop_uint32(node, "min-residency-us", &min_us) || min_us == 0)
+		return;
+	method = fdtbus_get_string(OF_parent(node), "entry-method");
+	if (method != NULL && strcmp(method, "arm,psci") == 0)
+		aarch64_psci_idle_init(device_private(self), state, min_us);
+}
+#else
+#define cpu_fdt_idle_attach(self, phandle) ((void)0)
+#endif
 
 static int	cpu_fdt_match(device_t, cfdata_t, void *);
 static void	cpu_fdt_attach(device_t, device_t, void *);
@@ -96,6 +129,7 @@ cpu_fdt_attach(device_t parent, device_t self, void *aux)
 
 	/* Attach the CPU */
 	cpu_attach(self, cpuid);
+	cpu_fdt_idle_attach(self, phandle);
 
 	/* Attach CPU frequency scaling provider */
 	config_found(self, faa, NULL, CFARGS(.iattr = "cpu"));

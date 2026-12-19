@@ -45,6 +45,9 @@ __KERNEL_RCSID(0, "$NetBSD: gicv3.c,v 1.59 2026/09/13 15:53:44 jmcneill Exp $");
 #include <sys/atomic.h>
 
 #include <machine/cpufunc.h>
+#ifdef __aarch64__
+#include <aarch64/machdep.h>
+#endif
 
 #include <arm/locore.h>
 #include <arm/armreg.h>
@@ -324,7 +327,8 @@ gicv3_redist_enable(struct gicv3_softc *sc, struct cpu_info *ci)
 	gicr_write_4(sc, ci->ci_gic_redist, GICR_ICFGRn(1), icfg);
 
 	/* Restore current enable bits */
-	gicr_write_4(sc, ci->ci_gic_redist, GICR_ISENABLER0, sc->sc_enabled_sgippi);
+	gicr_write_4(sc, ci->ci_gic_redist, GICR_ISENABLER0,
+	    atomic_load_relaxed(&sc->sc_enabled_sgippi));
 
 	/* Wait for register write to complete */
 	while (gicr_read_4(sc, ci->ci_gic_redist, GICR_CTLR) & GICR_CTLR_RWP)
@@ -386,6 +390,16 @@ gicv3_sgir(struct gicv3_softc *sc)
 	       __SHIFTIN(aff2, ICC_SGIR_EL1_Aff2) |
 	       __SHIFTIN(aff3, ICC_SGIR_EL1_Aff3);
 }
+
+#if defined(__aarch64__) && defined(MULTIPROCESSOR)
+static void
+gicv3_cpu_resume(struct cpu_info *ci)
+{
+	/* Power-down can reset SGI and PPI priorities. Keep pending IRQs. */
+	gicv3_redist_enable(gicv3_softc, ci);
+	dsb(sy);
+}
+#endif
 
 static void
 gicv3_cpu_init(struct pic_softc *pic, struct cpu_info *ci)
@@ -452,6 +466,8 @@ gicv3_ipi_send(struct pic_softc *pic, const kcpuset_t *kcp, u_long ipi)
 			return;
 		sgir |= ci->ci_gic_sgir;
 	}
+	/* Publish the IPI payload before the target can take the SGI. */
+	dsb(ishst);
 	icc_sgi1r_write(sgir);
 	isb();
 }
@@ -919,6 +935,9 @@ gicv3_init(struct gicv3_softc *sc)
 
 	KASSERT(gicv3_softc == NULL);
 	gicv3_softc = sc;
+#if defined(__aarch64__) && defined(MULTIPROCESSOR)
+	aarch64_intr_resume = gicv3_cpu_resume;
+#endif
 
 	for (int i = 0; i < sc->sc_bsh_r_count; i++) {
 		const uint64_t gicr_typer = gicr_read_8(sc, i, GICR_TYPER);
