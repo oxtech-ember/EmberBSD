@@ -61,6 +61,22 @@ the running timer and tickles it for a bounded startup interval. The loader
 does not change `SMI_EN`. The firmware SMI handler receives the first
 timeout. Make sure on each hardware model that an unconfirmed trial resets.
 
+### Trials without a hardware reset
+
+The provider `none` permits trial boots on a system that has no usable reset
+hardware. No timer runs. The loader consumes the trial marker before it starts
+the slot. A reboot, a restart after a panic or the power button therefore
+selects the confirmed slot. A trial that hangs stays in that state until a
+person restarts the machine. Do not use this provider for a system that nobody
+can reach. Every EFI loader accepts this provider. `ember-update` does not
+install an OS update automatically with this provider.
+
+A panic restarts the machine only with `ddb.onpanic=0`. Set this value early
+in the slot. A panic before that point can stop in the kernel debugger.
+
+The client does not open a watchdog for this provider. It confirms a trial
+only when the loader recorded `none` for the current boot.
+
 Only a qualification loader built with `EFIBOOT_SLOT_TEST=yes` recognizes
 test markers. Build it in a separate object directory. A test ESP can contain `EFI/EmberBSD/manual-test` with exactly
 one byte, `1`. The test must have no `osplan.dat`. This permits explicit

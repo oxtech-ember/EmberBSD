@@ -154,22 +154,36 @@ efi_slot_watchdog_trial(void)
 {
 	return trial_watchdog;
 }
+#endif
 
-static bool
-select_watchdog(EFI_FILE_HANDLE root)
+/*
+ * The reset-provider file selects what ends a trial that hangs.  A provider
+ * name selects a hardware watchdog.  "none" selects no timer: a reboot, a
+ * restart after a panic or the power button ends the trial.  The trial marker
+ * is already consumed then, so the next boot takes the confirmed slot.
+ */
+static void
+select_reset(EFI_FILE_HANDLE root, bool *watchdog, bool *unguarded)
 {
-	const char *provider;
+	static const char none[] = "none";
 	char requested[32];
 	UINTN size = sizeof(requested);
 
+	*watchdog = *unguarded = false;
 	if (EFI_ERROR(read_file(root, L"\\EFI\\EmberBSD\\reset-provider",
 	    requested, &size)) || size == sizeof(requested))
-		return false;
-	provider = efi_md_trial_reset_provider(requested, size);
-	return provider != NULL &&
+		return;
+	if (size == sizeof(none) - 1 && memcmp(requested, none, size) == 0) {
+		*unguarded = record_variable(L"EmberBootReset", none, size);
+		return;
+	}
+#ifdef EFIBOOT_TRIAL_RESET
+	const char *provider = efi_md_trial_reset_provider(requested, size);
+
+	*watchdog = provider != NULL &&
 	    record_variable(L"EmberBootReset", provider, strlen(provider));
-}
 #endif
+}
 
 EFI_STATUS
 efi_slot_config(EFI_HANDLE device, char **config)
@@ -179,7 +193,7 @@ efi_slot_config(EFI_HANDLE device, char **config)
 	EFI_STATUS rv, good_rv, back_rv;
 	char good = '-', back = '-', next = '-';
 	char *buf;
-	bool watchdog = false, manual = false;
+	bool watchdog = false, unguarded = false, manual = false;
 #ifdef EFIBOOT_SLOT_TEST
 	char diagnostic[2], plan;
 	UINTN diagnostic_size = sizeof(diagnostic), plan_size = 1;
@@ -205,9 +219,7 @@ efi_slot_config(EFI_HANDLE device, char **config)
 		rv = EFI_VOLUME_CORRUPTED;
 		goto out;
 	}
-#ifdef EFIBOOT_TRIAL_RESET
-	watchdog = select_watchdog(root);
-#endif
+	select_reset(root, &watchdog, &unguarded);
 #ifdef EFIBOOT_SLOT_TEST
 	printf("EFIBOOT_SLOT_TEST_ONLY\n");
 	/* Qualification image only. Production binaries have no test marker. */
@@ -223,7 +235,7 @@ efi_slot_config(EFI_HANDLE device, char **config)
 	}
 	rv = read_marker(root, L"\\EFI\\EmberBSD\\osnext.dat", &next);
 	if (!EFI_ERROR(rv) && next != '-' && next != good && consume(root) &&
-	    (watchdog || manual) &&
+	    (watchdog || unguarded || manual) &&
 	    !EFI_ERROR(read_config(root, next, buf)) && record_boot(next, true)) {
 #ifdef EFIBOOT_TRIAL_RESET
 		trial_watchdog = watchdog;
