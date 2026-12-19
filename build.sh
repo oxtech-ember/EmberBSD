@@ -2259,7 +2259,7 @@ validatemakeparams()
 				_target_toolchain_required=true
 				;;
 			makewrapper|params|show-params|cleandir|obj|sourcesets|sets|syspkgs|\
-			bootstrap-headers|dtb|install=*|releasekernel=*|disk-image=*|\
+			bootstrap-headers|bootstrap-llvm-headers|dtb|install=*|releasekernel=*|disk-image=*|\
 			iso-image|iso-image-source|live-image|install-image)
 				;;
 			*)
