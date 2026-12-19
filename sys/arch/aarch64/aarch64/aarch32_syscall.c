@@ -64,7 +64,7 @@ EMULNAME(syscall)(struct trapframe *tf)
 	union args args64buf, args32buf;
 	register_t rval[2];
 	register32_t *args32 = args32buf.a32;
-	int error, i;
+	int error = 0, i;
 	bool do_trace, thumbmode;
 
 	curcpu()->ci_data.cpu_nsyscall++; /* XXX unsafe curcpu() */
