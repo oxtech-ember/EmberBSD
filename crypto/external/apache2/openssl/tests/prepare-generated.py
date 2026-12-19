@@ -130,7 +130,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert header.read_bytes() == old_bytes and header.stat().st_mtime_ns == old_mtime
     assert (output / 'crypto/buildinf.h').read_text() == buildinfo
 
-# Git blob identities are stable when already-tested dirty bytes are committed.
+# Generator identity follows source bytes and is independent of Git commit state.
 with tempfile.TemporaryDirectory(dir=args.work_dir) as directory:
     git = shutil.which('git', path=git_path)
     assert git
@@ -145,16 +145,16 @@ with tempfile.TemporaryDirectory(dir=args.work_dir) as directory:
     git_run('add', *module.GENERATOR_FILES)
     git_run('commit', '-qm', 'initial')
     module.TOOLS = repo
-    initial = module.generator_identity(git_path)
+    initial = module.generator_identity()
     for name in module.GENERATOR_FILES:
         (repo / name).write_text(name + ' changed')
-        changed = module.generator_identity(git_path)
+        changed = module.generator_identity()
         assert changed[name] != initial[name]
         assert all(changed[n] == initial[n] for n in module.GENERATOR_FILES if n != name)
         git_run('add', name)
-        assert module.generator_identity(git_path) == changed
+        assert module.generator_identity() == changed
         git_run('commit', '-qm', 'change')
-        assert module.generator_identity(git_path) == changed
+        assert module.generator_identity() == changed
         initial = changed
     source = repo / 'source'; source.mkdir()
     prepared_file = source / 'emberbsd-prepared-source.json'
@@ -184,7 +184,8 @@ with tempfile.TemporaryDirectory(dir=args.work_dir) as directory:
         else:
             os.environ['PATH'] = original_path
     signature['environment']['PATH'] = str(repo / 'no-git')
-    assert identity() is None
+    # Generator identities hash their files directly and do not need Git on PATH.
+    assert identity() == first
     signature['environment']['PATH'] = git_path
     context['sources']['os']['commit'] = 'new'
     signature['common_sources']['unrelated'] = 'changed'

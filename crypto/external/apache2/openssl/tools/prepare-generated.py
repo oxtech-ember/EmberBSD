@@ -56,47 +56,58 @@ GENERATOR_FILES = ('prepare-generated.py', 'generated-sources.pl',
                    'config-sources.pl', 'map-exports.py')
 
 
-def generator_identity(path, git=None):
-    """Use index blobs for clean scripts and Git-compatible blobs for dirty ones."""
-    if not isinstance(path, str) or not path or any(not os.path.isabs(part) for part in path.split(os.pathsep)):
-        return None
-    git = git or shutil.which('git', path=path)
-    if git is not None and (not os.path.isabs(git) or not os.access(git, os.X_OK)):
-        return None
-    if git is None:
-        return None
-    def run(*arguments):
-        return subprocess.run([git, '-C', str(TOOLS), *arguments, '--', *GENERATOR_FILES],
-                              check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
-    try:
-        entries = run('ls-files', '--stage', '-z')
-        status = run('diff-files', '--name-only', '-z', '--no-renames')
-    except subprocess.CalledProcessError:
-        return None
-    blobs = {}
-    for row in entries.split(b'\0'):
-        if not row:
-            continue
-        header, name = row.split(b'\t', 1)
-        mode, blob, stage = header.decode('ascii').split()
-        name = os.path.basename(os.fsdecode(name))
-        if name not in GENERATOR_FILES or stage != '0' or mode not in ('100644', '100755'):
-            return None
-        blobs[name] = blob
-    dirty = {os.path.basename(os.fsdecode(row)) for row in status.split(b'\0') if row}
+MAX_GENERATOR_BYTES = 1024 * 1024
+
+
+def _file_identity(info):
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_size,
+            info.st_mtime_ns, info.st_ctime_ns)
+
+
+def generator_identity():
+    """Hash the four small generator scripts directly, refusing unstable files."""
+    identities = {}
+    nofollow = getattr(os, 'O_NOFOLLOW', 0)
     for name in GENERATOR_FILES:
+        path = TOOLS / name
         try:
-            if not stat.S_ISREG((TOOLS / name).lstat().st_mode):
+            before_path = path.lstat()
+            if not stat.S_ISREG(before_path.st_mode) or before_path.st_size > MAX_GENERATOR_BYTES:
                 return None
+            fd = os.open(path, os.O_RDONLY | nofollow)
         except OSError:
             return None
-        if name not in blobs or name in dirty:
-            data = (TOOLS / name).read_bytes()
-            blobs[name] = hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
-    return blobs
+        try:
+            before_fd = os.fstat(fd)
+            if (not stat.S_ISREG(before_fd.st_mode) or
+                    _file_identity(before_fd) != _file_identity(before_path) or
+                    before_fd.st_size > MAX_GENERATOR_BYTES):
+                return None
+            digest = hashlib.sha256()
+            size = 0
+            while True:
+                block = os.read(fd, 64 * 1024)
+                if not block:
+                    break
+                size += len(block)
+                if size > MAX_GENERATOR_BYTES:
+                    return None
+                digest.update(block)
+            after_fd = os.fstat(fd)
+            after_path = path.lstat()
+            if (_file_identity(after_fd) != _file_identity(before_fd) or
+                    _file_identity(after_path) != _file_identity(before_fd) or
+                    size != before_fd.st_size):
+                return None
+            identities[name] = digest.hexdigest()
+        except OSError:
+            return None
+        finally:
+            os.close(fd)
+    return identities
 
 
-def input_identity(source, object_root, git=None):
+def input_identity(source, object_root):
     """Use the identities already selected by the SDK, without reading payloads."""
     receipt = source / 'emberbsd-prepared-source.json'
     if not receipt.is_file():
@@ -117,9 +128,7 @@ def input_identity(source, object_root, git=None):
                                                        'target', 'flags', 'common_sources')) or
                 not isinstance(record.get('sources'), dict)):
             raise ValueError('invalid SDK object input context: ' + str(context))
-        environment = signature.get('environment')
-        git_path = environment.get('PATH') if isinstance(environment, dict) else None
-        generators = generator_identity(git_path, git)
+        generators = generator_identity()
         if generators is None:
             return None
         runtime = signature['runtime']
@@ -150,7 +159,6 @@ def main():
         parser.add_argument('--' + name, required=True)
     for name in ('cc-command', 'cc-flags', 'cc-options'):
         parser.add_argument('--' + name, default='')
-    parser.add_argument('--git', default=None, help='selected Git for source inspection')
     parser.add_argument('--jobs', type=int, default=1)
     args = parser.parse_args()
     try:
@@ -196,7 +204,7 @@ def main():
     fcntl.flock(lock_fd, fcntl.LOCK_EX)
     # The descriptor remains open until all output is complete.
     # Prepared source, generator blobs and selected toolchain context determine reuse.
-    identity = input_identity(source, object_root, args.git)
+    identity = input_identity(source, object_root)
     inputs = (hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
               if identity is not None else None)
     key = {'source': str(source), 'inputs': inputs, 'arch': args.arch, 'cpu': args.cpu,
