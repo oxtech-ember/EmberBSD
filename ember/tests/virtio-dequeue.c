@@ -1,14 +1,13 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /*
  * Origin: EmberBSD (AI-assisted).
- * An interrupt can drain the used ring just before a polling CPU locks it.
- * Run that interleaving without relying on thread or device timing.
+ * Polling and interrupt handlers call the same dequeue function.
+ * Let one consumer drain the ring just before the other gets the lock.
  */
 #include <assert.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
 
 #ifndef __packed
@@ -17,7 +16,8 @@
 #include "virtioreg.h"
 
 struct virtio_softc {
-	bool interrupt;
+	bool compete;
+	bool report_len;
 };
 
 struct virtqueue {
@@ -37,21 +37,24 @@ static struct virtqueue queue;
 #define virtio_rw32(sc, v) (v)
 #define vq_sync_indirect(sc, vq, slot, ops) ((void)(sc))
 
-static void mutex_enter(bool *);
-static void mutex_exit(bool *);
+static void mutex_enter(bool *lock);
+static void mutex_exit(bool *lock);
 
 #include "virtio_dequeue.inc"
 
 static void
 mutex_enter(bool *lock)
 {
-	int slot, len;
 
 	assert(!*lock);
-	if (device.interrupt) {
-		device.interrupt = false;
-		assert(virtio_dequeue(&device, &queue, &slot, &len) == 0);
-		assert(slot == 1 && len == 42);
+	if (device.compete) {
+		int error, slot = -1, len = -1;
+
+		device.compete = false;
+		error = virtio_dequeue(&device, &queue, &slot,
+		    device.report_len ? &len : NULL);
+		assert(error == 0 && slot == 1);
+		assert(len == (device.report_len ? 42 : -1));
 		assert(!*lock);
 	}
 	*lock = true;
@@ -65,38 +68,51 @@ mutex_exit(bool *lock)
 	*lock = false;
 }
 
-int
-main(void)
+static void
+check_race(uint16_t start, bool report_len)
 {
 	struct vring_used *used;
-	int slot = -1, len = -1;
+	uint16_t next = start + 1;
+	int error, slot = -1, len = -1;
 
 	queue.vq_num = 2;
 	used = calloc(1, sizeof(*used) + queue.vq_num * sizeof(used->ring[0]));
 	assert(used != NULL);
 	queue.vq_used = used;
 
-	/* One completion, with the next index at the 16-bit wrap. */
-	queue.vq_used_idx = UINT16_MAX;
+	/* Only one consumer can claim the last completion. */
+	queue.vq_used_idx = start;
 	used->ring[1].id = 1;
 	used->ring[1].len = 42;
-	used->idx = 0;
-	device.interrupt = true;
-	if (virtio_dequeue(&device, &queue, &slot, &len) != ENOENT) {
-		fprintf(stderr, "poll consumed a stale slot after interrupt\n");
-		return EXIT_FAILURE;
-	}
-	assert(!device.interrupt && !queue.vq_uring_lock);
-	assert(slot == -1 && len == -1 && queue.vq_used_idx == 0);
+	used->idx = next;
+	device.compete = true;
+	device.report_len = report_len;
+	error = virtio_dequeue(&device, &queue, &slot, report_len ? &len : NULL);
+	assert(error == ENOENT);
+	assert(!device.compete && !queue.vq_uring_lock);
+	assert(slot == -1 && len == -1 && queue.vq_used_idx == next);
 
-	/* The next completion must still reach the polling caller. */
+	/* The losing consumer can still claim the next completion. */
 	used->ring[0].id = 0;
 	used->ring[0].len = 17;
-	used->idx = 1;
-	assert(virtio_dequeue(&device, &queue, &slot, &len) == 0);
-	assert(slot == 0 && len == 17 && queue.vq_used_idx == 1);
-	assert(virtio_dequeue(&device, &queue, NULL, NULL) == ENOENT);
-	assert(!queue.vq_uring_lock && queue.vq_used_idx == 1);
+	used->idx = ++next;
+	error = virtio_dequeue(&device, &queue, &slot, report_len ? &len : NULL);
+	assert(error == 0 && slot == 0 && queue.vq_used_idx == next);
+	assert(len == (report_len ? 17 : -1));
+	error = virtio_dequeue(&device, &queue, NULL, NULL);
+	assert(error == ENOENT && !queue.vq_uring_lock);
+	assert(queue.vq_used_idx == next);
 	free(used);
+	queue.vq_used = NULL;
+}
+
+int
+main(void)
+{
+
+	/* ld_virtio_vq_done does not request the length. */
+	check_race(1, false);
+	/* Also check length output across the 16-bit index wrap. */
+	check_race(UINT16_MAX, true);
 	return EXIT_SUCCESS;
 }
