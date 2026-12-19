@@ -9,6 +9,8 @@ name: CIX platform resource contracts
       - 'sys/dev/acpi/cixreset_acpi.*'
       - 'sys/dev/acpi/cixvpu_acpi_control*'
       - 'sys/dev/acpi/cixvpu_acpi_boot.*'
+      - 'sys/dev/acpi/cixvpu_acpi_engine.h'
+      - 'sys/dev/acpi/cixvpu_acpi_runtime_irq.h'
       - 'sys/dev/acpi/cixvpu_acpi.c'
       - 'sys/dev/acpi/acpi_power.*'
       - 'sys/dev/acpi/xhci_acpi.c'
@@ -67,6 +69,8 @@ name: CIX platform resource contracts
       - 'sys/dev/acpi/cixreset_acpi.*'
       - 'sys/dev/acpi/cixvpu_acpi_control*'
       - 'sys/dev/acpi/cixvpu_acpi_boot.*'
+      - 'sys/dev/acpi/cixvpu_acpi_engine.h'
+      - 'sys/dev/acpi/cixvpu_acpi_runtime_irq.h'
       - 'sys/dev/acpi/cixvpu_acpi.c'
       - 'sys/dev/acpi/acpi_power.*'
       - 'sys/dev/acpi/xhci_acpi.c'
@@ -148,6 +152,8 @@ jobs:
             /sys/dev/acpi/cixreset_acpi.*
             /sys/dev/acpi/cixvpu_acpi_control*
             /sys/dev/acpi/cixvpu_acpi_boot.*
+            /sys/dev/acpi/cixvpu_acpi_engine.h
+            /sys/dev/acpi/cixvpu_acpi_runtime_irq.h
             /sys/dev/acpi/cixvpu_acpi.c
             /sys/dev/acpi/acpi_power.*
             /sys/arch/arm/acpi/acpi_machdep.c

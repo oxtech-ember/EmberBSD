@@ -667,6 +667,8 @@ static int sysctl_dispatch(SYSCTLFN_ARGS)
 #define MIN(a,b) ((a)<(b)?(a):(b))
 #define rw_lock_held(p) (*(p))
 #define sysctl_treelock frame_tree_locked
+/* sys/sdt.h without probes: SET_ERROR returns its argument. */
+#define SET_ERROR(err) (err)
 static int sysctl_copyin(struct lwp *l,const void *src,void *out,size_t n)
 {(void)l;frame_copyins++;if(frame_copy_fault)return EFAULT;memcpy(out,src,n);if(frame_query_churn && n==sizeof(struct sysctlnode))((struct sysctlnode *)(uintptr_t)src)->sysctl_ver=1;return 0;}
 static int sysctl_copyout(struct lwp *l,const void *src,void *out,size_t n)
@@ -1218,6 +1220,9 @@ static void frame_reclaim_tests(void)
     }
 }
 
+/* Stop the test when a later step cannot continue without this pointer state. */
+#define REQUIRE(x) do { if (!(x)) { CHECK(x); abort(); } } while (0)
+
 /* Reacquire real modeled leases without resetting the host device or its sysctls.
  * Only the modeled VPU's termination latch and power-on register defaults change. */
 static void frame_reopen_tests(void)
@@ -1230,6 +1235,7 @@ static void frame_reopen_tests(void)
         frame_trial = true; frame_scenario = 47;
         attach_cf.cf_flags = CIXVPU_BOOT_FRAME_REOPEN_FLAGS;
         CHECK(cixvpu_acpi_boot_create_frame(VPU, &fixture_aa, &attach_description, &a) == 0);
+        REQUIRE(a != NULL);
         p = boot_actual = boot_fixture_prepare_frame();
         CHECK(cixvpu_acpi_boot_once(a, &p) == 0 && p == NULL);
         p = boot_actual = boot_fixture_prepare_peer(a->prepared, 0);
@@ -1238,6 +1244,7 @@ static void frame_reopen_tests(void)
         frame_pair_test=true;boot_fw_running=boot_term_issued=false;
         frame_term_requests=frame_scheduler_pauses=frame_gate_samples=0;
         CHECK(cixvpu_acpi_boot_next(a, &p, &b) == 0 && p == NULL);
+        REQUIRE(b != NULL);
         CHECK(boot_fixture_live()==0 && !power_live && !clock_live && !boot_handler);
         CHECK(a->report.released_owner_pages==679 && b->report.released_owner_pages==679);
 
@@ -1324,7 +1331,8 @@ static void engine_epoch_tests(void)
         attach_cf.cf_flags = CIXVPU_ENGINE_FLAGS;
         CHECK(cixvpu_engine_create(VPU, &fixture_aa, &attach_description, &engine) == 0);
         struct cixvpu_engine *other = NULL;
-        CHECK(cixvpu_engine_create(VPU, &fixture_aa, &attach_description, &other) == EBUSY && !other);
+        CHECK(cixvpu_engine_create(VPU, &fixture_aa, &attach_description, &other) == EBUSY);
+        REQUIRE(other == NULL);
         for (unsigned int run = 0; run < 2; run++) {
             struct cixvpu_lease *lease = NULL, *extra = NULL;
             /* The full-size owner must free its exact software allocation,
@@ -1339,7 +1347,7 @@ static void engine_epoch_tests(void)
             frame_term_requests = frame_scheduler_pauses = frame_gate_samples = 0;
             int error = cixvpu_engine_begin(engine, &prepared, engine_test_wake, engine, &lease, &generation);
             CHECK(prepared == NULL && lease != NULL && generation == 1U + run);
-            if (lease == NULL) return;
+            REQUIRE(lease != NULL);
             if (fault == 3 && run == 1) {
                 CHECK(error == EBUSY && !lease->boot->report.exposed && lease->quiet);
                 CHECK(cixvpu_engine_destroy(&engine) == EBUSY);
@@ -1372,7 +1380,8 @@ static void engine_epoch_tests(void)
             }
             error = cixvpu_engine_stop(&lease);
             if ((fault == 1 || fault == 2 || fault == 4 || fault == 5) && run == 1) {
-                CHECK(error != 0 && lease != NULL && lease->quiet && lease->boot->report.held);
+                REQUIRE(lease != NULL);
+                CHECK(error != 0 && lease->quiet && lease->boot->report.held);
                 CHECK(lease->boot->prepared != NULL && boot_fixture_live() != 0);
                 if (fault == 4 || fault == 5)
                     CHECK(!lease->boot->report.lsid_free_written && !lease->boot->report.resources_released);
