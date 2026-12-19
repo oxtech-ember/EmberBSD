@@ -32,7 +32,7 @@ all: ${GNU_OBJDIR}/Makefile
 ''' % (src, work / 'build', a.host_prefix / 'bin/mksh',
        a.host_prefix / 'bin/gmake', root / 'share/mk/bsd.gnutarget.mk'))
     env = dict(os.environ, PATH=str(a.native_routing), TMPDIR=str(a.work_dir))
-    cmd = [str(a.host_prefix / 'bin/bmake'), '-r', '-f', str(makefile), 'all']
+    cmd = [str(a.host_prefix / 'bin/bmake'), '-r', '-m', str(root / 'share/mk'), '-f', str(makefile), 'all']
     result = subprocess.run(cmd, cwd=work, env=env, text=True, capture_output=True)
     if result.returncode:
         raise SystemExit('restricted PATH configure failed: ' + result.stdout + result.stderr)

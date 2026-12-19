@@ -79,7 +79,7 @@ all: gnu-target-build
        tool, root / 'share/mk/bsd.host.mk', root / 'share/mk/bsd.gnutarget.mk'))
     env = dict(os.environ, PATH=str(host / 'bin') + ':' + str(host / 'gnu/bin'),
                TMPDIR=str(a.work_dir), MAKEOVERRIDES='HOSTILE=1')
-    cmd = [str(host / 'bin/bmake'), '-r', '-f', str(makefile), 'all']
+    cmd = [str(host / 'bin/bmake'), '-r', '-m', str(root / 'share/mk'), '-f', str(makefile), 'all']
     result = subprocess.run(cmd, cwd=work, env=env, capture_output=True, text=True)
     if result.returncode:
         raise SystemExit(result.stdout + result.stderr)
@@ -155,7 +155,7 @@ all: gnu-target-build
 ''' % (plain, plain_build, host / 'bin/mksh', host / 'bin/gmake', use,
            root / 'share/mk/bsd.gnutarget.mk'))
         plain_env = dict(env, GNU_TARGET_LIBTOOL=str(missing))
-        result = subprocess.run([str(host / 'bin/bmake'), '-r', '-f', str(plain_makefile), 'all'],
+        result = subprocess.run([str(host / 'bin/bmake'), '-r', '-m', str(root / 'share/mk'), '-f', str(plain_makefile), 'all'],
                                 cwd=work, env=plain_env, capture_output=True, text=True)
         if expect_ok != (result.returncode == 0):
             raise SystemExit('GNU_USE_TARGET_LIBTOOL=%s: unexpected status %d\n%s%s' %

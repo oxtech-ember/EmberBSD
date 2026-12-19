@@ -215,7 +215,7 @@ _MAKETARS_WAIT= .WAIT
 .endif
 
 maketars: .PRECIOUS .PHONY check_DESTDIR check_RELEASEDIR \
-		sanitise_METALOG checkflist_if_DESTDIR .WAIT \
+		sanitise_METALOG .WAIT \
 		maketarsetup .WAIT \
 		${MAKETARSETS:@.TARS.@${_MAKETARS_WAIT} do-${.TARS.}@}
 	@true

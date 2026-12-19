@@ -3,6 +3,7 @@
 # Copyright (c) 2026 EmberBSD contributors.
 """Check selected tools and incremental GNU target builds without execution."""
 import argparse
+import json
 import os
 import shlex
 from pathlib import Path
@@ -28,6 +29,7 @@ printf '%s\\n' "$@" > configured.args
 printf '%s\\n' "$CC" "$CPPFLAGS" "$LDFLAGS" "$CFLAGS" > selected.env
 cat > Makefile <<'END'
 all: fixture.o
+\t@echo "$(MAKEFLAGS)" > make-flags
 distclean:
 \trm -f fixture.o Makefile
 fixture.o:
@@ -80,6 +82,38 @@ all: gnu-target-build
             raise SystemExit('unchanged GNU build did not reuse its configured objects')
         previous = current
     build = work / 'build'
+    cache = build / '.configure-dependency-cache'
+    record = json.loads(cache.read_bytes())
+    record['files'][str(dependency)]['sha256'] = '0' * 64
+    cache.write_text(json.dumps(record))
+    parallel = [command[0], '-j', '3', *command[1:]]
+    subprocess.run(parallel, cwd=work, env=env, check=True, capture_output=True)
+    if '-j3' not in (build / 'make-flags').read_text().split():
+        raise SystemExit('GNU make did not borrow the free bmake jobs')
+    if (build / 'fixture.o').stat().st_mtime_ns != previous[1]:
+        raise SystemExit('a damaged dependency cache forced a rebuild')
+    (build / 'make-flags').unlink()
+    subprocess.run([command[0], '-n', '-j', '3', *command[1:]], cwd=work,
+                   env=env, check=True, capture_output=True)
+    if (build / 'make-flags').exists():
+        raise SystemExit('parallel dry run executed GNU make')
+    # A failed child must return every borrowed slot, including when another
+    # bmake recipe holds part of the budget.
+    reader, writer = os.pipe()
+    try:
+        for descriptor in (reader, writer):
+            os.set_blocking(descriptor, False)
+        os.write(writer, b'++')
+        runner = root / 'share/mk/gnu-make.py'
+        failed = subprocess.run([str(host / 'bin/python3.15'), '-IBS', str(runner),
+                                 str(host / 'bin/gmake'), 'missing-gnu-target'],
+                                cwd=build, env=dict(env, MAKEFLAGS=f'-j 4 -J {reader},{writer}'),
+                                pass_fds=(reader, writer), capture_output=True)
+        if not failed.returncode or os.read(reader, 10) != b'++':
+            raise SystemExit('GNU make failure did not return its job slots')
+    finally:
+        os.close(reader)
+        os.close(writer)
     if ('configure-dependency=' + str(dependency) + ' ' + str(metadata)) not in (build / '.configure-inputs').read_text().splitlines():
         raise SystemExit('dependency snapshot lacks its role marker')
     args = (build / 'configured.args').read_text().splitlines()
@@ -104,8 +138,8 @@ all: gnu-target-build
         raise SystemExit('GNU producer did not compile an AArch64 target object')
     (build / 'fixture.o').unlink()
     (source / 'fixture.c').write_text('int target_value() { return 7; }\n')
-    warning = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True)
-    if warning.returncode == 0 or 'error:' not in warning.stderr:
+    warning = subprocess.run(parallel, cwd=work, env=env, capture_output=True, text=True)
+    if warning.returncode == 0 or 'error:' not in warning.stderr + warning.stdout:
         raise SystemExit('actual build failed to enforce -Werror')
     (source / 'fixture.c').write_text('int target_value(void) { return VALUE; }\n')
     result = subprocess.run([str(host / 'bin/bmake'), '-n', '-r', '-m', str(root / 'share/mk'),

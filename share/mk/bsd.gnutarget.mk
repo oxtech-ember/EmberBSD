@@ -29,8 +29,13 @@ GNU_CONFIGURE_ENV?=
 GNU_MAKE_ENV?=
 GNU_CONFIGURE_CFLAGS?= ${CFLAGS}
 # Optional files consumed by configure or target link (for example static
-# libraries). Their contents participate in incremental build invalidation.
+# libraries). Their content digests participate in invalidation.
 _GNU_DEPENDENCY_VALUE= ${GNU_CONFIGURE_DEPENDENCY:Unone}
+_GNU_DEPENDENCY_HELPER:= ${.PARSEDIR}/gnu-dependency-digest.py
+.if defined(GNU_CONFIGURE_DEPENDENCY) && !defined(HOST_PYTHON) && empty(.MAKEFLAGS:M-V*) && \
+    (make(all) || make(dependall) || make(gnu-target-build) || make(gnu-target-config-inputs))
+.error Set HOST_PYTHON to digest GNU configure dependencies
+.endif
 # Optional selected target libtool overrides generated scripts only for target
 # make. Separate GNU_HOST_MAKE_DIRS use their own host tools; recursive
 # submakes inside a target graph inherit this make variable.
@@ -80,10 +85,9 @@ gnu-target-config-inputs:
 	        cp ${GNU_TARGET_LIBTOOL:U:Q} "$$tmp.libtool" || exit 1; \
 	    fi; \
 	    if test ${_GNU_DEPENDENCY_VALUE:Q} != none; then \
-	        (for dependency in ${GNU_CONFIGURE_DEPENDENCY:U:@_D@${_D:Q}@}; do \
-	            printf '%s\n' "$$dependency" && wc -c < "$$dependency" && \
-	            cat "$$dependency" || exit 1; \
-	        done) > "$$tmp.dependency" || exit 1; \
+	        ${HOST_PYTHON:Q} -B -S ${_GNU_DEPENDENCY_HELPER:Q} \
+	            --cache ${GNU_OBJDIR:Q}/.configure-dependency-cache \
+	            --output "$$tmp.dependency" ${GNU_CONFIGURE_DEPENDENCY:U:@_D@${_D:Q}@} || exit 1; \
 	    fi; \
 	    printf '%s\n' ${GNU_SOURCE:Q} ${GNU_BUILD_TRIPLE:Q} ${GNU_HOST_TRIPLE:Q} \
 	    ${HOST_SH:Q} ${HOST_GMAKE:Q} ${_GNU_TARGET_ENV:Q} \
@@ -150,10 +154,20 @@ ${GNU_OBJDIR}/Makefile: ${GNU_SOURCE}/configure ${GNU_OBJDIR}/.configure-inputs
 	    { test ! -f ${GNU_OBJDIR:Q}/Makefile || rm ${GNU_OBJDIR:Q}/Makefile; false; }
 
 .PHONY: gnu-target-build
+# A recursive bmake recipe inherits its token pipe. GNU make uses a
+# different error protocol. Lend it only free slots for this invocation.
+.if defined(HOST_PYTHON) && defined(.MAKE.JOBS) && \
+    empty(.MAKEFLAGS:M-n) && empty(.MAKEFLAGS:M-t) && empty(.MAKEFLAGS:M-q)
+_GNU_RUNNER:= ${.PARSEDIR}/gnu-make.py
+_GNU_MAKE_CMD= ${HOST_PYTHON:Q} -IBS ${_GNU_RUNNER:Q} ${HOST_GMAKE:Q}
+gnu-target-build: .MAKE
+.else
+_GNU_MAKE_CMD= MAKEFLAGS= ${HOST_GMAKE:Q} -j1
+.endif
 gnu-target-build: ${GNU_OBJDIR}/Makefile
 .for _GNU_DIR in ${GNU_HOST_MAKE_DIRS}
-	cd ${GNU_OBJDIR:Q}/${_GNU_DIR:Q} && env -u MAKEOVERRIDES MAKEFLAGS= \
-	    SHELL=${HOST_SH:Q} ${GNU_HOST_MAKE_ENV} ${HOST_GMAKE:Q} -j1 \
+	cd ${GNU_OBJDIR:Q}/${_GNU_DIR:Q} && env -u MAKEOVERRIDES \
+	    SHELL=${HOST_SH:Q} ${GNU_HOST_MAKE_ENV} ${_GNU_MAKE_CMD} \
 	    SHELL=${HOST_SH:Q} CC=${HOST_CC:Q} CXX=${HOST_CXX:Q} \
 	    AR=${HOST_AR:Q} RANLIB=${HOST_RANLIB:Q} LD=${HOST_LD:Q} \
 	    CPPFLAGS=${_HOST_SELECTED_CPPFLAGS:Q} CFLAGS=${_HOST_SELECTED_CFLAGS:Q} \
@@ -161,9 +175,9 @@ gnu-target-build: ${GNU_OBJDIR}/Makefile
 	    ${GNU_HOST_MAKE_TARGETS.${_GNU_DIR}:Uall}
 .endfor
 .for _GNU_DIR in ${GNU_MAKE_DIRS}
-	cd ${GNU_OBJDIR:Q}/${_GNU_DIR:Q} && env -u MAKEOVERRIDES MAKEFLAGS= SHELL=${HOST_SH:Q} \
-	    ${_GNU_TARGET_ENV} ${GNU_MAKE_ENV} ${HOST_GMAKE:Q} \
-	    -j1 SHELL=${HOST_SH:Q} CFLAGS=${CFLAGS:Q} CXXFLAGS=${CXXFLAGS:Q} \
+	cd ${GNU_OBJDIR:Q}/${_GNU_DIR:Q} && env -u MAKEOVERRIDES SHELL=${HOST_SH:Q} \
+	    ${_GNU_TARGET_ENV} ${GNU_MAKE_ENV} ${_GNU_MAKE_CMD} \
+	    SHELL=${HOST_SH:Q} CFLAGS=${CFLAGS:Q} CXXFLAGS=${CXXFLAGS:Q} \
 	    ${_GNU_LIBTOOL_MAKE_ARG} ${GNU_MAKE_TARGETS.${_GNU_DIR}:U${GNU_MAKE_TARGETS}}
 .endfor
 
@@ -190,5 +204,5 @@ gnu-target-cleandir:
 	fi; \
 	rm -f ${GNU_OBJDIR:Q}/.configure-inputs ${GNU_OBJDIR:Q}/.configure-source \
 	    ${GNU_OBJDIR:Q}/.configure-libtool ${GNU_OBJDIR:Q}/.configure-dependency \
-	    ${GNU_OBJDIR:Q}/.cleanup-makefile
+	    ${GNU_OBJDIR:Q}/.configure-dependency-cache ${GNU_OBJDIR:Q}/.cleanup-makefile
 	${HOST_PYTHON:Q} -B -S ${_GNU_CLEAN_HELPER:Q} --objdir ${.OBJDIR:Q} --output ${GNU_OBJDIR:Q}
