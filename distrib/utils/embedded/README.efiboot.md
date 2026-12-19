@@ -55,6 +55,16 @@ I/O ports against all I/O ranges on PCI bus 0. It refuses a timer that the
 firmware runs. It also refuses a system on which software cannot clear
 `NO_REBOOT`.
 
+A started timer does not always count. The loader starts it with the reset
+disabled and takes it only after the counter steps down. Some PCH firmware
+disables the ACPI PM timer, which also stops the TCO. On the 700 series the
+loader then enables the PM timer in the PMC. It restores the register when the
+counter still stands. It writes there only when the ACPI `LPIT` table places a
+residency counter at the default `PWRMBASE`. The PM timer then stays enabled,
+which can change S0ix residency. On one HP laptop the counter ran after the
+bit was cleared. The loader path and the reset are not yet verified on
+hardware.
+
 After leaving EFI boot services, the loader arms the timer. The hardware
 resets the system on the second timeout, after 60 seconds. The kernel adopts
 the running timer and tickles it for a bounded startup interval. The loader
@@ -96,8 +106,18 @@ recovery.
 
 The counter needs a restart to act. A panic restarts the machine only with
 `ddb.onpanic=0`. `sysctl.conf` applies too late for an early panic, so build
-the kernel with `options DDB_ONPANIC=0`. A hang needs a hardware reset or a
+the kernel with `options DDB_ONPANIC=0`, as amd64 `GENERIC` does. A hang needs a hardware reset or a
 person. A fault that starts after the health check passes is not counted.
+
+### Software watchdog without a hardware reset
+
+`software_watchdog` in the profile arms `swwdog0` in the slot image, with a
+period from 30 to 600 seconds. It is valid only with provider `none`, because
+sysmon arms one timer. `wdogctl -x` starts early in the boot and tickles the
+timer. The timer restarts the machine when userland stops. It does not help
+when the kernel or all processors stop. `heartbeat(9)` covers a stopped
+processor. A drop to single-user mode also stops the tickler; run `wdogctl -d`
+first.
 
 Only a qualification loader built with `EFIBOOT_SLOT_TEST=yes` recognizes
 test markers. Build it in a separate object directory. A test ESP can contain `EFI/EmberBSD/manual-test` with exactly

@@ -62,6 +62,24 @@ class ProvisionTest(unittest.TestCase):
                 if not accepted:
                     self.assertIn('watchdog', result.stderr)
 
+    def test_software_watchdog_needs_a_free_timer(self):
+        for name, changes, accepted in (('hp-omen-amd64', {}, True),
+                                        ('hp-omen-amd64', {'software_watchdog': '120'}, False),
+                                        ('hp-omen-amd64', {'software_watchdog': 10}, False),
+                                        ('hp-omen-amd64', {'reset_provider': 'intel-tco', 'watchdog': 'tco'},
+                                         False),
+                                        ('a733', {'software_watchdog': 120}, False)):
+            with self.subTest(description=name, changes=changes), TemporaryDirectory() as temporary:
+                description = json.loads((HERE / 'os-profiles' / f'{name}.json').read_text())
+                description['slots'].update(changes)
+                profile = Path(temporary) / 'profile.json'
+                profile.write_text(json.dumps(description))
+                result = subprocess.run([sys.executable, '-IB', str(HERE / 'provision-ffs-image.py'),
+                                         '--adapter', description['slots']['adapter'],
+                                         '--profile', str(profile), '--check-image'],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0 if accepted else 1, result.stderr)
+
     def test_shared_data_requires_a_different_builder(self):
         for name in ('bcm2712-cm5', 'a733'):
             with self.subTest(description=name), TemporaryDirectory() as temporary:

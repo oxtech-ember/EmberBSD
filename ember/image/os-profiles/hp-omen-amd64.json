@@ -37,7 +37,8 @@
       "vendor": "HP",
       "product": "OMEN by HP Gaming Laptop"
     },
-    "reset_provider": "none"
+    "reset_provider": "none",
+    "software_watchdog": 120
   },
   "efi_loader": "bootx64.efi"
 }

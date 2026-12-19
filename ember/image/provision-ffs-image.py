@@ -69,6 +69,11 @@ def validate(description, adapter, sets=None):
     # Only an EFI profile can accept trials without a hardware reset.
     if not (adapter == 'efiboot' and p.get('reset_provider') == 'none'):
         word(p['watchdog'], r'[a-z][a-z0-9]*')
+    timer = p.get('software_watchdog')
+    if timer is not None:
+        # sysmon arms one timer.  A hardware watchdog needs that place.
+        check(adapter == 'efiboot' and p.get('reset_provider') == 'none' and type(timer) is int and
+              30 <= timer <= 600, 'invalid software watchdog')
     word(p['module_directory'], r'stand/[A-Za-z0-9_-]+/[0-9.]+/modules')
     models = p['model']
     check(isinstance(models, list) and models and len(set(map(str, models))) == len(models) and
@@ -160,11 +165,19 @@ def provision(args, description, p):
              Path('etc/ember-os-health'): ((args.health or SRC / description['health']).read_bytes(), 0o555),
              Path('etc/rc.conf.d/resize_root'): (b'resize_root=NO\n', 0o644),
              Path('etc/rc.conf.d/resize_gpt'): (b'resize_gpt=NO\n', 0o644)}
+    timer = p.get('software_watchdog')
+    if timer is not None:
+        # wdogctl -x: a daemon tickles the timer, and the timer stays armed
+        # when the daemon stops.
+        files[Path('etc/rc.conf.d/wdogctl')] = (
+            f'wdogctl=YES\nwdogctl_flags="-x -p {timer} swwdog0"\n'.encode(), 0o644)
     for name in p['modules']:
         files[Path(p['module_directory']) / name / (name + '.kmod')] = (
             (args.kernel / 'modules' / (name + '.kmod')).read_bytes(), 0o444)
     if args.overlay:
-        for rel in [*files, *map(Path, NATIVE + SCRIPTS), ANCHOR, Path('etc/fstab'), Path('netbsd'), Path('boot')]:
+        owned = [Path('etc/sysctl.conf')] if timer is not None else []
+        for rel in [*files, *owned, *map(Path, NATIVE + SCRIPTS), ANCHOR, Path('etc/fstab'), Path('netbsd'),
+                    Path('boot')]:
             check(all(not (args.overlay / parent).is_symlink() for parent in rel.parents) and
                   not os.path.lexists(args.overlay / rel), f'overlay overrides profile-owned path: {rel}')
     if args.adapter == 'uboot-ffs':
@@ -176,6 +189,12 @@ def provision(args, description, p):
         markers = initialize_efi(root / 'boot', args.kernel / loader, p, indices={'A': 2, 'B': 3})
     for name, value in {'osgood.dat': b'A', 'osback.dat': b'A', 'osnext.dat': b'-'}.items():
         atomic(markers / name, value, 0o644, fat=True)
+    if timer is not None:
+        # The etc set already lists this file in the image specification.
+        sysctl = root / 'etc/sysctl.conf'
+        check(not sysctl.is_symlink() and sysctl.is_file(), 'missing sysctl.conf')
+        atomic(sysctl, sysctl.read_bytes() + b'\n# A stopped userland restarts this machine.\nhw.swwdog.reboot=1\n',
+               stat.S_IMODE(sysctl.stat().st_mode))
     with args.mtree.open('a') as spec:
         for rel, (data, mode) in files.items():
             atomic(root / rel, data, mode)
