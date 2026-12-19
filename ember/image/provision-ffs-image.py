@@ -66,7 +66,9 @@ def validate(description, adapter, sets=None):
     check(len(set(labels)) == 3, 'duplicate GPT labels')
     word(p['profile'], r'[a-z0-9][a-z0-9._-]*')
     word(p['kernel'], r'\([A-Za-z0-9_]+\)')
-    word(p['watchdog'], r'[a-z][a-z0-9]*')
+    # Only an EFI profile can accept trials without a hardware reset.
+    if not (adapter == 'efiboot' and p.get('reset_provider') == 'none'):
+        word(p['watchdog'], r'[a-z][a-z0-9]*')
     word(p['module_directory'], r'stand/[A-Za-z0-9_-]+/[0-9.]+/modules')
     models = p['model']
     check(isinstance(models, list) and models and len(set(map(str, models))) == len(models) and

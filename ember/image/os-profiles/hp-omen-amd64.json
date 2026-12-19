@@ -6,7 +6,6 @@
       "Intel 686-class"
     ],
     "kernel": "(GENERIC)",
-    "watchdog": "tco0",
     "module_directory": "stand/amd64/11.99.11/modules",
     "modules": [
       "if_iwx",
@@ -29,15 +28,15 @@
       "runtime": "libc++"
     },
     "roots": {
-      "A": "trunk-a",
-      "B": "trunk-b"
+      "A": "omen-a",
+      "B": "omen-b"
     },
-    "esp": "ESP",
+    "esp": "EFI",
     "dmi": {
       "vendor": "HP",
       "product": "OMEN by HP Gaming Laptop"
     },
-    "reset_provider": "intel-tco"
+    "reset_provider": "none"
   },
   "efi_loader": "bootx64.efi"
 }

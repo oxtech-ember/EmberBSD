@@ -43,6 +43,25 @@ class ProvisionTest(unittest.TestCase):
                 self.assertEqual(rejected.returncode, 1)
                 self.assertIn('invalid hardware models', rejected.stderr)
 
+    def test_only_an_unguarded_efi_profile_omits_the_watchdog(self):
+        for name, provider, accepted in (('hp-omen-amd64', 'none', True),
+                                         ('hp-omen-amd64', 'intel-tco', False),
+                                         ('bcm2712-cm5', 'bcm2712-pm', False),
+                                         ('a733', 'none', False)):
+            with self.subTest(description=name, provider=provider), TemporaryDirectory() as temporary:
+                description = json.loads((HERE / 'os-profiles' / f'{name}.json').read_text())
+                description['slots'].pop('watchdog', None)
+                description['slots']['reset_provider'] = provider
+                profile = Path(temporary) / 'profile.json'
+                profile.write_text(json.dumps(description))
+                result = subprocess.run([sys.executable, '-IB', str(HERE / 'provision-ffs-image.py'),
+                                         '--adapter', description['slots']['adapter'],
+                                         '--profile', str(profile), '--check-image'],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0 if accepted else 1, result.stderr)
+                if not accepted:
+                    self.assertIn('watchdog', result.stderr)
+
     def test_shared_data_requires_a_different_builder(self):
         for name in ('bcm2712-cm5', 'a733'):
             with self.subTest(description=name), TemporaryDirectory() as temporary:

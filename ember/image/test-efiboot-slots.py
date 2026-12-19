@@ -63,7 +63,9 @@ class ImageTest(unittest.TestCase):
         self.profile = json.loads(source.read_text())['slots']
         self.image(0x8664)
         directory = self.initialize()
-        self.assertEqual((directory / 'reset-provider').read_bytes(), b'intel-tco')
+        self.assertEqual((directory / 'reset-provider').read_bytes(), b'none')
+        self.assertEqual(self.profile['roots'], {'A': 'omen-a', 'B': 'omen-b'})
+        self.assertNotIn('watchdog', self.profile)
         for slot, part in [('a', 'b'), ('b', 'c')]:
             self.assertIn(f'boot bootpart{part}:netbsd\n',
                           (directory / f'boot-{slot}.cfg').read_text())
