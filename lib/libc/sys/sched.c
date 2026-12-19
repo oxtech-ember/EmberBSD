@@ -104,7 +104,7 @@ sched_get_priority_max(int policy)
 
 	switch (policy) {
 	case SCHED_OTHER:
-		return PRI_NONE;
+		return 0;	/* no settable priority */
 	case SCHED_RR:
 	case SCHED_FIFO:
 		return (int)sysconf(_SC_SCHED_PRI_MAX);
@@ -120,7 +120,7 @@ sched_get_priority_min(int policy)
 
 	switch (policy) {
 	case SCHED_OTHER:
-		return PRI_NONE;
+		return 0;	/* no settable priority */
 	case SCHED_RR:
 	case SCHED_FIFO:
 		return (int)sysconf(_SC_SCHED_PRI_MIN);

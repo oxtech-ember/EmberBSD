@@ -246,11 +246,8 @@ pthread_attr_getscope(const pthread_attr_t *attr, int *scope)
 	pthread__error(EINVAL, "Invalid attribute",
 	    attr->pta_magic == PT_ATTR_MAGIC);
 
-	if (attr->pta_flags & PT_FLAG_SCOPE_SYSTEM)
-		*scope = PTHREAD_SCOPE_SYSTEM;
-	else
-		*scope = PTHREAD_SCOPE_PROCESS;
-
+	/* every thread is a kernel LWP, scheduled against all others */
+	*scope = PTHREAD_SCOPE_SYSTEM;
 	return 0;
 }
 
@@ -263,17 +260,15 @@ pthread_attr_setscope(pthread_attr_t *attr, int scope)
 	    attr->pta_magic == PT_ATTR_MAGIC);
 
 	switch (scope) {
-	case PTHREAD_SCOPE_PROCESS:
-		attr->pta_flags &= ~PT_FLAG_SCOPE_SYSTEM;
-		break;
 	case PTHREAD_SCOPE_SYSTEM:
 		attr->pta_flags |= PT_FLAG_SCOPE_SYSTEM;
-		break;
+		return 0;
+	case PTHREAD_SCOPE_PROCESS:
+		/* contention among the process's threads alone is not offered */
+		return ENOTSUP;
 	default:
 		return EINVAL;
 	}
-
-	return 0;
 }
 
 

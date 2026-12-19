@@ -46,9 +46,13 @@ __RCSID("$NetBSD: sysconf.c,v 1.45 2024/12/22 23:17:26 riastradh Exp $");
 #include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/resource.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
 #include <uvm/uvm_extern.h>
 
 #include <errno.h>
+#include <fcntl.h>
+#include <string.h>
 #include <limits.h>
 #include <time.h>
 #include <unistd.h>
@@ -58,6 +62,32 @@ __RCSID("$NetBSD: sysconf.c,v 1.45 2024/12/22 23:17:26 riastradh Exp $");
 #ifdef __weak_alias
 __weak_alias(sysconf,__sysconf)
 #endif
+
+/* Do not introduce a cancellation point in sysconf. */
+__typeof(open) _sys_open;
+__typeof(close) _sys_close;
+
+/* shm_open and shm_unlink require a sticky, world-writable tmpfs. */
+static long
+shm_objects_available(void)
+{
+	const mode_t mode = S_ISVTX | S_IRWXU | S_IRWXG | S_IRWXO;
+	struct statvfs sv;
+	struct stat st;
+	int fd, saved_errno = errno;
+	long result = -1;
+
+	fd = _sys_open("/var/shm", O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+	if (fd != -1) {
+		if (fstatvfs1(fd, &sv, ST_NOWAIT) == 0 &&
+		    strcmp(sv.f_fstypename, MOUNT_TMPFS) == 0 &&
+		    fstat(fd, &st) == 0 && (st.st_mode & mode) == mode)
+			result = 200112L;
+		(void)_sys_close(fd);
+	}
+	errno = saved_errno;
+	return result;
+}
 
 /*
  * sysconf --
@@ -351,7 +381,7 @@ sysconf(int name)
 	case _SC_REGEXP:
 		return _POSIX_REGEXP;
 	case _SC_SHARED_MEMORY_OBJECTS:
-		return _POSIX_SHARED_MEMORY_OBJECTS;
+		return shm_objects_available();
 	case _SC_SHELL:
 		return _POSIX_SHELL;
 	case _SC_SPAWN:
@@ -426,6 +456,7 @@ yesno:		if (sysctl(mib, mib_len, &value, &len, NULL, 0) == -1)
 	case _SC_THREAD_PRIO_PROTECT:
 		return _POSIX_THREAD_PRIO_PROTECT;
 	case _SC_THREAD_PRIORITY_SCHEDULING:
+		return _POSIX_THREAD_PRIORITY_SCHEDULING;
 	case _SC_THREAD_PRIO_INHERIT:
 	case _SC_THREAD_PROCESS_SHARED:
 		return -1;

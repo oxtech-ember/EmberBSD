@@ -34,6 +34,10 @@ __RCSID("$NetBSD: t_join.c,v 1.10 2020/01/29 13:40:23 kamil Exp $");
 #include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <stdatomic.h>
+#include <string.h>
+#include <sched.h>
+#include <unistd.h>
 
 #include <atf-c.h>
 
@@ -211,8 +215,49 @@ ATF_TC_BODY(explicit_sched, tc)
 	PTHREAD_REQUIRE(pthread_attr_destroy(&attr));
 }
 
+static void *
+never(void *arg)
+{
+
+	atomic_store((atomic_int *)arg, 1);
+	return NULL;
+}
+
+ATF_TC(explicit_eperm);
+ATF_TC_HEAD(explicit_eperm, tc)
+{
+	atf_tc_set_md_var(tc, "descr",
+	    "pthread_create fails with EPERM when the explicit policy "
+	    "may not be set, and the thread never runs its routine");
+	atf_tc_set_md_var(tc, "require.user", "unprivileged");
+}
+ATF_TC_BODY(explicit_eperm, tc)
+{
+	pthread_attr_t attr;
+	struct sched_param sp;
+	pthread_t t;
+	atomic_int ran = 0;
+	int error;
+
+	if (geteuid() == 0)
+		atf_tc_skip("root may set any policy");
+	PTHREAD_REQUIRE(pthread_attr_init(&attr));
+	PTHREAD_REQUIRE(pthread_attr_setinheritsched(&attr,
+	    PTHREAD_EXPLICIT_SCHED));
+	PTHREAD_REQUIRE(pthread_attr_setschedpolicy(&attr, SCHED_FIFO));
+	sp.sched_priority = sched_get_priority_min(SCHED_FIFO);
+	PTHREAD_REQUIRE(pthread_attr_setschedparam(&attr, &sp));
+	error = pthread_create(&t, &attr, never, &ran);
+	ATF_CHECK_EQ_MSG(error, EPERM, "pthread_create: %s", strerror(error));
+	if (error == 0)
+		PTHREAD_REQUIRE(pthread_join(t, NULL));
+	ATF_CHECK_EQ(atomic_load(&ran), 0);
+	PTHREAD_REQUIRE(pthread_attr_destroy(&attr));
+}
+
 ATF_TP_ADD_TCS(tp)
 {
+	ATF_TP_ADD_TC(tp, explicit_eperm);
 
 	ATF_TP_ADD_TC(tp, pthread_join);
 	ATF_TP_ADD_TC(tp, explicit_sched);

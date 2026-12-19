@@ -52,49 +52,14 @@ __RCSID("$NetBSD: shm.c,v 1.3 2015/07/08 07:14:38 martin Exp $");
  * Shared memory objects are supported using tmpfs.
  */
 #define	SHMFS_DIR_PATH		"/var/shm"
-#define	SHMFS_DIR_MODE		(S_ISVTX | S_IRWXU | S_IRWXG | S_IRWXO)
 #define	SHMFS_OBJ_PREFIX	".shmobj_"
-
-#define	MOUNT_SHMFS		MOUNT_TMPFS
-
-static bool			shm_ok = false;
-
-static bool
-_shm_check_fs(void)
-{
-	int fd;
-	struct statvfs sv;
-	struct stat st;
-
-	fd = open(SHMFS_DIR_PATH, O_DIRECTORY|O_RDONLY);
-	if (fd == -1)
-		return false;
-
-	if (fstatvfs1(fd, &sv, ST_NOWAIT) == -1)
-		goto out;
-
-	if (strncmp(sv.f_fstypename, MOUNT_SHMFS, sizeof(sv.f_fstypename)))
-		goto out;
-
-	if (fstat(fd, &st) == -1)
-		goto out;
-
-	if ((st.st_mode & SHMFS_DIR_MODE) != SHMFS_DIR_MODE)
-		goto out;
-
-	shm_ok = true;
-
-out:
-	close(fd);
-	return shm_ok;
-}
 
 static bool
 _shm_get_path(char *buf, size_t len, const char *name)
 {
 	int ret;
 
-	if (__predict_false(!shm_ok) && !_shm_check_fs()) {
+	if (sysconf(_SC_SHARED_MEMORY_OBJECTS) <= 0) {
 		errno = ENOTSUP;
 		return false;
 	}

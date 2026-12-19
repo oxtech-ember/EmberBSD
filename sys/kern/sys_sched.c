@@ -163,15 +163,19 @@ do_sched_setparam(pid_t pid, lwpid_t lid, int policy,
 		lwp_lock(t);
 		lpolicy = (policy == SCHED_NONE) ? t->l_class : policy;
 
-		/* Disallow setting of priority for SCHED_OTHER threads */
-		if (lpolicy == SCHED_OTHER && pri != PRI_NONE) {
+		/*
+		 * SCHED_OTHER threads have no settable priority: its range
+		 * is 0 alone (PRI_NONE from older callers means the same).
+		 */
+		if (lpolicy == SCHED_OTHER && pri != PRI_NONE && pri != 0) {
 			lwp_unlock(t);
 			error = EINVAL;
 			break;
 		}
 
 		/* Convert priority, if needed */
-		kpri = convert_pri(t, lpolicy, pri);
+		kpri = convert_pri(t, lpolicy,
+		    lpolicy == SCHED_OTHER ? PRI_NONE : pri);
 
 		/* Check the permission */
 		error = kauth_authorize_process(kauth_cred_get(),
@@ -256,13 +260,14 @@ do_sched_getparam(pid_t pid, lwpid_t lid, int *policy,
 	 * convert to the user-visible priority value.
 	 * it's an inversion of convert_pri().
 	 *
-	 * the SCHED_OTHER case is a bit arbitrary given that
-	 *	- we don't allow setting the priority.
-	 *	- the priority is dynamic.
+	 * SCHED_OTHER has no settable priority: its range, as
+	 * sched_get_priority_min/max report it, is 0 alone, and reporting
+	 * the dynamic priority instead would make a get/set round trip
+	 * fail.
 	 */
 	switch (lpolicy) {
 	case SCHED_OTHER:
-		lparams.sched_priority -= PRI_USER;
+		lparams.sched_priority = 0;
 		break;
 	case SCHED_RR:
 	case SCHED_FIFO:

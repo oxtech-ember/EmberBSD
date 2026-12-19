@@ -96,8 +96,9 @@ ATF_TC_BODY(sched_priority, tc)
 		pmax = sched_get_priority_max(pol[i]);
 		pmin = sched_get_priority_min(pol[i]);
 		if (pol[i] == SCHED_OTHER) {
-			ATF_REQUIRE(pmax == PRI_NONE);
-			ATF_REQUIRE(pmin == PRI_NONE);
+			/* no settable priority: the range is 0 alone */
+			ATF_REQUIRE(pmax == 0);
+			ATF_REQUIRE(pmin == 0);
 		} else {
 			ATF_REQUIRE(pmax != -1);
 			ATF_REQUIRE(pmin != -1);

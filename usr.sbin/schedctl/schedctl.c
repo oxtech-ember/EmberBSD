@@ -221,7 +221,10 @@ thread_info(pid_t pid, lwpid_t lid)
 		err(EXIT_FAILURE, "_sched_getaffinity");
 
 	printf("  LID:              %d\n", lid);
-	printf("  Priority:         %d\n", sp.sched_priority);
+	if (policy == SCHED_OTHER)
+		printf("  Priority:         dynamic\n");
+	else
+		printf("  Priority:         %d\n", sp.sched_priority);
 	printf("  Class:            %s\n", class_str[policy]);
 
 	printf("  Affinity (CPUs):  ");

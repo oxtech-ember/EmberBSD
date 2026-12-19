@@ -149,6 +149,8 @@
 #define	_POSIX_THREAD_ATTR_STACKADDR	200112L
 					/* thread cputime clock */
 #define	_POSIX_THREAD_CPUTIME		200112L
+					/* per-thread FIFO/RR policy */
+#define	_POSIX_THREAD_PRIORITY_SCHEDULING 200112L
 					/* _r functions */
 #define	_POSIX_THREAD_PRIO_PROTECT	200112L
 					/* PTHREAD_PRIO_PROTECT */
