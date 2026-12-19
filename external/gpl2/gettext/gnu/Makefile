@@ -52,12 +52,12 @@ GNU_MAKE_TARGETS.gettext-runtime/intl= libgnuintl.h
 
 # The common XML producer runs first in the parent subdirectory graph.
 .if empty(.TARGETS) || !empty(_GETTEXT_OTHER_TARGETS) || !empty(.MAKEFLAGS:M-V*)
+# The build wrapper exports a MAKEOBJDIR expression with .CURDIR.
+# Each child must evaluate it after changing to its producer directory.
 _PRODUCER_FLAGS=
-.for _V in MAKEOBJDIR MAKEOBJDIRPREFIX
-.if defined(${_V})
-_PRODUCER_FLAGS+= ${_V}=${${_V}:Q}
+.if defined(MAKEOBJDIRPREFIX)
+_PRODUCER_FLAGS+= MAKEOBJDIRPREFIX=${MAKEOBJDIRPREFIX:Q}
 .endif
-.endfor
 _XML_QUERY!= ${MAKE} -C ${.CURDIR:Q}/../../../bsd/libxml2/gnu ${_PRODUCER_FLAGS} \
     EMBER_LIBXML2_SOURCE=${EMBER_LIBXML2_SOURCE:Q} -V .OBJDIR -V GNU_SOURCE
 GETTEXT_XML_OBJDIR= ${_XML_QUERY:[1]}

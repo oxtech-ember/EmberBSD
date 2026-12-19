@@ -25,14 +25,13 @@ with tempfile.TemporaryDirectory(prefix='gettext-source-routing-') as temporary:
     makeobjdir.mkdir()
     base = [a.make, '-r', '-m', str(root / 'share/mk'), 'MAKECONF=/dev/null',
             '_SRC_TOP_=', 'NETBSDSRCDIR=' + netbsd_src, 'MACHINE=evbarm',
-            'MACHINE_ARCH=aarch64', 'USETOOLS=yes', 'TOOLDIR=' + a.tooldir,
-            'MAKEOBJDIR=' + str(makeobjdir),
-            'MAKEOBJDIRPREFIX=' + objprefix]
+            'MACHINE_ARCH=aarch64', 'USETOOLS=yes', 'TOOLDIR=' + a.tooldir]
+    options = ['MAKEOBJDIR=' + str(makeobjdir), 'MAKEOBJDIRPREFIX=' + objprefix]
+    env = dict(os.environ, MAKESYSPATH=str(root / 'share/mk'))
 
     def run(directory, *args):
-        return subprocess.run([*base, '-C', str(root / directory), *args],
-                              capture_output=True, text=True,
-                              env=dict(os.environ, MAKESYSPATH=str(root / 'share/mk')))
+        return subprocess.run([*base, *options, '-C', str(root / directory), *args],
+                              capture_output=True, text=True, env=env)
 
     flags = ['EMBER_GETTEXT_SOURCE=' + a.source,
              'EMBER_LIBXML2_SOURCE=' + a.libxml2_source,
@@ -71,4 +70,18 @@ with tempfile.TemporaryDirectory(prefix='gettext-source-routing-') as temporary:
                             str(tree_sitter / 'libtree-sitter.a'),
                             str(tree_sitter / 'tree-sitter-uninstalled.pc')]
     assert str(tree_sitter) in lines[1]
+
+    # The nbmake wrapper exports this expression, not a resolved directory.
+    # A parent-side expansion would put both archives in the gettext tree.
+    options.clear()
+    env.pop('MAKEOBJDIRPREFIX', None)
+    objects = Path(temporary).resolve() / 'objects'
+    env['MAKEOBJDIR'] = '${.CURDIR:C,^' + str(root) + ',' + str(objects) + ',}'
+    owners = ('external/gpl2/gettext/gnu', 'external/bsd/libxml2/gnu', 'external/mit/tree-sitter/lib')
+    for owner in owners:
+        (objects / owner).mkdir(parents=True)
+    query = run(owners[0], *flags, '-v', '.OBJDIR', '-v', 'GETTEXT_XML_OBJDIR',
+                '-v', 'GETTEXT_TREE_SITTER_OBJDIR')
+    assert query.returncode == 0, query.stderr
+    assert query.stdout.splitlines() == [str(objects / owner) for owner in owners], query.stdout
 print('gettext, libxml2, and tree-sitter source routing: PASS')
