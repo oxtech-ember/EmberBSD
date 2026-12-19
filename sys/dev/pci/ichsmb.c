@@ -88,6 +88,7 @@ struct ichsmb_softc {
 	bus_space_handle_t	sc_pmh;
 	bus_size_t		sc_pmsz;
 	bool			sc_tco_probed;
+	bool			sc_tco_cnl;
 	device_t		sc_tco_device;
 };
 
@@ -281,6 +282,9 @@ ichsmb_probe_tco(struct ichsmb_softc *sc, const struct pci_attach_args *pa)
 	case PCI_PRODUCT_INTEL_100SERIES_LP_SMB:
 	case PCI_PRODUCT_INTEL_100SERIES_SMB:
 		break;
+	case PCI_PRODUCT_INTEL_7HS_SMB:
+		sc->sc_tco_cnl = true;
+		break;
 	default:
 		goto fail;
 	}
@@ -318,6 +322,15 @@ ichsmb_probe_tco(struct ichsmb_softc *sc, const struct pci_attach_args *pa)
 		goto fail;
 	}
 	sc->sc_tcosz = TCO_REGSIZE;
+
+	/*
+	 * Since the 300 series, NO_REBOOT is in the TCO registers.  The
+	 * driver needs neither the sideband nor the PMC there.
+	 */
+	if (sc->sc_tco_cnl) {
+		sc->sc_tco_probed = true;
+		return;
+	}
 
 	/*
 	 * Clear the Hide Device bit so we can map the SBREG_BAR from
@@ -457,12 +470,16 @@ ichsmb_rescan(device_t self, const char *ifattr, const int *locators)
 		struct tco_attach_args ta;
 
 		memset(&ta, 0, sizeof(ta));
-		ta.ta_version = TCO_VERSION_SMBUS;
-		ta.ta_pmt = sc->sc_pmt;
-		ta.ta_pmh = sc->sc_pmh;
 		ta.ta_tcot = sc->sc_tcot;
 		ta.ta_tcoh = sc->sc_tcoh;
-		ta.ta_set_noreboot = &ichsmb_tco_set_noreboot;
+		if (sc->sc_tco_cnl) {
+			ta.ta_version = TCO_VERSION_CNL;
+		} else {
+			ta.ta_version = TCO_VERSION_SMBUS;
+			ta.ta_pmt = sc->sc_pmt;
+			ta.ta_pmh = sc->sc_pmh;
+			ta.ta_set_noreboot = &ichsmb_tco_set_noreboot;
+		}
 		sc->sc_tco_device = config_found(self, &ta, NULL,
 		    CFARGS(.iattr = "tcoichbus"));
 	}

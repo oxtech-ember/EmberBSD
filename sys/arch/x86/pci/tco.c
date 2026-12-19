@@ -49,6 +49,8 @@ __KERNEL_RCSID(0, "$NetBSD: tco.c,v 1.10 2023/04/12 06:39:15 riastradh Exp $");
 
 #include <dev/sysmon/sysmonvar.h>
 
+#include <x86/bootinfo.h>
+
 #include <arch/x86/pci/tco.h>
 
 #include "pcibvar.h"
@@ -69,6 +71,7 @@ struct tco_softc {
 	unsigned int		sc_max_t;
 	int			sc_version;
 	bool			sc_attached;
+	bool			sc_handoff;
 };
 
 static int tco_match(device_t, cfdata_t, void *);
@@ -83,6 +86,8 @@ static void tcotimer_stop(struct tco_softc *);
 static void tcotimer_start(struct tco_softc *);
 static void tcotimer_status_reset(struct tco_softc *);
 static int  tcotimer_disable_noreboot(device_t);
+static bool tcotimer_running(struct tco_softc *);
+static bool tco_boot_trial(void);
 
 CFATTACH_DECL3_NEW(tco, sizeof(struct tco_softc),
     tco_match, tco_attach, tco_detach, NULL, NULL, NULL, 0);
@@ -97,6 +102,7 @@ tco_match(device_t parent, cfdata_t match, void *aux)
 
 	switch (ta->ta_version) {
 	case TCO_VERSION_SMBUS:
+	case TCO_VERSION_CNL:
 		break;
 	case TCO_VERSION_RCBA:
 	case TCO_VERSION_PCIB:
@@ -116,6 +122,9 @@ tco_attach(device_t parent, device_t self, void *aux)
 	struct tco_softc *sc = device_private(self);
 	struct tco_attach_args *ta = aux;
 	uint32_t ioreg;
+	unsigned int count, ticks;
+	bool trial;
+	int error;
 
 	/* Retrieve bus info shared with parent/siblings */
 	sc->sc_version = ta->ta_version;
@@ -130,6 +139,7 @@ tco_attach(device_t parent, device_t self, void *aux)
 
 	switch (sc->sc_version) {
 	case TCO_VERSION_SMBUS:
+	case TCO_VERSION_CNL:
 		sc->sc_tcot = ta->ta_tcot;
 		sc->sc_tcoh = ta->ta_tcoh;
 		sc->sc_set_noreboot = ta->ta_set_noreboot;
@@ -145,29 +155,43 @@ tco_attach(device_t parent, device_t self, void *aux)
 		break;
 	}
 
+	/*
+	 * The EFI loader arms the timer for a trial boot.  Leave it to run:
+	 * it restarts the machine if this system is not confirmed.
+	 */
+	trial = tco_boot_trial();
+
 	/* Explicitly stop the TCO timer. */
-	tcotimer_stop(sc);
+	if (!trial)
+		tcotimer_stop(sc);
 
-	/*
-	 * Enable TCO timeout SMI only if the hardware reset does not
-	 * work. We don't know what the SMBIOS does.
-	 */
-	ioreg = bus_space_read_4(sc->sc_pmt, sc->sc_pmh, PMC_SMI_EN);
-	aprint_debug_dev(self, "SMI_EN=0x%08x\n", ioreg);
-	ioreg &= ~PMC_SMI_EN_TCO_EN;
+	if (sc->sc_version == TCO_VERSION_CNL) {
+		/* This version has no handle on the PMC and its SMI_EN. */
+		(void)tcotimer_disable_noreboot(self);
+	} else {
+		/*
+		 * Enable TCO timeout SMI only if the hardware reset does not
+		 * work. We don't know what the SMBIOS does.
+		 */
+		ioreg = bus_space_read_4(sc->sc_pmt, sc->sc_pmh, PMC_SMI_EN);
+		aprint_debug_dev(self, "SMI_EN=0x%08x\n", ioreg);
+		ioreg &= ~PMC_SMI_EN_TCO_EN;
 
-	/*
-	 * Clear the No Reboot (NR) bit. If this fails, enabling the TCO_EN bit
-	 * in the SMI_EN register is the last chance.
-	 */
-	if (tcotimer_disable_noreboot(self)) {
-		ioreg |= PMC_SMI_EN_TCO_EN;
-	}
-	if ((ioreg & PMC_SMI_EN_GBL_SMI_EN) != 0) {
-		aprint_debug_dev(self, "SMI_EN:=0x%08x\n", ioreg);
-		bus_space_write_4(sc->sc_pmt, sc->sc_pmh, PMC_SMI_EN, ioreg);
-		aprint_debug_dev(self, "SMI_EN=0x%08x\n",
-		    bus_space_read_4(sc->sc_pmt, sc->sc_pmh, PMC_SMI_EN));
+		/*
+		 * Clear the No Reboot (NR) bit. If this fails, enabling the
+		 * TCO_EN bit in the SMI_EN register is the last chance.
+		 */
+		if (tcotimer_disable_noreboot(self)) {
+			ioreg |= PMC_SMI_EN_TCO_EN;
+		}
+		if ((ioreg & PMC_SMI_EN_GBL_SMI_EN) != 0) {
+			aprint_debug_dev(self, "SMI_EN:=0x%08x\n", ioreg);
+			bus_space_write_4(sc->sc_pmt, sc->sc_pmh, PMC_SMI_EN,
+			    ioreg);
+			aprint_debug_dev(self, "SMI_EN=0x%08x\n",
+			    bus_space_read_4(sc->sc_pmt, sc->sc_pmh,
+			    PMC_SMI_EN));
+		}
 	}
 
 	/* Reset the watchdog status registers. */
@@ -191,6 +215,7 @@ tco_attach(device_t parent, device_t self, void *aux)
 	switch (sc->sc_version) {
 	case TCO_VERSION_SMBUS:
 	case TCO_VERSION_RCBA:
+	case TCO_VERSION_CNL:
 		sc->sc_max_t = TCOTIMER2_MAX_TICK;
 		sc->sc_min_t = TCOTIMER2_MIN_TICK;
 		break;
@@ -205,6 +230,19 @@ tco_attach(device_t parent, device_t self, void *aux)
 		tcotimer_tick_to_second(sc->sc_min_t),
 		tcotimer_tick_to_second(sc->sc_max_t));
 
+	if (trial) {
+		ticks = bus_space_read_2(sc->sc_tcot, sc->sc_tcoh, TCO_TMR2) &
+		    TCO_TMR2_MASK;
+		count = bus_space_read_2(sc->sc_tcot, sc->sc_tcoh, TCO_RLD) &
+		    TCO_TMR2_MASK;
+		if (!tcotimer_running(sc) || count == 0 || count > ticks) {
+			aprint_error_dev(self,
+			    "invalid trial watchdog state\n");
+			return;
+		}
+		sc->sc_smw.smw_period = tcotimer_tick_to_second(ticks);
+	}
+
 	if (sysmon_wdog_register(&sc->sc_smw))
 		aprint_error_dev(self, "unable to register TCO timer"
 		       "as a sysmon watchdog device.\n");
@@ -213,6 +251,21 @@ tco_attach(device_t parent, device_t self, void *aux)
 		aprint_error_dev(self, "unable to register with pmf\n");
 
 	sc->sc_attached = true;
+
+	if (trial) {
+		sc->sc_handoff = true;
+		error = sysmon_wdog_boot_handoff(&sc->sc_smw);
+		sc->sc_handoff = false;
+		if (error != 0) {
+			/* The timer keeps running and ends this trial. */
+			aprint_error_dev(self,
+			    "could not adopt trial watchdog: %d\n", error);
+		} else {
+			aprint_normal_dev(self,
+			    "adopted %u-second trial watchdog\n",
+			    sc->sc_smw.smw_period);
+		}
+	}
 }
 
 static int
@@ -223,6 +276,10 @@ tco_detach(device_t self, int flags)
 
 	if (!sc->sc_attached)
 		return 0;
+
+	/* A detach must not stop a timer that protects the system. */
+	if ((flags & DETACH_FORCE) == 0 && tcotimer_running(sc))
+		return EBUSY;
 
 	if ((rc = sysmon_wdog_unregister(&sc->sc_smw)) != 0) {
 		if (rc == ERESTART)
@@ -261,6 +318,10 @@ tcotimer_setmode(struct sysmon_wdog *smw)
 	uint16_t ich6period = 0;
 	uint8_t ich5period = 0;
 
+	/* The boot handoff must not stop the timer that the loader armed. */
+	if (sc->sc_handoff)
+		return tcotimer_running(sc) ? 0 : EIO;
+
 	if ((smw->smw_mode & WDOG_MODE_MASK) == WDOG_MODE_DISARMED) {
 		/* Stop the TCO timer. */
 		tcotimer_stop(sc);
@@ -276,6 +337,7 @@ tcotimer_setmode(struct sysmon_wdog *smw)
 		switch (sc->sc_version) {
 		case TCO_VERSION_SMBUS:
 		case TCO_VERSION_RCBA:
+		case TCO_VERSION_CNL:
 			/* ICH6 or newer */
 			ich6period = bus_space_read_2(sc->sc_tcot, sc->sc_tcoh,
 			    TCO_TMR2);
@@ -310,6 +372,7 @@ tcotimer_tickle(struct sysmon_wdog *smw)
 	switch (sc->sc_version) {
 	case TCO_VERSION_SMBUS:
 	case TCO_VERSION_RCBA:
+	case TCO_VERSION_CNL:
 		bus_space_write_2(sc->sc_tcot, sc->sc_tcoh, TCO_RLD, 1);
 		break;
 	case TCO_VERSION_PCIB:
@@ -396,6 +459,17 @@ tcotimer_disable_noreboot(device_t self)
 		}
 		break;
 	}
+	case TCO_VERSION_CNL: {
+		uint16_t cnt;
+
+		cnt = bus_space_read_2(sc->sc_tcot, sc->sc_tcoh, TCO1_CNT);
+		cnt &= ~(TCO1_CNT_NO_REBOOT | TCO1_CNT_NMI_NOW);
+		bus_space_write_2(sc->sc_tcot, sc->sc_tcoh, TCO1_CNT, cnt);
+		cnt = bus_space_read_2(sc->sc_tcot, sc->sc_tcoh, TCO1_CNT);
+		if (cnt & TCO1_CNT_NO_REBOOT)
+			goto error;
+		break;
+	}
 	}
 
 	return 0;
@@ -403,6 +477,38 @@ error:
 	aprint_error_dev(self, "TCO timer reboot disabled by hardware; "
 	    "hope SMBIOS properly handles it.\n");
 	return error;
+}
+
+/* Is the timer counting toward a platform reset? */
+static bool
+tcotimer_running(struct tco_softc *sc)
+{
+	uint16_t cnt;
+
+	cnt = bus_space_read_2(sc->sc_tcot, sc->sc_tcoh, TCO1_CNT);
+	if (cnt & TCO1_CNT_TCO_TMR_HLT)
+		return false;
+	switch (sc->sc_version) {
+	case TCO_VERSION_RCBA:
+		return (bus_space_read_4(sc->sc_rcbat, sc->sc_rcbah,
+		    LPCIB_GCS_OFFSET) & LPCIB_GCS_NO_REBOOT) == 0;
+	case TCO_VERSION_CNL:
+		return (cnt & TCO1_CNT_NO_REBOOT) == 0;
+	default:
+		/* The EFI loader arms no other version. */
+		return false;
+	}
+}
+
+/* Did the EFI loader arm this timer for a trial boot? */
+static bool
+tco_boot_trial(void)
+{
+	const struct btinfo_ember_trial_wdog *bt;
+
+	bt = lookup_bootinfo(BTINFO_EMBER_TRIAL_WDOG);
+	return bt != NULL && bt->common.len == sizeof(*bt) &&
+	    bt->version == 1 && bt->provider == BTINFO_EMBER_WDOG_TCO;
 }
 
 MODULE(MODULE_CLASS_DRIVER, tco, "sysmon_wdog");

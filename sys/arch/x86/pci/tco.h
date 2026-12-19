@@ -41,6 +41,8 @@ struct tco_attach_args {
 		TCO_VERSION_PCIB = 0,
 		TCO_VERSION_RCBA = 1,
 		TCO_VERSION_SMBUS = 2,
+		/* 300 series PCH and newer: NO_REBOOT is in TCO1_CNT. */
+		TCO_VERSION_CNL = 3,
 	}			ta_version;
 	bus_space_tag_t		ta_pmt;
 	bus_space_handle_t	ta_pmh;

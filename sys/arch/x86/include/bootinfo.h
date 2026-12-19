@@ -46,6 +46,7 @@
 #define BTINFO_PREKERN		16
 #define BTINFO_EMBER_TRIAL_WDOG	17
 #define BTINFO_EMBER_WDOG_FCH	1
+#define BTINFO_EMBER_WDOG_TCO	2
 
 #define BTINFO_STR "bootpath", "rootdevice", "bootdisk", "netif", \
     "console", "biosgeom", "symtab", "memmap", "bootwedge", "modulelist", \

@@ -43,6 +43,7 @@
 #define LPCIB_PCI_PM_SIZE	0x00000080
 #define LPCIB_PCI_ACPI_CNTL	0x44
 # define LPCIB_PCI_ACPI_CNTL_EN	(1 << 4)
+# define LPCIB_ICH9_ACPI_CNTL_EN	(1 << 7) /* ICH6 and newer */
 /* GPIO config registers ICH6+ */
 #define LPCIB_PCI_GPIO_BASE_ICH6	0x48
 #define LPCIB_PCI_GPIO_CNTL_ICH6	0x4c
@@ -276,12 +277,14 @@
 # define TCO1_CNT_SEND_NOW		(1 << 10)
 # define TCO1_CNT_NMI2SMI_EN		(1 << 9)
 # define TCO1_CNT_NMI_NOW		(1 << 8)
+# define TCO1_CNT_NO_REBOOT		(1 << 0) /* 300 series PCH and newer */
 #define TCO2_CNT		0x0a
 #define TCO_MESSAGE1		0x0c
 #define TCO_MESSAGE2		0x0d
 #define TCO_WDSTATUS		0x0e
 #define TCO_SW_IRQ_GEN		0x10
 #define TCO_TMR2		0x12 /* ICH6 and newer */
+# define TCO_TMR2_MASK		0x3ff
 #define	TCO_REGSIZE		0x20
 
 /*
