@@ -39,7 +39,7 @@ lookup=re.search(r'^sysctl_lookup\(.*?^}',k,re.M|re.S).group()
 a=c.index('\tcase CTLTYPE_STRING: {\n\t\tunsigned char buf[1024], *tbuf;')
 b=c.index('\n\tcase CTLTYPE_QUAD:',a)
 (out/'native-sysctl-cli.inc').write_text(c[:c.index('#include')]+'static void\nnative_cli_string(void) {\nint name[1]={0},rc;unsigned namelen=0;size_t sz;\nstruct sysctlnode root={.sysctl_flags=SYSCTL_VERSION|CTLTYPE_STRING,.marker=0x12345678};\nconst struct sysctlnode *pnode=&root;const char *gsname="stats";\nswitch(CTLTYPE_STRING) {\n'+c[a:b]+'\n}\n}\n')
-size=re.search(r'\tif \(error == 0 && SCARG\(uap, oldv\) != NULL && savelen < oldlen\)\n\t\terror = ENOMEM;',k).group()
+size=re.search(r'\tif \(error == 0 && SCARG\(uap, oldv\) != NULL && savelen < oldlen\)\n\t\terror = (?:SET_ERROR\(ENOMEM\)|ENOMEM);',k).group()
 (out/'native-sysctl-size.inc').write_text('static int\nnative_size_status(int error,size_t savelen,void *oldv,size_t oldlen) {\nstruct { void *oldv; } args={oldv},*uap=&args;\n#define SCARG(p,f) ((p)->f)\n'+size+'\n#undef SCARG\nreturn error;\n}\n')
 
 # Compile both controls through the exact visible host service. A real

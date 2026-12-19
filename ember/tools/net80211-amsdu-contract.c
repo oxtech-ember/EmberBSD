@@ -347,6 +347,11 @@ large_aggregate(void)
 		assert(passed);                                                \
 	} while (0)
 
+/*
+ * net80211 no longer counts if_ipackets itself: if_input counts each packet
+ * that if_percpuq_enqueue delivers.  The tests below keep the counter at zero
+ * to catch a second count in the net80211 receive path.
+ */
 int
 main(void)
 {
@@ -356,7 +361,7 @@ main(void)
 	reset();
 	m = aggregate();
 	CHECK(input(m) == 0);
-	CHECK(delivered == 2 && net.if_ipackets == 2);
+	CHECK(delivered == 2 && net.if_ipackets == 0);
 	CHECK(payload_len[0] == 15 && payload_len[1] == 15);
 	CHECK(payload[0][14] == 0x42 && payload[1][14] == 0x99);
 	CHECK(memcmp(payload[0], station, 6) == 0);
@@ -452,7 +457,7 @@ main(void)
 	m = aggregate();
 	test_ic.ic_flags = IEEE80211_F_PRIVACY | IEEE80211_F_DROPUNENC;
 	m->data[1] |= 0x40;
-	CHECK(input(m) == 0 && delivered == 2 && net.if_ipackets == 2);
+	CHECK(input(m) == 0 && delivered == 2 && net.if_ipackets == 0);
 	reset();
 	m = aggregate();
 	test_ic.ic_flags = IEEE80211_F_PRIVACY;
@@ -537,7 +542,7 @@ main(void)
 	test_node.auth = 0;
 	memcpy(m->data + 26, "\xaa\xaa\x03\0\0\0\x88\x8e\x42", 9);
 	m->m_len = m->m_pkthdr.len = 35;
-	CHECK(input(m) == 0 && delivered == 1 && net.if_ipackets == 1);
+	CHECK(input(m) == 0 && delivered == 1 && net.if_ipackets == 0);
 	reset();
 	m = frame();
 	m->data[24] = 0;

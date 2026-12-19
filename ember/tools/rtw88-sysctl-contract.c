@@ -63,6 +63,8 @@ static int sysctl_copyin(struct lwp *l,const void *src,void *dst,size_t n)
 { (void)l;memcpy(dst,src,n);return 0; }
 static void rnd_add_data(void *p,const void *d,size_t n,int flags)
 { (void)p;(void)d;(void)n;(void)flags; }
+/* sys/sdt.h without probes: SET_ERROR returns its argument. */
+#define SET_ERROR(err) (err)
 #define malloc(n,type,flags) malloc(n)
 #define free(p,type) free(p)
 #define sysctl_lookup native_sysctl_lookup
