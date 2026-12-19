@@ -42,7 +42,7 @@ The board marks states that can wake on an IPI with `netbsd,psci-wakeup-ipi`.
 The [SoC timer][vendor-timer] must first deliver a test interrupt to CPU0.
 It can then cover the next CPU0 deadline while the local timer stops.
 Set `machdep.psci_cluster=1` to permit cluster requests for waits of at least 5 ms.
-The default is off. The regular system tick can limit savings.
+The default is off. CPU0 can defer its tick with either setting.
 The setting requires a verified wake timer. A firmware error disables cluster requests.
 Firmware coordinates the shared state. GICv3 restores priorities on return.
 

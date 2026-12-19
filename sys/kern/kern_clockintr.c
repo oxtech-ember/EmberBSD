@@ -68,6 +68,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <sys/systm.h>
 #include <sys/heartbeat.h>
 #include <sys/timevar.h>
+#include <sys/timetc.h>
 
 static void clockintr_cancel_locked(struct clockintr *);
 static void clockintr_hardclock(struct clockrequest *, void *, void *);
@@ -87,6 +88,8 @@ static u_int clockintr_kick_ipi;
 #endif
 static struct clockqueue *clockqueues[MAXCPUS];
 static uint64_t hardclock_period;	/* ns */
+static uint64_t first_tick;	/* First primary deadline, fixed at boot. */
+static struct cpu_info *primary_cpu;
 static int clockintr_tickless = 1;	/* kern.clockintr.tickless */
 
 static inline struct clockqueue *
@@ -204,9 +207,39 @@ clockintr_cpu_init(const struct intrclock *ic)
 
 		if (next <= now)
 			next += hardclock_period;
+		if (CPU_IS_PRIMARY(ci) && primary_cpu == NULL) {
+			first_tick = next;
+			atomic_store_release(&primary_cpu, ci);
+		}
 		clockintr_schedule_locked(&cq->cq_hardclock, next);
 	}
 	mutex_spin_exit(&cq->cq_mtx);
+}
+
+/*
+ * Readers on other CPUs must see ticks advance even when no CPU has
+ * taken an interrupt. Use the same uptime grid as the primary queue.
+ */
+bool
+clockintr_ticks(u_int *ticks)
+{
+	uint64_t now;
+
+	if (atomic_load_acquire(&primary_cpu) == NULL)
+		return false;
+	now = clockintr_nsecuptime();
+	*ticks = now < first_tick ? 0 :
+	    (u_int)((now - first_tick) / hardclock_period + 1);
+	return true;
+}
+
+void
+clockintr_timecounter_changed(void)
+{
+	struct cpu_info *ci = atomic_load_acquire(&primary_cpu);
+
+	if (ci != NULL)
+		clockintr_hardclock_pull(ci, 0);
 }
 
 /*
@@ -546,7 +579,7 @@ clockintr_stagger(struct clockintr *cl, uint64_t period, uint32_t numer,
  * (callout_idle_enter, which holds the wheel's lock across the choice
  * so that no callout comes in unseen), and catches up the periods it
  * skipped when it wakes for any reason (callout_idle_exit).  Time
- * callouts have their own event.  The primary CPU keeps ticking.
+ * callouts have their own event. The primary also covers timekeeping.
  */
 void
 clockintr_idle_enter(void)
@@ -698,6 +731,10 @@ clockintr_hardclock_stop(u_int dist, uint64_t *whenp, uint64_t *periodp)
 	/* The wheel's next work is due at the hardclock of count +dist. */
 	wake = dist == 0 ? UINT64_MAX : when + (uint64_t)(dist - 1) *
 	    hardclock_period;
+	if (CPU_IS_PRIMARY(cq->cq_cpu)) {
+		const uint64_t limit = tc_idle_deadline();
+		wake = MIN(wake, limit);
+	}
 	if (wake <= when + hardclock_period) {
 		/* Needed within the next period anyway. */
 		mutex_spin_exit(&cq->cq_mtx);

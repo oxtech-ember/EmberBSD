@@ -167,6 +167,34 @@ static u_int timecounter_mods;
 static volatile int timecounter_removals = 1;
 static u_int timecounter_bad;
 
+static void tc_windup(void);
+
+#if defined(CLOCKINTR) && defined(__HAVE_ATOMIC64_LOADSTORE)
+static uint64_t idle_deadline;
+static bool direct_time;
+#define tc_direct() atomic_load_relaxed(&direct_time)
+#else
+#define tc_direct() false
+#endif
+
+#ifdef CLOCKINTR
+uint64_t
+tc_idle_deadline(void)
+{
+
+#ifdef __HAVE_ATOMIC64_LOADSTORE
+	const uint64_t limit = atomic_load_acquire(&idle_deadline);
+
+	/* Do not revert to an older cached timestamp on wake. */
+	if (limit != 0 && !tc_direct())
+		atomic_store_relaxed(&direct_time, true);
+	return limit;
+#else
+	return 0;
+#endif
+}
+#endif
+
 #ifdef __HAVE_ATOMIC64_LOADSTORE
 
 static inline void
@@ -313,11 +341,20 @@ sysctl_kern_timecounter_hardware(SYSCTLFN_ARGS)
 		(void)newtc->tc_get_timecount(newtc);
 		(void)newtc->tc_get_timecount(newtc);
 		timecounter = newtc;
+#ifdef CLOCKINTR
+		if (!cold)
+			tc_windup();
+#endif
 		error = 0;
 		break;
 	}
-	if (!cold)
+	if (!cold) {
 		mutex_spin_exit(&timecounter_lock);
+#ifdef CLOCKINTR
+		if (error == 0)
+			clockintr_timecounter_changed();
+#endif
+	}
 	return error;
 }
 
@@ -351,7 +388,7 @@ sysctl_kern_timecounter_choice(SYSCTLFN_ARGS)
 		if (where == NULL) {
 			needed += sizeof(buf);  /* be conservative */
 		} else {
-			slen = snprintf(buf, sizeof(buf), "%s%s(q=%d, f=%" PRId64
+			slen = snprintf(buf, sizeof(buf), "%s%s(q=%d, f=%" PRIu64
 					" Hz)", spc, tc->tc_name, tc->tc_quality,
 					tc->tc_frequency);
 			if (left < slen + 1)
@@ -425,8 +462,6 @@ TC_STATS(setclock);
 #else
 #define	TC_COUNT(var)	/* nothing */
 #endif	/* TC_COUNTERS */
-
-static void tc_windup(void);
 
 /*
  * Return the difference between the timehands' counter value now and what
@@ -560,6 +595,10 @@ getbinuptime(struct bintime *bt)
 	struct timehands *th;
 	u_int gen;
 
+	if (tc_direct()) {
+		binuptime(bt);
+		return;
+	}
 	TC_COUNT(ngetbinuptime);
 	do {
 		th = atomic_load_consume(&timehands);
@@ -573,56 +612,39 @@ getbinuptime(struct bintime *bt)
 void
 getnanouptime(struct timespec *tsp)
 {
-	struct timehands *th;
-	u_int gen;
+	struct bintime bt;
 
 	TC_COUNT(ngetnanouptime);
-	do {
-		th = atomic_load_consume(&timehands);
-		gen = th->th_generation;
-		membar_consumer();
-		bintime2timespec(&th->th_offset, tsp);
-		membar_consumer();
-	} while (gen == 0 || gen != th->th_generation);
+	getbinuptime(&bt);
+	bintime2timespec(&bt, tsp);
 }
 
 void
 getmicrouptime(struct timeval *tvp)
 {
-	struct timehands *th;
-	u_int gen;
+	struct bintime bt;
 
 	TC_COUNT(ngetmicrouptime);
-	do {
-		th = atomic_load_consume(&timehands);
-		gen = th->th_generation;
-		membar_consumer();
-		bintime2timeval(&th->th_offset, tvp);
-		membar_consumer();
-	} while (gen == 0 || gen != th->th_generation);
+	getbinuptime(&bt);
+	bintime2timeval(&bt, tvp);
 }
 
 void
 getbintime(struct bintime *bt)
 {
-	struct timehands *th;
 	struct bintime boottime;
-	u_int gen;
 
 	TC_COUNT(ngetbintime);
-	do {
-		th = atomic_load_consume(&timehands);
-		gen = th->th_generation;
-		membar_consumer();
-		*bt = th->th_offset;
-		membar_consumer();
-	} while (gen == 0 || gen != th->th_generation);
+	getbinuptime(bt);
 	getbinboottime(&boottime);
 	bintime_add(bt, &boottime);
 }
 
-static inline void
-dogetnanotime(struct timespec *tsp)
+/* FBT excludes dtrace_* entry points and nanouptime on AArch64. */
+void dtrace_getnanotime(struct timespec *);
+
+void
+dtrace_getnanotime(struct timespec *tsp)
 {
 	struct timehands *th;
 	u_int gen;
@@ -633,6 +655,18 @@ dogetnanotime(struct timespec *tsp)
 		gen = th->th_generation;
 		membar_consumer();
 		*tsp = th->th_nanotime;
+		if (tc_direct()) {
+			/*
+			 * DTrace can interrupt a timebase update. Use the
+			 * wall and uptime pair from the same timehand.
+			 */
+			struct timespec now, base;
+
+			nanouptime(&now);
+			bintime2timespec(&th->th_offset, &base);
+			timespecsub(&now, &base, &now);
+			timespecadd(tsp, &now, tsp);
+		}
 		membar_consumer();
 	} while (gen == 0 || gen != th->th_generation);
 }
@@ -641,16 +675,7 @@ void
 getnanotime(struct timespec *tsp)
 {
 
-	dogetnanotime(tsp);
-}
-
-void dtrace_getnanotime(struct timespec *tsp);
-
-void
-dtrace_getnanotime(struct timespec *tsp)
-{
-
-	dogetnanotime(tsp);
+	dtrace_getnanotime(tsp);
 }
 
 void
@@ -659,6 +684,10 @@ getmicrotime(struct timeval *tvp)
 	struct timehands *th;
 	u_int gen;
 
+	if (tc_direct()) {
+		microtime(tvp);
+		return;
+	}
 	TC_COUNT(ngetmicrotime);
 	do {
 		th = atomic_load_consume(&timehands);
@@ -755,6 +784,9 @@ tc_init(struct timecounter *tc)
 		tc_windup();
 	}
 	mutex_spin_exit(&timecounter_lock);
+#ifdef CLOCKINTR
+	clockintr_timecounter_changed();
+#endif
 }
 
 /*
@@ -826,6 +858,9 @@ tc_detach(struct timecounter *target)
 	timecounter_mods++;
 	removals = timecounter_removals++;
 	mutex_spin_exit(&timecounter_lock);
+#ifdef CLOCKINTR
+	clockintr_timecounter_changed();
+#endif
 
 	/*
 	 * We now have to determine if any threads in the system are still
@@ -904,6 +939,9 @@ tc_setclock(const struct timespec *ts)
 	timebase.gen++;		/* commit change */
 	tc_windup();
 	mutex_spin_exit(&timecounter_lock);
+#ifdef CLOCKINTR
+	clockintr_timecounter_changed();
+#endif
 
 	if (timestepwarnings) {
 		bintime2timespec(&bt2, &ts2);
@@ -1055,6 +1093,27 @@ tc_windup(void)
 	 */
 	setrealuptime(th->th_microtime.tv_sec, th->th_offset.sec);
 	atomic_store_release(&timehands, th);
+#if defined(CLOCKINTR) && defined(__HAVE_ATOMIC64_LOADSTORE)
+	/*
+	 * Keep cached seconds and NTP on time. Leave margin for the
+	 * fractional multiply in tc_windup and for counter wrap. A PPS
+	 * polling counter needs each regular windup.
+	 */
+	uint64_t limit = 0;
+	if (!cold && hz <= 1000 && clockintr_active() &&
+	    th->th_counter->tc_quality >= 0 &&
+	    th->th_counter->tc_frequency <= th->th_counter->tc_counter_mask &&
+	    th->th_counter->tc_poll_pps == NULL) {
+		struct timespec up;
+
+		bintime2timespec(&th->th_offset, &up);
+		const long left = 1000000000L -
+		    MAX(up.tv_nsec, th->th_nanotime.tv_nsec);
+		limit = (uint64_t)up.tv_sec * 1000000000 + up.tv_nsec +
+		    MIN(left, 500000000L);
+	}
+	atomic_store_release(&idle_deadline, limit);
+#endif
 
 	/*
 	 * Force users of the old timehand to move on.  This is

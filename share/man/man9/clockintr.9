@@ -26,7 +26,7 @@
 .\" OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 .\" SUCH DAMAGE.
 .\"
-.Dd December 19, 2026
+.Dd December 20, 2026
 .Dt CLOCKINTR 9
 .Os
 .Sh NAME
@@ -113,11 +113,19 @@ is such an event on every CPU, with a period of
 nanoseconds.
 The first expirations are staggered to reduce contention.
 .Pp
-The primary CPU maintains system time with a regular tick.
-An idle secondary CPU can defer its tick until the next timeout.
-The callout subsystem retains tick timeouts and absolute uptime deadlines.
-When the CPU wakes, it accounts for skipped idle periods.
+Each idle CPU can defer its tick until the next timeout.
+The primary CPU schedules the next timecounter update at the next
+uptime or wall clock second, or after 500 ms, whichever comes first.
+The kernel derives
+.Va kern.hardclock_ticks
+from monotonic uptime on these systems.
+On wake, the kernel accounts for skipped idle periods and advances
+the callout queue without replaying process timers.
+.Pp
 Profiling and separate statistics clocks require regular ticks.
+The primary keeps ticking while the entropy source requests samples.
+It also keeps ticking if the counter wraps in less than one second,
+requires PPS polling, or cannot support the update interval.
 .Pp
 The Arm generic timer supports this mode in EMBER64.
 A timer with an unstable counter retains periodic operation.

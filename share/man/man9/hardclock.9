@@ -27,7 +27,7 @@
 .\" ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 .\" POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd March 25, 2010
+.Dd December 20, 2026
 .Dt HARDCLOCK 9
 .Os
 .Sh NAME
@@ -39,10 +39,13 @@
 .Sh DESCRIPTION
 The
 .Fn hardclock
-function is called
+function normally runs
 .Xr hz 9
 times per second.
-It implements the real-time system clock.
+With
+.Xr clockintr 9 ,
+an idle CPU can defer calls and account for the elapsed periods on wake.
+The system tick count continues to advance.
 The argument
 .Va frame
 is an opaque,
@@ -78,4 +81,5 @@ Schedule softclock interrupts if any callouts should be triggered (see
 .Xr signal 7 ,
 .Xr ntpd 8 ,
 .Xr callout 9 ,
+.Xr clockintr 9 ,
 .Xr hz 9

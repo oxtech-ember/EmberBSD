@@ -100,6 +100,7 @@ __KERNEL_RCSID(0, "$NetBSD: kern_timeout.c,v 1.79 2023/10/08 13:23:05 ad Exp $")
 #include <sys/sdt.h>
 #include <sys/bitops.h>
 #include <sys/clockintr.h>
+#include <sys/timetc.h>
 #include <sys/time.h>
 #ifdef CLOCKINTR
 #include "opt_heartbeat.h"
@@ -665,9 +666,12 @@ callout_idle_exit(struct cpu_info *ci, struct clockrequest *cr)
 		    cc->cc_idle_period + 1) * cc->cc_idle_period;
 	cc->cc_tickless = false;
 	todo = !CIRCQ_EMPTY(&cc->cc_todo);
-	(void)clockintr_hardclock_restart(next, cr);
+	const uint64_t skipped = clockintr_hardclock_restart(next, cr);
 	mutex_spin_exit(cc->cc_lock);
 
+	/* Wind once, outside the wheel lock. No work ran on idle ticks. */
+	if (skipped != 0 && CPU_IS_PRIMARY(ci))
+		tc_ticktock();
 	heartbeat_resume();
 	if (todo)
 		softint_schedule(callout_sih);

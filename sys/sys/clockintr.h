@@ -160,6 +160,8 @@ void clockintr_cpu_init(const struct intrclock *);
 int clockintr_dispatch(void *);
 void clockintr_trigger(void);
 bool clockintr_active(void);
+bool clockintr_ticks(u_int *);
+void clockintr_timecounter_changed(void);
 
 /* Machine-independent code. */
 void clockintr_init(void);

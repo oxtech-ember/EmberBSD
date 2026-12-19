@@ -211,12 +211,13 @@ static struct timecounter intr_timecounter = {
 };
 
 #ifdef CLOCKINTR
-/* The primary CPU keeps the system tick and winds the timecounter. */
 bool
 hardclock_can_stop(struct cpu_info *ci)
 {
 
-	if (CPU_IS_PRIMARY(ci) || stathz != 0 || psdiv != 1 || profprocs != 0)
+	if (stathz != 0 || psdiv != 1 || profprocs != 0)
+		return false;
+	if (CPU_IS_PRIMARY(ci) && atomic_load_relaxed(&hardclockrnd.needed))
 		return false;
 #ifdef KDTRACE_HOOKS
 	if (cyclic_clock_func[cpu_index(ci)] != NULL)
@@ -236,7 +237,23 @@ get_intr_timecount(struct timecounter *tc)
 int
 getticks(void)
 {
+#if defined(CLOCKINTR) && defined(__HAVE_ATOMIC64_LOADSTORE)
+	u_int ticks;
+
+	if (clockintr_ticks(&ticks))
+		return (int)ticks;
+#endif
 	return atomic_load_relaxed(&hardclock_ticks);
+}
+
+static int
+sysctl_hardclock_ticks(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	int ticks = getticks();
+
+	node.sysctl_data = &ticks;
+	return sysctl_lookup(SYSCTLFN_CALL(&node));
 }
 
 /*
@@ -302,7 +319,7 @@ initclocks(void)
 		       CTLFLAG_PERMANENT,
 		       CTLTYPE_INT, "hardclock_ticks",
 		       SYSCTL_DESCR("Number of hardclock ticks"),
-		       NULL, 0, &hardclock_ticks, sizeof(hardclock_ticks),
+		       sysctl_hardclock_ticks, 0, NULL, sizeof(int),
 		       CTL_KERN, KERN_HARDCLOCK_TICKS, CTL_EOL);
 
 	rndsource_setcb(&hardclockrnd.source, clockrnd_get, &hardclockrnd);
@@ -353,8 +370,11 @@ hardclock(struct clockframe *frame)
 		sched_tick(ci);
 
 	if (CPU_IS_PRIMARY(ci)) {
-		atomic_store_relaxed(&hardclock_ticks,
-		    atomic_load_relaxed(&hardclock_ticks) + 1);
+#if defined(CLOCKINTR) && defined(__HAVE_ATOMIC64_LOADSTORE)
+		if (!clockintr_active())
+#endif
+			atomic_store_relaxed(&hardclock_ticks,
+			    atomic_load_relaxed(&hardclock_ticks) + 1U);
 		tc_ticktock();
 	}
 
