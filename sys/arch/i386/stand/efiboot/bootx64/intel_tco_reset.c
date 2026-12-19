@@ -9,6 +9,12 @@
  * The timer resets the platform when it expires the second time.  One tick
  * is 0.6 s.  TCO_LOCK protects the SMI enable bit and not the timer, so the
  * loader neither needs it nor writes SMI_EN.
+ *
+ * A started timer does not always count.  The loader takes the timer only
+ * after it sees the counter step down while no reset is possible.  Some
+ * firmware disables the ACPI PM timer in the PMC, which also stops the TCO.
+ * The loader enables the PM timer again only in that case, and only when
+ * ACPI shows that the PMC memory is at its default address.
  */
 
 #include "../efiboot.h"
@@ -221,18 +227,15 @@ pci_probe(void)
 	return clear;
 }
 
-/* The ICH9 root complex registers must not be RAM. */
+/* A device register must not be in RAM. */
 static bool
-gcs_is_mmio(void)
+is_mmio(uint64_t address)
 {
-	const uint64_t address = (uintptr_t)tco_gcs;
 	UINTN entries, key, stride;
 	UINT32 version;
 	EFI_MEMORY_DESCRIPTOR *map, *md;
 	bool clear = true;
 
-	if (tco_gcs == NULL)
-		return true;
 	map = LibMemoryMap(&entries, &key, &stride, &version);
 	if (map == NULL)
 		return false;
@@ -268,6 +271,108 @@ timer_free(void)
 	return tco_read(TCO_RLD) == before;
 }
 
+/*
+ * Start the timer with the reset disabled and wait for one step down.  A
+ * step down by one excludes a late reload.  Restore the period and the
+ * reset policy, but leave the timer halted: a timer that had a clear halt
+ * bit would start to count here and reset a healthy system.
+ */
+static bool
+timer_counts(void)
+{
+	const bool disabled = reboot_disabled();
+	const uint16_t period = tco_read(TCO_TMR2);
+	uint16_t count, last;
+	bool counts = false;
+
+	if (!set_no_reboot(true))
+		return false;
+	tco_write(TCO_TMR2, (period & ~TCO_TMR2_MASK) | TRIAL_TICKS);
+	tco_write_cnt(tco_read(TCO1_CNT) & ~TCO1_CNT_TCO_TMR_HLT);
+	tco_write(TCO_RLD, 1);
+	last = tco_read(TCO_RLD) & TCO_TMR2_MASK;
+	for (unsigned i = 0; i < 150 && !counts; i++) {
+		uefi_call_wrapper(BS->Stall, 1, 10000);
+		count = tco_read(TCO_RLD) & TCO_TMR2_MASK;
+		counts = count + 1 == last;
+		last = count;
+	}
+	/* A timer that was free before stays halted. */
+	tco_write_cnt(tco_read(TCO1_CNT) | TCO1_CNT_TCO_TMR_HLT);
+	tco_write(TCO_TMR2, period);
+	tco_write(TCO1_STS, TCO1_STS_TIMEOUT);
+	tco_write(TCO2_STS, TCO2_STS_SECONDS_TO_STS);
+	return set_no_reboot(disabled) && counts;
+}
+
+/*
+ * The PMC is hidden from PCI, so its memory address cannot be read there.
+ * Take the default only if the firmware places an LPIT residency counter in
+ * that window.  A native LPIT state has its counter address at offset 40.
+ */
+static bool
+pwrm_at_default(void)
+{
+	static EFI_GUID guid = ACPI_20_TABLE_GUID;
+	const uint8_t *rsdp, *xsdt, *table = NULL;
+	uint32_t length, offset, size;
+	uint64_t address;
+
+	if (EFI_ERROR(LibGetSystemConfigurationTable(&guid,
+	    (void **)&rsdp)) || memcmp(rsdp, "RSD PTR ", 8) != 0 ||
+	    rsdp[15] < 2)
+		return false;
+	memcpy(&address, rsdp + 24, sizeof(address));
+	xsdt = (const uint8_t *)(uintptr_t)address;
+	if (xsdt == NULL || memcmp(xsdt, "XSDT", 4) != 0)
+		return false;
+	memcpy(&length, xsdt + 4, sizeof(length));
+	for (offset = 36; offset + 8 <= length; offset += 8) {
+		memcpy(&address, xsdt + offset, sizeof(address));
+		table = (const uint8_t *)(uintptr_t)address;
+		if (table != NULL && memcmp(table, "LPIT", 4) == 0)
+			break;
+	}
+	if (offset + 8 > length)
+		return false;
+	memcpy(&length, table + 4, sizeof(length));
+	for (offset = 36; offset + 56 <= length; offset += size) {
+		memcpy(&size, table + offset + 4, sizeof(size));
+		if (size < 56)
+			break;
+		memcpy(&address, table + offset + 40, sizeof(address));
+		/* Type 0 is a native state; space 0 is system memory. */
+		if (table[offset] == 0 && table[offset + 36] == 0 &&
+		    address - PWRM_BASE_DEFAULT < PWRM_SIZE)
+			return true;
+	}
+	return false;
+}
+
+/*
+ * Enable the ACPI PM timer of a 700 series PCH.  Restore the register if the
+ * TCO still stands.
+ */
+static bool
+enable_pm_timer(void)
+{
+	const uint64_t address = PWRM_BASE_DEFAULT + PWRM_ACPI_TMR_CTL;
+	volatile uint8_t *control = (volatile uint8_t *)(uintptr_t)address;
+	uint8_t value;
+
+	/* The ICH9 has no such register. */
+	if (tco_gcs != NULL || !pwrm_at_default() || !is_mmio(address))
+		return false;
+	value = *control;
+	if (value == 0xff || (value & PWRM_ACPI_TIM_DIS) == 0)
+		return false;
+	*control = value & ~PWRM_ACPI_TIM_DIS;
+	if (timer_counts())
+		return true;
+	*control = value;
+	return false;
+}
+
 const char *
 intel_tco_reset_provider(const char *requested, size_t len)
 {
@@ -276,11 +381,15 @@ intel_tco_reset_provider(const char *requested, size_t len)
 	if (len != sizeof(provider) - 1 ||
 	    memcmp(requested, provider, len) != 0)
 		return NULL;
-	if (!pci_probe() || !gcs_is_mmio() || !timer_free())
+	if (!pci_probe() ||
+	    (tco_gcs != NULL && !is_mmio((uintptr_t)tco_gcs)) ||
+	    !timer_free())
 		return NULL;
 	/* Show that the platform lets the timer reset it, then restore. */
 	if (reboot_disabled() &&
 	    (!set_no_reboot(false) || !set_no_reboot(true)))
+		return NULL;
+	if (!timer_counts() && !enable_pm_timer())
 		return NULL;
 	tco_cnt = tco_read(TCO1_CNT);
 	tco_rld = tco_read(TCO_RLD);
