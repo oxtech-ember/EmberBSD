@@ -29,7 +29,8 @@ static _Noreturn void mock_err(int, const char *, ...);
 #define HASH "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 static jmp_buf failed;
 static struct slot disk;
-static bool armed, have_record = true;
+static bool armed, have_record = true, loader_none;
+static const char *reset_provider = "fixture-reset";
 static int opens, disarms, writes, interrupt_write;
 
 _Noreturn void
@@ -107,14 +108,25 @@ SHA256_File(const char *path, char *out)
 const char *
 field(const struct eu_json *obj, const char *key)
 {
+	if (strcmp(key, "reset_provider") == 0)
+		return reset_provider;
 	assert(strcmp(key, "watchdog") == 0);
 	return "fixture0";
+}
+
+int
+efi_reset_capable(const char *provider)
+{
+	assert(strcmp(provider, "none") == 0);
+	return loader_none;
 }
 
 void
 slot_marker(const struct slot *s, const char *name, int dest)
 {
-	assert(dest == 1 && (!s->trial || armed || (disk.good == 1 && disk.back == 1)));
+	/* A guarded trial writes its markers while the watchdog still runs. */
+	assert(dest == 1 && (!s->trial || armed || loader_none ||
+	    (disk.good == 1 && disk.back == 1)));
 	if (++writes == interrupt_write)
 		longjmp(failed, 1);
 	if (strcmp(name, "osgood.dat") == 0)
@@ -176,5 +188,32 @@ main(void)
 	s = disk;
 	confirm(&s, 1);
 	assert(!armed && disk.good == 1 && disk.back == 1 && disarms == 1);
+
+	/* An EFI profile with a watchdog still needs it. */
+	disk.efi = 1;
+	disk.trial = 1;
+	disk.good = disk.back = 0;
+	writes = interrupt_write = 0;
+	expect_failure();
+	assert(writes == 0 && disarms == 1);
+
+	/* "none" confirms only a trial that the loader started as such. */
+	reset_provider = "none";
+	expect_failure();
+	assert(writes == 0 && disk.good == 0);
+
+	loader_none = true;
+	int before = opens;
+	s = disk;
+	confirm(&s, 1);
+	assert(disk.good == 1 && disk.back == 1);
+	assert(opens == before && disarms == 1 && writes == 2);
+
+	/* A U-Boot profile cannot opt out of its watchdog. */
+	disk.efi = 0;
+	disk.good = disk.back = 0;
+	writes = 0;
+	expect_failure();
+	assert(writes == 0 && disk.good == 0 && opens == before + 1);
 	return 0;
 }

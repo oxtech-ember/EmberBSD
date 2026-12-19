@@ -46,6 +46,13 @@ check_confirmation(const struct slot *s, int dest)
 	eu_json_free(record);
 }
 
+/* The profile accepts trials that only a manual restart can end. */
+static bool
+unguarded(const struct slot *s)
+{
+	return s->efi && !strcmp(field(s->profile, "reset_provider"), "none");
+}
+
 static void
 confirm(struct slot *s, int dest)
 {
@@ -61,7 +68,11 @@ confirm(struct slot *s, int dest)
 		errx(1, "expected the prepared slot on the selected root");
 	check_confirmation(s, dest);
 
-	if (s->trial) {
+	if (s->trial && unguarded(s)) {
+		/* No timer runs only if the loader made the same choice. */
+		if (!efi_reset_capable("none"))
+			errx(1, "loader did not start an unguarded trial");
+	} else if (s->trial) {
 		fd = open("/dev/watchdog", O_RDWR | O_CLOEXEC);
 		if (fd < 0)
 			err(1, "open trial watchdog");
