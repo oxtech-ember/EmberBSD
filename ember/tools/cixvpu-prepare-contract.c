@@ -2646,7 +2646,7 @@ static void queue_transfer_tests(void)
     CHECK(cixvpu_prepared_queue_submit(p,CIXVPU_Q_OUTPUT_EMPTY)==EBUSY && native_calls==calls);
     struct cixvpu_queue_event event;
     struct cixvpu_buffer_frame_result input;
-    struct cixvpu_queue_observation observe;
+    struct cixvpu_queue_observation observe = { 0 };
     /* The second encoder in #21 published both buffers and got no credit.
      * Distinguish an unread descriptor from a read descriptor with no return.
      * Exercise all three pairs with a pending RPC, without consuming it. */
