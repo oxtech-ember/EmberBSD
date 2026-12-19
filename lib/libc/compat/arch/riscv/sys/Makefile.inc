@@ -9,4 +9,3 @@ SRCS+= \
     compat_sigpending.S \
     compat_sigprocmask.S \
     compat_sigreturn.S \
-    compat_sigsuspend.S \

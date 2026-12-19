@@ -14,7 +14,7 @@ SRCS+= compat_getdents.c compat_getdirentries.c compat_msync.c \
     compat___ntp_gettime30.c compat___semctl13.c compat___shmctl13.c \
     compat___msgctl13.c compat___lwp_park50.c \
     compat___fhstatvfs140.c compat___fhstatvfs40.c \
-    compat___sigaction14_sigtramp.c
+    compat___sigaction14_sigtramp.c compat_sigsuspend.c
 
 MAN+=	getdirentries.3
 

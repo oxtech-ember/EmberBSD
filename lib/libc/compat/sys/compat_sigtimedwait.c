@@ -52,7 +52,8 @@ __RCSID("$NetBSD: compat_sigtimedwait.c,v 1.3 2024/01/20 14:52:46 christos Exp $
 __weak_alias(sigtimedwait, _sigtimedwait)
 #endif
 /*
- * Copy timeout to local variable and call the syscall.
+ * Convert the timeout and call the current sigtimedwait, which libpthread
+ * wraps as a cancellation point; the bare system call would not be one.
  */
 int
 sigtimedwait(const sigset_t * __restrict set, siginfo_t * __restrict info,
@@ -62,9 +63,9 @@ sigtimedwait(const sigset_t * __restrict set, siginfo_t * __restrict info,
 
 	if (timeout) {
 		timespec50_to_timespec(timeout, &ts);
-		return ____sigtimedwait50(set, info, &ts);
+		return __sigtimedwait50(set, info, &ts);
 	} else
-		return ____sigtimedwait50(set, info, NULL);
+		return __sigtimedwait50(set, info, NULL);
 }
 
 int

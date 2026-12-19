@@ -4,4 +4,3 @@ SRCS+=	compat_Ovfork.S
 SRCS+=	compat___semctl.S
 SRCS+=	compat_quotactl.S
 SRCS+=	compat_sigprocmask.S
-SRCS+=	compat_sigsuspend.S
