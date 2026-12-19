@@ -571,36 +571,73 @@ clockintr_wake(struct clockrequest *cr, void *frame, void *arg)
 	ipi_trigger(clockintr_kick_ipi, arg);
 }
 
-/*
- * Cover a stopped local timer with a one-shot event on the primary CPU.
- * The queue remains local. An earlier insertion already sends a kick.
- * Call with interrupts masked. Cancel the event on every return path.
- */
+/* One fixed wake source for the primary. Registration lasts until reboot. */
+static const struct clockintr_wakeup *wakeclock;
+
 bool
+clockintr_wakeup_register(const struct clockintr_wakeup *wc)
+{
+
+	KASSERT(wc != NULL && wc->cw_program != NULL);
+	return atomic_cas_ptr(&wakeclock, NULL, __UNCONST(wc)) == NULL;
+}
+
+bool
+clockintr_wakeup_available(void)
+{
+
+	return atomic_load_acquire(&wakeclock) != NULL;
+}
+
+/*
+ * Keep the queue on its owner. An earlier remote insertion sends a kick.
+ * The primary covers secondary timers and can itself use a wake timer.
+ * The caller keeps interrupts masked through reclaim.
+ */
+uint64_t
 clockintr_idle_delegate(struct clockintr *wake, uint64_t min_ns)
 {
 	struct clockqueue * const cq = clockqueue_cur();
 	struct cpu_info * const primary = cpu_lookup(0);
+	const bool local = CPU_IS_PRIMARY(curcpu());
+	const struct clockintr_wakeup *wc = atomic_load_acquire(&wakeclock);
 	uint64_t deadline, now;
 
-	if (cq == NULL || CPU_IS_PRIMARY(curcpu()) || primary == NULL ||
-	    clockqueue_of(primary) == NULL ||
+	if (cq == NULL || primary == NULL || clockqueue_of(primary) == NULL ||
+	    (local && wc == NULL) || !atomic_load_relaxed(&clockintr_tickless) ||
 	    (atomic_load_relaxed(&clockqueue_of(primary)->cq_flags) &
 	    CQ_INTRCLOCK) == 0)
-		return false;
+		return 0;
 
 	mutex_spin_enter(&cq->cq_mtx);
-	deadline = (cq->cq_flags & CQ_TICKLESS) ? cq->cq_timer : 0;
+	deadline = (local || (cq->cq_flags & CQ_TICKLESS)) ? cq->cq_timer : 0;
 	mutex_spin_exit(&cq->cq_mtx);
-	if (deadline == 0)
-		return false;
 	now = clockintr_nsecuptime();
 	if (deadline <= now || deadline - now < min_ns)
-		return false;
-	if (wake->cl_queue == NULL)
-		clockintr_bind(wake, primary, clockintr_wake, curcpu());
-	clockintr_schedule(wake, deadline);
-	return true;
+		return 0;
+
+	if (local) {
+		wc->cw_program(wc->cw_cookie, deadline - now);
+	} else {
+		if (wake->cl_queue == NULL)
+			clockintr_bind(wake, primary, clockintr_wake, curcpu());
+		clockintr_schedule(wake, deadline);
+	}
+	return deadline - now;
+}
+
+void
+clockintr_idle_reclaim(struct clockintr *wake)
+{
+
+	if (CPU_IS_PRIMARY(curcpu())) {
+		const struct clockintr_wakeup *wc =
+		    atomic_load_acquire(&wakeclock);
+
+		wc->cw_program(wc->cw_cookie, 0);
+	} else {
+		clockintr_cancel(wake);
+	}
 }
 #endif
 

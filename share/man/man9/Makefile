@@ -306,7 +306,10 @@ MLINKS+=clockintr.9 clockintr_bind.9 \
 	clockintr.9 clockintr_trigger.9 \
 	clockintr.9 clockintr_dispatch.9 \
 	clockintr.9 clockintr_active.9 \
-	clockintr.9 clockintr_idle_delegate.9
+	clockintr.9 clockintr_idle_delegate.9 \
+	clockintr.9 clockintr_idle_reclaim.9 \
+	clockintr.9 clockintr_wakeup_available.9 \
+	clockintr.9 clockintr_wakeup_register.9
 MLINKS+=cnmagic.9 cn_trap.9 \
 	cnmagic.9 cn_isconsole.9 \
 	cnmagic.9 cn_check_magic.9 \

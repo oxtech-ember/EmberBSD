@@ -668,6 +668,18 @@
 		#size-cells = <1>;
 		ranges = <0x0 0x0 0x0 0x40000000>;
 
+		timer0: timer@3009000 {
+			compatible = "allwinner,sun60i-a733-timer";
+			reg = <0x03009000 0x400>;
+			interrupts = <GIC_SPI 89 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&ccu CLK_BUS_TIMER>, <&ccu CLK_TIMER0>;
+			clock-names = "bus", "timer0";
+			resets = <&ccu RST_BUS_TIMER0>;
+			assigned-clocks = <&ccu CLK_TIMER0>;
+			assigned-clock-parents = <&ccu CLK_SYS_24M>;
+			status = "disabled";
+		};
+
 		pio: pinctrl@2000000 {
 			compatible = "allwinner,sun60i-a733-pinctrl";
 			reg = <0x02000000 0x800>;

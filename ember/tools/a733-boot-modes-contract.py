@@ -253,7 +253,12 @@ def main():
     r_pio = "/soc/pinctrl@7025000"
     no_key = ("/soc/i2c@7083000/pmic@36", "netbsd,no-power-key")
     idle = "/cpus/idle-states/cpu-sleep-0"
+    cluster = "/cpus/idle-states/cluster-sleep-0"
+    timer = "/soc/timer@3009000"
     for name, tree in trees.items():
+        require((tree.get((cluster, "status")) != b"disabled\0") == name.startswith("zero4")
+                and (tree[timer, "status"] == b"okay\0") == name.startswith("zero4"),
+                f"{name}: inconsistent cluster wake path")
         require((tree.get((idle, "status")) != b"disabled\0") == name.startswith("zero4"),
                 f"{name}: unexpected CPU idle support")
         require((no_key in tree) == name.startswith("zero4"),
@@ -262,9 +267,13 @@ def main():
             require(tree[idle, "arm,psci-suspend-param"] == struct.pack(">I", 0x10000)
                     and (idle, "local-timer-stop") in tree
                     and (idle, "netbsd,psci-wakeup-ipi") in tree
-                    and ("/cpus/cpu@0", "cpu-idle-states") not in tree
-                    and all(tree[f"/cpus/cpu@{i}00", "cpu-idle-states"] == tree[idle, "phandle"]
-                            for i in range(1, 8)), f"{name}: secondary CPU power-down")
+                    and tree[cluster, "arm,psci-suspend-param"] == struct.pack(">I", 0x1010000)
+                    and tree[timer, "interrupts"] == struct.pack(">III", 0, 89, 4)
+                    and tree[timer, "interrupt-affinity"] == tree["/cpus/cpu@0", "phandle"]
+                    and tree["/cpus/cpu@0", "cpu-idle-states"] == tree[cluster, "phandle"]
+                    and all(tree[f"/cpus/cpu@{i}00", "cpu-idle-states"] ==
+                            tree[idle, "phandle"] + tree[cluster, "phandle"]
+                            for i in range(1, 8)), f"{name}: PSCI power-down")
             require(tree[typec, "interrupt-parent"] == tree[r_pio, "phandle"]
                     and tree[typec, "interrupts"] == struct.pack(">III", 0, 9, 8)
                     and tree[r_pio, "interrupt-controller"] == b""

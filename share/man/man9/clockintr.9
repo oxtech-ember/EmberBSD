@@ -43,7 +43,10 @@
 .Nm clockintr_trigger ,
 .Nm clockintr_dispatch ,
 .Nm clockintr_active ,
-.Nm clockintr_idle_delegate
+.Nm clockintr_wakeup_register ,
+.Nm clockintr_wakeup_available ,
+.Nm clockintr_idle_delegate ,
+.Nm clockintr_idle_reclaim
 .Nd per-CPU queues of clock interrupt events
 .Sh SYNOPSIS
 .Cd "options CLOCKINTR"
@@ -76,7 +79,13 @@
 .Ft bool
 .Fn clockintr_active "void"
 .Ft bool
+.Fn clockintr_wakeup_register "const struct clockintr_wakeup *wc"
+.Ft bool
+.Fn clockintr_wakeup_available void
+.Ft uint64_t
 .Fn clockintr_idle_delegate "struct clockintr *wake" "uint64_t min_ns"
+.Ft void
+.Fn clockintr_idle_reclaim "struct clockintr *wake"
 .Sh DESCRIPTION
 Each CPU with a one-shot timer keeps its own queue of events in deadline order.
 Only the owner CPU programs the timer.
@@ -239,17 +248,32 @@ Returns non-zero if any event ran.
 Whether the calling CPU's clock interrupts come through its queue.
 A timer driver that can also run periodically uses this to decide
 what its interrupt handler does.
+.It Fn clockintr_wakeup_register wc
+Register a tested wake timer for the primary CPU on a multiprocessor system.
+The first registration succeeds and owns the timer until reboot.
+The driver must keep the descriptor and cookie valid.
+Its
+.Va cw_program
+callback arms a one-shot interrupt after the specified number of nanoseconds.
+Zero cancels the interrupt.
+The callback runs with interrupts masked and must not sleep.
+The interrupt must wake the primary CPU.
+The local clock still dispatches events.
+.It Fn clockintr_wakeup_available
+Return true if a wake timer has registered.
 .It Fn clockintr_idle_delegate wake min_ns
-On a multiprocessor kernel, before a secondary CPU stops its local timer,
-ask the primary CPU to
-send an interrupt at the next timer deadline.
-The local queue keeps its events.
-Call with interrupts masked and a permanent, initially zeroed event per CPU.
-If the tick is active or the wait is shorter than
-.Fa min_ns
-nanoseconds, the call returns false.
-Keep the local timer running on any false return.
-On success, cancel the event on return from idle, including an aborted entry.
+Cover the next deadline while a CPU stops its local timer.
+A secondary CPU with a deferred tick asks the primary to send an interrupt.
+The primary CPU can cover its own deadline with the registered wake timer.
+Each CPU keeps its queue.
+Supply a permanent, initially zeroed event per CPU.
+Return the covered interval in nanoseconds.
+Return zero if coverage is unavailable or the interval is shorter than
+.Fa min_ns .
+Keep the local timer running on a zero return.
+.It Fn clockintr_idle_reclaim wake
+Cancel coverage after each successful delegation, even if idle entry failed.
+Keep interrupts masked from delegation through reclaim.
 .El
 .Sh SYSCTLS
 .Bl -tag -width abcd

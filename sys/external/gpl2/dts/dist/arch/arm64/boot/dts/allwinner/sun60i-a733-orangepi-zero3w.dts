@@ -115,6 +115,14 @@
 
 #include "sun60i-a733-orangepi-zero-graphics.dtsi"
 
+&timer0 {
+	status = "disabled";
+};
+
+&cluster_sleep {
+	status = "disabled";
+};
+
 &cpu_sleep {
 	status = "disabled";
 };

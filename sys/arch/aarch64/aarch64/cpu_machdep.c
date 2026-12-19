@@ -49,6 +49,7 @@ __KERNEL_RCSID(1, "$NetBSD: cpu_machdep.c,v 1.16 2024/12/30 19:13:48 jmcneill Ex
 #include <sys/cpu.h>
 #include <sys/kernel.h>
 #include <sys/systm.h>
+#include <sys/sysctl.h>
 #include <sys/intr.h>
 #include <sys/kmem.h>
 #include <sys/xcall.h>
@@ -402,26 +403,56 @@ struct psci_idle {
 	struct evcnt attempts;
 	paddr_t entry;
 	uint64_t min_ns;
-	uint32_t state;
+	uint64_t cluster_ns;
 	bool disabled;
 };
 
+/* Original PSCI format, power-down at affinity level 0 or 1. */
+#define	PSCI_IDLE_CORE		__BIT(16)
+#define	PSCI_IDLE_CLUSTER	(__BIT(16) | __BIT(24))
+
 static struct psci_idle *idle_states[MAXCPUS];
+static bool psci_cluster;
+
+static int
+sysctl_psci_cluster(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	bool enabled = atomic_load_relaxed(&psci_cluster);
+	int error;
+
+	node.sysctl_data = &enabled;
+	error = sysctl_lookup(SYSCTLFN_CALL(&node));
+	if (error != 0 || newp == NULL)
+		return error;
+	if (enabled && !clockintr_wakeup_available())
+		return ENODEV;
+	atomic_store_relaxed(&psci_cluster, enabled);
+	return 0;
+}
 
 static void
 psci_idle(void)
 {
 	struct cpu_info * const ci = curcpu();
 	struct psci_idle * const idle = idle_states[cpu_index(ci)];
+	const bool allow_cluster = atomic_load_relaxed(&psci_cluster);
+	uint64_t wait;
 	int ret;
 
-	if (idle == NULL || cold || idle->disabled || aarch64_intr_resume == NULL ||
+	if (idle == NULL || cold || idle->disabled ||
+	    (CPU_IS_PRIMARY(ci) && !allow_cluster) ||
+	    aarch64_intr_resume == NULL ||
 	    ci->ci_gic_sgir == 0 ||
 	    __SHIFTOUT(reg_currentel_read(), CURRENTEL_EL) != 1 ||
 	    (reg_mdscr_el1_read() & MDSCR_SS) != 0 ||
 	    reg_pmintenset_el1_read() != 0 ||
-	    (reg_pmcntenset_el0_read() & ~PMCNTEN_C) != 0 ||
-	    !clockintr_idle_delegate(&idle->wake, idle->min_ns)) {
+	    (reg_pmcntenset_el0_read() & ~PMCNTEN_C) != 0) {
+		aarch64_cpu_idle_wfi();
+		return;
+	}
+	wait = clockintr_idle_delegate(&idle->wake, idle->min_ns);
+	if (wait == 0) {
 		aarch64_cpu_idle_wfi();
 		return;
 	}
@@ -429,7 +460,11 @@ psci_idle(void)
 	/* Release lazy FP/SIMD ownership before power is removed. */
 	pcu_save_all_on_cpu();
 	idle->attempts.ev_count++;
-	ret = aarch64_cpu_suspend(idle->state, idle->entry);
+	/* Firmware coordinates the common state across CPUs. */
+	const bool cluster = allow_cluster && idle->cluster_ns != 0 &&
+	    wait >= idle->cluster_ns;
+	ret = aarch64_cpu_suspend(cluster ? PSCI_IDLE_CLUSTER : PSCI_IDLE_CORE,
+	    idle->entry);
 	if (ret == 1) {
 		aarch64_intr_resume(ci);
 		aarch64_pan_init(false);
@@ -438,10 +473,13 @@ psci_idle(void)
 #endif
 		idle->resumes.ev_count++;
 	} else if (ret < 0) {
-		idle->disabled = true;
+		if (cluster)
+			atomic_store_relaxed(&psci_cluster, false);
+		else
+			idle->disabled = true;
 		aprint_error_dev(ci->ci_dev, "PSCI CPU_SUSPEND error %d\n", ret);
 	}
-	clockintr_cancel(&idle->wake);
+	clockintr_idle_reclaim(&idle->wake);
 	if (ret < 0)
 		aarch64_cpu_idle_wfi();
 }
@@ -452,9 +490,10 @@ aarch64_psci_idle_init(struct cpu_info *ci, uint32_t state, uint32_t min_us)
 	struct psci_idle *idle;
 	paddr_t entry;
 
-	/* Original PSCI format, level 0 power-down with state ID 0. */
-	if (ci == NULL || CPU_IS_PRIMARY(ci) || cpu_index(ci) >= MAXCPUS ||
-	    state != __BIT(16) || !psci_available() ||
+	if (ci == NULL || cpu_index(ci) >= MAXCPUS ||
+	    (state != PSCI_IDLE_CORE && state != PSCI_IDLE_CLUSTER) ||
+	    (CPU_IS_PRIMARY(ci) && state != PSCI_IDLE_CLUSTER) ||
+	    !psci_available() ||
 	    psci_version() < __SHIFTIN(1, PSCI_VERSION_MAJOR) ||
 	    psci_cpu_suspend_features() != 0 ||
 	    !pmap_extract(pmap_kernel(), (vaddr_t)aarch64_cpu_resume, &entry))
@@ -465,10 +504,25 @@ aarch64_psci_idle_init(struct cpu_info *ci, uint32_t state, uint32_t min_us)
 	    pmuver == ID_AA64DFR0_EL1_PMUVER_IMPL)
 		return;
 
+	idle = idle_states[cpu_index(ci)];
+	if (idle != NULL) {
+		if (state == PSCI_IDLE_CLUSTER && !CPU_IS_PRIMARY(ci))
+			idle->cluster_ns = (uint64_t)min_us * 1000;
+		return;
+	}
+	if (!CPU_IS_PRIMARY(ci) && state != PSCI_IDLE_CORE)
+		return;
 	idle = kmem_zalloc(sizeof(*idle), KM_SLEEP);
 	idle->entry = entry;
-	idle->state = state;
 	idle->min_ns = (uint64_t)min_us * 1000;
+	if (CPU_IS_PRIMARY(ci)) {
+		idle->cluster_ns = idle->min_ns;
+		sysctl_createv(NULL, 0, NULL, NULL,
+		    CTLFLAG_PERMANENT | CTLFLAG_READWRITE, CTLTYPE_BOOL,
+		    "psci_cluster", SYSCTL_DESCR("Allow PSCI cluster idle"),
+		    sysctl_psci_cluster, 0, NULL, sizeof(psci_cluster),
+		    CTL_MACHDEP, CTL_CREATE, CTL_EOL);
+	}
 	evcnt_attach_dynamic(&idle->resumes, EVCNT_TYPE_MISC, NULL,
 	    ci->ci_cpuname, "psci resumes");
 	evcnt_attach_dynamic(&idle->attempts, EVCNT_TYPE_MISC, NULL,

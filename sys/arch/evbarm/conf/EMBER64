@@ -7,6 +7,8 @@
 
 include	"arch/evbarm/conf/GENERIC64"
 
+sunxiwake*	at fdt?			# Allwinner wake timer
+
 options 	CLOCKINTR	# Per-CPU timer deadlines
 
 #	Show the EmberBSD boot splash on genfb framebuffers. The path is

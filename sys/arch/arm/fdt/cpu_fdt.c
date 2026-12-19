@@ -58,20 +58,12 @@ __KERNEL_RCSID(0, "$NetBSD: cpu_fdt.c,v 1.44 2024/05/10 14:42:21 riastradh Exp $
 #if defined(__aarch64__) && defined(MULTIPROCESSOR) && NPSCI_FDT > 0 && \
     defined(CLOCKINTR) && !defined(ARMV83_PAC)
 static void
-cpu_fdt_idle_attach(device_t self, int phandle)
+cpu_fdt_idle_state(device_t self, int node)
 {
 	static const char * const compat[] = { "arm,idle-state", NULL };
 	const char *method;
 	uint32_t state, min_us;
-	int node;
 
-	/* Require one validated core state. Do not infer cluster support. */
-	if (OF_getproplen(phandle, "cpu-idle-states") != sizeof(uint32_t))
-		return;
-	method = fdtbus_get_string(phandle, "enable-method");
-	if (method == NULL || strcmp(method, "psci") != 0)
-		return;
-	node = fdtbus_get_phandle(phandle, "cpu-idle-states");
 	if (node <= 0 || !fdtbus_status_okay(node) ||
 	    !of_compatible(node, compat) ||
 	    !of_hasprop(node, "netbsd,psci-wakeup-ipi") ||
@@ -82,6 +74,23 @@ cpu_fdt_idle_attach(device_t self, int phandle)
 	method = fdtbus_get_string(OF_parent(node), "entry-method");
 	if (method != NULL && strcmp(method, "arm,psci") == 0)
 		aarch64_psci_idle_init(device_private(self), state, min_us);
+}
+
+static void
+cpu_fdt_idle_attach(device_t self, int phandle)
+{
+	const char *method = fdtbus_get_string(phandle, "enable-method");
+	const uint32_t *states;
+	int len;
+
+	if (method == NULL || strcmp(method, "psci") != 0)
+		return;
+	states = fdtbus_get_prop(phandle, "cpu-idle-states", &len);
+	if (states == NULL || len % sizeof(*states) != 0)
+		return;
+	for (int i = 0; i < len / sizeof(*states); i++)
+		cpu_fdt_idle_state(self,
+		    fdtbus_get_phandle_from_native(be32toh(states[i])));
 }
 #else
 #define cpu_fdt_idle_attach(self, phandle) ((void)0)

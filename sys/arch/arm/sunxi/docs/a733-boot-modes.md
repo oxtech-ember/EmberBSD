@@ -36,17 +36,26 @@ thread. A persistent bus fault can delay a role or VBUS change.
 Zero 3W omits the interrupt until its wiring is verified.
 Without a usable interrupt the same thread checks the port every 250 ms.
 
-Zero 4 uses the [Xunlong core power-down state][vendor-idle] on CPU1–7.
-The firmware must support the original PSCI power state format.
-The board sets `netbsd,psci-wakeup-ipi` when a pending IPI can wake the core.
-This state stops the local timer. CPU0 stays online and covers the deadline.
-On return, GICv3 restores local interrupt priorities before IRQ delivery.
+Zero 4 uses the [Xunlong power states][vendor-idle] with the original PSCI format.
+CPU1–7 can power down individually. CPU0 covers their deadlines.
+The board marks states that can wake on an IPI with `netbsd,psci-wakeup-ipi`.
+The [SoC timer][vendor-timer] must first deliver a test interrupt to CPU0.
+It can then cover the next CPU0 deadline while the local timer stops.
+Set `machdep.psci_cluster=1` to permit cluster requests for waits of at least 5 ms.
+The default is off. The regular system tick can limit savings.
+The setting requires a verified wake timer. A firmware error disables cluster requests.
+Firmware coordinates the shared state. GICv3 restores priorities on return.
 
-Check `vmstat -ev` for per-CPU `psci attempts` and `psci resumes`.
-Only a return through the physical resume entry counts as a resume.
-Short waits use WFI. Set `kern.clockintr.tickless=0` to keep the periodic
-tick and WFI. Zero 3W keeps WFI until its wake path is verified.
-Cluster power-down needs an independent wake source and stays disabled.
+Check `vmstat -ev` for `psci attempts`, `psci resumes` and `wake timer`.
+A resume counts a physical CPU re-entry. The firmware does not report cluster residency.
+A timer expiry can wake CPU0 before the interrupt handler runs.
+The kernel clears that expiry before it enables interrupts.
+
+Without a verified wake timer, CPU0 keeps WFI and secondary CPUs retain core idle.
+Short waits use WFI. Set `kern.clockintr.tickless=0` to keep periodic ticks and WFI.
+Zero 3W keeps WFI until its wake path is verified.
+
+[vendor-timer]: https://github.com/orangepi-xunlong/linux-orangepi/blob/2ac08e8c7cdc28abbdc5c9a9dd812f887ae9c79f/bsp/drivers/timer/timer-sun50i.c
 
 HDMI startup borrows DCDC2 at 800 mV and CLDO2 at 1800 mV from the platform
 boot firmware. The HDMI provider checks the enabled rails without changing them. GPU and KMS

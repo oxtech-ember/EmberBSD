@@ -179,7 +179,14 @@ uint64_t clockintr_nsecuptime(void);
 void clockintr_idle_enter(void);
 void clockintr_idle_exit(void);
 #ifdef MULTIPROCESSOR
-bool clockintr_idle_delegate(struct clockintr *, uint64_t);
+struct clockintr_wakeup {
+	void (*cw_program)(void *, uint64_t);	/* Zero cancels. */
+	void *cw_cookie;
+};
+bool clockintr_wakeup_register(const struct clockintr_wakeup *);
+bool clockintr_wakeup_available(void);
+uint64_t clockintr_idle_delegate(struct clockintr *, uint64_t);
+void clockintr_idle_reclaim(struct clockintr *);
 #endif
 bool clockintr_hardclock_stop(u_int, uint64_t *, uint64_t *);
 uint64_t clockintr_hardclock_restart(uint64_t, struct clockrequest *);

@@ -95,6 +95,8 @@ static kmutex_t sun60i_a733_ccu_lock;
 #define	MBUS_MASTER_GATE_REG	0x5e0
 #define	MBUS_GATE_REG		0x5e4
 #define	PWM0_BGR_REG		0x784
+#define	TIMER0_CLK_REG		0x800
+#define	TIMER_BGR_REG		0x850
 #define	CE_CLK_REG		0xac0
 #define	CE_BGR_REG		0xac4
 #define	DE0_CLK_REG		0xa00
@@ -155,6 +157,7 @@ CFATTACH_DECL_NEW(sunxi_a733_ccu, sizeof(struct sunxi_ccu_softc),
 
 static struct sunxi_ccu_reset sun60i_a733_ccu_resets[] = {
 	SUNXI_CCU_RESET(A733_RST_BUS_PWM0, PWM0_BGR_REG, 16),
+	SUNXI_CCU_RESET(A733_RST_BUS_TIMER0, TIMER_BGR_REG, 16),
 	SUNXI_CCU_RESET(A733_RST_BUS_CE, CE_BGR_REG, 16),
 	SUNXI_CCU_RESET(A733_RST_BUS_CE_SYS, CE_BGR_REG, 17),
 	SUNXI_CCU_RESET(A733_RST_BUS_NPU_CORE, NPU_BGR_REG, 16),
@@ -198,6 +201,9 @@ static struct sunxi_ccu_reset sun60i_a733_ccu_resets[] = {
 
 static const char *pll_periph0_4x_parent[] = { "pll-periph0-4x" };
 static const char *pll_periph0_150M_parent[] = { "pll-periph0-150M" };
+static const char *timer_parents[8] = {
+	"sys-24M", "iosc", "losc", "pll-periph0-200M", NULL
+};
 static const char *bus_parents[] = {
 	"sys-24M", "losc", "iosc", "pll-periph0-600M"
 };
@@ -648,6 +654,12 @@ static struct sunxi_ccu_clk sun60i_a733_ccu_clks[] = {
 		.enable = sunxi_ccu_gate_enable,
 		.get_rate = sun60i_a733_pwm_rate,
 	},
+
+	SUNXI_CCU_GATE(A733_CLK_BUS_TIMER, "bus-timer", "hosc",
+	    TIMER_BGR_REG, 0),
+	SUNXI_CCU_DIV_GATE(A733_CLK_TIMER0, "timer0", timer_parents,
+	    TIMER0_CLK_REG, __BITS(2,0), __BITS(26,24), __BIT(31),
+	    SUNXI_CCU_DIV_POWER_OF_TWO),
 
 	SUNXI_CCU_GATE(A733_CLK_MBUS_CE, "mbus-ce", "ahb",
 	    MBUS_GATE_REG, 2),
