@@ -6,6 +6,8 @@
 #include <dev/pci/amdfchwdtreg.h>
 #include <efipciio.h>
 
+#include "trial_reset.h"
+
 static volatile uint8_t * const pm = (void *)(uintptr_t)AMDFCH_WDT_PM_BASE;
 static volatile uint32_t * const wdt = (void *)(uintptr_t)AMDFCH_WDT_ACPI_BASE;
 static volatile uint32_t * const fixed = (void *)(uintptr_t)AMDFCH_WDT_FIXED_BASE;
@@ -182,7 +184,7 @@ open_timer(uint8_t *decode)
 }
 
 const char *
-efi_md_trial_reset_provider(const char *requested, size_t len)
+amdfch_reset_provider(const char *requested, size_t len)
 {
 	static const char provider[] = "amd-fch";
 	uint32_t cpu, b, c, d;
@@ -198,7 +200,7 @@ efi_md_trial_reset_provider(const char *requested, size_t len)
 }
 
 bool
-efi_md_trial_reset_arm(void)
+amdfch_reset_arm(void)
 {
 	uint8_t decode;
 	uint32_t count;

@@ -140,9 +140,10 @@ efi_cleanup(void)
 #ifdef EFIBOOT_TRIAL_RESET
 	if (efi_slot_watchdog_trial()) {
 		static struct btinfo_ember_trial_wdog wdog = {
-			.version = 1, .provider = BTINFO_EMBER_WDOG_FCH,
+			.version = 1,
 		};
 
+		wdog.provider = efi_md_trial_reset_btinfo();
 		if (!efi_md_trial_reset_arm() || bootinfo == NULL) {
 			uefi_call_wrapper(RT->ResetSystem, 4, EfiResetCold,
 			    EFI_DEVICE_ERROR, 0, NULL);

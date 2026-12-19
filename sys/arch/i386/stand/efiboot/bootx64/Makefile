@@ -5,6 +5,7 @@ OBJFMT=		pei-x86-64
 NEWVERSWHAT=	"EFI Boot (x64)"
 
 EXTRA_SOURCES=	efibootx64.c startprog64.S multiboot64.S amdfch_reset.c
+EXTRA_SOURCES+=	trial_reset.c intel_tco_reset.c
 CPPFLAGS+=	-DEFIBOOT_TRIAL_RESET
 
 CPUFLAGS=	-march=x86-64 -mtune=generic

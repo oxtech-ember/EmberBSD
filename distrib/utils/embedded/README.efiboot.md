@@ -48,6 +48,19 @@ kernel checks the running counter before it starts bounded tickling.
 The profile requires the watchdog driver in its boot kernel. On confirmed
 boots, the loader restores the original decoder setting after discovery.
 
+The `intel-tco` provider supports the Intel TCO timer of the 700 series PCH
+with SMBus function `8086:7a23`. It also supports ICH9, which QEMU `q35`
+emulates. Select `tco0` as the kernel watchdog. The loader checks the TCO
+I/O ports against all I/O ranges on PCI bus 0. It refuses a timer that the
+firmware runs. It also refuses a system on which software cannot clear
+`NO_REBOOT`.
+
+After leaving EFI boot services, the loader arms the timer. The hardware
+resets the system on the second timeout, after 60 seconds. The kernel adopts
+the running timer and tickles it for a bounded startup interval. The loader
+does not change `SMI_EN`. The firmware SMI handler receives the first
+timeout. Make sure on each hardware model that an unconfirmed trial resets.
+
 Only a qualification loader built with `EFIBOOT_SLOT_TEST=yes` recognizes
 test markers. Build it in a separate object directory. A test ESP can contain `EFI/EmberBSD/manual-test` with exactly
 one byte, `1`. The test must have no `osplan.dat`. This permits explicit

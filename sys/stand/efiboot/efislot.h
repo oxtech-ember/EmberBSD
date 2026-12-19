@@ -14,6 +14,8 @@ void efi_slot_boot_failed(void);
 #ifdef EFIBOOT_TRIAL_RESET
 const char *efi_md_trial_reset_provider(const char *, size_t);
 bool efi_md_trial_reset_arm(void);
+/* x86 only: the watchdog to report to the kernel. */
+uint32_t efi_md_trial_reset_btinfo(void);
 bool efi_slot_watchdog_trial(void);
 #endif
 
