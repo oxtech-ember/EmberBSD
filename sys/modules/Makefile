@@ -261,6 +261,7 @@ SUBDIR+=	tprof_x86
 .if ${MACHINE_ARCH} == "x86_64"
 SUBDIR+=	efidrm
 SUBDIR+=	if_iwx
+SUBDIR+=	rtsx
 SUBDIR+=	ivpu
 .endif
 

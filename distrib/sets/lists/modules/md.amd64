@@ -218,6 +218,8 @@
 ./@MODULEDIR@/powernow/powernow.kmod		modules-base-kernel	kmod
 ./@MODULEDIR@/pwdog				modules-base-kernel	kmod
 ./@MODULEDIR@/pwdog/pwdog.kmod			modules-base-kernel	kmod
+./@MODULEDIR@/rtsx				modules-base-kernel	kmod
+./@MODULEDIR@/rtsx/rtsx.kmod			modules-base-kernel	kmod
 ./@MODULEDIR@/sljit				modules-base-kernel	kmod,sljit
 ./@MODULEDIR@/sljit/sljit.kmod			modules-base-kernel	kmod,sljit
 ./@MODULEDIR@/syscallemu			modules-base-kernel	kmod

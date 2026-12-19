@@ -69,6 +69,10 @@
 #define	RTSX_GPIO0_INT_EN	(1U << 24)
 #define	RTSX_MS_OC_INT_EN	(1U << 23)
 #define	RTSX_SD_OC_INT_EN	(1U << 22)
+/* RTS5264: over-voltage, in place of the Memory Stick over-current bit. */
+#define	RTSX_SD_OVP_INT_EN	(1U << 23)
+#define	RTSX_SD_OVP_INT		(1U << 23)
+#define	RTSX_SD_OC_INT		(1U << 22)
 
 /* Power on/off. */
 #define	RTSX_FPDCTL	0xFC00
@@ -564,5 +568,67 @@
 #define	RTSX_IC_VERSION_B	0x01
 #define	RTSX_IC_VERSION_C	0x02
 #define	RTSX_IC_VERSION_D	0x03
+
+#define	RTSX_SD_ASYNC_FIFO_NOT_RST	0x10
+
+/* RTS5264. */
+#define	RTSX_5264_IC_VER_A		0
+#define	RTSX_5264_IC_VER_B		2
+
+#define	RTSX_5264_SETTING_REG1		0x724	/* configuration space */
+#define	RTSX_5264_SETTING_REG2		0x814
+#define	RTSX_5264_SETTING_REG4		0x818
+#define	RTSX_5264_SETTING_REG5		0x81c
+
+#define	RTSX_5264_PHY_REV0		0x19
+
+#define	RTSX_5264_CARD_CLK_SRC2		0xfc2f
+#define	RTSX_5264_EFUSE_CTL		0xfc30
+#define	RTSX_5264_EFUSE_ADDR		0xfc31
+#define	RTSX_5264_EFUSE_READ_DATA	0xfc34
+#define	RTSX_5264_SYS_DUMMY_1		0xfc35
+#define	RTSX_5264_CARD_PWR_CTL		0xfd50
+#define	RTSX_5264_CARD_DRIVE_SEL	0xfd53
+#define	RTSX_5264_OCPCTL		0xfd6a
+#define	RTSX_5264_OCPGLITCH		0xfd6c
+#define	RTSX_5264_CRC_DUMMY_0		0xfd71
+#define	RTSX_5264_OCP_VDD3_CTL		0xfd89
+#define	RTSX_5264_OVP_CTL		0xfd8d
+#define	RTSX_5264_SD_CFG3		0xfda2
+#define	RTSX_5264_SD_STOP_SDCLK_CFG	0xfdb8
+#define	RTSX_5264_CMD_OE_START_EARLY	0xfdcb
+#define	RTSX_5264_DAT_OE_START_EARLY	0xfdcc
+#define	RTSX_5264_CDGW			0xfe53
+#define	RTSX_5264_PCLK_CTL		0xfe55
+#define	RTSX_ASPM_FORCE_CTL		0xfe57
+#define	RTSX_5264_PM_CLK_FORCE_CTL	0xfe58
+#define	RTSX_5264_L1SUB_CONFIG1		0xfe8d
+#define	RTSX_5264_L1SUB_CONFIG3		0xfe8f
+#define	RTSX_5264_VREF			0xfe97
+#define	RTSX_5264_OOBS_OFF_TIMER	0xfea6
+#define	RTSX_5264_OOBS_ON_TIMER		0xfea7
+#define	RTSX_5264_VCM_ON_TIMER		0xfea8
+#define	RTSX_5264_OOBS_POLLING		0xfea9
+#define	RTSX_5264_AUTOLOAD_CFG_BASE	0xff00
+#define	RTSX_5264_PETXCFG		0xff03
+#define	RTSX_5264_FW_CFG_INFO2		0xff52
+#define	RTSX_5264_FW_CFG1		0xff55
+#define	RTSX_5264_FW_CTL		0xff5f
+#define	RTSX_5264_FPDCTL		0xff60
+#define	RTSX_5264_LDO12_CFG		0xff6e
+#define	RTSX_5264_LDO_POW_CTL		0xff70
+#define	RTSX_5264_DV3318_CFG		0xff71
+#define	RTSX_5264_LDO1_CFG0		0xff72
+#define	RTSX_5264_LDO1_CFG1		0xff73
+#define	RTSX_5264_LDO2_CFG0		0xff74
+#define	RTSX_5264_LDO3_CFG0		0xff76
+#define	RTSX_5264_PME_FORCE_CTL		0xff78
+#define	RTSX_5264_AUTOLOAD_CFG1		0xff7c
+#define	RTSX_5264_AUTOLOAD_CFG2		0xff7d
+#define	RTSX_5264_AUTOLOAD_CFG3		0xff7e
+#define	RTSX_5264_AUTOLOAD_CFG4		0xff7f
+#define	RTSX_5264_PWR_CUT		0xff81
+#define	RTSX_5264_OVP_DET		0xff8a
+#define	RTSX_5264_CKMUX_MBIAS_PWR	0xff8b
 
 #endif	/* _RTSXREG_H_ */

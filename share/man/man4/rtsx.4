@@ -4,7 +4,7 @@
 .\" Theo de Raadt, 2006. Public Domain.
 .\" Stefan Sperling, 2012. Public Domain.
 .\"
-.Dd April 27, 2020
+.Dd December 19, 2026
 .Dt RTSX 4
 .Os
 .Sh NAME
@@ -17,7 +17,13 @@
 The
 .Nm
 driver provides support for the Realtek RTS5209, RTS5227, RTS5229,
-RTS522A, RTS525A, RTL8402, RTL8411 and RTL8411B SD card readers.
+RTS522A, RTS525A, RTS5264, RTL8402, RTL8411 and RTL8411B SD card readers.
+.Pp
+The RTS5264 runs cards with 3.3\~V signals at up to 25\~MHz.
+UHS-I modes, SD Express and runtime power management are not supported.
+.Pp
+A kernel without the built-in driver can load it with
+.Ql modload rtsx .
 .Pp
 The
 .Xr sdmmc 4

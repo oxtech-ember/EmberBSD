@@ -25,6 +25,7 @@ __KERNEL_RCSID(0, "$NetBSD: rtsx_pci.c,v 1.11 2025/01/18 08:12:45 mrg Exp $");
 #include <sys/param.h>
 #include <sys/device.h>
 #include <sys/systm.h>
+#include <sys/module.h>
 #include <sys/pmf.h>
 
 #include <dev/pci/pcivar.h>
@@ -41,9 +42,11 @@ __KERNEL_RCSID(0, "$NetBSD: rtsx_pci.c,v 1.11 2025/01/18 08:12:45 mrg Exp $");
 struct rtsx_pci_softc {
 	struct rtsx_softc sc;
 	pci_chipset_tag_t sc_pc;
+	pcitag_t sc_tag;
 	void *sc_ih;
 
 	pci_intr_handle_t *sc_pihp;
+	bool sc_attached;
 };
 
 static int rtsx_pci_match(device_t , cfdata_t, void *);
@@ -52,6 +55,24 @@ static int rtsx_pci_detach(device_t, int);
 
 CFATTACH_DECL_NEW(rtsx_pci, sizeof(struct rtsx_pci_softc),
     rtsx_pci_match, rtsx_pci_attach, rtsx_pci_detach, NULL);
+
+static uint32_t
+rtsx_pci_cfg_read(struct rtsx_softc *sc, int reg)
+{
+	struct rtsx_pci_softc *psc =
+	    container_of(sc, struct rtsx_pci_softc, sc);
+
+	return pci_conf_read(psc->sc_pc, psc->sc_tag, reg);
+}
+
+static void
+rtsx_pci_cfg_write(struct rtsx_softc *sc, int reg, uint32_t val)
+{
+	struct rtsx_pci_softc *psc =
+	    container_of(sc, struct rtsx_pci_softc, sc);
+
+	pci_conf_write(psc->sc_pc, psc->sc_tag, reg, val);
+}
 
 #ifdef RTSX_DEBUG
 extern int rtsxdebug;
@@ -81,6 +102,7 @@ rtsx_pci_match(device_t parent, cfdata_t cf, void *aux)
 	case PCI_PRODUCT_REALTEK_RTS522A:
 	case PCI_PRODUCT_REALTEK_RTS5249:
 	case PCI_PRODUCT_REALTEK_RTS525A:
+	case PCI_PRODUCT_REALTEK_RTS5264:
 	case PCI_PRODUCT_REALTEK_RTL8402:
 	case PCI_PRODUCT_REALTEK_RTL8411:
 	case PCI_PRODUCT_REALTEK_RTL8411B:
@@ -107,7 +129,11 @@ rtsx_pci_attach(device_t parent, device_t self, void *aux)
 	char intrbuf[PCI_INTRSTR_LEN];
 
 	sc->sc.sc_dev = self;
+	sc->sc.sc_cfg_read = rtsx_pci_cfg_read;
+	sc->sc.sc_cfg_write = rtsx_pci_cfg_write;
+	sc->sc.sc_subsysid = pci_conf_read(pc, tag, PCI_SUBSYS_ID_REG);
 	sc->sc_pc = pc;
+	sc->sc_tag = tag;
 
 	switch (PCI_PRODUCT(pa->pa_id)) {
 	case PCI_PRODUCT_REALTEK_RTS5209:
@@ -122,6 +148,10 @@ rtsx_pci_attach(device_t parent, device_t self, void *aux)
 		break;
 	case PCI_PRODUCT_REALTEK_RTS525A:
 		flags = RTSX_F_525A;
+		bar = RTSX_PCI_BAR_525A;
+		break;
+	case PCI_PRODUCT_REALTEK_RTS5264:
+		flags = RTSX_F_5264;
 		bar = RTSX_PCI_BAR_525A;
 		break;
 	case PCI_PRODUCT_REALTEK_RTL8402:
@@ -140,7 +170,9 @@ rtsx_pci_attach(device_t parent, device_t self, void *aux)
 
 	pci_aprint_devinfo(pa, NULL);
 
-	if ((pci_conf_read(pc, tag, RTSX_CFG_PCI) & RTSX_CFG_ASIC) != 0) {
+	/* The RTS5264 has no FPGA strap at this offset. */
+	if (flags != RTSX_F_5264 &&
+	    (pci_conf_read(pc, tag, RTSX_CFG_PCI) & RTSX_CFG_ASIC) != 0) {
 		aprint_error_dev(self, "no asic\n");
 		return;
 	}
@@ -172,10 +204,29 @@ rtsx_pci_attach(device_t parent, device_t self, void *aux)
 	/* Power up the device */
 	pci_set_powerstate(pc, tag, PCI_PMCSR_STATE_D0);
 
+	/* RTS5264 data transfers time out with link power saving. */
+	if (flags == RTSX_F_5264) {
+		int off;
+
+		if (pci_get_capability(pc, tag, PCI_CAP_PCIEXPRESS,
+		    &off, NULL)) {
+			reg = pci_conf_read(pc, tag, off + PCIE_LCSR);
+			reg &= ~(PCIE_LCSR_ASPM_L0S | PCIE_LCSR_ASPM_L1);
+			pci_conf_write(pc, tag, off + PCIE_LCSR,
+			    reg & 0x0000ffff);
+		}
+	}
+
 	if (rtsx_attach(&sc->sc, iot, ioh, size, pa->pa_dmat, flags) != 0) {
 		aprint_error_dev(self, "couldn't initialize chip\n");
+		/* Nothing may keep pointing into a module that unloads. */
+		pci_intr_disestablish(pc, sc->sc_ih);
+		pci_intr_release(pc, sc->sc_pihp, 1);
+		bus_space_unmap(iot, ioh, size);
 		return;
 	}
+
+	sc->sc_attached = true;
 
 	if (!pmf_device_register1(self, rtsx_suspend, rtsx_resume,
 	    rtsx_shutdown))
@@ -188,12 +239,46 @@ rtsx_pci_detach(device_t self, int flags)
 	struct rtsx_pci_softc *sc = device_private(self);
 	int rv;
 
+	/* A failed attach leaves nothing for the bus code to undo. */
+	if (!sc->sc_attached)
+		return 0;
+
 	rv = rtsx_detach(&sc->sc, flags);
 	if (rv)
 		return rv;
 
+	pmf_device_deregister(self);
 	pci_intr_disestablish(sc->sc_pc, sc->sc_ih);
 	pci_intr_release(sc->sc_pc, sc->sc_pihp, 1);
 
 	return 0;
+}
+
+MODULE(MODULE_CLASS_DRIVER, rtsx, "pci");
+
+#ifdef _MODULE
+#include "ioconf.c"
+#endif
+
+static int
+rtsx_modcmd(modcmd_t cmd, void *opaque)
+{
+	int error = 0;
+
+	switch (cmd) {
+	case MODULE_CMD_INIT:
+#ifdef _MODULE
+		error = config_init_component(cfdriver_ioconf_rtsx,
+		    cfattach_ioconf_rtsx, cfdata_ioconf_rtsx);
+#endif
+		return error;
+	case MODULE_CMD_FINI:
+#ifdef _MODULE
+		error = config_fini_component(cfdriver_ioconf_rtsx,
+		    cfattach_ioconf_rtsx, cfdata_ioconf_rtsx);
+#endif
+		return error;
+	default:
+		return ENOTTY;
+	}
 }

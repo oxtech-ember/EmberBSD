@@ -1,0 +1,12 @@
+#	$NetBSD$
+
+ioconf rtsx
+
+include "conf/files"
+include "dev/pci/files.pci"
+include "dev/sdmmc/files.sdmmc"
+
+pseudo-root pci*
+
+rtsx*	at pci? dev ? function ?
+sdmmc*	at rtsx?

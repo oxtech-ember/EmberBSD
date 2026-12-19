@@ -41,6 +41,18 @@ struct rtsx_softc {
 	bus_dma_tag_t	sc_dmat;	/* DMA tag from attachment driver */
 	bus_dmamap_t	sc_dmap_cmd;	/* DMA map for command transfer */
 
+	/* Scatter/gather table for chips that use ADMA. */
+	bus_dma_segment_t sc_adma_seg;
+	bus_dmamap_t	sc_dmap_adma;
+	uint64_t	*sc_adma;
+
+	/* PCI configuration space, provided by the attachment driver. */
+	uint32_t	(*sc_cfg_read)(struct rtsx_softc *, int);
+	void		(*sc_cfg_write)(struct rtsx_softc *, int, uint32_t);
+	uint32_t	sc_subsysid;
+	uint8_t		sc_ic_version;
+	uint8_t		sc_drive_sel;
+
 	struct kmutex	sc_host_mtx;
 	struct kmutex	sc_intr_mtx;
 	struct kcondvar sc_intr_cv;
@@ -62,6 +74,7 @@ struct rtsx_softc {
 #define	RTSX_F_8411		__BIT(8)
 #define	RTSX_F_8411B		__BIT(9)
 #define	RTSX_F_8411B_QFN48	__BIT(10)
+#define	RTSX_F_5264		__BIT(11)
 };
 
 #define	RTSX_IS_RTS5209(sc)	(((sc)->sc_flags & RTSX_F_5209) == RTSX_F_5209)
@@ -71,6 +84,7 @@ struct rtsx_softc {
 	(((sc)->sc_flags & (RTSX_F_5229|RTSX_F_5229_TYPE_C)) ==		\
 	                   (RTSX_F_5229|RTSX_F_5229_TYPE_C))
 #define	RTSX_IS_RTS525A(sc)	(((sc)->sc_flags & RTSX_F_525A) == RTSX_F_525A)
+#define	RTSX_IS_RTS5264(sc)	(((sc)->sc_flags & RTSX_F_5264) == RTSX_F_5264)
 #define	RTSX_IS_RTL8402(sc)	(((sc)->sc_flags & RTSX_F_8402) == RTSX_F_8402)
 #define	RTSX_IS_RTL8411(sc)	(((sc)->sc_flags & RTSX_F_8411) == RTSX_F_8411)
 #define	RTSX_IS_RTL8411B(sc)						\
@@ -87,5 +101,19 @@ bool	rtsx_suspend(device_t, const pmf_qual_t *);
 bool	rtsx_resume(device_t, const pmf_qual_t *);
 bool	rtsx_shutdown(device_t, int);
 int	rtsx_intr(void *);
+
+/* Chip register access, shared by the chip-specific files. */
+int	rtsx_read(struct rtsx_softc *, uint16_t, uint8_t *);
+int	rtsx_write(struct rtsx_softc *, uint16_t, uint8_t, uint8_t);
+int	rtsx_read_phy(struct rtsx_softc *, uint8_t, uint16_t *);
+int	rtsx_write_phy(struct rtsx_softc *, uint8_t, uint16_t);
+
+/* RTS5264, rtsx_5264.c. */
+int	rtsx_5264_init(struct rtsx_softc *);
+int	rtsx_5264_power_on(struct rtsx_softc *);
+int	rtsx_5264_power_off(struct rtsx_softc *);
+int	rtsx_5264_bus_clock(struct rtsx_softc *, int);
+void	rtsx_5264_ocp(struct rtsx_softc *);
+void	rtsx_5264_led(struct rtsx_softc *, bool);
 
 #endif	/* _RTSXVAR_H_ */

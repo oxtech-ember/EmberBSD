@@ -19,7 +19,8 @@
  */
 
 /*
- * Realtek RTS5209/RTS5227/RTS5229/RTL8402/RTL8411/RTL8411B Card Reader driver.
+ * Realtek RTS5209/RTS5227/RTS5229/RTS5264/RTL8402/RTL8411/RTL8411B Card
+ * Reader driver.
  */
 
 #include <sys/cdefs.h>
@@ -116,6 +117,10 @@ static int	rtsx_bus_rod(sdmmc_chipset_handle_t, int);
 static void	rtsx_exec_command(sdmmc_chipset_handle_t,
 		    struct sdmmc_command *);
 static int	rtsx_init(struct rtsx_softc *, int);
+static void	rtsx_init_intr(struct rtsx_softc *, int, uint32_t);
+static int	rtsx_adma_alloc(struct rtsx_softc *);
+static void	rtsx_adma_free(struct rtsx_softc *);
+static uint32_t	rtsx_adma_load(struct rtsx_softc *, bus_dmamap_t);
 static void	rtsx_soft_reset(struct rtsx_softc *);
 static int	rtsx_bus_power_off(struct rtsx_softc *);
 static int	rtsx_bus_power_on(struct rtsx_softc *);
@@ -123,12 +128,6 @@ static int	rtsx_set_bus_width(struct rtsx_softc *, int);
 static int	rtsx_stop_sd_clock(struct rtsx_softc *);
 static int	rtsx_switch_sd_clock(struct rtsx_softc *, uint8_t, int, int);
 static int	rtsx_wait_intr(struct rtsx_softc *, int, int);
-static int	rtsx_read(struct rtsx_softc *, uint16_t, uint8_t *);
-static int	rtsx_write(struct rtsx_softc *, uint16_t, uint8_t, uint8_t);
-#ifdef notyet
-static int	rtsx_read_phy(struct rtsx_softc *, uint8_t, uint16_t *);
-#endif
-static int	rtsx_write_phy(struct rtsx_softc *, uint8_t, uint16_t);
 static int	rtsx_read_cfg(struct rtsx_softc *, uint8_t, uint16_t,
 		    uint32_t *);
 #ifdef notyet
@@ -225,6 +224,9 @@ rtsx_attach(struct rtsx_softc *sc, bus_space_tag_t iot,
 	    &sc->sc_dmap_cmd) != 0)
 		goto error;
 
+	if (RTSX_IS_RTS5264(sc) && rtsx_adma_alloc(sc) != 0)
+		goto destroy_dmamap_cmd;
+
 	/*
 	 * Attach the generic SD/MMC bus driver.  (The bus driver must
 	 * not invoke any chipset functions before it is attached.)
@@ -241,7 +243,7 @@ rtsx_attach(struct rtsx_softc *sc, bus_space_tag_t iot,
 
 	sc->sc_sdmmc = config_found(sc->sc_dev, &saa, NULL, CFARGS_NONE);
 	if (sc->sc_sdmmc == NULL)
-		goto destroy_dmamap_cmd;
+		goto free_adma;
 
 	/* Now handle cards discovered during attachment. */
 	if (ISSET(sc->sc_flags, RTSX_F_CARD_PRESENT))
@@ -249,9 +251,12 @@ rtsx_attach(struct rtsx_softc *sc, bus_space_tag_t iot,
 
 	return 0;
 
+free_adma:
+	rtsx_adma_free(sc);
 destroy_dmamap_cmd:
 	bus_dmamap_destroy(sc->sc_dmat, sc->sc_dmap_cmd);
 error:
+	WRITE4(sc, RTSX_BIER, 0);
 	cv_destroy(&sc->sc_intr_cv);
 	mutex_destroy(&sc->sc_intr_mtx);
 	mutex_destroy(&sc->sc_host_mtx);
@@ -276,6 +281,7 @@ rtsx_detach(struct rtsx_softc *sc, int flags)
 		rtsx_soft_reset(sc);
 	}
 
+	rtsx_adma_free(sc);
 	bus_dmamap_destroy(sc->sc_dmat, sc->sc_dmap_cmd);
 	cv_destroy(&sc->sc_intr_cv);
 	mutex_destroy(&sc->sc_intr_mtx);
@@ -302,7 +308,11 @@ rtsx_resume(device_t dev, const pmf_qual_t *qual)
 	struct rtsx_softc *sc = device_private(dev);
 
 	/* Restore the host controller state. */
-	rtsx_restore_regs(sc);
+	if (RTSX_IS_RTS5264(sc)) {
+		if (rtsx_init(sc, 0) != 0)
+			return false;
+	} else
+		rtsx_restore_regs(sc);
 
 	if (READ4(sc, RTSX_BIPR) & RTSX_SD_EXIST)
 		rtsx_card_insert(sc);
@@ -326,9 +336,17 @@ rtsx_shutdown(device_t dev, int flags)
 static int
 rtsx_init(struct rtsx_softc *sc, int attaching)
 {
-	uint32_t status;
 	uint8_t reg;
 	int error;
+
+	if (RTSX_IS_RTS5264(sc)) {
+		if (rtsx_5264_init(sc) != 0)
+			return 1;
+		rtsx_init_intr(sc, attaching, RTSX_TRANS_OK_INT_EN |
+		    RTSX_TRANS_FAIL_INT_EN | RTSX_SD_INT_EN |
+		    RTSX_SD_OC_INT_EN | RTSX_SD_OVP_INT_EN);
+		return 0;
+	}
 
 	if (attaching) {
 		if (RTSX_IS_RTS5229(sc)) {
@@ -357,16 +375,7 @@ rtsx_init(struct rtsx_softc *sc, int attaching)
 	/* Enable interrupt write-clear (default is read-clear). */
 	RTSX_CLR(sc, RTSX_NFTS_TX_CTRL, RTSX_INT_READ_CLR);
 
-	/* Clear any pending interrupts. */
-	status = READ4(sc, RTSX_BIPR);
-	WRITE4(sc, RTSX_BIPR, status);
-
-	/* Check for cards already inserted at attach time. */
-	if (attaching && (status & RTSX_SD_EXIST))
-		sc->sc_flags |= RTSX_F_CARD_PRESENT;
-
-	/* Enable interrupts. */
-	WRITE4(sc, RTSX_BIER,
+	rtsx_init_intr(sc, attaching,
 	    RTSX_TRANS_OK_INT_EN | RTSX_TRANS_FAIL_INT_EN | RTSX_SD_INT_EN);
 
 	/* Power on SSC clock. */
@@ -439,11 +448,30 @@ rtsx_init(struct rtsx_softc *sc, int attaching)
 	return 0;
 }
 
+static void
+rtsx_init_intr(struct rtsx_softc *sc, int attaching, uint32_t enable)
+{
+	uint32_t status;
+
+	/* Clear any pending interrupts. */
+	status = READ4(sc, RTSX_BIPR);
+	WRITE4(sc, RTSX_BIPR, status);
+
+	/* Check for cards already inserted at attach time. */
+	if (attaching && (status & RTSX_SD_EXIST))
+		sc->sc_flags |= RTSX_F_CARD_PRESENT;
+
+	/* Enable interrupts. */
+	WRITE4(sc, RTSX_BIER, enable);
+}
+
 int
 rtsx_led_enable(struct rtsx_softc *sc)
 {
 
-	if (RTSX_IS_RTS5209(sc)) {
+	if (RTSX_IS_RTS5264(sc)) {
+		rtsx_5264_led(sc, true);
+	} else if (RTSX_IS_RTS5209(sc)) {
 		RTSX_CLR(sc, RTSX_CARD_GPIO, RTSX_CARD_GPIO_LED_OFF);
 		RTSX_WRITE(sc, RTSX_CARD_AUTO_BLINK,
 		    RTSX_LED_BLINK_EN | RTSX_LED_BLINK_SPEED);
@@ -465,7 +493,9 @@ int
 rtsx_led_disable(struct rtsx_softc *sc)
 {
 
-	if (RTSX_IS_RTS5209(sc)) {
+	if (RTSX_IS_RTS5264(sc)) {
+		rtsx_5264_led(sc, false);
+	} else if (RTSX_IS_RTS5209(sc)) {
 		RTSX_CLR(sc, RTSX_CARD_AUTO_BLINK, RTSX_LED_BLINK_EN);
 		RTSX_WRITE(sc, RTSX_CARD_GPIO, RTSX_CARD_GPIO_LED_OFF);
 	} else if (RTSX_IS_RTS5227(sc) || RTSX_IS_RTS5229(sc)) {
@@ -553,6 +583,9 @@ rtsx_bus_power_off(struct rtsx_softc *sc)
 	if (error)
 		return error;
 
+	if (RTSX_IS_RTS5264(sc))
+		return rtsx_5264_power_off(sc);
+
 	/* Disable SD output. */
 	RTSX_CLR(sc, RTSX_CARD_OE, RTSX_CARD_OUTPUT_EN);
 
@@ -616,6 +649,9 @@ static int
 rtsx_bus_power_on(struct rtsx_softc *sc)
 {
 	uint8_t enable3;
+
+	if (RTSX_IS_RTS5264(sc))
+		return rtsx_5264_power_on(sc);
 
 	if (RTSX_IS_RTS525A(sc)) {
 		int err = rtsx_write(sc, RTSX_LDO_VCC_CFG1, RTSX_LDO_VCC_TUNE_MASK,
@@ -848,6 +884,11 @@ rtsx_bus_clock(sdmmc_chipset_handle_t sch, int freq)
 		goto ret;
 	}
 
+	if (RTSX_IS_RTS5264(sc)) {
+		error = rtsx_5264_bus_clock(sc, freq);
+		goto ret;
+	}
+
 	/*
 	 * Configure the clock frequency.
 	 */
@@ -931,7 +972,7 @@ rtsx_bus_rod(sdmmc_chipset_handle_t sch, int on)
 	return -1;
 }
 
-static int
+int
 rtsx_read(struct rtsx_softc *sc, uint16_t addr, uint8_t *val)
 {
 	int tries = 1024;
@@ -950,7 +991,7 @@ rtsx_read(struct rtsx_softc *sc, uint16_t addr, uint8_t *val)
 	return (tries == 0) ? ETIMEDOUT : 0;
 }
 
-static int
+int
 rtsx_write(struct rtsx_softc *sc, uint16_t addr, uint8_t mask, uint8_t val)
 {
 	int tries = 1024;
@@ -972,8 +1013,7 @@ rtsx_write(struct rtsx_softc *sc, uint16_t addr, uint8_t mask, uint8_t val)
 	return ETIMEDOUT;
 }
 
-#ifdef notyet
-static int
+int
 rtsx_read_phy(struct rtsx_softc *sc, uint8_t addr, uint16_t *val)
 {
 	int timeout = 100000;
@@ -989,7 +1029,7 @@ rtsx_read_phy(struct rtsx_softc *sc, uint8_t addr, uint16_t *val)
 		if (!(rwctl & RTSX_PHY_BUSY))
 			break;
 	}
-	if (timeout == 0)
+	if (timeout < 0)
 		return ETIMEDOUT;
 
 	RTSX_READ(sc, RTSX_PHY_DATA0, &data0);
@@ -998,9 +1038,8 @@ rtsx_read_phy(struct rtsx_softc *sc, uint8_t addr, uint16_t *val)
 
 	return 0;
 }
-#endif
 
-static int
+int
 rtsx_write_phy(struct rtsx_softc *sc, uint8_t addr, uint16_t val)
 {
 	int timeout = 100000;
@@ -1016,7 +1055,7 @@ rtsx_write_phy(struct rtsx_softc *sc, uint8_t addr, uint16_t val)
 		if (!(rwctl & RTSX_PHY_BUSY))
 			break;
 	}
-	if (timeout == 0)
+	if (timeout < 0)
 		return ETIMEDOUT;
 
 	return 0;
@@ -1380,6 +1419,7 @@ static int
 rtsx_xfer(struct rtsx_softc *sc, struct sdmmc_command *cmd, uint32_t *cmdbuf)
 {
 	int ncmd, dma_dir, error, tmode;
+	uint32_t hdbar, hdbctl;
 	int read = ISSET(cmd->c_flags, SCF_CMD_READ);
 	uint8_t cfg2;
 
@@ -1458,20 +1498,100 @@ rtsx_xfer(struct rtsx_softc *sc, struct sdmmc_command *cmd, uint32_t *cmdbuf)
 	if (error)
 		goto ret;
 
+	if (RTSX_IS_RTS5264(sc)) {
+		hdbar = rtsx_adma_load(sc, cmd->c_dmamap);
+		hdbctl = RTSX_ADMA_MODE;
+	} else {
+		hdbar = cmd->c_dmamap->dm_segs[0].ds_addr;
+		hdbctl = cmd->c_dmamap->dm_segs[0].ds_len & 0x00ffffff;
+	}
+
 	mutex_enter(&sc->sc_host_mtx);
 
 	/* Tell the chip where the data buffer is and run the transfer. */
-	WRITE4(sc, RTSX_HDBAR, cmd->c_dmamap->dm_segs[0].ds_addr);
-	WRITE4(sc, RTSX_HDBCTLR, RTSX_TRIG_DMA | (read ? RTSX_DMA_READ : 0) |
-	    (cmd->c_dmamap->dm_segs[0].ds_len & 0x00ffffff));
+	WRITE4(sc, RTSX_HDBAR, hdbar);
+	WRITE4(sc, RTSX_HDBCTLR,
+	    RTSX_TRIG_DMA | (read ? RTSX_DMA_READ : 0) | hdbctl);
 
 	mutex_exit(&sc->sc_host_mtx);
 
 	/* Wait for completion. */
 	error = rtsx_wait_intr(sc, RTSX_TRANS_OK_INT, 10*hz);
+	/* Stop the engine before the caller unloads the buffer. */
+	if (error && RTSX_IS_RTS5264(sc))
+		rtsx_soft_reset(sc);
 ret:
 	DPRINTF(3,("%s: xfer done, error=%d\n", DEVNAME(sc), error));
 	return error;
+}
+
+/* The table lives as long as the device. */
+#define	RTSX_ADMA_SIZE		PAGE_SIZE
+
+static int
+rtsx_adma_alloc(struct rtsx_softc *sc)
+{
+	void *kva;
+	int rsegs;
+
+	if (bus_dmamem_alloc(sc->sc_dmat, RTSX_ADMA_SIZE, PAGE_SIZE, 0,
+	    &sc->sc_adma_seg, 1, &rsegs, BUS_DMA_WAITOK) != 0)
+		return ENOMEM;
+	if (bus_dmamem_map(sc->sc_dmat, &sc->sc_adma_seg, 1, RTSX_ADMA_SIZE,
+	    &kva, BUS_DMA_WAITOK | BUS_DMA_COHERENT) != 0)
+		goto free;
+	if (bus_dmamap_create(sc->sc_dmat, RTSX_ADMA_SIZE, 1, RTSX_ADMA_SIZE,
+	    0, BUS_DMA_WAITOK, &sc->sc_dmap_adma) != 0)
+		goto unmap;
+	if (bus_dmamap_load(sc->sc_dmat, sc->sc_dmap_adma, kva,
+	    RTSX_ADMA_SIZE, NULL, BUS_DMA_WAITOK) != 0)
+		goto destroy;
+	sc->sc_adma = kva;
+	return 0;
+
+destroy:
+	bus_dmamap_destroy(sc->sc_dmat, sc->sc_dmap_adma);
+unmap:
+	bus_dmamem_unmap(sc->sc_dmat, kva, RTSX_ADMA_SIZE);
+free:
+	bus_dmamem_free(sc->sc_dmat, &sc->sc_adma_seg, 1);
+	return ENOMEM;
+}
+
+static void
+rtsx_adma_free(struct rtsx_softc *sc)
+{
+
+	if (sc->sc_adma == NULL)
+		return;
+	bus_dmamap_unload(sc->sc_dmat, sc->sc_dmap_adma);
+	bus_dmamap_destroy(sc->sc_dmat, sc->sc_dmap_adma);
+	bus_dmamem_unmap(sc->sc_dmat, sc->sc_adma, RTSX_ADMA_SIZE);
+	bus_dmamem_free(sc->sc_dmat, &sc->sc_adma_seg, 1);
+	sc->sc_adma = NULL;
+}
+
+/* Describe the data buffer and return the bus address of the table. */
+static uint32_t
+rtsx_adma_load(struct rtsx_softc *sc, bus_dmamap_t map)
+{
+	uint64_t desc;
+	int i;
+
+	KASSERT((size_t)map->dm_nsegs <=
+	    RTSX_ADMA_SIZE / sizeof(*sc->sc_adma));
+
+	for (i = 0; i < map->dm_nsegs; i++) {
+		desc = ((uint64_t)map->dm_segs[i].ds_addr << 32) |
+		    ((uint64_t)map->dm_segs[i].ds_len << 12) |
+		    RTSX_SG_VALID | RTSX_SG_TRANS_DATA;
+		if (i == map->dm_nsegs - 1)
+			desc |= RTSX_SG_END;
+		sc->sc_adma[i] = htole64(desc);
+	}
+	bus_dmamap_sync(sc->sc_dmat, sc->sc_dmap_adma, 0,
+	    map->dm_nsegs * sizeof(*sc->sc_adma), BUS_DMASYNC_PREWRITE);
+	return sc->sc_dmap_adma->dm_segs[0].ds_addr;
 }
 
 static void
@@ -1681,7 +1801,8 @@ rtsx_card_insert(struct rtsx_softc *sc)
 	(void)rtsx_led_enable(sc);
 
 	/* Schedule card discovery task. */
-	sdmmc_needs_discover(sc->sc_sdmmc);
+	if (sc->sc_sdmmc != NULL)
+		sdmmc_needs_discover(sc->sc_sdmmc);
 }
 
 static void
@@ -1694,7 +1815,8 @@ rtsx_card_eject(struct rtsx_softc *sc)
 	(void)rtsx_led_disable(sc);
 
 	/* Schedule card discovery task. */
-	sdmmc_needs_discover(sc->sc_sdmmc);
+	if (sc->sc_sdmmc != NULL)
+		sdmmc_needs_discover(sc->sc_sdmmc);
 }
 
 /*
@@ -1716,6 +1838,13 @@ rtsx_intr(void *arg)
 		return 0;
 
 	mutex_enter(&sc->sc_intr_mtx);
+
+	if (RTSX_IS_RTS5264(sc) &&
+	    (status & (RTSX_SD_OC_INT | RTSX_SD_OVP_INT))) {
+		device_printf(sc->sc_dev,
+		    "card supply fault (status 0x%08x), power off\n", status);
+		rtsx_5264_ocp(sc);
+	}
 
 	if (status & RTSX_SD_INT) {
 		if (status & RTSX_SD_EXIST) {

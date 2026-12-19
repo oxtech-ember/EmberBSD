@@ -1484,6 +1484,7 @@ file	dev/ic/w83l518d_sdmmc.c		wb
 # Realtek RTS5209/RTS5229 Card Reader
 device	rtsx: sdmmcbus
 file	dev/ic/rtsx.c			rtsx
+file	dev/ic/rtsx_5264.c		rtsx
 
 # DesignWare SD/MMC host controller
 defflag	opt_dwc_mmc.h	DWC_MMC_DEBUG
