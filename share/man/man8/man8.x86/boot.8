@@ -32,7 +32,7 @@
 .\"
 .\"     @(#)boot_i386.8	8.2 (Berkeley) 4/19/94
 .\"
-.Dd October 9, 2025
+.Dd December 19, 2026
 .Dt BOOT 8 x86
 .Os
 .Sh NAME
@@ -478,9 +478,23 @@ and request the kernel to use it as the root file system.
 The
 .Xr makefs 8
 utility may be used to create suitable file system images.
-.It Ic gop Op Va mode_index
-[Only available for UEFI boot] Without argument, list the available
-video modes. If an argument is given, select a video mode.
+.It Ic gop Op Va mode_index | Ar width Ns x Ns Ar height | Cm list | Cm handles
+[Only available for UEFI boot] Without argument, or with
+.Cm list ,
+list the available video modes.
+A mode number or a
+.Ar width Ns x Ns Ar height
+value selects a video mode.
+.Pp
+.Cm handles
+lists each graphics output that the firmware exposes:
+its current resolution, framebuffer address and size, PCI device,
+and ACPI display identifiers.
+The mark
+.Sq *
+shows the output that the loader uses.
+Firmware can expose one output for several connected monitors,
+or only the outputs that it started.
 .It Ic help
 Print an overview about commands and arguments.
 .It Ic load Ar module Op Ar arguments

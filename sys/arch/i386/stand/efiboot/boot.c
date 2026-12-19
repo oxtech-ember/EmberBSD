@@ -436,7 +436,7 @@ command_help(char *arg)
 	       "     or string like wedge:name\n"
 	       "devpath\n"
 	       "efivar\n"
-	       "gop [{modenum|list}]\n"
+	       "gop [{modenum|list|handles}]\n"
 	       "load {path_to_module}\n"
 #if LIBSA_ENABLE_LS_OP
 	       "ls [dev:][path]\n"

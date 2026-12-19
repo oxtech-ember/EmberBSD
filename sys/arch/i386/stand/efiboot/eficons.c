@@ -549,6 +549,9 @@ setpixelformat(UINT32 mask, uint8_t *num, uint8_t *pos)
 	*pos = p;
 }
 
+/* gnu-efi does not name the _ADR node of an ACPI device path. */
+#define EFI_ACPI_ADR_SUBTYPE	0x03
+
 /* BEGIN EFI GOP PCI OWNER */
 enum efi_gop_pci_status {
 	EFI_GOP_NOT_PCI,
@@ -943,11 +946,92 @@ efi_find_gop_mode(char *arg)
 	return -1;
 }
 
+/* The ACPI _ADR values in a GOP path name the display outputs. */
+static void
+print_gop_display_ids(EFI_HANDLE handle)
+{
+	EFI_DEVICE_PATH *node;
+	EFI_STATUS status;
+	UINTN offset;
+	UINT32 adr;
+
+	status = uefi_call_wrapper(BS->HandleProtocol, 3, handle,
+	    &DevicePathProtocol, (void **)&node);
+	if (EFI_ERROR(status) || node == NULL)
+		return;
+	for (; !IsDevicePathEnd(node); node = NextDevicePathNode(node)) {
+		if (DevicePathNodeLength(node) < sizeof(*node))
+			return;
+		if (DevicePathType(node) != ACPI_DEVICE_PATH ||
+		    DevicePathSubType(node) != EFI_ACPI_ADR_SUBTYPE)
+			continue;
+		for (offset = sizeof(*node);
+		    offset + sizeof(adr) <= DevicePathNodeLength(node);
+		    offset += sizeof(adr)) {
+			memcpy(&adr, (const uint8_t *)node + offset,
+			    sizeof(adr));
+			printf(" display 0x%08x", adr);
+		}
+	}
+}
+
+/* List every GOP instance.  The other subcommands use only the marked one. */
+static void
+print_gop_handles(void)
+{
+	EFI_GRAPHICS_OUTPUT_PROTOCOL *gop;
+	const EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *mode;
+	struct btinfo_fb_pci location;
+	EFI_HANDLE *handles;
+	EFI_STATUS status;
+	UINTN i, count;
+
+	status = LibLocateHandle(ByProtocol, &GraphicsOutputProtocol, NULL,
+	    &count, &handles);
+	if (EFI_ERROR(status)) {
+		printf("GOP handles not found\n");
+		return;
+	}
+	for (i = 0; i < count; i++) {
+		status = uefi_call_wrapper(BS->HandleProtocol, 3, handles[i],
+		    &GraphicsOutputProtocol, (void **)&gop);
+		if (EFI_ERROR(status) || gop == NULL || gop->Mode == NULL ||
+		    gop->Mode->Info == NULL) {
+			printf(" %" PRIuMAX ": unavailable\n", (uintmax_t)i);
+			continue;
+		}
+		mode = gop->Mode;
+		printf("%c%" PRIuMAX ": %ux%u fb 0x%" PRIxMAX
+		    " size 0x%" PRIxMAX,
+		    gop == efi_gop ? '*' : ' ', (uintmax_t)i,
+		    mode->Info->HorizontalResolution,
+		    mode->Info->VerticalResolution,
+		    (uintmax_t)mode->FrameBufferBase,
+		    (uintmax_t)mode->FrameBufferSize);
+		switch (efi_gop_pci_location(handles[i], &location)) {
+		case EFI_GOP_PCI_FOUND:
+			printf(" pci %04x:%02x:%02x.%x", location.segment,
+			    location.bus, location.device, location.function);
+			break;
+		case EFI_GOP_NOT_PCI:
+			printf(" no PCI device");
+			break;
+		default:
+			printf(" PCI device unresolved");
+			break;
+		}
+		print_gop_display_ids(handles[i]);
+		printf("\n");
+	}
+	FreePool(handles);
+}
+
 void
 command_gop(char *arg)
 {
 	EFI_STATUS status;
 	INT32 modenum;
+	char *end;
 
 	if (efi_gop == NULL) {
 		printf("GOP not supported by firmware\n");
@@ -959,6 +1043,11 @@ command_gop(char *arg)
 		return;
 	}
 
+	if (strcmp(arg, "handles") == 0) {
+		print_gop_handles();
+		return;
+	}
+
 	if (strchr(arg, 'x') != NULL) {
 		modenum = efi_find_gop_mode(arg);
 		if (modenum == -1) {
@@ -966,7 +1055,12 @@ command_gop(char *arg)
 			return;
 		}
 	} else {
-		modenum = strtoul(arg, NULL, 0);
+		modenum = strtoul(arg, &end, 0);
+		while (*end == ' ')
+			end++;
+		/* A mistyped word is not mode 0. */
+		if (*end != '\0')
+			goto invalid;
 	}
 
 	status = uefi_call_wrapper(efi_gop->SetMode, 2, efi_gop, modenum);
@@ -975,7 +1069,8 @@ command_gop(char *arg)
 		return;
 	}
 
-	printf("invalid flag, must be 'list', a display mode, "
+invalid:
+	printf("invalid flag, must be 'list', 'handles', a display mode, "
 	    "or a mode number\n");
 }
 
