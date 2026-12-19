@@ -34,6 +34,9 @@ minute. Update checks resume after confirmation or rollback.
 The defaults are `ember_update_channel=current`, `ember_update_packages=YES`,
 `ember_update_os=YES`, and `ember_update_reboot=ask`.
 Use `always` or a local interval such as `23:00-03:00` for automatic restarts.
+A profile with `"reset_provider": "none"` has no hardware reset for a trial.
+The automatic service then skips the OS check. It still updates packages.
+Run `ember-update apply` for an OS update.
 The start script also checks manually staged trials when automatic updates
 are disabled.
 

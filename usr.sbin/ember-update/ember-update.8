@@ -86,6 +86,9 @@ priority when both checks are due.
 The package check waits for the next eligible pass.
 An armed trial defers new checks until confirmation or rollback.
 Manual checks and installs bypass the intervals and leave them unchanged.
+A profile with the reset provider
+.Cm none
+has no hardware reset for a trial, so the automatic service skips the OS check.
 Only one check or installation can run at a time.
 A new image sets
 .Va certctl_init=YES

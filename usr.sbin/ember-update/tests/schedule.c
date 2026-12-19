@@ -134,6 +134,16 @@ main(void)
 	c = schedule_checks(&p, &h, true, false, success + 86400);
 	assert(!c.os && !c.packages && !c.package_schedule);
 	assert(writes == 6);
+
+	/* Without a hardware reset, only a person starts an OS trial. */
+	struct hardware bare = {.name = "bare", .profile = eu_new(EU_OBJECT)};
+	eu_put(bare.profile, "reset_provider", eu_text("none"));
+	p = (struct policy){.channel = "current", .packages = true, .os = true};
+	c = schedule_checks(&p, &bare, true, false, now);
+	assert(!c.os && c.packages);
+	c = schedule_checks(&p, &bare, false, false, now);
+	assert(c.os && c.packages);
+	eu_json_free(bare.profile);
 	eu_json_free(h.profile);
 	for (size_t i = 0; i < sizeof(records) / sizeof(records[0]); i++)
 		free(records[i].data);

@@ -56,6 +56,9 @@ A package-only selection follows the same slot transaction. Each slot has its ow
 The adapter supplies `status`, `arm`, `cancel` and `confirm`. Its boot protocol reports the actual running root and trial identity.
 U-Boot reads the one-shot markers on FAT. EFI reads the selected menu and consumes its marker on the ESP.
 Only an image with a qualified reset provider can arm an unattended trial.
+An EFI profile with the provider [`none`](../../../distrib/utils/embedded/README.efiboot.md#trials-without-a-hardware-reset) has no timer.
+A person must restart a trial that hangs. The automatic service therefore does not install an OS update with that profile.
+An explicit update can still arm a trial.
 [Command and receipt contracts](../../../usr.sbin/ember-update/README.md) · [U-Boot adapter](uboot-ffs-slots.md)
 
 ## Earlier releases

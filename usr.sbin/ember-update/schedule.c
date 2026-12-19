@@ -40,8 +40,12 @@ schedule_checks(const struct policy *policy, const struct hardware *h,
 	struct checks checks = {0};
 	bool shared = eu_get(h->profile, "shared_data") != NULL;
 
+	/* Only a person can end a failed trial that has no hardware reset. */
+	bool unguarded = eu_equal(text_field(h->profile, "reset_provider"), "none");
+
 	checks.os = !requested && !h->single && policy->os && !h->custom &&
-	    (!automatic || daily_due(OS_SCHEDULE, policy->channel, h->name, now));
+	    (!automatic || (!unguarded &&
+	    daily_due(OS_SCHEDULE, policy->channel, h->name, now)));
 	checks.packages = requested || policy->packages;
 	if (!automatic || !checks.packages || !policy->daily_packages)
 		return checks;
