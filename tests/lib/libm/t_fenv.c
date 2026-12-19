@@ -402,14 +402,14 @@ ATF_TC_BODY(fesetexceptflag_clears, tc)
 {
 	fexcept_t f;
 
-	feclearexcept(FE_ALL_EXCEPT);
-	fegetexceptflag(&f, FE_ALL_EXCEPT);	/* all clear */
-	feraiseexcept(FE_DIVBYZERO | FE_INEXACT);
+	ATF_REQUIRE_EQ(feclearexcept(FE_ALL_EXCEPT), 0);
+	ATF_REQUIRE_EQ(fegetexceptflag(&f, FE_ALL_EXCEPT), 0);
+	ATF_REQUIRE_EQ(feraiseexcept(FE_DIVBYZERO | FE_INEXACT), 0);
 	ATF_CHECK_EQ(fesetexceptflag(&f, FE_INEXACT), 0);
 	ATF_CHECK_EQ_MSG(fetestexcept(FE_ALL_EXCEPT), FE_DIVBYZERO,
 	    "flags 0x%x after restoring a clear FE_INEXACT",
 	    fetestexcept(FE_ALL_EXCEPT));
-	feclearexcept(FE_ALL_EXCEPT);
+	ATF_REQUIRE_EQ(feclearexcept(FE_ALL_EXCEPT), 0);
 }
 
 ATF_TP_ADD_TCS(tp)
