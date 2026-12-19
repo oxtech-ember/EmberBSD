@@ -85,6 +85,8 @@ struct wsmousedev_attach_args {
 #define WSMOUSEIO_GTYPE 1
 #define WSMOUSEIO_GGESTURE 2
 #define WSMOUSEIO_GPINCH 3
+#define WSMOUSEIO_SMOTIONSUBUNITS 4
+#define WSCONS_MOTION_SUBUNITS 8
 struct wsmouse_gesture_info {
 	unsigned wgi_supported, wgi_enabled;
 };
@@ -216,11 +218,14 @@ getnanouptime(struct timespec *t)
 {
 	*t = test_now;
 }
+static int last_dx, last_dy;
 static void
 wsmouse_input(device_t d, unsigned b, int x, int y, int z, int w, int f)
 {
 	events++;
 	last_buttons = b;
+	last_dx = x;
+	last_dy = y;
 }
 #ifdef IMT_REAL_HIDMT
 static const void *test_desc;

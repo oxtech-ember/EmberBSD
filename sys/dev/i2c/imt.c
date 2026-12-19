@@ -19,6 +19,8 @@
 #include <dev/wscons/wsconsio.h>
 #include <dev/wscons/wsmousevar.h>
 
+__CTASSERT(WSCONS_MOTION_SUBUNITS == HIDMT_MOTION_SUBUNITS);
+
 /* Upper bound for hw.imt0.rawlog. */
 #define IMT_RAWLOG_MAX		2000
 /* Bytes of one raw report printed per log line. */
@@ -61,6 +63,7 @@ struct imt_softc {
 	struct sysctllog *sc_sysctllog;
 	uint8_t *sc_mode;
 	bool sc_ready, sc_enabled, sc_suspended;
+	bool sc_fine;		/* motion in contact units, set per open */
 	int sc_tapping;
 	int sc_tapping_right;
 	int sc_tapping_drag;	/* one-finger tap, then touch: left drag */
@@ -255,6 +258,7 @@ imt_enable(void *arg)
 	sc->sc_g_need_cancel = sc->sc_g_begin_lost = false;
 	sc->sc_g_dx = sc->sc_g_dy = 0;
 	callout_stop(&sc->sc_tmo);
+	sc->sc_fine = false;
 	sc->sc_enabled = true;
 	return 0;
 }
@@ -573,7 +577,8 @@ imt_intr(struct ihidev *hdev, void *buf, u_int len)
 	    (sc->sc_tapping_right != 0 ? HIDMT_TAP_RIGHT : 0) |
 	    (sc->sc_tapping != 0 && sc->sc_tapping_drag != 0 ?
 		HIDMT_TAP_DRAG : 0) |
-	    (sc->sc_three_drag != 0 ? HIDMT_DRAG3 : 0);
+	    (sc->sc_three_drag != 0 ? HIDMT_DRAG3 : 0) |
+	    (sc->sc_fine ? HIDMT_FINE_MOTION : 0);
 	if (sc->sc_rawlog > 0) {
 		sc->sc_rawlog--;
 		imt_log_raw(sc, buf, len, &now);
@@ -820,8 +825,15 @@ imt_ioctl(void *arg, u_long cmd, void *data, int flag, struct lwp *l)
 {
 	struct imt_softc *sc = arg;
 	struct wsmouse_gesture_info *gi;
+	int units;
 
 	switch (cmd) {
+	case WSMOUSEIO_SMOTIONSUBUNITS:
+		units = *(int *)data;
+		if (units != 1 && units != WSCONS_MOTION_SUBUNITS)
+			return EINVAL;
+		sc->sc_fine = units != 1;
+		return 0;
 	case WSMOUSEIO_GPINCH:
 	case WSMOUSEIO_GGESTURE:
 		/* This device can report swipes; hw.imt0.gestures turns them on. */

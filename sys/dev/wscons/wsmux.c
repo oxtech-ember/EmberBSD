@@ -404,6 +404,12 @@ wsmux_do_ioctl(device_t dv, u_long cmd, void *data, int flag,
 		 device_xname(sc->sc_base.me_dv), sc, cmd));
 
 	switch (cmd) {
+	case WSMOUSEIO_SMOTIONSUBUNITS:
+		/*
+		 * The events of a mux do not name their source.  One child
+		 * with finer units would make the other mice slower.
+		 */
+		return EPASSTHROUGH;
 #if defined(COMPAT_50) || defined(MODULAR)
 	case WSMUXIO_OINJECTEVENT:
 #endif /* defined(COMPAT_50) || defined(MODULAR) */

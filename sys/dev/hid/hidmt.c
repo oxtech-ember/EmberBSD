@@ -449,6 +449,8 @@ hidmt_pointer_core(struct hidmt_pointer *ptr, const struct hidmt_frame *frame,
 	bool same_contact, want_left, want_right;
 	const bool drag_held = ptr->drag_held, dragging = ptr->dragging;
 	const uint64_t drag_deadline = ptr->drag_deadline;
+	const int unit = (tap_flags & HIDMT_FINE_MOTION) != 0 ?
+	    1 : HIDMT_MOTION_SUBUNITS;
 
 	want_left = (tap_flags & HIDMT_TAP_LEFT) != 0;
 	want_right = (tap_flags & HIDMT_TAP_RIGHT) != 0;
@@ -568,10 +570,10 @@ hidmt_pointer_core(struct hidmt_pointer *ptr, const struct hidmt_frame *frame,
 		ptr->tap_fingers = fingers;
 	dx = contact->x - ptr->x + ptr->remx;
 	dy = ptr->y - contact->y + ptr->remy;
-	motion->dx = dx / 8;
-	motion->dy = dy / 8;
-	ptr->remx = dx % 8;
-	ptr->remy = dy % 8;
+	motion->dx = dx / unit;
+	motion->dy = dy / unit;
+	ptr->remx = dx % unit;
+	ptr->remy = dy % unit;
 	ptr->x = contact->x;
 	ptr->y = contact->y;
 }
@@ -590,7 +592,7 @@ hidmt_pointer_core(struct hidmt_pointer *ptr, const struct hidmt_frame *frame,
  */
 static void
 hidmt_button_drag(struct hidmt_pointer *ptr, const struct hidmt_frame *frame,
-    unsigned click, struct hidmt_motion *motion)
+    unsigned click, int unit, struct hidmt_motion *motion)
 {
 	const struct hidmt_contact *mover = NULL;
 	unsigned i;
@@ -619,10 +621,10 @@ hidmt_button_drag(struct hidmt_pointer *ptr, const struct hidmt_frame *frame,
 	dy = ptr->bdrag_y - mover->y + ptr->bdrag_remy;
 	ptr->bdrag_x = mover->x;
 	ptr->bdrag_y = mover->y;
-	ptr->bdrag_remx = dx % 8;
-	ptr->bdrag_remy = dy % 8;
-	dx /= 8;
-	dy /= 8;
+	ptr->bdrag_remx = dx % unit;
+	ptr->bdrag_remy = dy % unit;
+	dx /= unit;
+	dy /= unit;
 	/* The core already set the motion of the pressing finger. */
 	if (abs(dx) + abs(dy) > abs(motion->dx) + abs(motion->dy)) {
 		motion->dx = dx;
@@ -697,7 +699,9 @@ hidmt_pointer_base(struct hidmt_pointer *ptr, const struct hidmt_frame *frame,
 			motion->dx = motion->dy = 0;
 		return;
 	}
-	hidmt_button_drag(ptr, frame, click, motion);
+	hidmt_button_drag(ptr, frame, click,
+	    (tap_flags & HIDMT_FINE_MOTION) != 0 ? 1 : HIDMT_MOTION_SUBUNITS,
+	    motion);
 	if ((tap_flags & HIDMT_DRAG3) == 0 || frame->ncontacts == 0)
 		return;
 	if (frame->ncontacts > 3 || ptr->scrolling ||

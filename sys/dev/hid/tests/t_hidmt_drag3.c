@@ -396,6 +396,22 @@ main(void)
 	assert(m.gesture == 0 && !gs.started);
 	gc.drag3 = true;
 
+	/* Fine motion: the same travel in contact units, nothing lost. */
+	memset(&ptr, 0, sizeof(ptr));
+	fingers(1, 1000, 800);
+	update(&ptr, 18000000, D3 | HIDMT_FINE_MOTION, &m);
+	fingers(1, 1005, 797);
+	update(&ptr, 18010000, D3 | HIDMT_FINE_MOTION, &m);
+	assert(m.dx == 5 && m.dy == 3);
+	fingers(0, 0, 0);
+	update(&ptr, 18020000, D3 | HIDMT_FINE_MOTION, &m);
+	start(&ptr, 19000000, D3 | HIDMT_FINE_MOTION, &m);
+	fingers(3, 1000 + HIDMT_DRAG3_START + 13, 800);
+	update(&ptr, 19100000, D3 | HIDMT_FINE_MOTION, &m);
+	assert(m.buttons == 1 && m.dx == 13 && m.dy == 0);
+	fingers(0, 0, 0);
+	update(&ptr, 19200000, D3 | HIDMT_FINE_MOTION, &m);
+
 	printf("hidmt three-finger drag: ok\n");
 	return 0;
 }

@@ -204,6 +204,14 @@ struct hidmt_gstate {
 #define HIDMT_TAP_RIGHT	0x02u	/* two-finger tap → right button */
 #define HIDMT_TAP_DRAG	0x04u	/* one-finger tap, then touch: left drag */
 #define HIDMT_DRAG3	0x08u	/* three contacts move: left drag */
+/*
+ * Pointer motion in contact units, HIDMT_MOTION_SUBUNITS in one pointer
+ * unit, for a consumer that scales it down and keeps the fraction.
+ */
+#define HIDMT_FINE_MOTION	0x10u
+
+/* Contact units in one pointer unit. */
+#define HIDMT_MOTION_SUBUNITS	8
 
 /* Mean travel of three contacts (contact units) before a drag starts. */
 #define HIDMT_DRAG3_START	50

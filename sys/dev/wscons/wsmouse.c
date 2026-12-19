@@ -992,6 +992,12 @@ wsmouse_do_ioctl(struct wsmouse_softc *sc, u_long cmd, void *data,
 			return EACCES;
 		return wsmouse_handle_params(sc,
 		    (struct wsmouse_parameters *)data, true);
+
+	case WSMOUSEIO_SMOTIONSUBUNITS:
+		/* The unit belongs to the reader of the events. */
+		if ((flag & FREAD) == 0)
+			return EACCES;
+		break;
 	}
 
 	/*

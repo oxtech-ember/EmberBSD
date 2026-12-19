@@ -327,6 +327,13 @@ struct wsmouse_gesture_info {
 #define WSMOUSEIO_GGESTURE	_IOR('W', 44, struct wsmouse_gesture_info)
 /* Same boolean layout as GGESTURE; queried separately for pinch support. */
 #define WSMOUSEIO_GPINCH _IOR('W', 45, struct wsmouse_gesture_info)
+/*
+ * Units of WSCONS_EVENT_MOUSE_DELTA_X and _Y in one pointer unit for this
+ * open of the device: 1 (the default) or WSCONS_MOTION_SUBUNITS. A device
+ * that cannot report finer motion rejects the request.
+ */
+#define WSMOUSEIO_SMOTIONSUBUNITS	_IOW('W', 46, int)
+#define WSCONS_MOTION_SUBUNITS	8
 
 /*
  * Display ioctls (64 - 95)

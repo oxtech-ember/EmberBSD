@@ -171,6 +171,23 @@ The swipe ends with
 .Dv WSCONS_EVENT_GESTURE_SWIPE_END
 or
 .Dv WSCONS_EVENT_GESTURE_SWIPE_CANCEL .
+.It Dv WSMOUSEIO_SMOTIONSUBUNITS Pq Li int
+Set the units of
+.Dv WSCONS_EVENT_MOUSE_DELTA_X
+and
+.Dv WSCONS_EVENT_MOUSE_DELTA_Y
+in one pointer unit, for this open of the device: 1, the default, or
+.Dv WSCONS_MOTION_SUBUNITS .
+A consumer that keeps fractions divides each delta by the value and moves the
+pointer in finer steps.
+The request ends when the device is closed.
+A device that cannot report finer motion rejects the request.
+The multiplexor
+.Xr wsmux 4
+also rejects it, because its events do not name their source.
+A descriptor without read access cannot change the unit.
+.Xr imt 4
+accepts it.
 .It Dv WSMOUSEIO_GPINCH Pq Li "struct wsmouse_gesture_info"
 Report pinch support and its current setting with the same boolean fields.
 A separate request preserves the swipe capability ABI.

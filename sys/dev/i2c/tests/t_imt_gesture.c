@@ -383,6 +383,44 @@ test_ioctl(void)
 }
 
 #ifndef LEGACY
+/* Relative motion in pointer units, or finer for a consumer that asks. */
+static void
+test_motion_subunits(void)
+{
+	int v;
+
+	puts("ioctl: WSMOUSEIO_SMOTIONSUBUNITS");
+	setup();
+	frame(1, 1000, 1200, 1);
+	frame(1, 1040, 1200, 1);
+	CHECK(last_dx == 5 && last_dy == 0);
+	frame(1, 1040, 1200, 0);
+	v = WSCONS_MOTION_SUBUNITS;
+	CHECK(imt_ioctl(&sc, WSMOUSEIO_SMOTIONSUBUNITS, &v, 0, NULL) == 0);
+	frame(1, 1000, 1200, 1);
+	frame(1, 1040, 1197, 1);
+	CHECK(last_dx == 40 && last_dy == 3);
+	frame(1, 1040, 1197, 0);
+	v = 3;
+	CHECK(imt_ioctl(&sc, WSMOUSEIO_SMOTIONSUBUNITS, &v, 0, NULL) ==
+	    EINVAL);
+	v = 1;
+	CHECK(imt_ioctl(&sc, WSMOUSEIO_SMOTIONSUBUNITS, &v, 0, NULL) == 0);
+	frame(1, 1000, 1200, 1);
+	frame(1, 1040, 1200, 1);
+	CHECK(last_dx == 5);
+	frame(1, 1040, 1200, 0);
+	/* The request ends with the open: the next consumer gets the default. */
+	v = WSCONS_MOTION_SUBUNITS;
+	CHECK(imt_ioctl(&sc, WSMOUSEIO_SMOTIONSUBUNITS, &v, 0, NULL) == 0);
+	imt_disable(&sc);
+	CHECK(imt_enable(&sc) == 0);
+	sc.sc_hybrid = 1;
+	frame(1, 1000, 1200, 1);
+	frame(1, 1040, 1200, 1);
+	CHECK(last_dx == 5);
+}
+
 /* With three-finger drag on, a late third finger must not swipe. */
 static void
 test_drag_takes_three(void)
@@ -502,6 +540,7 @@ main(void)
 	test_ioctl();
 #ifndef LEGACY
 	test_defaults();
+	test_motion_subunits();
 	test_drag_takes_three();
 #endif
 	teardown();
