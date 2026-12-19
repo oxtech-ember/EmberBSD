@@ -3511,7 +3511,7 @@ test_native_startup(void)
 		case 9: wait_error = EIO; break;
 		case 10: coreid_peek_error = EIO; break;
 		case 11: native_identify_error = true; break;
-		case 12: fw_open_error = EIO; break;
+		case 12: fw_open_error = ENOENT; break;
 		case 13: fwmem_prepare_error = EIO; break;
 		case 14: fw_interface_error = EIO; break;
 		case 15: fw_boot_error = boot_reply.error = EIO; break;
@@ -3530,7 +3530,11 @@ test_native_startup(void)
 			CHECK(fw_boots == 1 && fw_probes == 1 && fw_caches == 1);
 		} else {
 			CHECK(sc.sc_run_result != 0 && !sc.sc_run_pass);
-			CHECK(sc.sc_run_stage == (failure <= 17 ? failure : 17));
+			if (failure == 12) {
+				CHECK(sc.sc_run_stage == 0 && sc.sc_run_result == ENOENT);
+				CHECK(maps == 0 && !sc.sc_retained && nevents == 1);
+			} else
+				CHECK(sc.sc_run_stage == (failure <= 17 ? failure : 17));
 			CHECK(!sc.sc_fwbridge.registered);
 			CHECK(native_renders == (failure >= 18));
 			CHECK(native_prepares == (failure >= 19));
@@ -3541,19 +3545,25 @@ test_native_startup(void)
 		CHECK(native_irq_callbacks == native_irq_starts);
 		CHECK(native_irq_stops == (failure == 20));
 		CHECK(unreserves == 0 && fwmem_destroys == 0);
-		CHECK(sc.sc_retained == (failure == 0 || failure > 5));
+		CHECK(sc.sc_retained == (failure == 0 || (failure > 5 && failure != 12)));
 		native_no_replay();
 	}
-	/* A failed close cannot feed a DMA prepare or leak the file bytes. */
-	native_begin();
-	native_attach();
-	fw_close_error = EIO;
-	native_run();
-	CHECK(sc.sc_run_stage == A733_GPU_STAGE_FWINFO && sc.sc_run_result == EIO);
-	CHECK(fw_opens == 1 && fw_reads == 1 && fw_closes == 1 && fw_frees == 1);
-	CHECK(!fw_handle.open && fw_memory == NULL && fwmem_prepares == 0);
-	CHECK(native_renders == 0 && native_irq_starts == 0);
-	native_no_replay();
+	/* A rejected snapshot must not start the hardware or reach DMA. */
+	for (unsigned i = 0; i < 2; i++) {
+		native_begin();
+		native_attach();
+		if (i == 0)
+			fw_bad_bvnc = true;
+		else
+			fw_close_error = EIO;
+		native_run();
+		CHECK(sc.sc_run_result == (i == 0 ? ENODEV : EIO));
+		CHECK(sc.sc_run_stage == 0 && maps == 0 && !sc.sc_retained);
+		CHECK(fw_opens == 1 && fw_reads == 1 && fw_closes == 1 && fw_frees == 1);
+		CHECK(!fw_handle.open && fw_memory == NULL && fwmem_prepares == 0);
+		CHECK(native_renders == 0 && native_irq_starts == 0);
+		native_no_replay();
+	}
 
 	/* A failed route keeps publication on the bounded polling path. */
 	native_begin();

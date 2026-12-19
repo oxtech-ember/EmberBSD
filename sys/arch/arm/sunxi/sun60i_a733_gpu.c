@@ -438,30 +438,23 @@ sun60i_gpu_stage_identify(struct sun60i_gpu_softc *sc)
 	return id == A733_GPU_EXPECTED ? 0 : ENODEV;
 }
 
-/* Read and validate file metadata. Never transfer firmware to the GPU. */
 /* Only the automatic mountroot invocation carries a file across stages. */
 struct sun60i_gpu_start_file {
+	struct pvr_fwinfo info;
 	void *bytes;
 	size_t size;
 };
 
+/* Reject missing or incompatible input before acquiring GPU resources. */
 static int
-sun60i_gpu_stage_fwinfo(struct sun60i_gpu_softc *sc,
-    struct sun60i_gpu_start_file *start)
+sun60i_gpu_load_firmware(struct sun60i_gpu_start_file *file)
 {
-	struct pvr_fwinfo info;
 	firmware_handle_t fh = NULL;
 	void *bytes = NULL;
 	off_t file_size;
 	size_t size = 0;
 	int error, close_error;
 
-	if (sc->sc_run_stage != A733_GPU_STAGE_IDENTIFY ||
-	    sc->sc_run_result != 0 || !sc->sc_run_pass ||
-	    !sc->sc_have_id || sc->sc_bvnc != A733_GPU_EXPECTED) {
-		error = EBUSY;
-		goto out;
-	}
 	error = firmware_open("powervr", "rogue_36.56.104.183_v1.fw", &fh);
 	if (error != 0)
 		goto out;
@@ -479,34 +472,54 @@ sun60i_gpu_stage_fwinfo(struct sun60i_gpu_softc *sc,
 	}
 	error = firmware_read(fh, 0, bytes, size);
 	if (error == 0)
-		error = pvr_fwinfo_parse(bytes, size, sc->sc_bvnc,
-		    &info);
+		error = pvr_fwinfo_parse(bytes, size, A733_GPU_EXPECTED,
+		    &file->info);
 out:
 	if (fh != NULL) {
 		close_error = firmware_close(fh);
 		if (error == 0)
 			error = close_error;
 	}
-	if (error == 0 && start != NULL) {
-		KASSERT(start->bytes == NULL);
-		start->bytes = bytes;
-		start->size = size;
-		bytes = NULL;
-	}
-	if (bytes != NULL)
+	if (error == 0) {
+		file->bytes = bytes;
+		file->size = size;
+	} else if (bytes != NULL)
 		firmware_free(bytes, size);
+	return error;
+}
+
+static int
+sun60i_gpu_stage_fwinfo(struct sun60i_gpu_softc *sc,
+    struct sun60i_gpu_start_file *start)
+{
+	struct sun60i_gpu_start_file local = { 0 };
+	int error = 0;
+
+	if (sc->sc_run_stage != A733_GPU_STAGE_IDENTIFY ||
+	    sc->sc_run_result != 0 || !sc->sc_run_pass ||
+	    !sc->sc_have_id || sc->sc_bvnc != A733_GPU_EXPECTED) {
+		error = EBUSY;
+	} else if (start == NULL) {
+		/* A diagnostic stage does not retain the image. */
+		start = &local;
+		error = sun60i_gpu_load_firmware(start);
+		if (error == 0)
+			firmware_free(local.bytes, local.size);
+	}
 	/* Publish only the final result, after parsing and all cleanup. */
 	if (error != 0) {
 		snprintf(sc->sc_fw_state, sizeof(sc->sc_fw_state),
 		    "metadata only error=%d", error);
 	} else {
+		const struct pvr_fwinfo *info = &start->info;
+
 		snprintf(sc->sc_fw_state, sizeof(sc->sc_fw_state),
 		    "metadata only error=0 version=%u.%u.%u "
 		    "bvnc=0x%016llx layouts=%u code=%u data=%u payload=%zu",
-		    (u_int)info.version_major, (u_int)info.version_minor,
-		    info.version_build, (unsigned long long)info.bvnc,
-		    info.layout_count, info.allocation_size[PVR_FW_CODE],
-		    info.allocation_size[PVR_FW_DATA], info.payload_size);
+		    (u_int)info->version_major, (u_int)info->version_minor,
+		    info->version_build, (unsigned long long)info->bvnc,
+		    info->layout_count, info->allocation_size[PVR_FW_CODE],
+		    info->allocation_size[PVR_FW_DATA], info->payload_size);
 	}
 	return error;
 }
@@ -2518,6 +2531,15 @@ sun60i_gpu_start(device_t dev)
 	sc->sc_start_attempted = true;
 	sc->sc_clock_source = 1;
 	mutex_exit(&sc->sc_run_lock);
+
+	error = sun60i_gpu_load_firmware(&file);
+	if (error != 0) {
+		mutex_enter(&sc->sc_run_lock);
+		snprintf(sc->sc_fw_state, sizeof(sc->sc_fw_state),
+		    "firmware unavailable error=%d", error);
+		mutex_exit(&sc->sc_run_lock);
+		goto out;
+	}
 
 	/* Diagnostic writes are disabled for this entire device lifetime. */
 	for (stage = A733_GPU_STAGE_SUPPLY; stage <= A733_GPU_STAGE_FWCACHE;

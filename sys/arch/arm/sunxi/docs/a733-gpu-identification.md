@@ -22,14 +22,10 @@ waits for mountroot callbacks before it starts init(8). Firmware must be on
 that filesystem at `/libdata/firmware/powervr/rogue_36.56.104.183_v1.fw`.
 A separate filesystem mounted later by userland is too late for this callback.
 
-The callback selects PLL600 and runs the existing stages 1 through 17.
-These stages reserve power and clocks, confirm CORE ON/Q, validate PBVNC,
-load and start firmware, and check the firmware command interface. The same
-functions serve explicit diagnostics. Native startup uses one closed and
-validated file snapshot across stages 12 and 13. Separate diagnostic writes
-retain their original open, validate and close operations. Shared PowerVR
-code validates the prepared image features and initializes the CPU-owned
-interface before stage 15 can expose it to firmware.
+Native startup checks the firmware file and target metadata before requesting power or clocks.
+An input error leaves the GPU at stage 0. A valid snapshot stays private until
+the hardware identity matches. The driver uses this same snapshot for DMA preparation.
+Explicit diagnostic stages still read the file independently.
 Only an `ETIMEDOUT` from stage 8 can continue to the strict stage-9 waiter.
 Every other failure stops the sequence. Successful stage 17 registers the
 render device and publishes the native firmware execution service.
@@ -57,7 +53,7 @@ The identity contract checks failed REQUEST/WAIT, finalizer errors, direct
 identity calls, and the unconfirmed firmware-only boot path without GPU MMIO.
 It also checks successful CORE confirmation, retained reservations, and a
 REQUEST timeout followed by a successful WAIT. Native controls cover root
-mount ordering, all 17 stage failures, render and service publication failures,
+mount ordering, firmware input errors, hardware and DMA errors, publication failures,
 late attachment, invalid bindings, registration failure, and no replay.
 The HWR diagnostic keeps its full 2,336-byte firmware snapshot in temporary
 kernel memory. It releases that memory after formatting or a format error.

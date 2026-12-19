@@ -10,7 +10,8 @@ firmware authenticity. Successful metadata validation is not a GPU driver.
 
 Include [pvr_fwinfo.h](../../../../dev/powervr/pvr_fwinfo.h).
 Call `pvr_fwinfo_parse(bytes, size, expected_bvnc, &info)`.
-Supply a stable byte buffer and the packed BVNC observed on the target GPU.
+Supply a stable byte buffer and the expected packed BVNC.
+For an early check, use the target profile. Verify the live identity before DMA.
 The caller must limit file allocation before calling the parser.
 The parser reads little-endian fields explicitly and accepts unaligned buffers.
 It returns positive errno values. Every failure leaves `info` unchanged.
@@ -61,12 +62,10 @@ spans in the original buffer, which the caller must keep unchanged when using th
 
 ## Native runtime preflight
 
-After [runtime stages 1 through 11](a733-gpu-identification.md#runtime-staged-diagnostics-with-a-watchdog-bound)
-have identified the real GPU, stage 12 reads the file through the kernel's
-`firmload` interface. It limits file allocation to 4096 through 1048576 bytes.
-It closes the file and frees the buffer before publishing `fw_state`.
-Open, size, allocation, read, parse and close errors remain visible.
-The stage does not transfer bytes to the GPU or change device registers.
+[Automatic startup](a733-gpu-identification.md) validates a single file snapshot before hardware setup.
+In explicit diagnostics, stage 12 reads the file after the hardware identity check.
+Both paths use `firmload` and accept 4096 to 1048576 bytes.
+Metadata validation alone never transfers bytes to the GPU.
 
 Obtain the pinned firmware and its license from the provenance links below.
 On the board, verify their hashes before installing both files as root:

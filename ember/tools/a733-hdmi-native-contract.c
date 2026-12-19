@@ -723,7 +723,9 @@ int main(void)
  CHECK(native_get_mode(&sc,&owner_cookie,&mode)==EAGAIN&&sc.dw.sc_ic==NULL&&sc.fault==0);
  CHECK(mode.pixel_clock_hz==42&&sc.owner==&owner_cookie&&sc.phy.hpd_prepared);
  old_writes=writes;
+ transient_step=4; /* A disconnected receiver must not read either regulator. */
  CHECK(native_get_mode(&sc,&owner_cookie,&mode)==EAGAIN&&writes==old_writes&&sc.fault==0);
+ transient_step=0;
  CHECK(native_get_mode(&sc,&mode,&mode)==EINVAL&&sc.fault==0);
  hpd_loss=false;CHECK(native_get_mode(&sc,&owner_cookie,&mode)==0&&sc.mode_valid);
  CHECK(mode.pixel_clock_hz==108000000&&sc.dw.sc_native_initialized);

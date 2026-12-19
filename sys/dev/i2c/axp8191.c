@@ -409,7 +409,7 @@ axp8191_attach(device_t parent, device_t self, void *aux)
 	struct i2c_attach_args * const ia = aux;
 	struct axp8191reg_attach_args aaa;
 	uint8_t type, id, ver, enable;
-	int regulators, child;
+	int phandle, regulators, child;
 	u_int i;
 
 	sc->sc_dev = self;
@@ -426,8 +426,8 @@ axp8191_attach(device_t parent, device_t self, void *aux)
 	aprint_normal(": AXP8191, type 0x%02x, ID 0x%02x, version 0x%02x\n",
 	    type, id, ver);
 
-	regulators = of_find_firstchild_byname(devhandle_to_of(device_handle(self)),
-	    "regulators");
+	phandle = devhandle_to_of(device_handle(self));
+	regulators = of_find_firstchild_byname(phandle, "regulators");
 	for (i = 0; regulators > 0 && i < __arraycount(axp8191_ctrls); i++) {
 		child = of_find_firstchild_byname(regulators,
 		    axp8191_ctrls[i].c_name);
@@ -437,6 +437,9 @@ axp8191_attach(device_t parent, device_t self, void *aux)
 		aaa.reg_phandle = child;
 		config_found(self, &aaa, NULL, CFARGS_NONE);
 	}
+
+	if (of_hasprop(phandle, "netbsd,no-power-key"))
+		return;
 
 	/* Let the chip record a short press and drop what is recorded. */
 	if (axp8191_read(sc, AXP8191_IRQ_ENABLE2, &enable) != 0 ||

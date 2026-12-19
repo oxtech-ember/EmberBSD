@@ -82,6 +82,10 @@
 	status = "okay";
 };
 
+&axp8191 {
+	/delete-property/ netbsd,no-power-key;
+};
+
 /* Nothing is wired to the MAC: its pins are left to the pin header. */
 &gmac0 {
 	/delete-property/ interrupt-affinity;

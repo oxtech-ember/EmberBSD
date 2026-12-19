@@ -19,6 +19,8 @@ DE/provider and frontend locks are not held across DRM registration.
 Startup calls the [DE start contract](a733-de352-native.md#sink-discovery-before-scanout).
 The retained HDMI discovery phase checks HPD before DE initialization or DMA.
 Only a proved low HPD returns `EAGAIN` and schedules another probe in one second.
+A disconnected receiver keeps its HPD path. Retries check the clock owner and HPD
+without reading the PMIC. A connected receiver must pass the power checks before mode setup.
 Provider, I/O and registration errors remain faults. A registration `EAGAIN`
 is a hard failure; it cannot request a new sink-discovery attempt.
 An output fault has no implicit reset or resource release.

@@ -83,23 +83,23 @@ native_fail(struct sun60i_a733_hdmi_softc *sc, int error)
 	/* EAGAIN is reserved for a direct, checked HPD-low discovery return. */
 	if (error == EAGAIN)
 		error = EIO;
-	if (sc->fault == 0 && error != 0) {
-		sc->fault = error;
-		if (sc->dw.sc_io_error == 0)
-			sc->dw.sc_io_error = error;
-		if (sc->phy.fault == 0)
-			sc->phy.fault = error;
-		if (sc->tv.fault == 0)
-			sc->tv.fault = error;
-		/* No MMIO here. The IRQ handler masks a later source. */
-		mutex_spin_enter(&sc->intr_lock);
-		sc->irq_armed = false;
-		cv_signal(&sc->intr_cv);
-		mutex_spin_exit(&sc->intr_lock);
-		if (sc->owner != NULL)
-			(void)sun60i_a733_ccu_display_fault(sc->de0, sc->owner, error);
-	}
-	return sc->fault;
+	if (sc->fault != 0 || error == 0)
+		return sc->fault;
+	sc->fault = error;
+	if (sc->dw.sc_io_error == 0)
+		sc->dw.sc_io_error = error;
+	if (sc->phy.fault == 0)
+		sc->phy.fault = error;
+	if (sc->tv.fault == 0)
+		sc->tv.fault = error;
+	/* No MMIO here. The IRQ handler masks a later source. */
+	mutex_spin_enter(&sc->intr_lock);
+	sc->irq_armed = false;
+	cv_signal(&sc->intr_cv);
+	mutex_spin_exit(&sc->intr_lock);
+	if (sc->owner != NULL)
+		(void)sun60i_a733_ccu_display_fault(sc->de0, sc->owner, error);
+	return error;
 }
 
 static int
@@ -505,13 +505,37 @@ native_discover(struct sun60i_a733_hdmi_softc *sc, const void *owner)
 	return native_fail(sc, error);
 }
 
+/* Read HPD without changing provider state or acknowledging an interrupt. */
+static int
+native_detect(const void *arg, const void *owner, bool *out)
+{
+	const struct sun60i_a733_hdmi_softc *sc = arg;
+	uint8_t status;
+	int error;
+
+	if (out == NULL)
+		return EINVAL;
+	if (owner == NULL || owner != sc->owner || !sc->hdmi_ready)
+		return EACCES;
+	if (sc->fault != 0)
+		return sc->fault;
+	error = sun60i_a733_ccu_display_ready(sc->de0, owner);
+	if (error != 0)
+		return error;
+	/* DesignWare PHY_STAT0.HPD. */
+	if (bus_space_peek_1(sc->bst, sc->hdmi, 0x3004, &status) != 0)
+		return EFAULT;
+	*out = (status & 2) != 0;
+	return 0;
+}
+
 static int
 native_get_mode(void *arg, const void *owner, struct sun60i_a733_output_mode *out)
 {
 	struct sun60i_a733_hdmi_softc *sc = arg;
 	struct sun60i_a733_display_hdmi_clock sfr;
-	uint32_t hpd;
 	uint8_t block = 0;
+	bool connected;
 	int error;
 
 	if (sc->fault != 0)
@@ -523,13 +547,20 @@ native_get_mode(void *arg, const void *owner, struct sun60i_a733_output_mode *ou
 		*out = sc->mode;
 		return 0;
 	}
-	/* HPD discovery is retained and initialized once, without scanout. */
-	error = sc->owner == NULL ? native_discover(sc, owner) :
-	    native_ready(sc, owner);
-	if (error == 0)
-		error = native_phy_read(sc, A733_HDMI_CORE8, 0x3004, &hpd);
-	if (error == 0 && (hpd & 2) == 0)
+	/* The retained receiver can sense HPD without polling the PMIC. */
+	if (sc->owner == NULL) {
+		error = native_discover(sc, owner);
+		if (error != 0)
+			return error;
+	}
+	error = native_detect(sc, owner, &connected);
+	if (error != 0)
+		return native_fail(sc, error);
+	if (!connected)
 		return EAGAIN;
+
+	/* Recheck both supplies before any mode programming. */
+	error = native_ready(sc, owner);
 	if (error == 0 && !sc->dw.sc_native_initialized)
 		error = dwhdmi_native_init(&sc->dw);
 	if (error == 0)
@@ -554,11 +585,11 @@ native_get_mode(void *arg, const void *owner, struct sun60i_a733_output_mode *ou
 	if (error == 0)
 		error = native_ready(sc, owner);
 	if (error == 0)
-		error = native_phy_read(sc, A733_HDMI_CORE8, 0x3004, &hpd);
-	if (error == 0 && (hpd & 2) == 0)
-		return EAGAIN;
+		error = native_detect(sc, owner, &connected);
 	if (error != 0)
 		return native_fail(sc, error);
+	if (!connected)
+		return EAGAIN;
 	sc->mode_valid = true;
 	*out = sc->mode;
 	return 0;
@@ -884,30 +915,6 @@ native_sample(void *arg, const void *owner,
 			return EFAULT;
 		out->valid |= 1U << i;
 	}
-	return 0;
-}
-
-/* Read HPD without changing provider state or acknowledging an interrupt. */
-static int
-native_detect(const void *arg, const void *owner, bool *out)
-{
-	const struct sun60i_a733_hdmi_softc *sc = arg;
-	uint8_t status;
-	int error;
-
-	if (out == NULL)
-		return EINVAL;
-	if (owner == NULL || owner != sc->owner || !sc->hdmi_ready)
-		return EACCES;
-	if (sc->fault != 0)
-		return sc->fault;
-	error = sun60i_a733_ccu_display_ready(sc->de0, owner);
-	if (error != 0)
-		return error;
-	/* DesignWare PHY_STAT0.HPD, already used by native_get_mode(). */
-	if (bus_space_peek_1(sc->bst, sc->hdmi, 0x3004, &status) != 0)
-		return EFAULT;
-	*out = (status & 2) != 0;
 	return 0;
 }
 

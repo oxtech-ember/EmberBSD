@@ -174,9 +174,11 @@
 &r_i2c0 {
 	status = "okay";
 
-	pmic@36 {
+	axp8191: pmic@36 {
 		compatible = "x-powers,axp8191";
 		reg = <0x36>;
+		/* The stock board has pads for an optional power key. */
+		netbsd,no-power-key;
 
 		regulators {
 			reg_dcdc1: dcdc1 {

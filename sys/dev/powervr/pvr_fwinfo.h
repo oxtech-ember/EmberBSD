@@ -163,7 +163,8 @@ struct pvr_fwinfo {
 /*
  * Validate metadata compatibility for the first MIPS path, not ELF payload,
  * firmware authenticity, or execution. No allocation, I/O, or device access.
- * Supply a stable input buffer and the expected live packed BVNC.
+ * Supply a stable input buffer and the expected packed BVNC.
+ * If the profile supplies it, verify the device identity before DMA.
  * On any error, leave out unchanged. Return positive errno values.
  * EINVAL: malformed metadata or arguments. EOPNOTSUPP: unsupported format,
  * processor, page size, version, or feature. ENODEV: mismatched BVNC.

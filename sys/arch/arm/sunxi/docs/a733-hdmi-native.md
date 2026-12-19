@@ -48,7 +48,8 @@ The native binding uses no vendor control implementation.
 
 ## Explicit operation sequence
 
-`get_mode` checks the retained lease, physical DCXO and both rails.
+Initial setup checks the retained lease, physical DCXO and both rails.
+[Discovery retries](a733-drm-startup.md) check HPD first.
 It runs the [HDMI clock phase](a733-output-clocks.md) and VO1 route.
 It selects the external resistor through serialized SYS_CFG masked updates.
 The updates set bit12 at 0x160 and clear bits31:24 at 0x164.

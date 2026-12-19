@@ -249,7 +249,10 @@ def main():
     graphics = trees["zero4-graphics"]
     eqos = "/soc/ethernet@4500000"
     affinity = (eqos, "interrupt-affinity")
+    no_key = ("/soc/i2c@7083000/pmic@36", "netbsd,no-power-key")
     for name, tree in trees.items():
+        require((no_key in tree) == name.startswith("zero4"),
+                f"{name}: unexpected power key configuration")
         if name.startswith("zero4"):
             require(tree.get(affinity) == tree.get(("/cpus/cpu@600", "phandle"))
                     and affinity in tree, f"{name}: EQOS CPU6 phandle")

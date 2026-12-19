@@ -20,7 +20,13 @@ attaches the passive NPU with the same supply and operating point as the
 NPU observe mode. Its empty `netbsd,init-on-demand` property permits
 checked preparation on the first admitted tile ioctl. Attachment at boot
 remains passive. NPU observe mode uses explicit stages.
-GPU startup requires the PowerVR firmware on the root filesystem.
+GPU startup requires the [PowerVR files on the root filesystem](../../../../../distrib/utils/embedded/README.a733.md#orange-pi-zero-4-image).
+
+The standard Zero 4 has pads for an optional power key.
+Its PMIC node sets `netbsd,no-power-key` to skip key detection and polling.
+Remove that property for a board with a wired key. Regulators remain available.
+Zero 3W keeps key detection enabled.
+
 HDMI startup borrows DCDC2 at 800 mV and CLDO2 at 1800 mV from the platform
 boot firmware. The HDMI provider checks the enabled rails without changing them. GPU and KMS
 registration and a visible HDMI session require separate physical checks.
