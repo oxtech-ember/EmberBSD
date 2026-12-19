@@ -525,6 +525,7 @@ pthread_create(pthread_t *thread, const pthread_attr_t *attr,
 			pthread_mutex_lock(&pthread__deadqueue_lock);
 			PTQ_INSERT_TAIL(&pthread__deadqueue, newthread, pt_deadq);
 			pthread_mutex_unlock(&pthread__deadqueue_lock);
+			free(name);
 			return ENOMEM;
 		}
 	}
