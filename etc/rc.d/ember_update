@@ -61,6 +61,11 @@ start)
 esac
 
 load_rc_config "$name"
+# A healthy boot clears the loader's count of failed boots. Retry until the
+# health check passes. Do not hold up the boot.
+if [ "$1" = start ] && [ -f "$required_files" ]; then
+	( until "$command" booted; do sleep 15; done ) </dev/null >/dev/null 2>&1 &
+fi
 # A manually staged trial still needs a health check at the next boot.
 if [ "$1" = start ] && [ -f "$required_files" ] && ! checkyesno ember_update; then
 	"$command" boot

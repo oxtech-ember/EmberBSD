@@ -69,6 +69,7 @@ void handoff(void);
 void load_hardware(struct hardware *);
 void slot_status(struct slots *);
 bool reconcile(const struct slots *, const struct hardware *, bool);
+void slot_healthy(void);
 void prepare(const struct slots *, const char *, const char *, bool, int64_t, bool,
 	     const struct request *, const char *);
 bool daily_due(const char *, const char *, const char *, time_t);

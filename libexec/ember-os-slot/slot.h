@@ -23,6 +23,7 @@ void slot_lock(void);
 int slot_id(const char *);
 const char *field(const struct eu_json *, const char *);
 void slot_marker(const struct slot *, const char *, int);
+void slot_booted(const struct slot *);
 void slot_receipt(const struct slot *, int, const char *);
 void slot_path(char *, size_t, const char *, const char *);
 int slot_hash(const char *);

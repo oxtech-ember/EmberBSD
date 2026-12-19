@@ -124,6 +124,22 @@ cycle(const char *op, const char *directory, bool immediate,
 	return result;
 }
 
+/*
+ * A profile with a recovery partition counts boots in the loader.  Clear the
+ * count only after the local health check passes.
+ */
+static int
+booted(void)
+{
+	struct eu_json *profile = read_record(PROFILE, false);
+	bool counted = eu_get(profile, "recovery") != NULL;
+
+	eu_json_free(profile);
+	if (counted)
+		slot_healthy();
+	return 0;
+}
+
 static int
 watch(void)
 {
@@ -227,6 +243,8 @@ main(int argc, char **argv)
 		return cycle(op, NULL, false, NULL);
 	if (argc == 2 && eu_equal(op, "watch"))
 		return watch();
+	if (argc == 2 && eu_equal(op, "booted"))
+		return booted();
 	bool local = eu_equal(op, "apply-kernel");
 	if (!(now || (local && argc == 3) ||
 	      (argc == 2 && (eu_equal(op, "apply") || eu_equal(op, "check") ||

@@ -66,6 +66,23 @@ boot_command(const char *op, const char *name)
 		fail("boot loader could not perform slot operation");
 }
 
+/*
+ * Tell the loader that this boot reached a healthy system.  A pending trial
+ * belongs to reconcile(): its confirmation clears the count, and a second
+ * health check must not run beside it.
+ */
+void
+slot_healthy(void)
+{
+	struct slots s;
+
+	slot_status(&s);
+	if (!eu_equal(s.running, s.confirmed))
+		return;
+	trial_health();
+	boot_command("booted", NULL);
+}
+
 static char *
 boot_id(void)
 {

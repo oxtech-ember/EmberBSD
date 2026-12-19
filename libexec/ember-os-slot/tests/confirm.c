@@ -114,6 +114,18 @@ field(const struct eu_json *obj, const char *key)
 	return "fixture0";
 }
 
+static unsigned healthy;
+
+void
+slot_booted(const struct slot *s)
+{
+	/* Only a confirmation that wrote both markers clears the count. */
+	assert(disk.good == 1 && disk.back == 1);
+	/* The trial watchdog is already disarmed. */
+	assert(!armed);
+	healthy++;
+}
+
 int
 efi_reset_capable(const char *provider)
 {
@@ -215,5 +227,6 @@ main(void)
 	writes = 0;
 	expect_failure();
 	assert(writes == 0 && disk.good == 0 && opens == before + 1);
+	assert(healthy == 3);
 	return 0;
 }

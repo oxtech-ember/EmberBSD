@@ -96,6 +96,8 @@ confirm(struct slot *s, int dest)
 	}
 	if (fd >= 0)
 		close(fd);
+	/* Last: a failed write must not leave the trial watchdog armed. */
+	slot_booted(s);
 }
 
 int
@@ -105,7 +107,20 @@ main(int argc, char **argv)
 	int dest, confirmed;
 
 	if (argc < 2 || argc > 3)
-		errx(1, "usage: ember-os-slot status | arm|cancel|confirm A|B");
+		errx(1, "usage: ember-os-slot status|booted | arm|cancel|confirm A|B");
+	if (argc == 2 && !strcmp(argv[1], "booted")) {
+		if (geteuid() != 0)
+			errx(1, "slot changes require root");
+		/*
+		 * No slot lock: it would make a concurrent confirmation fail.
+		 * This writes only the counter, always with the same value.
+		 */
+		slot_layout(&s);
+		/* An unconfirmed trial leaves the count to the confirmation. */
+		if (s.running == (s.good >= 0 ? s.good : s.back))
+			slot_booted(&s);
+		return 0;
+	}
 	if (argc == 3) {
 		if (geteuid() != 0)
 			errx(1, "slot changes require root");

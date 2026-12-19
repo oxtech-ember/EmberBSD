@@ -128,6 +128,23 @@ slot_marker(const struct slot *s, const char *leaf, int index)
 	write_record(s, leaf, value, 1);
 }
 
+/* Clear the loader's count of boots that did not reach a healthy system. */
+void
+slot_booted(const struct slot *s)
+{
+	char path[MAXPATHLEN];
+	struct stat st;
+
+	if (!s->efi || eu_get(s->profile, "recovery") == NULL)
+		return;
+	slot_path(path, sizeof(path), s->markers, "attempts.dat");
+	/* An installation without the file has no boot limit. */
+	if (lstat(path, &st) == -1 && errno == ENOENT)
+		return;
+	/* Not a fixed record: this also shortens a hand-written "0\n". */
+	write_record(s, "attempts.dat", "0", 0);
+}
+
 void
 slot_receipt(const struct slot *s, int index, const char *sha)
 {
