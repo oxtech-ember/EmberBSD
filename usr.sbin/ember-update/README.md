@@ -156,6 +156,20 @@ The top-level source directories must belong to root and must prohibit
 writes by other users. Reserve `/data/pkg.alt` and
 `/data/.ember-package-state` for the installer.
 
+An EFI workstation mounts its ESP at `/boot`. The boot adapter does not
+find the disk without this mount. Add the entry to each root's fstab. The
+ESP label is the `esp` value of the profile.
+
+```
+NAME=EFI-LABEL /boot msdos rw 0 2
+```
+
+The loader selects a root by its GPT partition number. In `boot-a.cfg` and
+`boot-b.cfg`, `bootpartc:netbsd` names partition 3. Write the menus for the
+numbers of the installed roots. The menus load no modules. List the drivers
+that the system needs in `/etc/modules.conf`. The factory image builder
+does not support `shared_data`.
+
 A workstation can use `storage=single` and `adapter=none` during migration.
 The installer checks the shared mounts before it changes packages in place.
 The Store client can read signed v1 and v2 catalogs during the storage
