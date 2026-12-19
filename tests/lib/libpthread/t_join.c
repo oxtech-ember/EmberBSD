@@ -237,7 +237,7 @@ ATF_TC_BODY(explicit_eperm, tc)
 	struct sched_param sp;
 	pthread_t t;
 	atomic_int ran = 0;
-	int error;
+	int rv;
 
 	if (geteuid() == 0)
 		atf_tc_skip("root may set any policy");
@@ -247,9 +247,9 @@ ATF_TC_BODY(explicit_eperm, tc)
 	PTHREAD_REQUIRE(pthread_attr_setschedpolicy(&attr, SCHED_FIFO));
 	sp.sched_priority = sched_get_priority_min(SCHED_FIFO);
 	PTHREAD_REQUIRE(pthread_attr_setschedparam(&attr, &sp));
-	error = pthread_create(&t, &attr, never, &ran);
-	ATF_CHECK_EQ_MSG(error, EPERM, "pthread_create: %s", strerror(error));
-	if (error == 0)
+	rv = pthread_create(&t, &attr, never, &ran);
+	ATF_CHECK_EQ_MSG(rv, EPERM, "pthread_create: %s", strerror(rv));
+	if (rv == 0)
 		PTHREAD_REQUIRE(pthread_join(t, NULL));
 	ATF_CHECK_EQ(atomic_load(&ran), 0);
 	PTHREAD_REQUIRE(pthread_attr_destroy(&attr));
