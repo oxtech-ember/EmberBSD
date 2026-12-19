@@ -1,0 +1,43 @@
+{
+  "health": "ember/image/ssh-route-health",
+  "slots": {
+    "profile": "hp-omen-amd64",
+    "model": [
+      "Intel 686-class"
+    ],
+    "kernel": "(GENERIC)",
+    "watchdog": "tco0",
+    "module_directory": "stand/amd64/11.99.11/modules",
+    "modules": [
+      "if_iwx",
+      "nvmm"
+    ],
+    "tree_directory": "",
+    "trees": [],
+    "sets": [
+      "boot",
+      "base",
+      "etc",
+      "comp"
+    ],
+    "adapter": "efiboot",
+    "storage": "ffs",
+    "target": {
+      "arch": "x86_64",
+      "triplet": "x86_64--netbsd",
+      "abi": "netbsd-11.99.11",
+      "runtime": "libc++"
+    },
+    "roots": {
+      "A": "trunk-a",
+      "B": "trunk-b"
+    },
+    "esp": "ESP",
+    "dmi": {
+      "vendor": "HP",
+      "product": "OMEN by HP Gaming Laptop"
+    },
+    "reset_provider": "intel-tco"
+  },
+  "efi_loader": "bootx64.efi"
+}

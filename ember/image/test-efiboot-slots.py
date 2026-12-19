@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
 
+import json
 import struct
 import tempfile
 import unittest
@@ -56,6 +57,16 @@ class ImageTest(unittest.TestCase):
         directory = self.initialize()
         self.assertIn('boot bootpartc:netbsd\n', (directory / 'boot-b.cfg').read_text())
         self.assertTrue((self.boot / 'EFI/BOOT/bootx64.efi').exists())
+
+    def test_hp_omen_profile(self):
+        source = Path(__file__).resolve().parent / 'os-profiles' / 'hp-omen-amd64.json'
+        self.profile = json.loads(source.read_text())['slots']
+        self.image(0x8664)
+        directory = self.initialize()
+        self.assertEqual((directory / 'reset-provider').read_bytes(), b'intel-tco')
+        for slot, part in [('a', 'b'), ('b', 'c')]:
+            self.assertIn(f'boot bootpart{part}:netbsd\n',
+                          (directory / f'boot-{slot}.cfg').read_text())
 
     def test_invalid_data_preserves_the_previous_files(self):
         for change in ('machine', 'duplicate partition', 'args', 'label', 'provider'):
