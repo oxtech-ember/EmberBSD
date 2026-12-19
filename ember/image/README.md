@@ -19,6 +19,11 @@ The embedded `mkimage` procedure accepts A/B profiles with an ESP and two
 system roots. It rejects the `shared_data` profile field during preflight.
 [Base client and rc settings](../../usr.sbin/ember-update/README.md)
 
+## Recovery root
+
+[recovery-image.md](recovery-image.md) builds a compact amd64 recovery file
+system for one GPT partition and checks it in QEMU.
+
 ## Development toolchain image
 
 For a selected static C cohort without packages or a complete base-set claim,
