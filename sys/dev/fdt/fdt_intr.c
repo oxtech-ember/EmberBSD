@@ -235,6 +235,10 @@ fdtbus_intr_establish_raw(int ihandle, const u_int *specifier, int ipl,
 		return NULL;
 	}
 
+	if ((flags & FDT_INTR_EXCLUSIVE_MASKED) != 0 &&
+	    (ic->ic_funcs->mask == NULL || ic->ic_funcs->unmask == NULL))
+		return NULL;
+
 	c = kmem_zalloc(sizeof(*c), KM_SLEEP);
 	c->c_ic = ic;
 	mutex_enter(&fdtbus_interrupt_cookie_mutex);

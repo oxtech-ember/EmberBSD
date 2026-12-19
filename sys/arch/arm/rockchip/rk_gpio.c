@@ -456,6 +456,10 @@ rk_fdt_intr_establish(device_t dev, u_int *specifier, int ipl, int flags,
 	const uint32_t pin = be32toh(specifier[0]);
 	const uint32_t type = be32toh(specifier[1]) & 0xf;
 
+	/* This controller cannot install an initially masked route. */
+	if (flags & FDT_INTR_EXCLUSIVE_MASKED)
+		return NULL;
+
 	switch (type) {
 	case FDT_INTR_TYPE_POS_EDGE:
 		level = 1;

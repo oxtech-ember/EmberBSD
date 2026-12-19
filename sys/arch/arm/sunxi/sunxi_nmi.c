@@ -183,6 +183,10 @@ sunxi_nmi_fdt_establish(device_t dev, u_int *specifier, int ipl, int flags,
 	u_int irq_type, irq, pol;
 	int ist;
 
+	/* This controller cannot install an initially masked route. */
+	if (flags & FDT_INTR_EXCLUSIVE_MASKED)
+		return NULL;
+
 	if (sc->sc_intr_cells == 2) {
 		/* 1st cell is the interrupt number */
 		irq = be32toh(specifier[0]);

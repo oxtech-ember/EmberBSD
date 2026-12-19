@@ -82,6 +82,12 @@
 	status = "okay";
 };
 
+/* Keep polling until the data port interrupt wiring is verified. */
+&typec {
+	/delete-property/ interrupt-parent;
+	/delete-property/ interrupts;
+};
+
 &axp8191 {
 	/delete-property/ netbsd,no-power-key;
 };

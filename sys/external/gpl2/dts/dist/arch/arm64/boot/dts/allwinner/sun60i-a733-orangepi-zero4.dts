@@ -131,17 +131,15 @@
 	status = "okay";
 };
 
-/*
- * The Type-C controller of the data port. It powers the port only while
- * a device is plugged in. Its interrupt line (PL9) is not described: the
- * pin controller has no interrupts, the driver polls.
- */
+/* The data port uses PL9 for INT_N and PL8 for the VBUS switch. */
 &r_i2c1 {
 	status = "okay";
 
-	typec@22 {
+	typec: typec@22 {
 		compatible = "fcs,fusb302";
 		reg = <0x22>;
+		interrupt-parent = <&r_pio>;
+		interrupts = <0 9 IRQ_TYPE_LEVEL_LOW>;
 		vbus-supply = <&reg_usb3_vbus>;
 
 		connector {

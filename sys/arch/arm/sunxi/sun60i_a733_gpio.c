@@ -33,21 +33,25 @@
  * tree ("allwinner,pinmux"), so no per-pin table is needed. sunxigpio(4)
  * knows neither.
  *
- * Pin interrupts are not handled.
+ * The always-on controller uses the standard sunxi EINT register layout.
  */
 
 #include <sys/cdefs.h>
 __KERNEL_RCSID(0, "$NetBSD$");
 
 #include <sys/param.h>
+#include <sys/bitops.h>
 #include <sys/bus.h>
 #include <sys/device.h>
 #include <sys/gpio.h>
+#include <sys/intr.h>
 #include <sys/kmem.h>
 #include <sys/mutex.h>
 #include <sys/systm.h>
 
 #include <dev/fdt/fdtvar.h>
+
+#include <arm/sunxi/sunxi_gpio.h>
 
 #define	A733_GPIO_PINS_PER_BANK	32
 
@@ -56,6 +60,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #define	 A733_GPIO_CFG_MASK(p)	(0xfU << (((p) % 8) * 4))
 #define	  A733_GPIO_CFG_INPUT	0
 #define	  A733_GPIO_CFG_OUTPUT	1
+#define	  A733_GPIO_CFG_EINT	14
 #define	A733_GPIO_DATA(c, b)	(A733_GPIO_BANK(c, b) + 0x10)
 #define	A733_GPIO_DRV(c, b, p)	\
 	(A733_GPIO_BANK(c, b) + (c)->drv_offset + 4 * ((p) / 8))
@@ -114,11 +119,31 @@ static const struct device_compatible_entry compat_data[] = {
 	DEVICE_COMPAT_EOL
 };
 
+/* Only PL0..13 and PM0..5 have EINT routes on R_PIO. */
+struct a733_gpio_irq {
+	int			(*func)(void *);
+	void			*arg;
+	u_int			bank;
+	u_int			pin;
+	uint32_t		mux;
+};
+
+struct a733_gpio_bank {
+	struct a733_gpio_softc	*sc;
+	kmutex_t		dispatch;
+	void			*ih;
+	u_int			index;
+	uint32_t		owned;
+	uint32_t		gpios;
+	struct a733_gpio_irq	irq[14];
+};
+
 struct a733_gpio_softc {
 	device_t			sc_dev;
 	bus_space_tag_t			sc_bst;
 	bus_space_handle_t		sc_bsh;
 	kmutex_t			sc_lock;
+	struct a733_gpio_bank		*sc_banks;
 	const struct a733_gpio_config	*sc_config;
 };
 
@@ -200,6 +225,11 @@ a733_pinctrl_set_config(device_t dev, const void *data, size_t len)
 			aprint_error_dev(dev, "unknown pin name '%s'\n", pins);
 			continue;
 		}
+		if (sc->sc_banks != NULL &&
+		    (sc->sc_banks[bank].owned & __BIT(pin)) != 0) {
+			mutex_exit(&sc->sc_lock);
+			return EBUSY;
+		}
 		a733_gpio_update(sc, A733_GPIO_CFG(c, bank, pin),
 		    A733_GPIO_CFG_MASK(pin), mux);
 
@@ -249,6 +279,15 @@ a733_gpio_acquire(device_t dev, const void *data, size_t len, int flags)
 		return NULL;
 
 	mutex_enter(&sc->sc_lock);
+	if (sc->sc_banks != NULL) {
+		struct a733_gpio_bank * const b = &sc->sc_banks[bank];
+
+		if (((b->owned | b->gpios) & __BIT(pin)) != 0) {
+			mutex_exit(&sc->sc_lock);
+			return NULL;
+		}
+		b->gpios |= __BIT(pin);
+	}
 	a733_gpio_update(sc, A733_GPIO_CFG(c, bank, pin),
 	    A733_GPIO_CFG_MASK(pin),
 	    (flags & GPIO_PIN_INPUT) ? A733_GPIO_CFG_INPUT :
@@ -271,6 +310,8 @@ a733_gpio_release(device_t dev, void *priv)
 	struct a733_gpio_pin *gpin = priv;
 
 	mutex_enter(&sc->sc_lock);
+	if (sc->sc_banks != NULL)
+		sc->sc_banks[gpin->pin_bank].gpios &= ~__BIT(gpin->pin_num);
 	a733_gpio_update(sc, A733_GPIO_CFG(c, gpin->pin_bank, gpin->pin_num),
 	    A733_GPIO_CFG_MASK(gpin->pin_num), A733_GPIO_CFG_INPUT);
 	mutex_exit(&sc->sc_lock);
@@ -396,6 +437,187 @@ static const struct fdtbus_regulator_controller_func a733_pf_supply_funcs = {
 	.get_voltage = a733_pf_supply_get_voltage,
 };
 
+/*
+ * Serialize dispatch with removal. A handler can mask its own line, so
+ * it must run without the register lock.
+ */
+static int
+a733_gpio_intr(void *arg)
+{
+	struct a733_gpio_bank * const bank = arg;
+	struct a733_gpio_softc * const sc = bank->sc;
+	const u_int b = bank->index;
+	uint32_t pending;
+	int rv = 0;
+
+	mutex_enter(&bank->dispatch);
+	pending = GPIO_READ(sc, SUNXI_GPIO_INT_STATUS(b)) &
+	    GPIO_READ(sc, SUNXI_GPIO_INT_CTL(b)) & bank->owned;
+	while (pending != 0) {
+		const u_int pin = ffs32(pending) - 1;
+		struct a733_gpio_irq * const irq = &bank->irq[pin];
+
+		pending &= ~__BIT(pin);
+		rv |= irq->func(irq->arg);
+		GPIO_WRITE(sc, SUNXI_GPIO_INT_STATUS(b), __BIT(pin));
+	}
+	mutex_exit(&bank->dispatch);
+	return rv;
+}
+
+static void
+a733_gpio_intr_mask(device_t dev, void *ih)
+{
+	struct a733_gpio_softc * const sc = device_private(dev);
+	const struct a733_gpio_irq * const irq = ih;
+
+	mutex_enter(&sc->sc_lock);
+	a733_gpio_update(sc, SUNXI_GPIO_INT_CTL(irq->bank),
+	    __BIT(irq->pin), 0);
+	mutex_exit(&sc->sc_lock);
+}
+
+static void
+a733_gpio_intr_unmask(device_t dev, void *ih)
+{
+	struct a733_gpio_softc * const sc = device_private(dev);
+	const struct a733_gpio_irq * const irq = ih;
+
+	mutex_enter(&sc->sc_lock);
+	/* A level still asserted after service will trigger again. */
+	GPIO_WRITE(sc, SUNXI_GPIO_INT_STATUS(irq->bank), __BIT(irq->pin));
+	a733_gpio_update(sc, SUNXI_GPIO_INT_CTL(irq->bank),
+	    __BIT(irq->pin), 1);
+	mutex_exit(&sc->sc_lock);
+}
+
+static bool
+a733_gpio_intr_valid(const struct a733_gpio_softc *sc, u_int b, u_int pin)
+{
+	return b < sc->sc_config->nbanks && sc->sc_banks[b].ih != NULL &&
+	    pin < (b == 0 ? 14 : 6);
+}
+
+static void *
+a733_gpio_intr_establish(device_t dev, u_int *spec, int ipl, int flags,
+    int (*func)(void *), void *arg, const char *xname)
+{
+	struct a733_gpio_softc * const sc = device_private(dev);
+
+	if (spec == NULL)
+		return NULL;
+	const u_int b = be32toh(spec[0]);
+	const u_int pin = be32toh(spec[1]);
+	const u_int type = be32toh(spec[2]);
+
+	if (!a733_gpio_intr_valid(sc, b, pin) || ipl != IPL_VM ||
+	    (flags & FDT_INTR_MPSAFE) == 0 ||
+	    (type != FDT_INTR_TYPE_LOW_LEVEL &&
+	    type != FDT_INTR_TYPE_HIGH_LEVEL))
+		return NULL;
+
+	struct a733_gpio_bank * const bank = &sc->sc_banks[b];
+	struct a733_gpio_irq * const irq = &bank->irq[pin];
+	const bus_size_t cfg = A733_GPIO_CFG(sc->sc_config, b, pin);
+	const uint32_t mask = A733_GPIO_CFG_MASK(pin);
+
+	mutex_enter(&bank->dispatch);
+	mutex_enter(&sc->sc_lock);
+	if (((bank->owned | bank->gpios) & __BIT(pin)) != 0) {
+		mutex_exit(&sc->sc_lock);
+		mutex_exit(&bank->dispatch);
+		return NULL;
+	}
+	irq->mux = __SHIFTOUT(GPIO_READ(sc, cfg), mask);
+	irq->bank = b;
+	irq->pin = pin;
+	irq->func = func;
+	irq->arg = arg;
+	bank->owned |= __BIT(pin);
+	a733_gpio_update(sc, SUNXI_GPIO_INT_CTL(b), __BIT(pin), 0);
+	a733_gpio_update(sc, SUNXI_GPIO_INT_CFG(b, pin),
+	    SUNXI_GPIO_INT_MODEMASK(pin), type == FDT_INTR_TYPE_LOW_LEVEL ?
+	    SUNXI_GPIO_INT_MODE_LOW_LEVEL : SUNXI_GPIO_INT_MODE_HIGH_LEVEL);
+	a733_gpio_update(sc, cfg, mask, A733_GPIO_CFG_EINT);
+	mutex_exit(&sc->sc_lock);
+	if ((flags & FDT_INTR_EXCLUSIVE_MASKED) == 0)
+		a733_gpio_intr_unmask(dev, irq);
+	mutex_exit(&bank->dispatch);
+	return irq;
+}
+
+static void
+a733_gpio_intr_disestablish(device_t dev, void *ih)
+{
+	struct a733_gpio_softc * const sc = device_private(dev);
+	struct a733_gpio_irq * const irq = ih;
+	struct a733_gpio_bank * const bank = &sc->sc_banks[irq->bank];
+
+	mutex_enter(&bank->dispatch);
+	a733_gpio_intr_mask(dev, irq);
+	mutex_enter(&sc->sc_lock);
+	a733_gpio_update(sc, A733_GPIO_CFG(sc->sc_config, irq->bank, irq->pin),
+	    A733_GPIO_CFG_MASK(irq->pin), irq->mux);
+	GPIO_WRITE(sc, SUNXI_GPIO_INT_STATUS(irq->bank), __BIT(irq->pin));
+	bank->owned &= ~__BIT(irq->pin);
+	irq->func = NULL;
+	irq->arg = NULL;
+	mutex_exit(&sc->sc_lock);
+	mutex_exit(&bank->dispatch);
+}
+
+static bool
+a733_gpio_intrstr(device_t dev, u_int *spec, char *buf, size_t len)
+{
+	struct a733_gpio_softc * const sc = device_private(dev);
+
+	if (spec == NULL)
+		return false;
+	const u_int b = be32toh(spec[0]);
+	const u_int pin = be32toh(spec[1]);
+
+	if (!a733_gpio_intr_valid(sc, b, pin))
+		return false;
+	snprintf(buf, len, "P%c%u", sc->sc_config->first_bank + b, pin);
+	return true;
+}
+
+static const struct fdtbus_interrupt_controller_func a733_gpio_intrfuncs = {
+	.establish = a733_gpio_intr_establish,
+	.disestablish = a733_gpio_intr_disestablish,
+	.intrstr = a733_gpio_intrstr,
+	.mask = a733_gpio_intr_mask,
+	.unmask = a733_gpio_intr_unmask,
+};
+
+static void
+a733_gpio_intr_attach(struct a733_gpio_softc *sc, int phandle, bus_size_t size)
+{
+	uint32_t cells;
+
+	if (sc->sc_config != &a733_r_pio_config ||
+	    size < SUNXI_GPIO_INT_STATUS(1) + sizeof(uint32_t) ||
+	    !of_hasprop(phandle, "interrupt-controller") ||
+	    of_getprop_uint32(phandle, "#interrupt-cells", &cells) || cells != 3)
+		return;
+	sc->sc_banks = kmem_zalloc(sc->sc_config->nbanks *
+	    sizeof(*sc->sc_banks), KM_SLEEP);
+	for (u_int b = 0; b < sc->sc_config->nbanks; b++) {
+		struct a733_gpio_bank * const bank = &sc->sc_banks[b];
+
+		bank->sc = sc;
+		bank->index = b;
+		mutex_init(&bank->dispatch, MUTEX_DEFAULT, IPL_VM);
+		/* Disable any routes left active by the firmware. */
+		GPIO_WRITE(sc, SUNXI_GPIO_INT_CTL(b), 0);
+		bank->ih = fdtbus_intr_establish_xname(phandle, b, IPL_VM,
+		    FDT_INTR_MPSAFE, a733_gpio_intr, bank,
+		    device_xname(sc->sc_dev));
+	}
+	fdtbus_register_interrupt_controller(sc->sc_dev, phandle,
+	    &a733_gpio_intrfuncs);
+}
+
 static int
 a733_gpio_match(device_t parent, cfdata_t cf, void *aux)
 {
@@ -439,6 +661,7 @@ a733_gpio_attach(device_t parent, device_t self, void *aux)
 	aprint_normal(": PIO, banks P%c to P%c\n", sc->sc_config->first_bank,
 	    sc->sc_config->first_bank + sc->sc_config->nbanks - 1);
 
+	a733_gpio_intr_attach(sc, phandle, size);
 	fdtbus_register_gpio_controller(self, phandle, &a733_gpio_funcs);
 
 	for (child = OF_child(phandle); child; child = OF_peer(child)) {

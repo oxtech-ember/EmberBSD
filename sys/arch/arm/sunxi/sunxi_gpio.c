@@ -65,15 +65,6 @@ __KERNEL_RCSID(0, "$NetBSD: sunxi_gpio.c,v 1.41 2026/11/22 14:29:23 jmcneill Exp
 #define	 SUNXI_GPIO_PULL_UP		1
 #define	 SUNXI_GPIO_PULL_DOWN		2
 #define  SUNXI_GPIO_PULL_PINMASK(pin)	(0x3U << (((pin) % 16) * 2))
-#define	SUNXI_GPIO_INT_CFG(bank, eint)	(0x200 + (0x20 * (bank)) + (0x4 * ((eint) / 8)))
-#define	 SUNXI_GPIO_INT_MODEMASK(eint)	(0xfU << (((eint) % 8) * 4))
-#define	  SUNXI_GPIO_INT_MODE_POS_EDGE		0x0
-#define	  SUNXI_GPIO_INT_MODE_NEG_EDGE		0x1
-#define	  SUNXI_GPIO_INT_MODE_HIGH_LEVEL	0x2
-#define	  SUNXI_GPIO_INT_MODE_LOW_LEVEL		0x3
-#define	  SUNXI_GPIO_INT_MODE_DOUBLE_EDGE	0x4
-#define	SUNXI_GPIO_INT_CTL(bank)	(0x210 + 0x20 * (bank))
-#define	SUNXI_GPIO_INT_STATUS(bank)	(0x214 + 0x20 * (bank))
 #define	SUNXI_GPIO_INT_DEBOUNCE(bank)	(0x218 + 0x20 * (bank))
 #define	  SUNXI_GPIO_INT_DEBOUNCE_CLK_PRESCALE	__BITS(6,4)
 #define	  SUNXI_GPIO_INT_DEBOUNCE_CLK_SEL	__BIT(0)

@@ -22,6 +22,8 @@
 #include <sys/device.h>
 #include <sys/gpio.h>
 #include <sys/kthread.h>
+#include <sys/mutex.h>
+#include <sys/condvar.h>
 
 #include <dev/i2c/i2cvar.h>
 
@@ -196,10 +198,9 @@ struct fusbtc_softc {
 	i2c_addr_t		 sc_addr;
 	int			 sc_phandle;
 	void			*sc_ih;
-	bool			 sc_poll;	/* no interrupt line */
-#if 0
-	struct task		 sc_task;
-#endif
+	kmutex_t		 sc_lock;
+	kcondvar_t		 sc_cv;
+	bool			 sc_pending;
 
 	int			 sc_attached;
 	uint8_t			 sc_drp_mode;
@@ -216,9 +217,8 @@ struct fusbtc_softc {
 #endif
 };
 
-int	 fusbtc_intr(void *);
-void	 fusbtc_task(void *);
-static void fusbtc_poll(void *);
+static int fusbtc_intr(void *);
+static void fusbtc_thread(void *);
 void	 fusbtc_toggle(struct fusbtc_softc *, int);
 void	 fusbtc_toggle_change(struct fusbtc_softc *);
 void	 fusbtc_power_change(struct fusbtc_softc *);
@@ -254,7 +254,6 @@ fusbtc_attach(device_t parent, device_t self, void *aux)
 	struct fusbtc_softc * const sc = device_private(self);
 	struct i2c_attach_args *ia = aux;
 	const struct device_compatible_entry *entry;
-	uint8_t reg;
 	int child;
 
 	aprint_naive("\n");
@@ -287,25 +286,32 @@ fusbtc_attach(device_t parent, device_t self, void *aux)
 	    sc->sc_vbus)
 		sc->sc_drp_mode = FUSB_CONTROL2_MODE_SRC;
 	if (sc->sc_drp_mode == FUSB_CONTROL2_MODE_NONE) {
-		printf(": no USB-C connector defined\n");
+		aprint_error_dev(self, "no USB-C connector defined\n");
 		return;
 	}
 
-#if 0
-	timeout_set_proc(&sc->sc_bclvl_tmo, fusbtc_bclvl_change, sc);
-
-	pinctrl_byname(sc->sc_node, "default");
-
-	task_set(&sc->sc_task, fusbtc_task, sc);
-#endif
-
-	sc->sc_ih = fdtbus_intr_establish_xname(sc->sc_phandle, 0, IPL_BIO, 0,
-	    fusbtc_intr, sc, device_xname(self));
-	if (sc->sc_ih == NULL) {
-		/* The pin controller may not offer interrupts: poll. */
-		aprint_normal_dev(self, "no interrupt, polling\n");
-		sc->sc_poll = true;
+	if (sc->sc_vbus == NULL && sc->sc_drp_mode != FUSB_CONTROL2_MODE_SNK) {
+		aprint_error_dev(self, "no VBUS supply for source mode\n");
+		return;
 	}
+
+	mutex_init(&sc->sc_lock, MUTEX_DEFAULT, IPL_VM);
+	cv_init(&sc->sc_cv, "fusbtc");
+
+	if (kthread_create(PRI_NONE, 0, NULL, fusbtc_thread, sc, NULL,
+	    "%s", device_xname(self)) != 0) {
+		aprint_error_dev(self, "cannot start event thread\n");
+		cv_destroy(&sc->sc_cv);
+		mutex_destroy(&sc->sc_lock);
+		if (sc->sc_vbus != NULL)
+			fdtbus_regulator_release(sc->sc_vbus);
+	}
+}
+
+static void
+fusbtc_init(struct fusbtc_softc *sc)
+{
+	uint8_t reg;
 
 	fusbtc_write_reg(sc, FUSB_RESET, FUSB_RESET_SW);
 
@@ -313,14 +319,14 @@ fusbtc_attach(device_t parent, device_t self, void *aux)
 	reg |= FUSB_CONTROL3_AUTO_RETRY;
 	reg |= FUSB_CONTROL3_N_RETRIES(3);
 	fusbtc_write_reg(sc, FUSB_CONTROL3, reg);
-	fusbtc_write_reg(sc, FUSB_MASK,	FUSB_MASK_COLLISION |
+	fusbtc_write_reg(sc, FUSB_MASK, FUSB_MASK_COLLISION |
 	    FUSB_MASK_WAKE | FUSB_MASK_ALERT | FUSB_MASK_CRC_CHK |
 	    FUSB_MASK_COMP_CHNG | FUSB_MASK_ACTIVITY | FUSB_MASK_VBUSOK);
-	
+
 	fusbtc_write_reg(sc, FUSB_MASKA, ~FUSB_MASKA_TOGDONE);
 	fusbtc_write_reg(sc, FUSB_MASKB, 0x01);
 	reg = fusbtc_read_reg(sc, FUSB_CONTROL0);
-	reg &= ~FUSB_CONTROL0_INT_MASK;
+	reg |= FUSB_CONTROL0_INT_MASK;
 	fusbtc_write_reg(sc, FUSB_CONTROL0, reg);
 	fusbtc_write_reg(sc, FUSB_POWER, FUSB_POWER_ALL);
 
@@ -331,108 +337,76 @@ fusbtc_attach(device_t parent, device_t self, void *aux)
 	    fusbtc_read_reg(sc, FUSB_STATUS0) & FUSB_STATUS0_VBUSOK;
 
 	fusbtc_toggle(sc, 1);
-
-	reg = fusbtc_read_reg(sc, FUSB_CONTROL0);
-	reg |= FUSB_CONTROL0_HOST_CUR0;
-	reg &= ~FUSB_CONTROL0_HOST_CUR1;
-	fusbtc_write_reg(sc, FUSB_CONTROL0, reg);
-
-	reg = fusbtc_read_reg(sc, FUSB_SWITCHES0);
-	reg &= ~(FUSB_SWITCHES0_VCONN_CC1 | FUSB_SWITCHES0_VCONN_CC2);
-	fusbtc_write_reg(sc, FUSB_SWITCHES0, reg);
-
-
-	reg = fusbtc_read_reg(sc, FUSB_CONTROL2);
-	reg |= FUSB_CONTROL2_TOGGLE;
-	fusbtc_write_reg(sc, FUSB_CONTROL2, reg);
-
-	if (sc->sc_poll && kthread_create(PRI_NONE, 0, NULL, fusbtc_poll, sc,
-	    NULL, "%s", device_xname(self)) != 0)
-		aprint_error_dev(self, "unable to start the polling thread\n");
 }
 
-static void
-fusbtc_poll(void *args)
+/* INT_N stays low until the corresponding interrupt registers are read. */
+static int
+fusbtc_intr(void *arg)
 {
-	struct fusbtc_softc *sc = args;
+	struct fusbtc_softc * const sc = arg;
 
-	for (;;) {
-		fusbtc_intr(sc);
-		kpause("fusbtc", false, hz / 4, NULL);
-	}
-}
-
-int
-fusbtc_intr(void *args)
-{
-	struct fusbtc_softc *sc = args;
-	uint8_t intr, intra, intrb;
-
-	if (!sc->sc_poll)
+	mutex_enter(&sc->sc_lock);
+	if (!sc->sc_pending) {
 		fdtbus_intr_mask(sc->sc_phandle, sc->sc_ih);
-
-	intr = fusbtc_read_reg(sc, FUSB_INTERRUPT);
-	intra = fusbtc_read_reg(sc, FUSB_INTERRUPTA);
-	intrb = fusbtc_read_reg(sc, FUSB_INTERRUPTB);
-
-	DPRINTF((sc->sc_dev, "intr %x %x %x\n", intr, intra, intrb));
-
-	if (intr & FUSB_INTERRUPT_VBUSOK)
-		fusbtc_power_change(sc);
-
-	if ((intra & FUSB_INTERRUPTA_TOGDONE) && !sc->sc_attached)
-		fusbtc_toggle_change(sc);
-
-	if (intr)
-		fusbtc_write_reg(sc, FUSB_INTERRUPT, intr);
-
-	if (intra)
-		fusbtc_write_reg(sc, FUSB_INTERRUPTA, intra);
-
-	if (intrb)
-		fusbtc_write_reg(sc, FUSB_INTERRUPTB, intrb);
-#if 0
-	if (intr & FUSB_INTERRUPT_BC_LVL)
-		timeout_add_msec(&sc->sc_bclvl_tmo, 30);
-#endif
-	if (intr & FUSB_INTERRUPT_COMP_CHNG)
-		fusbtc_comp_change(sc);
-#if 0
-	fdt_intr_disable(sc->sc_ih);
-	task_add(systq, &sc->sc_task);
-#endif
-
-	if (!sc->sc_poll)
-		fdtbus_intr_unmask(sc->sc_phandle, sc->sc_ih);
-
+		sc->sc_pending = true;
+		cv_signal(&sc->sc_cv);
+	}
+	mutex_exit(&sc->sc_lock);
 	return 1;
 }
 
-void
-fusbtc_task(void *args)
+static void
+fusbtc_service(struct fusbtc_softc *sc)
 {
-#if 0
-	struct fusbtc_softc *sc = args;
-	uint8_t intr, intra, intrb;
+	uint8_t intr, intra;
 
+	/* All three registers clear on read. */
 	intr = fusbtc_read_reg(sc, FUSB_INTERRUPT);
 	intra = fusbtc_read_reg(sc, FUSB_INTERRUPTA);
-	intrb = fusbtc_read_reg(sc, FUSB_INTERRUPTB);
+	(void)fusbtc_read_reg(sc, FUSB_INTERRUPTB);
 
 	if (intr & FUSB_INTERRUPT_VBUSOK)
 		fusbtc_power_change(sc);
-
-	if (intra & FUSB_INTERRUPTA_TOGDONE)
+	if ((intra & FUSB_INTERRUPTA_TOGDONE) && !sc->sc_attached)
 		fusbtc_toggle_change(sc);
-
-	if (intr & FUSB_INTERRUPT_BC_LVL)
-		timeout_add_msec(&sc->sc_bclvl_tmo, 30);
-
 	if (intr & FUSB_INTERRUPT_COMP_CHNG)
 		fusbtc_comp_change(sc);
+}
 
-	fdt_intr_enable(sc->sc_ih);
-#endif
+static void
+fusbtc_thread(void *arg)
+{
+	struct fusbtc_softc * const sc = arg;
+	const int phandle = sc->sc_phandle;
+	char intrstr[128];
+
+	fusbtc_init(sc);
+	sc->sc_ih = fdtbus_intr_establish_xname(phandle, 0, IPL_VM,
+	    FDT_INTR_MPSAFE | FDT_INTR_EXCLUSIVE_MASKED, fusbtc_intr, sc,
+	    device_xname(sc->sc_dev));
+	if (sc->sc_ih == NULL) {
+		aprint_normal_dev(sc->sc_dev, "no interrupt, polling\n");
+	} else {
+		if (fdtbus_intr_str(phandle, 0, intrstr, sizeof(intrstr)))
+			aprint_normal_dev(sc->sc_dev, "interrupting on %s\n",
+			    intrstr);
+		fusbtc_clr_reg(sc, FUSB_CONTROL0, FUSB_CONTROL0_INT_MASK);
+	}
+
+	for (;;) {
+		/* Also handle a cable present at attach. */
+		fusbtc_service(sc);
+		if (sc->sc_ih == NULL) {
+			kpause("fusbtc", false, hz / 4, NULL);
+			continue;
+		}
+		mutex_enter(&sc->sc_lock);
+		sc->sc_pending = false;
+		fdtbus_intr_unmask(phandle, sc->sc_ih);
+		while (!sc->sc_pending)
+			cv_wait(&sc->sc_cv, &sc->sc_lock);
+		mutex_exit(&sc->sc_lock);
+	}
 }
 
 void
@@ -443,7 +417,7 @@ fusbtc_toggle(struct fusbtc_softc *sc, int on)
 	fusbtc_clr_reg(sc, FUSB_CONTROL2,
 	    FUSB_CONTROL2_MODE_MASK | FUSB_CONTROL2_TOGGLE);
 	fusbtc_set_reg(sc, FUSB_MASK,
-	    FUSB_MASK_BC_LVL | FUSB_MASK_COMP_CHNG);
+	    FUSB_MASK_BC_LVL | FUSB_MASK_COMP_CHNG | FUSB_MASK_VBUSOK);
 	fusbtc_set_reg(sc, FUSB_MASKA, FUSB_MASKA_TOGDONE);
 
 	if (on) {
@@ -532,7 +506,8 @@ fusbtc_toggle_change(struct fusbtc_softc *sc)
 			return;
 		}
 		fusbtc_toggle(sc, 0);
-		fusbtc_clr_reg(sc, FUSB_MASK, FUSB_MASK_BC_LVL);
+		fusbtc_clr_reg(sc, FUSB_MASK,
+		    FUSB_MASK_BC_LVL | FUSB_MASK_VBUSOK);
 		fusbtc_set_roles(sc, TYPEC_DEVICE, TYPEC_SINK);
 		fusbtc_set_vbus(sc, 0, 0);
 		sc->sc_attached = 1;
@@ -695,6 +670,8 @@ fusbtc_set_polarity(struct fusbtc_softc *sc, int pol)
 void
 fusbtc_set_vbus(struct fusbtc_softc *sc, int source, int sink)
 {
+	if (sc->sc_vbus == NULL)
+		return;
 	if (source)
 		fdtbus_regulator_enable(sc->sc_vbus);
 	else
@@ -719,32 +696,49 @@ fusbtc_clr_reg(struct fusbtc_softc *sc, uint8_t off, uint8_t val)
 	fusbtc_write_reg(sc, off, reg);
 }
 
+/*
+ * Only the event thread accesses the chip. Retry the failed transfer
+ * here so a status read cannot lose an already cleared interrupt.
+ */
+static void
+fusbtc_transfer(struct fusbtc_softc *sc, i2c_op_t op, uint8_t reg, uint8_t *val)
+{
+	bool reported = false;
+	int error;
+
+	for (;;) {
+		error = iic_acquire_bus(sc->sc_tag, 0);
+		if (error == 0) {
+			error = iic_exec(sc->sc_tag, op, sc->sc_addr,
+			    &reg, sizeof(reg), val, sizeof(*val), 0);
+			iic_release_bus(sc->sc_tag, 0);
+			if (error == 0)
+				return;
+		}
+		if (!reported) {
+			aprint_error_dev(sc->sc_dev,
+			    "I2C error %d at register %#x, retrying\n",
+			    error, reg);
+			reported = true;
+		}
+		kpause("fusbtc", false, hz / 4, NULL);
+	}
+}
+
 uint8_t
 fusbtc_read_reg(struct fusbtc_softc *sc, uint8_t reg)
 {
-	uint8_t val = 0;
+	uint8_t val;
 
-	iic_acquire_bus(sc->sc_tag, 0);
-	if (iic_exec(sc->sc_tag, I2C_OP_READ_WITH_STOP,
-	    sc->sc_addr, &reg, sizeof(reg), &val, sizeof(val), 0)) {
-		aprint_error_dev(sc->sc_dev, "cannot read register 0x%x\n",
-		    reg);
-	}
-	iic_release_bus(sc->sc_tag, 0);
-
+	fusbtc_transfer(sc, I2C_OP_READ_WITH_STOP, reg, &val);
 	return val;
 }
 
 void
 fusbtc_write_reg(struct fusbtc_softc *sc, uint8_t reg, uint8_t val)
 {
-	iic_acquire_bus(sc->sc_tag, 0);
-	if (iic_exec(sc->sc_tag, I2C_OP_WRITE_WITH_STOP,
-	    sc->sc_addr, &reg, sizeof(reg), &val, sizeof(val), 0)) {
-		aprint_error_dev(sc->sc_dev, "cannot write register 0x%x\n",
-		    reg);
-	}
-	iic_release_bus(sc->sc_tag, 0);
+
+	fusbtc_transfer(sc, I2C_OP_WRITE_WITH_STOP, reg, &val);
 }
 
 CFATTACH_DECL_NEW(fusbtc, sizeof(struct fusbtc_softc),

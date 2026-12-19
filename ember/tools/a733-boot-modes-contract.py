@@ -157,7 +157,7 @@ REFERENCE_ARGS = {
     "clocks": "#clock-cells", "iommus": "#iommu-cells",
     "nsi": 1, "phy-handle": 0, "pinctrl-0": 0, "syscon": 0,
     "resets": "#reset-cells", "mmc-pwrseq": 0, "phys": "#phy-cells",
-    "interrupt-affinity": 0,
+    "interrupt-parent": 0,
     "gpio": "#gpio-cells", "reset-gpios": "#gpio-cells",
     "gpu-supply": 0, "vbus-supply": 0, "vqmmc-supply": 0,
     "npu-supply": 0, "operating-points-v2": 0, "interrupt-affinity": 0,
@@ -249,14 +249,24 @@ def main():
     graphics = trees["zero4-graphics"]
     eqos = "/soc/ethernet@4500000"
     affinity = (eqos, "interrupt-affinity")
+    typec = "/soc/i2c@7084000/typec@22"
+    r_pio = "/soc/pinctrl@7025000"
     no_key = ("/soc/i2c@7083000/pmic@36", "netbsd,no-power-key")
     for name, tree in trees.items():
         require((no_key in tree) == name.startswith("zero4"),
                 f"{name}: unexpected power key configuration")
         if name.startswith("zero4"):
+            require(tree[typec, "interrupt-parent"] == tree[r_pio, "phandle"]
+                    and tree[typec, "interrupts"] == struct.pack(">III", 0, 9, 8)
+                    and tree[r_pio, "interrupt-controller"] == b""
+                    and tree[r_pio, "#interrupt-cells"] == struct.pack(">I", 3)
+                    and tree[r_pio, "interrupts"] == struct.pack(">6I", 0, 198, 4, 0, 200, 4),
+                    f"{name}: FUSB302 must use active-low PL9")
             require(tree.get(affinity) == tree.get(("/cpus/cpu@600", "phandle"))
                     and affinity in tree, f"{name}: EQOS CPU6 phandle")
         else:
+            require((typec, "interrupts") not in tree and (typec, "interrupt-parent") not in tree,
+                    f"{name}: unverified FUSB302 IRQ")
             require(affinity not in tree, f"{name}: Unexpected EQOS affinity")
     gpu = "/soc/gpu@1800000"
     observe = "netbsd,observe-only"

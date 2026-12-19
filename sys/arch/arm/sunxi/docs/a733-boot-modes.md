@@ -27,6 +27,15 @@ Its PMIC node sets `netbsd,no-power-key` to skip key detection and polling.
 Remove that property for a board with a wired key. Regulators remain available.
 Zero 3W keeps key detection enabled.
 
+All Zero 4 modes route the FUSB302 data port interrupt to PL9.
+PL8 controls VBUS through the regulator. Use the kernel and DTB together.
+R_PIO accepts exclusive level interrupts on PL0–13 and PM0–5 at IPL_VM.
+The GPIO handler masks the active line. The FUSB302 thread reads the chip
+and rearms the line after service. A failed I2C transfer retries in the
+thread. A persistent bus fault can delay a role or VBUS change.
+Zero 3W omits the interrupt until its wiring is verified.
+Without a usable interrupt the same thread checks the port every 250 ms.
+
 HDMI startup borrows DCDC2 at 800 mV and CLDO2 at 1800 mV from the platform
 boot firmware. The HDMI provider checks the enabled rails without changing them. GPU and KMS
 registration and a visible HDMI session require separate physical checks.
@@ -117,6 +126,7 @@ Verify the independent entry through the actual loader before relying on it.
 The contract reads the five compiled DTBs. It requires the complete diagnostic
 property map to match normal mode except for the two empty mode properties.
 It checks the Zero 4 NPU supply and operating point, both board identities and the Zero 4 graphics bindings.
+It checks the Type-C interrupt binding separately for each board.
 It compares the full Zero 4 NPU observe property set outside the graphics
 changes.
 For known reference bindings, it compares provider paths and literal arguments.
