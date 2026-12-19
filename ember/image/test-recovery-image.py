@@ -5,6 +5,7 @@ import importlib.util
 import json
 from pathlib import Path
 import struct
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -51,21 +52,50 @@ class RecoveryImageTest(unittest.TestCase):
     def test_profile(self):
         p = image.load_profile(PROFILE)
         self.assertEqual(p['label'], 'omen-recovery')
-        for change in ({'size_mib': 2048}, {'label': 'swap'}, {'hostname': 'a b'}, {'sets': ['base', 'etc']},
-                       {'extra': 1}):
+        for change in ({'size_mib': 2048}, {'label': 'a b'}, {'hostname': 'a b'}, {'sets': ['base', 'etc']},
+                       {'swap_label': 'swap'}):
             with self.subTest(change=change), TemporaryDirectory() as temporary:
                 path = Path(temporary) / 'profile.json'
                 path.write_text(json.dumps(p | change))
                 with self.assertRaises(image.BuildError):
                     image.load_profile(path)
 
+    def test_default_label(self):
+        p = json.loads(PROFILE.read_text())
+        del p['label']
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'profile.json'
+            path.write_text(json.dumps(p))
+            self.assertEqual(image.load_profile(path)['label'], 'ember-recovery')
+
+    def test_dump_script_selects_one_swap_of_the_root_disk(self):
+        """Run the script body with stand-in system commands."""
+        swap = '{0}: swap, 8 blocks at 2, type: swap\n'.format
+        root = 'dk2: root, 8 blocks at 40, type: ffs\n'
+        for wedges, expected in ((swap('dk1') + root, '-D /dev/dk1'), (root, '-D none'),
+                                 (swap('dk1') + swap('dk3') + root, '-D none')):
+            with self.subTest(wedges=wedges), TemporaryDirectory() as temporary:
+                work = Path(temporary)
+                (work / 'ld0').write_text(wedges)
+                (work / 'sd0').write_text(swap('dk7') + 'dk8: data, 8 blocks at 40, type: ffs\n')
+                (work / 'motd.recovery').write_text('recovery\n')
+                script = image.DUMP_SCRIPT.replace('/etc/motd', f'{work}/motd').replace('/sbin/', '')
+                body = script[script.index('recovery_dump_start()\n'):script.index('load_rc_config')]
+                stubs = ('sysctl() { case $2 in kern.root_device) echo dk2;; *) echo sd0 ld0 dk2;; esac; }\n'
+                         f'dkctl() {{ cat {work}/$1; }}\nswapctl() {{ echo "$@" >>{work}/calls; }}\n')
+                subprocess.run(['sh', '-c', stubs + body + 'recovery_dump_start\n'], check=True,
+                               capture_output=True)
+                self.assertEqual((work / 'calls').read_text().strip(), expected)
+                self.assertEqual('WARNING' in (work / 'motd').read_text(), expected == '-D none')
+
     def test_configuration(self):
         p = image.load_profile(PROFILE)
         files = image.config_files(p, 'rc_configured=NO\n', 'UsePam yes\n', b'network={}')
         fstab = files['etc/fstab'][0]
         self.assertIn('NAME=omen-recovery\t/\tffs\trw,log', fstab)
-        self.assertIn('NAME=swap\tnone\tswap\tdp', fstab)
-        self.assertNotIn('\tsw\t', fstab)
+        self.assertNotIn('swap', fstab)
+        self.assertIn('no_swap=YES', files['etc/rc.conf'][0])
+        self.assertEqual(files['etc/motd'], files['etc/motd.recovery'])
         self.assertIn('rc_configured=YES', files['etc/rc.conf'][0])
         self.assertIn('wpa_supplicant=YES', files['etc/rc.conf'][0])
         self.assertTrue(files['etc/ssh/sshd_config'][0].index('PasswordAuthentication no') <

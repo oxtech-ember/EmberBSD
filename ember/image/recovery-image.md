@@ -24,8 +24,12 @@ The producer supports x86-64. The first profile is for the HP OMEN laptop.
 The content is about 330 MiB. The file system is 1536 MiB.
 The free space holds crash dumps. `/var/crash/minfree` keeps a reserve.
 
-The profile is in `recovery-profiles/`. It names the GPT labels of the root and
-of the swap partition, the host name, the sets and the network interfaces.
+The profile is in `recovery-profiles/`. It names the GPT label of the root, the
+host name, the sets and the network interfaces. The default label is
+`ember-recovery`.
+
+Each GPT label must be unique on all disks. The kernel does not make a wedge for
+a label that is already in use.
 
 ## Behaviour
 
@@ -34,8 +38,11 @@ of the swap partition, the host name, the sets and the network interfaces.
   `db_onpanic` word in the kernel copy. `receipt.json` records both hashes.
 - The wired interface and Wi-Fi use DHCP. `mdnsd` announces the host name.
 - `sshd` accepts public keys only.
-- The swap partition is the dump device. It is not used for swap, so a dump
-  stays there after `savecore` copied it.
+- The dump device is the swap partition on the disk of the recovery root. The
+  partition type selects it, not the label. With no such partition or with more
+  than one, the dump stays untouched and `/etc/motd` has a warning.
+- Recovery does not swap, so a dump stays on the disk after `savecore` copied
+  it.
 - Only the recovery root is mounted. Mount other disks by hand.
 
 ## Private inputs
@@ -86,12 +93,13 @@ python3 -I ember/image/recovery-qemu-check.py \
 
 The QEMU check boots a copy of the image through UEFI. It adds a temporary key
 to the copy. It sets the copy's `/boot.cfg` to a serial console and to
-`boot NAME=LABEL:netbsd`. The test disk has an ESP, a swap partition, the recovery partition
-and a spare root. A second disk has a small FFS file system.
+`boot NAME=LABEL:netbsd`. The test disk has an ESP, a swap partition, the
+recovery partition and a spare root. A second disk has a small FFS file system
+and another swap partition.
 
 It checks wired SSH, the services, `fsck` and reading of the second disk, a new
 file system on the spare root, a GPT label change on the boot disk, `savecore`
-after `reboot -d`, and a forced panic.
+after `reboot -d`, a forced panic, and a boot disk with two swap partitions.
 
 QEMU has no model of the Wi-Fi hardware. Check Wi-Fi on the device.
 

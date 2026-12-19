@@ -3,7 +3,6 @@
   "arch": "x86_64",
   "kernel_version": "11.99.11",
   "label": "omen-recovery",
-  "swap_label": "swap",
   "hostname": "hp-omen-recovery",
   "size_mib": 1536,
   "sets": ["base", "etc", "modules", "rescue"],

@@ -26,6 +26,50 @@ TOOLS = ('sbin/gpt', 'sbin/newfs', 'sbin/fsck_ffs', 'sbin/dump', 'sbin/restore',
          'usr/sbin/sshd', 'usr/sbin/wpa_supplicant', 'sbin/dhcpcd', 'usr/sbin/mdnsd')
 # Text that the profile replaces or appends must not contain shell syntax.
 WORD = r'[A-Za-z0-9][A-Za-z0-9._-]{0,62}'
+DEFAULT_LABEL = 'ember-recovery'
+# A dump of the working system is in a swap partition of the same disk.  Labels can repeat
+# on removable disks, so the partition type and the parent disk select it.
+DUMP_SCRIPT = r'''#!/bin/sh
+#
+# PROVIDE: recovery_dump
+# REQUIRE: root
+# BEFORE: savecore
+
+$_rc_subr_loaded . /etc/rc.subr
+
+name="recovery_dump"
+start_cmd="recovery_dump_start"
+stop_cmd=":"
+
+recovery_dump_start()
+{
+	root=$(/sbin/sysctl -n kern.root_device)
+	found=
+	count=0
+	for disk in $(/sbin/sysctl -n hw.disknames); do
+		case $disk in
+		dk*) continue ;;
+		esac
+		list=$(/sbin/dkctl "$disk" listwedges 2>/dev/null) || continue
+		echo "$list" | grep -q "^$root: " || continue
+		for wedge in $(echo "$list" | sed -n 's/^\(dk[0-9]*\): .*, type: swap$/\1/p'); do
+			found=$wedge
+			count=$((count + 1))
+		done
+	done
+	cp /etc/motd.recovery /etc/motd
+	if [ $count -eq 1 ] && /sbin/swapctl -D "/dev/$found"; then
+		echo "Dump device: $found"
+	else
+		/sbin/swapctl -D none
+		echo "WARNING: no dump device. The root disk has $count swap partitions." |
+		    tee -a /etc/motd
+	fi
+}
+
+load_rc_config $name
+run_rc_command "$1"
+'''
 
 
 class BuildError(Exception):
@@ -53,16 +97,16 @@ def load_profile(path, hostname=None):
     p = json.loads(Path(path).read_text())
     if hostname is not None:
         p['hostname'] = hostname
-    keys = {'schema', 'arch', 'kernel_version', 'label', 'swap_label', 'hostname', 'size_mib', 'sets',
+    p.setdefault('label', DEFAULT_LABEL)
+    keys = {'schema', 'arch', 'kernel_version', 'label', 'hostname', 'size_mib', 'sets',
             'modules_load', 'firmware', 'wired_interface', 'wifi_interface', 'ddb_onpanic',
             'crash_reserve_mib'}
     check(p.get('schema') == 'emberbsd.recovery-image.v1' and set(p) == keys, 'invalid profile fields')
-    for key in ('label', 'swap_label', 'hostname', 'wired_interface'):
+    for key in ('label', 'hostname', 'wired_interface'):
         check(re.fullmatch(WORD, p[key]), f'invalid {key}')
     check(p['wifi_interface'] == '' or re.fullmatch(WORD, p['wifi_interface']), 'invalid wifi_interface')
     check(re.fullmatch(r'[0-9]+(\.[0-9]+)+', p['kernel_version']), 'invalid kernel_version')
     check(p['arch'] == 'x86_64', 'only x86_64 is supported')
-    check(p['label'] != p['swap_label'], 'root and swap labels must differ')
     check(type(p['size_mib']) is int and 512 <= p['size_mib'] <= 1536, 'size_mib must be 512..1536')
     check(type(p['crash_reserve_mib']) is int and 64 <= p['crash_reserve_mib'] < p['size_mib'],
           'invalid crash_reserve_mib')
@@ -152,13 +196,14 @@ def host_key(directory):
 def config_files(p, rc_conf, sshd_config, wifi):
     """Return the text of each configuration file that differs from the etc set."""
     fstab = (f'NAME={p["label"]}\t/\tffs\trw,log\t1 1\n'
-             f'NAME={p["swap_label"]}\tnone\tswap\tdp\t0 0\n'
              'kernfs\t\t/kern\tkernfs\trw\n'
              'ptyfs\t\t/dev/pts\tptyfs\trw\n'
              'procfs\t\t/proc\tprocfs\trw\n'
              'tmpfs\t\t/var/shm\ttmpfs\trw,-m1777,-sram%25\n')
     check(len(re.findall(r'^rc_configured=NO$', rc_conf, re.M)) == 1, 'unexpected rc.conf in the etc set')
     settings = ['rc_configured=YES', f'hostname={p["hostname"]}',
+                # recovery_dump selects the dump device.  Recovery never swaps.
+                'no_swap=YES',
                 # The console needs no interaction and the root check never stops at a shell.
                 'fsck_flags=-y', 'update_motd=NO', 'resize_root=NO', 'resize_gpt=NO', 'resize_disklabel=NO',
                 'savecore=YES', 'savecore_flags="-z"',
@@ -182,6 +227,7 @@ def config_files(p, rc_conf, sshd_config, wifi):
             f'Recovery root: GPT label {p["label"]}.\n\n')
     files = {'etc/fstab': (fstab, 0o644), 'etc/rc.conf': (rc_conf, 0o644),
              'etc/ssh/sshd_config': (sshd_config, 0o644), 'etc/motd': (motd, 0o644),
+             'etc/motd.recovery': (motd, 0o644), 'etc/rc.d/recovery_dump': (DUMP_SCRIPT, 0o555),
              'var/crash/minfree': (f'{p["crash_reserve_mib"] * 1024}\n', 0o644)}
     if p['modules_load']:
         files['etc/modules.conf'] = (''.join(m + '\n' for m in p['modules_load']), 0o644)

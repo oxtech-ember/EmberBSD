@@ -84,10 +84,11 @@ def prepare(args, profile, work):
     (data / 'sample').write_bytes(os.urandom(1 << 20))
     run('makefs', '-t', 'ffs', '-o', 'version=2', '-s', '128m', work / 'data.ffs', data)
     disk(work / 'disk1.img', 4096, [('ESP', 'efi', 128, work / 'esp.img'),
-                                    (profile['swap_label'], 'swap', 1024, None),
+                                    ('swap', 'swap', 1024, None),
                                     (profile['label'], 'ffs', 2048, root),
                                     ('spare-root', 'ffs', 512, None)])
-    disk(work / 'disk2.img', 160, [('testdata', 'ffs', 128, work / 'data.ffs')])
+    disk(work / 'disk2.img', 256, [('testdata', 'ffs', 128, work / 'data.ffs'),
+                                   ('decoy-swap', 'swap', 64, None)])
     root.unlink()
     shutil.copyfile(args.firmware_vars, work / 'vars.fd')
     return hashlib.sha256((data / 'sample').read_bytes()).hexdigest()
@@ -147,7 +148,8 @@ def checks(guest, profile, data_sha, report):
           'resize_ffs newfs_msdos ssh; do command -v $t || exit 1; done; ls /usr/libexec/ember-os-slot '
           '/usr/libexec/ember-install-slot /rescue/fsck_ffs')
     check('Wi-Fi module and firmware', 'modstat | grep iwx; ls /libdata/firmware/if_iwx', 'if_iwx')
-    check('dump device without swap', 'swapctl -z; swapctl -l; true', r'dump device is dk[0-9]+\nno swap devices configured')
+    check('dump device on the root disk, no swap', 'swapctl -z; swapctl -l; grep -c WARNING /etc/motd; true',
+          rf'dump device is {wedge("swap")}\nno swap devices configured\n0$')
     check('free space', 'df -h /; df -i /')
     dk = wedge('testdata')
     check('second disk fsck and read',
@@ -175,6 +177,13 @@ def checks(guest, profile, data_sha, report):
         print('SKIP panic reboots without DDB: the kernel has no crashme panic node')
     check('root after resets', 'mount | head -1; df -h /')
     check('kernel messages', 'grep -iE "module|entropy|error" /var/run/dmesg.boot; true')
+    # Two swap partitions on the root disk leave no safe choice.
+    boot = guest('sysctl -n kern.boottime')[1]
+    guest('i=$(gpt show -l ld0 | awk \'/spare-root/ {print $3}\'); gpt type -i $i -T swap ld0; '
+          'nohup sh -c "sleep 2; reboot" >/dev/null 2>&1 &')
+    guest.wait(previous=boot)
+    check('two swap partitions leave the dump alone', 'swapctl -z; grep WARNING /etc/motd',
+          r'no dump device set\nWARNING.*has 2 swap partitions')
 
 
 def main():
