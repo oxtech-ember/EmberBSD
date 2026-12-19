@@ -70,7 +70,7 @@
 
 
 	.code 32
-	.section ".vectors"
+	.section ".vectors","ax",%progbits
 
 reset_vector:
 	b	__reset_entry

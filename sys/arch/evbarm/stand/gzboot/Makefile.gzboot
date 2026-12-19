@@ -84,7 +84,10 @@ cleandir distclean: .WAIT cleanlibdir
 cleanlibdir:
 	-rm -rf lib
 
-DIRECT_LDFLAGS= -M -T ${LDSCRIPT} --fix-v4bx
+DIRECT_LDFLAGS= -M -T ${LDSCRIPT}
+.if ${HAVE_LLVM:Uno} != "yes"
+DIRECT_LDFLAGS+= --fix-v4bx
+.endif
 
 LIBLIST=${LIBSA} ${LIBZ} ${LIBSA} ${LIBKERN} ${LIBSA}
 

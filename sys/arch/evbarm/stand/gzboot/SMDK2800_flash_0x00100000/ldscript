@@ -83,5 +83,5 @@ SECTIONS
   AT (LOADADDR(.sdata) + SIZEOF(.sdata))
   {
     *(.image)
-  }
+  } > flash
 }

@@ -10,6 +10,7 @@ MEMORY
 {
   flash : o = 0x90008000, l = 1M
   sdram : o = 0x9f000000, l = 1M
+  image : o = 0x90800000, l = 8M
 }
 
 SECTIONS
@@ -86,7 +87,7 @@ SECTIONS
   AT (LOADADDR(.sdata) + SIZEOF(.sdata))
   {
     *(.image)
-  }
+  } > image
 
   __rom_size__ = LOADADDR(.image) + SIZEOF(.image);
 }
