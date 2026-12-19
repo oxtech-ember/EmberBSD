@@ -89,6 +89,8 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #define EFIDRM_MAX_DUMB	(256u * 1024 * 1024)
 #define EFIDRM_PHYS_W_MM 344		/* 16" 2560x1600 panel of the MSI Vector */
 #define EFIDRM_PHYS_H_MM 215
+#define EFIDRM_REFRESH_MIN 30		/* Hz */
+#define EFIDRM_REFRESH_MAX 240
 
 #ifndef EFIDRM_CORE618
 extern int drm_guarantee_initialized(void);
@@ -136,15 +138,20 @@ static struct efidrm_tun {
 	int	evmode;		/* 0: flip event on the next vblank tick; 1: right after the copy */
 	int	sync;		/* 1: blocking atomic commit (copy inside the ioctl) */
 	int	invalidate;	/* write 1: next frame is copied in full */
-	int	refresh;	/* ro: advertised refresh rate, Hz */
+	int	refresh;	/* advertised refresh rate, Hz */
 	int	shadow_ok;	/* ro: shadow buffer allocated */
 	int	nocopy;		/* debug: skip the copy (measures the floor) */
 } efidrm_tun = { .shadow = 0, .evmode = 1, .sync = 0 };
 /*
  * Defaults, chosen by measurement in a VM with Plasma (see NOTES.md): the flip
  * event goes out right after the copy (evmode=1); the shadow frame is off
- * (modload -b shadow=true allocates it, then sysctl hw.efidrm.shadow=1 or
- * modload -i use_shadow=1 turns it on); commits stay non-blocking.
+ * (sysctl hw.efidrm.shadow=1 allocates it and turns it on, also for a module
+ * from the boot loader; modload -b shadow=true -i use_shadow=1 does the same
+ * at load time); commits stay non-blocking.
+ *
+ * On a real GOP the shadow also narrows the tearing window: the loader gives
+ * one scanned-out buffer without a flip, and a compositor that sends no
+ * damage (KWin) otherwise has the whole frame rewritten for a cursor move.
  */
 
 static struct efidrm_cnt {
@@ -360,9 +367,9 @@ efidrm_now_ns(void)
  * number of bytes written to the GOP.
  */
 static size_t
-efidrm_copy_rect(struct efidrm_softc *sc, struct drm_framebuffer *fb,
-    const uint8_t *src, int sx, int sy, int dx, int dy, int w, int h,
-    bool use_shadow, size_t *cmp_bytes)
+efidrm_copy_rect(struct efidrm_softc *sc, uint8_t *shadow,
+    struct drm_framebuffer *fb, const uint8_t *src, int sx, int sy,
+    int dx, int dy, int w, int h, bool use_shadow, size_t *cmp_bytes)
 {
 	const int gw = (int)sc->sc_width, gh = (int)sc->sc_height;
 	size_t total;
@@ -378,11 +385,11 @@ efidrm_copy_rect(struct efidrm_softc *sc, struct drm_framebuffer *fb,
 		h = gh - dy;
 	total = efidrm_copy_rows(sc->sc_fb + (size_t)dy * sc->sc_stride +
 	    (size_t)dx * 4, sc->sc_stride,
-	    sc->sc_shadow != NULL ? sc->sc_shadow + (size_t)dy * sc->sc_stride +
+	    shadow != NULL ? shadow + (size_t)dy * sc->sc_stride +
 	    (size_t)dx * 4 : NULL,
 	    src + (size_t)sy * fb->pitches[0] + fb->offsets[0] + (size_t)sx * 4,
 	    fb->pitches[0], (size_t)w * 4, h, use_shadow,
-	    sc->sc_shadow != NULL && !sc->sc_shadow_valid, cmp_bytes);
+	    shadow != NULL && !sc->sc_shadow_valid, cmp_bytes);
 	return total;
 }
 
@@ -404,6 +411,7 @@ efidrm_plane_atomic_update(struct drm_plane *plane,
 	struct drm_framebuffer *fb = state->fb;
 	struct drm_rect rect;
 	const uint8_t *src;
+	uint8_t *shadow;
 	int sx, sy, dx, dy, w, h;
 	bool full, use_shadow = false, cover_all;
 	size_t written, cmp_bytes = 0, area;
@@ -444,18 +452,24 @@ efidrm_plane_atomic_update(struct drm_plane *plane,
 	cover_all = dx + (rect.x1 - sx) == 0 && dy + (rect.y1 - sy) == 0 &&
 	    w >= (int)sc->sc_width && h >= (int)sc->sc_height;
 
-	use_shadow = efidrm_shadow_plan(sc->sc_shadow != NULL,
+	/*
+	 * One snapshot per commit: hw.efidrm.shadow=1 can allocate the
+	 * shadow while this commit runs.
+	 */
+	shadow = atomic_load_acquire(&sc->sc_shadow);
+	use_shadow = efidrm_shadow_plan(shadow != NULL,
 	    efidrm_tun.shadow != 0,
 	    atomic_swap_uint(&sc->sc_shadow_inval, 0) != 0, full,
 	    efidrm_tun.nocopy != 0, &sc->sc_shadow_valid);
 	if (efidrm_tun.nocopy)
 		written = 0;
 	else
-		written = efidrm_copy_rect(sc, fb, src, rect.x1, rect.y1,
+		written = efidrm_copy_rect(sc, shadow, fb, src, rect.x1,
+		    rect.y1,
 		    dx + (rect.x1 - sx), dy + (rect.y1 - sy), w, h,
 		    use_shadow, &cmp_bytes);
 	/* The shadow is trustworthy once a whole-screen copy has filled it. */
-	efidrm_shadow_done(sc->sc_shadow != NULL, efidrm_tun.nocopy != 0,
+	efidrm_shadow_done(shadow != NULL, efidrm_tun.nocopy != 0,
 	    cover_all, &sc->sc_shadow_valid);
 
 	us = (efidrm_now_ns() - t0) / 1000;
@@ -939,7 +953,8 @@ efidrm_drm_init(struct efidrm_softc *sc, device_t self)
 	dev->mode_config.preferred_depth = 24;
 	dev->mode_config.quirk_addfb_prefer_host_byte_order = true;
 
-	if (efidrm_want_refresh > 0 && efidrm_want_refresh <= 240)
+	if (efidrm_want_refresh > 0 &&
+	    efidrm_want_refresh <= EFIDRM_REFRESH_MAX)
 		sc->sc_vbl_period = 1000000000 / efidrm_want_refresh;
 	else
 		sc->sc_vbl_period = efidrm_vbl_default_period();
@@ -1023,6 +1038,53 @@ efidrm_sysctl_inval(SYSCTLFN_ARGS)
 	return 0;
 }
 
+/*
+ * Allocate the shadow frame on the first use.  It stays until the module
+ * goes; a commit that runs meanwhile keeps its own snapshot of the pointer.
+ */
+static int
+efidrm_shadow_alloc(struct efidrm_softc *sc)
+{
+	uint8_t *p;
+
+	if (atomic_load_acquire(&sc->sc_shadow) != NULL)
+		return 0;
+	if (efidrm_shadow_fail ||
+	    (p = kmem_alloc(sc->sc_fbsize, KM_NOSLEEP)) == NULL)
+		return ENOMEM;
+	/* Its contents mean nothing until a whole frame is copied. */
+	atomic_store_relaxed(&sc->sc_shadow_inval, 1);
+	membar_release();
+	if (atomic_cas_ptr(&sc->sc_shadow, NULL, p) != NULL)
+		kmem_free(p, sc->sc_fbsize);
+	efidrm_tun.shadow_ok = 1;
+	return 0;
+}
+
+/*
+ * The advertised refresh rate.  It paces the software vblank at once; a
+ * compositor reads the new mode when it opens the device again.  One vblank
+ * needs at least one clock tick, so hz is the upper limit.
+ */
+static int
+efidrm_sysctl_refresh(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	int v = efidrm_tun.refresh, error;
+
+	node.sysctl_data = &v;
+	error = sysctl_lookup(SYSCTLFN_CALL(&node));
+	if (error || newp == NULL)
+		return error;
+	if (v < EFIDRM_REFRESH_MIN || v > EFIDRM_REFRESH_MAX || v > hz)
+		return EINVAL;
+	if (efidrm_sc == NULL)
+		return ENXIO;
+	efidrm_sc->sc_vbl_period = 1000000000 / v;
+	efidrm_tun.refresh = v;
+	return 0;
+}
+
 /* Any change of hw.efidrm.shadow drops the copy: the screen may differ from it. */
 static int
 efidrm_sysctl_shadow(SYSCTLFN_ARGS)
@@ -1033,6 +1095,9 @@ efidrm_sysctl_shadow(SYSCTLFN_ARGS)
 	node.sysctl_data = &v;
 	error = sysctl_lookup(SYSCTLFN_CALL(&node));
 	if (error || newp == NULL)
+		return error;
+	if (v != 0 && efidrm_sc != NULL &&
+	    (error = efidrm_shadow_alloc(efidrm_sc)) != 0)
 		return error;
 	efidrm_tun.shadow = v != 0;
 	if (efidrm_sc != NULL)
@@ -1069,8 +1134,10 @@ efidrm_sysctl_setup(struct efidrm_softc *sc)
 	    "blocking commits: the copy happens inside the ioctl");
 	EFI_INT("nocopy", &efidrm_tun.nocopy, CTLFLAG_READWRITE,
 	    "debug: do not copy frames to the GOP");
-	EFI_INT("refresh", &efidrm_tun.refresh, CTLFLAG_READONLY,
-	    "advertised refresh rate, Hz");
+	(void)sysctl_createv(&sc->sc_log, 0, &root, NULL, CTLFLAG_READWRITE,
+	    CTLTYPE_INT, "refresh", SYSCTL_DESCR(
+	    "advertised refresh rate, Hz"),
+	    efidrm_sysctl_refresh, 0, NULL, 0, CTL_CREATE, CTL_EOL);
 	EFI_INT("shadow_ok", &efidrm_tun.shadow_ok, CTLFLAG_READONLY,
 	    "the shadow frame was allocated");
 	(void)sysctl_createv(&sc->sc_log, 0, &root, NULL,
