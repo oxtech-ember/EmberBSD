@@ -293,15 +293,15 @@ ichsmb_pmc_addr_ok(uint64_t addr)
  * which gives the address.
  */
 static bus_addr_t
-ichsmb_ssram_pwrm(const struct pci_attach_args *pa)
+ichsmb_ssram_pwrm(device_t self, const struct pci_attach_args *pa)
 {
 	const pci_chipset_tag_t pc = pa->pa_pc;
 	bus_space_handle_t h;
 	pcitag_t tag;
-	pcireg_t id, bar;
+	pcireg_t id, bar, csr;
 	uint64_t addr, pwrm;
 	uint16_t devid;
-	int func;
+	int error, func;
 
 	for (func = 0; func < 8; func++) {
 		tag = pci_make_tag(pc, /*bus*/0, /*dev*/0x14, func);
@@ -310,9 +310,17 @@ ichsmb_ssram_pwrm(const struct pci_attach_args *pa)
 		    PCI_PRODUCT(id) == PMC_SSRAM_SOC_ARL_S)
 			break;
 	}
-	if (func == 8 || (pci_conf_read(pc, tag, PCI_COMMAND_STATUS_REG) &
-	    PCI_COMMAND_MEM_ENABLE) == 0)
+	if (func == 8) {
+		aprint_normal_dev(self, "PMC: no SSRAM function 8086:%04x "
+		    "at 00:14\n", PMC_SSRAM_SOC_ARL_S);
 		return 0;
+	}
+	csr = pci_conf_read(pc, tag, PCI_COMMAND_STATUS_REG);
+	if ((csr & PCI_COMMAND_MEM_ENABLE) == 0) {
+		aprint_normal_dev(self, "PMC: SSRAM 00:14.%d memory decode "
+		    "is off, command 0x%04x\n", func, csr & 0xffff);
+		return 0;
+	}
 
 	bar = pci_conf_read(pc, tag, PCI_BAR0);
 	addr = PCI_MAPREG_MEM_ADDR(bar);
@@ -320,22 +328,33 @@ ichsmb_ssram_pwrm(const struct pci_attach_args *pa)
 		addr |= (uint64_t)pci_conf_read(pc, tag, PCI_BAR1) << 32;
 
 	/* The SoC block. */
-	if (!ichsmb_pmc_addr_ok(addr) ||
-	    bus_space_map(pa->pa_memt, addr, PMC_SSRAM_SIZE, 0, &h) != 0)
+	error = ichsmb_pmc_addr_ok(addr) ?
+	    bus_space_map(pa->pa_memt, addr, PMC_SSRAM_SIZE, 0, &h) : ENXIO;
+	if (error) {
+		aprint_normal_dev(self, "PMC: cannot map the SoC block at "
+		    "0x%"PRIx64", error %d\n", addr, error);
 		return 0;
+	}
 	addr = ichsmb_ssram_read_addr(pa->pa_memt, h, PMC_SSRAM_PCH);
 	bus_space_unmap(pa->pa_memt, h, PMC_SSRAM_SIZE);
 
 	/* The PCH block. */
-	if (!ichsmb_pmc_addr_ok(addr) ||
-	    bus_space_map(pa->pa_memt, addr, PMC_SSRAM_SIZE, 0, &h) != 0)
+	error = ichsmb_pmc_addr_ok(addr) ?
+	    bus_space_map(pa->pa_memt, addr, PMC_SSRAM_SIZE, 0, &h) : ENXIO;
+	if (error) {
+		aprint_normal_dev(self, "PMC: cannot map the PCH block at "
+		    "0x%"PRIx64", error %d\n", addr, error);
 		return 0;
+	}
 	devid = bus_space_read_2(pa->pa_memt, h, PMC_SSRAM_DEVID);
 	pwrm = ichsmb_ssram_read_addr(pa->pa_memt, h, PMC_SSRAM_PWRM);
 	bus_space_unmap(pa->pa_memt, h, PMC_SSRAM_SIZE);
 
-	if (devid != PMC_SSRAM_PCH_ARL_S || !ichsmb_pmc_addr_ok(pwrm))
+	if (devid != PMC_SSRAM_PCH_ARL_S || !ichsmb_pmc_addr_ok(pwrm)) {
+		aprint_normal_dev(self, "PMC: unusable PCH block, devid "
+		    "0x%04x, PWRMBASE 0x%"PRIx64"\n", devid, pwrm);
 		return 0;
+	}
 	return pwrm;
 }
 
@@ -349,6 +368,7 @@ ichsmb_probe_acpi_ctl(struct ichsmb_softc *sc,
     const struct pci_attach_args *pa)
 {
 	bus_addr_t pwrm;
+	int error;
 
 	switch (PCI_PRODUCT(pa->pa_id)) {
 	case PCI_PRODUCT_INTEL_7HS_SMB:
@@ -356,22 +376,29 @@ ichsmb_probe_acpi_ctl(struct ichsmb_softc *sc,
 		pwrm = PWRM_BASE_DEFAULT;
 		break;
 	case PCI_PRODUCT_INTEL_800SERIES_S_SMB:
-		pwrm = ichsmb_ssram_pwrm(pa);
+		pwrm = ichsmb_ssram_pwrm(sc->sc_dev, pa);
 		break;
 	default:
 		return;
 	}
 	if (pwrm == 0) {
-		aprint_verbose_dev(sc->sc_dev, "PMC registers not found\n");
+		aprint_normal_dev(sc->sc_dev, "PMC registers not found\n");
 		return;
 	}
-	aprint_debug_dev(sc->sc_dev, "PWRMBASE=0x%"PRIx64"\n",
-	    (uint64_t)pwrm);
 
 	sc->sc_acpit = pa->pa_memt;
-	if (bus_space_map(sc->sc_acpit, pwrm + PWRM_ACPI_TMR_CTL, 4, 0,
-	    &sc->sc_acpih) == 0)
-		sc->sc_acpisz = 4;
+	error = bus_space_map(sc->sc_acpit, pwrm + PWRM_ACPI_TMR_CTL, 4, 0,
+	    &sc->sc_acpih);
+	if (error) {
+		aprint_normal_dev(sc->sc_dev, "PMC: cannot map PWRM+0x%x at "
+		    "0x%"PRIx64", error %d\n", PWRM_ACPI_TMR_CTL,
+		    (uint64_t)pwrm, error);
+		return;
+	}
+	sc->sc_acpisz = 4;
+	aprint_normal_dev(sc->sc_dev, "PMC: PWRMBASE 0x%"PRIx64", "
+	    "PWRM+0x%x reads 0x%02x\n", (uint64_t)pwrm, PWRM_ACPI_TMR_CTL,
+	    bus_space_read_1(sc->sc_acpit, sc->sc_acpih, 0));
 }
 
 static void

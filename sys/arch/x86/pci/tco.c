@@ -569,26 +569,39 @@ tcotimer_counts(struct tco_softc *sc)
 static bool
 tcotimer_ensure_counts(struct tco_softc *sc)
 {
-	uint8_t ctl;
+	uint8_t ctl, now;
 
 	if (tcotimer_counts(sc))
 		return true;
-	if (!sc->sc_has_acpi_ctl)
+	if (!sc->sc_has_acpi_ctl) {
+		device_printf(sc->sc_dev, "the counter stands and there is "
+		    "no access to the PMC ACPI PM timer control\n");
 		return false;
+	}
 
 	ctl = bus_space_read_1(sc->sc_acpit, sc->sc_acpih, 0);
-	if (ctl == 0xff || (ctl & PWRM_ACPI_TIM_DIS) == 0)
+	if (ctl == 0xff || (ctl & PWRM_ACPI_TIM_DIS) == 0) {
+		device_printf(sc->sc_dev, "the counter stands and the PMC "
+		    "ACPI PM timer is not disabled, control 0x%02x\n", ctl);
 		return false;
+	}
 	bus_space_write_1(sc->sc_acpit, sc->sc_acpih, 0,
 	    ctl & ~PWRM_ACPI_TIM_DIS);
+	now = bus_space_read_1(sc->sc_acpit, sc->sc_acpih, 0);
+	/* Load the counter again, now that it has a clock. */
+	if (sc->sc_version == TCO_VERSION_CNL && !sc->sc_handoff)
+		bus_space_write_2(sc->sc_tcot, sc->sc_tcoh, TCO_RLD, 1);
 	if (tcotimer_counts(sc)) {
 		device_printf(sc->sc_dev, "enabled the PMC ACPI PM timer, "
 		    "which the firmware had disabled\n");
 		return true;
 	}
-	bus_space_write_1(sc->sc_acpit, sc->sc_acpih, 0, ctl);
 	device_printf(sc->sc_dev, "the PMC ACPI PM timer does not start "
-	    "the counter; setting restored\n");
+	    "the counter; control 0x%02x, after the write 0x%02x, "
+	    "TCO_RLD 0x%04x, TCO1_CNT 0x%04x; setting restored\n", ctl, now,
+	    bus_space_read_2(sc->sc_tcot, sc->sc_tcoh, TCO_RLD),
+	    bus_space_read_2(sc->sc_tcot, sc->sc_tcoh, TCO1_CNT));
+	bus_space_write_1(sc->sc_acpit, sc->sc_acpih, 0, ctl);
 	return false;
 }
 
