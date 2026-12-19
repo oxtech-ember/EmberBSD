@@ -108,7 +108,7 @@ eu_cms_json(const void *data, size_t n, const char *anchor)
 	    !leaf_ok(sk_X509_value(signers, 0)))
 		goto done;
 	size = BIO_get_mem_data(out, &body);
-	if (size > 0 && size <= EU_MAX_CONTENT)
+	if (size > 0 && (size_t)size <= EU_MAX_CONTENT)
 		json = eu_json_parse(body, (size_t)size);
 done:
 	sk_X509_free(signers);
