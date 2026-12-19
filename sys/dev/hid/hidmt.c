@@ -965,6 +965,7 @@ hidmt_pinch_update(struct hidmt_gstate *gs,
  * the gesture (END), and no new gesture starts until all fingers lift; more
  * fingers cancel it (CANCEL), a new candidate then starts from the new
  * position. A gesture that never reached the threshold produces no events.
+ * With gc->drag3, three contacts never start a swipe.
  */
 void
 hidmt_gesture_update(struct hidmt_gstate *gs, const struct hidmt_gconf *gc,
@@ -1033,6 +1034,17 @@ hidmt_gesture_update(struct hidmt_gstate *gs, const struct hidmt_gconf *gc,
 	y = sumy / (int)n;
 	gs->latched = true;
 	hidmt_gesture_quiet(motion);
+	if (gc->drag3 && n == 3 && !gs->started) {
+		/*
+		 * Three contacts belong to the drag even when it did not
+		 * arm. A four-finger swipe can still start later. The origin
+		 * follows them: the drag can be switched off under the hand.
+		 */
+		gs->fingers = n;
+		gs->startx = gs->lastx = x;
+		gs->starty = gs->lasty = y;
+		return;
+	}
 	if (gs->fingers != n) {
 		/*
 		 * Fingers seldom lift at the same moment: a smaller count ends

@@ -344,6 +344,58 @@ main(void)
 		assert(released && !ptr.drag3 && !hidmt_holds(&ptr));
 	}
 
+	/*
+	 * With the drag on, three contacts never swipe: a late third contact
+	 * blocks the drag and must not switch desktops instead.
+	 */
+	memset(&ptr, 0, sizeof(ptr));
+	memset(&gs, 0, sizeof(gs));
+	gc.drag3 = true;
+	fingers(2, 1000, 800);
+	update(&ptr, 17000000, D3, &m);
+	hidmt_gesture_update(&gs, &gc, &frame, &m);
+	fingers(3, 1000, 800);
+	update(&ptr, 17000000 + HIDMT_DRAG3_LAND_US + 1, D3, &m);
+	hidmt_gesture_update(&gs, &gc, &frame, &m);
+	assert(ptr.drag3_blocked && m.gesture == 0);
+	fingers(3, 1000 + 4 * HIDMT_GESTURE_START, 800);
+	update(&ptr, 17300000, D3, &m);
+	hidmt_gesture_update(&gs, &gc, &frame, &m);
+	assert(m.gesture == 0 && m.buttons == 0 && m.dx == 0 && !gs.started);
+	/* A fourth contact then makes an ordinary four-finger swipe. */
+	fingers(4, 1000, 800);
+	update(&ptr, 17310000, D3, &m);
+	hidmt_gesture_update(&gs, &gc, &frame, &m);
+	fingers(4, 1000 + 2 * HIDMT_GESTURE_START, 800);
+	update(&ptr, 17320000, D3, &m);
+	hidmt_gesture_update(&gs, &gc, &frame, &m);
+	assert((m.gesture & HIDMT_GESTURE_BEGIN) != 0 &&
+	    m.gesture_fingers == 4);
+	/* Losing a finger ends it; no three-finger swipe follows. */
+	fingers(3, 1200, 800);
+	update(&ptr, 17330000, D3, &m);
+	hidmt_gesture_update(&gs, &gc, &frame, &m);
+	assert((m.gesture & HIDMT_GESTURE_END) != 0 &&
+	    (m.gesture & HIDMT_GESTURE_BEGIN) == 0);
+	fingers(3, 2400, 800);
+	update(&ptr, 17340000, D3, &m);
+	hidmt_gesture_update(&gs, &gc, &frame, &m);
+	assert(m.gesture == 0);
+	fingers(0, 0, 0);
+	update(&ptr, 17350000, D3, &m);
+	hidmt_gesture_update(&gs, &gc, &frame, &m);
+
+	/* Switching the drag off under three resting fingers starts nothing. */
+	memset(&gs, 0, sizeof(gs));
+	memset(&m, 0, sizeof(m));
+	gc.drag3 = true;
+	fingers(3, 1000, 800);
+	hidmt_gesture_update(&gs, &gc, &frame, &m);
+	gc.drag3 = false;
+	hidmt_gesture_update(&gs, &gc, &frame, &m);
+	assert(m.gesture == 0 && !gs.started);
+	gc.drag3 = true;
+
 	printf("hidmt three-finger drag: ok\n");
 	return 0;
 }

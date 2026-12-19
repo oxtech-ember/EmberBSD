@@ -180,6 +180,7 @@ struct hidmt_motion {
 
 struct hidmt_gconf {
 	bool enable;
+	bool drag3;			/* three contacts drag: no swipe */
 	int start;			/* 0 means HIDMT_GESTURE_START */
 };
 

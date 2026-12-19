@@ -628,6 +628,7 @@ imt_intr(struct ihidev *hdev, void *buf, u_int len)
 		    &motion);
 	/* Also when off: a switch-off cancels a swipe and drops a candidate. */
 	gconf.enable = sc->sc_gestures != 0;
+	gconf.drag3 = sc->sc_three_drag != 0;
 	gconf.start = 0;
 	hidmt_gesture_update(&sc->sc_gstate, &gconf, &frame, &motion);
 	s = spltty();

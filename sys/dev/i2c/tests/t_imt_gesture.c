@@ -383,6 +383,23 @@ test_ioctl(void)
 }
 
 #ifndef LEGACY
+/* With three-finger drag on, a late third finger must not swipe. */
+static void
+test_drag_takes_three(void)
+{
+	puts("three_finger_drag: three contacts never swipe");
+	setup();
+	sc.sc_three_drag = 1;
+	frame(2, 1000, 1200, 1);
+	set_time(t_us + HIDMT_DRAG3_LAND_US);
+	frame(3, 1000, 1200, 1);
+	frame(3, 1200, 1200, 1);
+	frame(3, 1400, 1200, 1);
+	CHECK(ngesture == 0 && last_buttons == 0);
+	frame(3, 1400, 1200, 0);
+	CHECK(ngesture == 0);
+}
+
 /* Defaults (all sysctls off): no timer, no gesture traffic, as before. */
 static void
 test_defaults(void)
@@ -485,6 +502,7 @@ main(void)
 	test_ioctl();
 #ifndef LEGACY
 	test_defaults();
+	test_drag_takes_three();
 #endif
 	teardown();
 	CHECK(hidmt_test_allocations == 0);
