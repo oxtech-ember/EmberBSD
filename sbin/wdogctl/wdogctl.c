@@ -60,11 +60,18 @@ static void	enable_user(const char *, u_int, int);
 static void	enable_ext(const char *, u_int);
 static void	tickle_ext(void);
 static void	disable(void);
+static void	extend(int);
 static void	prep_wmode(struct wdog_mode *, int,  const char *, u_int);
 static void	list_timers(void);
 __dead static void	usage(void);
 
 static int	Aflag;
+
+/*
+ * The period that the tickler of "-x" leaves behind when a signal ends it.
+ * It must cover the rest of a shutdown.
+ */
+#define	SHUTDOWN_PERIOD	360
 
 /* Caution -- ordered list; entries >= CMD_EXT_TICKLE set timers */
 enum	cmd {
@@ -227,8 +234,9 @@ enable_ext(const char *name, u_int period)
 static void
 enable_user(const char *name, u_int period, int cancel_on_close)
 {
-	struct wdog_mode wm;  
+	struct wdog_mode wm;
 	struct timespec ts;
+	sigset_t set;
 	pid_t tickler;
 	int fd, rv;
 
@@ -241,7 +249,7 @@ enable_user(const char *name, u_int period, int cancel_on_close)
 		err(EXIT_FAILURE, "open %s", _PATH_WATCHDOG);
 
 	/* ...so we can log failures to tickle the timer. */
-	openlog("wdogctl", LOG_PERROR|LOG_PID, LOG_DAEMON);
+	openlog("wdogctl", LOG_PERROR|LOG_PID|LOG_CONS, LOG_DAEMON);
 
 	/*
 	 * We fork a child process which detaches from the controlling
@@ -253,7 +261,8 @@ enable_user(const char *name, u_int period, int cancel_on_close)
 		err(EXIT_FAILURE, "unable to fork tickler process");
 	else if (tickler != 0) {
 		if (ioctl(fd, WDOGIOC_SMODE, &wm) == -1) {
-			(void)kill(tickler, SIGTERM);
+			/* The "-x" tickler acts on SIGTERM; do not let it. */
+			(void)kill(tickler, SIGKILL);
 			err(EXIT_FAILURE, "WDOGIOC_SMODE");
 		}
 		(void)close(fd);
@@ -291,6 +300,21 @@ enable_user(const char *name, u_int period, int cancel_on_close)
 		err(EXIT_FAILURE, "unable to detach from terminal");
 	}
 
+	/*
+	 * The timer of "-x" stays armed without us.  init(8) and reboot(8)
+	 * end all processes before the kernel syncs, unmounts and disarms
+	 * the timer, so give that work more time.
+	 */
+	(void)sigemptyset(&set);
+	if (!cancel_on_close) {
+		/* An ignored signal would never reach sigtimedwait(2). */
+		(void)signal(SIGHUP, SIG_DFL);
+		(void)signal(SIGTERM, SIG_DFL);
+		(void)sigaddset(&set, SIGHUP);
+		(void)sigaddset(&set, SIGTERM);
+		(void)sigprocmask(SIG_BLOCK, &set, NULL);
+	}
+
 	if (ioctl(fd, WDOGIOC_TICKLE) == -1)
 		syslog(LOG_EMERG, "unable to tickle watchdog timer %s: %m",
 		    wm.wm_name);
@@ -298,7 +322,10 @@ enable_user(const char *name, u_int period, int cancel_on_close)
 	for (;;) {
 		ts.tv_sec = wm.wm_period / 2;
 		ts.tv_nsec = 0;
-		(void)nanosleep(&ts, NULL);
+		if (sigtimedwait(&set, NULL, &ts) != -1) {
+			extend(fd);
+			exit(EXIT_SUCCESS);
+		}
 
 		if (ioctl(fd, WDOGIOC_TICKLE) == -1)
 			syslog(LOG_EMERG,
@@ -306,6 +333,53 @@ enable_user(const char *name, u_int period, int cancel_on_close)
 			    wm.wm_name);
 	}
 	/* NOTREACHED */
+}
+
+/*
+ * Arm the timer that this process tickles with SHUTDOWN_PERIOD.  Keep the
+ * period if the driver refuses the long one.
+ */
+static void
+extend(int fd)
+{
+	struct wdog_mode wm;
+	pid_t tickler;
+	u_int period;
+	int mode;
+
+	if (ioctl(fd, WDOGIOC_WHICH, &wm) == -1 ||
+	    (wm.wm_mode & WDOG_MODE_MASK) != WDOG_MODE_ETICKLE ||
+	    ioctl(fd, WDOGIOC_GTICKLER, &tickler) == -1 ||
+	    tickler != getpid())
+		return;
+
+	period = wm.wm_period;
+	if (period < SHUTDOWN_PERIOD) {
+		/* The kernel changes the period of a disarmed timer only. */
+		mode = wm.wm_mode;
+		wm.wm_mode = WDOG_MODE_DISARMED;
+		if (ioctl(fd, WDOGIOC_SMODE, &wm) == -1) {
+			syslog(LOG_ERR, "unable to disarm watchdog %s: %m",
+			    wm.wm_name);
+			return;
+		}
+		wm.wm_mode = mode;
+		wm.wm_period = SHUTDOWN_PERIOD;
+		if (ioctl(fd, WDOGIOC_SMODE, &wm) == -1) {
+			wm.wm_period = period;
+			if (ioctl(fd, WDOGIOC_SMODE, &wm) == -1) {
+				syslog(LOG_EMERG,
+				    "unable to arm watchdog %s: %m",
+				    wm.wm_name);
+				return;
+			}
+		}
+	}
+	if (ioctl(fd, WDOGIOC_TICKLE) == -1)
+		syslog(LOG_EMERG, "unable to tickle watchdog timer %s: %m",
+		    wm.wm_name);
+	syslog(LOG_WARNING, "watchdog %s stays armed with a %u-second period; "
+	    "use \"wdogctl -d\" to disarm it", wm.wm_name, wm.wm_period);
 }
 
 static void

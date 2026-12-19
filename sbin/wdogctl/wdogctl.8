@@ -31,7 +31,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd July 11, 2020
+.Dd December 19, 2026
 .Dt WDOGCTL 8
 .Os
 .Sh NAME
@@ -160,6 +160,16 @@ Arm
 .Ar timer
 in a modified user tickle mode: closing the device will not disarm
 the timer.
+When the background process receives
+.Dv SIGHUP
+or
+.Dv SIGTERM ,
+as during a shutdown, it arms the timer again with a period of 360 seconds
+and exits.
+If the driver refuses that period, the old period stays.
+The timer stays armed: disarm it with
+.Fl d
+before you work in single-user mode.
 .El
 .Sh FILES
 .Bl -tag -width ".Pa /dev/watchdog"
