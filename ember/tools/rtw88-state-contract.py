@@ -196,7 +196,7 @@ for name,result in [('ieee80211_set11gbasicrates','void'),('ieee80211_set_shorts
 for name in ('ieee80211_setmode','ieee80211_media_change'):
     band.append(shared_body(ieee,name,'static int').replace('\n'+name+'(','\nstate_shared_'+name+'(',1))
 band.append('#pragma GCC diagnostic push\n#pragma GCC diagnostic ignored "-Wsign-compare"\n'+shared_body(ieee,'ieee80211_media2rate','int')+'#pragma GCC diagnostic pop\n')
-for name,result in [('ieee80211_reset_scan','static void'),('ieee80211_begin_scan','void'),('ieee80211_next_scan','int')]:
+for name,result in [('ieee80211_reset_scan','static void'),('ieee80211_begin_scan','void'),('ieee80211_next_scan1','static int'),('ieee80211_next_scan','int')]:
     band.append(shared_body(node,name,result))
 band.append(shared_body(shared, 'ieee80211_sta_left_transition', 'static void'))
 (out/'native-band-shared.inc').write_text('\n'.join(band))

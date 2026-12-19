@@ -122,6 +122,12 @@ static void *kmem_zalloc(size_t n, int f) {
     return p;
 }
 static void kmem_free(void *p,size_t n) { (void)n; free(p); }
+/* Interrupt-safe variants: sae_event runs in softint context and never sleeps. */
+static void *kmem_intr_zalloc(size_t n, int f) {
+    assert(n != 0 && f == KM_NOSLEEP);
+    return fail_alloc ? NULL : calloc(1, n);
+}
+static void kmem_intr_free(void *p,size_t n) { (void)n; free(p); }
 static struct m_tag *m_tag_find(struct mbuf *m, unsigned id) {
     for (struct m_tag *t = m->tags; t; t = t->next)
         if (t->m_tag_id == id)
