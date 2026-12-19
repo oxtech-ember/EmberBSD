@@ -142,6 +142,8 @@
 ./@MODULEDIR@/dtrace_syscall_linux32/dtrace_syscall_linux32.kmod	modules-base-kernel	kmod,dtrace
 ./@MODULEDIR@/dtrace_syscall_netbsd32		modules-base-kernel	kmod,dtrace
 ./@MODULEDIR@/dtrace_syscall_netbsd32/dtrace_syscall_netbsd32.kmod	modules-base-kernel	kmod,dtrace
+./@MODULEDIR@/efidrm				modules-base-kernel	kmod
+./@MODULEDIR@/efidrm/efidrm.kmod			modules-base-kernel	kmod
 ./@MODULEDIR@/emdtv				modules-base-kernel	kmod
 ./@MODULEDIR@/emdtv/emdtv.kmod			modules-base-kernel	kmod
 ./@MODULEDIR@/est				modules-base-kernel	kmod
