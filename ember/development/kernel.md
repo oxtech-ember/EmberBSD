@@ -260,9 +260,11 @@ ownership and segment bounds with the actual native source.
 
 ### Check page mappings and swap
 
-Run `/usr/tests/modules/t_uvm` as root on a test system with matching kernel modules.
-Use `swapctl -l` to confirm active swap for `swap_slots`. A skipped case gives no coverage.
-Run `uncached` on physical hardware to check cache effects. QEMU checks the mapping paths only.
+Run `/usr/tests/modules/t_uvm swap_slots` as root with matching kernel modules.
+Use `swapctl -l` to confirm the active swap target. A skipped case gives no coverage.
+To isolate each swap path, enable one target at a time. Test a partition and a file separately.
+Run `/usr/tests/modules/t_uvm uncached` on physical hardware to check cache effects.
+QEMU checks the mapping paths only.
 
 ## A reproducible regression example
 

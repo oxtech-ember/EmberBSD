@@ -2184,14 +2184,7 @@ out:
 	 */
 	uvm_pagermapout(kva, npages);
 
-	/*
-	 * now dispose of the buf and we're done.
-	 */
-	if (write) {
-		mutex_enter(swapdev_vp->v_interlock);
-		vwakeup(bp);
-		mutex_exit(swapdev_vp->v_interlock);
-	}
+	/* biodone already accounted for the write on the final vnode. */
 	putiobuf(bp);
 	UVMHIST_LOG(pdhist, "<- done (sync)  error=%jd", error, 0, 0, 0);
 
