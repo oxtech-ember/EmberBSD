@@ -11,6 +11,8 @@ require 'rbconfig'
 require 'tmpdir'
 require 'zlib'
 
+POWERVR_FILES = %w[rogue_36.56.104.183_v1.fw LICENSE.powervr].freeze
+
 if ARGV.first == '--tool'
   ARGV.shift
   tool = ARGV.shift
@@ -45,6 +47,11 @@ if ARGV.first == '--tool'
       result, status = Open3.capture2e(ENV.fetch('A733_TEST_MTREE'), '-C', '-k', 'type,mode,uid,gid', '-f', spec)
       abort result unless status.success?
       File.write(ENV.fetch('A733_TEST_SPEC'), result)
+      if ENV['ZERO4_TEST_KERNEL']
+        POWERVR_FILES.each do |name|
+          abort "missing #{name} in FFS" unless result.include?("libdata/firmware/powervr/#{name} ")
+        end
+      end
       if ENV['SLOT_TEST_PROFILE']
         policy = trees.pop
         abort 'unexpected policy overlay' unless Dir.chdir(policy) { Dir.glob('**/*').sort } == %w[etc etc/rc.conf]
@@ -298,6 +305,20 @@ Dir.mktmpdir('a733-image-test-') do |work|
         File.stat(zero4_image).mode & 0777 == 0644 && File.binread(log) == previous,
         'missing graphics DTB modified the output')
   File.binwrite(File.join(kernel, 'sun60i-a733-orangepi-zero4-graphics.dtb'), [0xd00dfeed].pack('N'))
+  firmware = File.join(overlay, 'libdata/firmware/powervr')
+  FileUtils.mkdir_p(firmware)
+  POWERVR_FILES.each do |name|
+    result, state = Open3.capture2e(zero4_env, *zero4_command)
+    check(!state.success? && result.include?(name) && File.binread(log) == previous &&
+          File.binread(zero4_image) == 'keep previous Zero 4 image', "missing #{name} accepted")
+    File.write(File.join(firmware, name), 'test input')
+  end
+  File.rename(firmware, firmware + '.saved')
+  File.symlink(firmware + '.saved', firmware)
+  result, state = Open3.capture2e(zero4_env, *zero4_command)
+  check(!state.success? && result.include?('real directory'), 'linked firmware directory accepted')
+  File.unlink(firmware)
+  File.rename(firmware + '.saved', firmware)
   result, state = Open3.capture2e(zero4_env, *zero4_command)
   check(state.success?, "Zero 4 image failed:\n#{result}")
   check(File.stat(zero4_image).mode & 0777 == 0600, 'Zero 4 image is not private')
@@ -445,7 +466,7 @@ Dir.mktmpdir('a733-image-test-') do |work|
     result, state = Open3.capture2e(update_env, *wrong)
     check(!state.success? && result.include?('profile differs from the boot adapter') &&
           File.binread(image) == 'previous image', 'foreign profile replaced the image')
-    module_dir = File.join(overlay, 'stand/evbarm/11.1/modules/rpi5button')
+    module_dir = File.join(overlay, description.fetch('slots').fetch('module_directory'), 'rpi5button')
     FileUtils.mkdir_p(module_dir)
     conflicting_module = File.join(module_dir, 'rpi5button.kmod')
     File.write(conflicting_module, 'different module')

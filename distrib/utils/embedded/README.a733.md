@@ -16,14 +16,15 @@ physical boot, Wi-Fi, or recovery support on a new board revision.
   upstream binary sets. Keep the source revision and build provenance with the image.
 - `-K`: one matching kernel build directory with `netbsd` (ELF), `netbsd.img`
   (native ARM64 image), and these DTBs:
-  `sun60i-a733-orangepi-zero4.dtb`, `sun60i-a733-orangepi-zero3w.dtb`, and
+  `sun60i-a733-orangepi-zero4.dtb`, `sun60i-a733-orangepi-zero4-graphics.dtb`,
+  `sun60i-a733-orangepi-zero3w.dtb`, and
   `sun60i-a733-orangepi-zero3w-diagnostic.dtb`.
 - `A733_BOOT0` and `A733_BOOT_PACKAGE`: explicit paths to verified vendor files
   for the selected board and memory configuration. Preserve their provenance,
   source-image hash, extracted-file hashes, and redistribution terms outside
   this recipe. Structural validation does not authenticate vendor firmware.
-- Optional `-c`: a private root-filesystem overlay outside Git. It cannot supply
-  `netbsd` or `boot`; the selected kernel directory owns those files.
+- Use `-c` for a private root overlay outside Git. The [Zero 4 graphics image](#orange-pi-zero-4-image) requires it.
+  The kernel directory owns `netbsd` and `boot`. Keep them out of the overlay.
 
 The profile requires a full root filesystem; `-b` is not supported.
 It uses `base comp etc` from DESTDIR and does not import another DTB collection.
@@ -121,6 +122,21 @@ The board takes `netbsd-EMBER64`, `netbsd-EMBER64.img` and the A733 device
 trees, including `sun60i-a733-orangepi-zero4-graphics.dtb`, from that directory. It installs the ELF
 as `/netbsd` and the raw image as `/boot/netbsd.img`. The vendor inputs and
 layout are those of the family profile, including boot0 at byte 8192.
+Supply the firmware in the root overlay selected by `-c`.
+Use the unmodified files from the [PowerVR firmware package](https://github.com/oxtech-ember/EmberBSD-Ports/blob/main/profiles/common-graphics/cross/powervr-firmware.md).
+Set `pkg` to its extracted prefix. Check the package license for the target.
+
+```sh
+install -d "${private_overlay:?}/libdata/firmware/powervr"
+for file in rogue_36.56.104.183_v1.fw LICENSE.powervr; do
+    install -m 0444 "${pkg:?}/libdata/firmware/powervr/$file" "$private_overlay/libdata/firmware/powervr/"
+done
+```
+
+The image requires both files before it can replace the output.
+The GPU needs the file before userland mounts other filesystems.
+For a Zero 4 without graphics, select the standard `a733` profile and its kernel names.
+
 The generated `boot.scr` sets `ember_boot_mode=graphics` before the
 shared selector. The selector verifies Zero 4 identity before it loads
 the graphics DTB. This board enables native HDMI and on-demand NPU
