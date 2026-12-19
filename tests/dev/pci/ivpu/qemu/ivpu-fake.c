@@ -479,6 +479,101 @@ static void job_timer(void *opaque)
     s->npending = 0;
 }
 
+/*
+ * A command buffer as user space builds it for a network, firmware job
+ * interface 4.
+ */
+struct batch_header {
+    uint32_t size;              /* of this header and the commands */
+    uint32_t first;             /* offset of the first command */
+    uint32_t api_version;
+    uint32_t reserved;
+    uint64_t descriptor_heap;
+    uint64_t timestamp;
+    uint64_t fence_heap;
+    uint64_t context_save_area;
+};
+
+struct batch_command {
+    uint16_t type;
+    uint16_t size;
+    uint32_t reserved;
+    uint64_t inference_id;
+    uint64_t address;           /* of the host mapped inference */
+    uint32_t width;
+    uint32_t reserved2;
+};
+
+#define CMD_NOP         0x0001
+#define CMD_INFERENCE   0x0306
+#define BATCH_SIZE_MAX  0x1000
+
+/*
+ * Check such a buffer.  The model computes nothing: it succeeds if the NPU
+ * could reach the context save area and the descriptor of each inference.
+ * Return false after an MMU fault.
+ */
+static bool batch_run(IvpuFake *s, uint32_t ssid, const struct vpu_job *job,
+                      uint32_t *status)
+{
+    struct batch_header h;
+    unsigned inferences = 0;
+    uint8_t area[64];
+    uint32_t off;
+
+    *status = VPU_JSM_STATUS_PARSING_ERR;
+    if (!va_read(s, ssid, job->batch_buf_addr, &h, sizeof(h))) {
+        return false;
+    }
+    if (h.api_version >> 16 != 4 || h.first < sizeof(h) ||
+        h.size > BATCH_SIZE_MAX || h.first > h.size) {
+        LOG("job %#x: not a command buffer", job->job_id);
+        return true;
+    }
+    if (!va_write(s, ssid, h.context_save_area, memset(area, 0, sizeof(area)),
+                  sizeof(area))) {
+        return false;
+    }
+    for (off = h.first; off < h.size;) {
+        struct batch_command c = { 0 };
+        uint64_t va = job->batch_buf_addr + off;
+
+        if (!va_read(s, ssid, va, &c, 4)) {
+            return false;
+        }
+        if (c.size < 4 || (c.size & 3) != 0 || c.size > h.size - off) {
+            LOG("job %#x: bad command size %u", job->job_id, c.size);
+            return true;
+        }
+        if (c.type == CMD_INFERENCE) {
+            g_autofree uint8_t *descriptor = NULL;
+
+            if (c.size != sizeof(c) || !va_read(s, ssid, va, &c, sizeof(c))) {
+                return c.size != sizeof(c);
+            }
+            if (c.width == 0 || c.width > MiB) {
+                LOG("job %#x: bad descriptor size %u", job->job_id, c.width);
+                return true;
+            }
+            descriptor = g_malloc(c.width);
+            if (!va_read(s, ssid, c.address, descriptor, c.width)) {
+                return false;
+            }
+            LOG("job %#x: inference, descriptor of %u bytes", job->job_id,
+                c.width);
+            inferences++;
+        } else if (c.type != CMD_NOP) {
+            LOG("job %#x: command %#x", job->job_id, c.type);
+            return true;
+        }
+        off += c.size;
+    }
+    if (inferences > 0) {
+        *status = VPU_JSM_STATUS_SUCCESS;
+    }
+    return true;
+}
+
 static void job_run(IvpuFake *s, struct queue *q, const struct vpu_job *job)
 {
     struct fjob cmd;
@@ -503,8 +598,9 @@ static void job_run(IvpuFake *s, struct queue *q, const struct vpu_job *job)
         return;
     }
     if (cmd.magic != FJOB_MAGIC) {
-        LOG("job %#x: no test command", job->job_id);
-        d.status = VPU_JSM_STATUS_PARSING_ERR;
+        if (!batch_run(s, q->ssid, job, &d.status)) {
+            return;
+        }
     } else if (cmd.op == FJOB_COPY && cmd.len <= 16 * MiB) {
         data = g_malloc(cmd.len);
         if (!va_read(s, q->ssid, cmd.src, data, cmd.len) ||

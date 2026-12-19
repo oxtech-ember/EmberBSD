@@ -10,8 +10,10 @@ echo "IVPU-TEST: mode $mode"
 rc=0
 
 # A hung test must not hang the run: show where it sleeps, then stop.
+limit=120
+[ "$mode" != extra ] || limit=700
 (
-	sleep 120
+	sleep $limit
 	echo "IVPU-TEST:" FAIL watchdog
 	ps -axlww
 	sysctl hw.ivpu0
@@ -30,7 +32,22 @@ modload ./ivpu.kmod || fail "modload"
 # Attach must not touch the device.
 [ "$(sysctl -n hw.ivpu0.stage)" = 0 ] || fail "stage after load"
 
-./ivputest "$mode" || rc=1
+if [ "$mode" = extra ]; then
+	# Programs of the caller of run.sh, on the started NPU.
+	# The driver has a dynamic major number.
+	major=$(sysctl -n kern.drivers | tr ']' '\n' |
+	    awk '$NF == "ivpu" { sub(/\[/, "", $(NF-2)); print $(NF-2) }')
+	mknod /dev/ivpu0 c "$major" 0 || fail "device node"
+	sysctl -w hw.ivpu0.stage=4 || fail "start"
+	if sh /test/extra/run.sh; then
+		echo "IVPU-TEST: PASS extra: script"
+	else
+		fail "extra script"
+	fi
+	sysctl -w hw.ivpu0.stage=0 || fail "stop"
+else
+	./ivputest "$mode" || rc=1
+fi
 sysctl hw.ivpu0
 
 if [ "$mode" = noreset ]; then

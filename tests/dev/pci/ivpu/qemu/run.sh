@@ -14,7 +14,9 @@
 #   MODULE    ivpu.kmod built for that kernel
 #
 # Optional: CC (clang), MAKEFS (nbmakefs), GPT (nbgpt), PYTHON (python3),
-# OVMF (UEFI firmware code file), JOBS (8), ACCEL (nvmm).  On a host with PaX MPROTECT, use ACCEL=tcg,split-wx=on.
+# OVMF (UEFI firmware code file), JOBS (8), ACCEL (nvmm), EXTRA (a
+# directory with run.sh and its files, for one more guest with a started NPU).
+# On a host with PaX MPROTECT, use ACCEL=tcg,split-wx=on.
 set -eu
 
 : "${WORK:?}" "${QEMU_SRC:?}" "${DESTDIR:?}" "${SETS:?}" "${KERNEL:?}" "${MODULE:?}"
@@ -64,6 +66,9 @@ mkdir -p "$WORK/root/libdata/firmware/intel/vpu" "$WORK/root/test"
 cp "$WORK/fake-firmware.bin" \
     "$WORK/root/libdata/firmware/intel/vpu/vpu_37xx_v1.bin"
 cp "$WORK/ivputest" "$MODULE" "$WORK/root/test/"
+if [ -n "${EXTRA:-}" ]; then
+	cp -R "$EXTRA" "$WORK/root/test/extra"
+fi
 cp "$here/guest-rc" "$WORK/root/etc/rc"
 echo "NAME=ivpuroot / ffs rw 1 1" > "$WORK/root/etc/fstab"
 cp "$KERNEL" "$WORK/root/netbsd"
@@ -120,8 +125,12 @@ run all & p1=$!
 run nofirmware & p2=$!
 run bootfail boot-fail=on & p3=$!
 run noreset no-reset=on & p4=$!
+p5=
+if [ -n "${EXTRA:-}" ]; then
+	run extra & p5=$!
+fi
 failed=0
-for p in $p1 $p2 $p3 $p4; do
+for p in $p1 $p2 $p3 $p4 $p5; do
 	wait "$p" || failed=1
 done
 exit $failed

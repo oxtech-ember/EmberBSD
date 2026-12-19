@@ -174,6 +174,10 @@ Path 2 needs OpenVINO in Ports and a port of the Intel driver's Linux
 assumptions; it gives a standard API and compilation on the computer itself.
 Both paths use the same kernel interface.
 
+The runtime of path 1 is
+[`ivpu/` in EmberBSD-Runtime](https://github.com/oxtech-ember/EmberBSD-Runtime/tree/main/ivpu).
+It ran against the model only.
+
 ## Use
 
 ```sh
@@ -197,14 +201,18 @@ The module is not loaded automatically.
   amd64 guest and runs `ivputest`: stages, jobs, argument checks, two
   processes, MMU fault, context violation, hung job, stop with a running job,
   missing firmware, failed firmware start, failed reset, unload and reload.
+  With `EXTRA=<directory>` one more guest starts the NPU and runs `run.sh` of
+  that directory, for programs from other repositories.
 
 The model is written from the same understanding of the hardware as the
-driver. It proves the driver logic, not the register sequences.
+driver. It proves the driver logic, not the register sequences. For a network
+job it checks that the NPU can reach the context save area and the inference
+descriptor. It computes nothing.
 
 ## Open items
 
 - First run on hardware, stage by stage.
-- Userland runtime and the first network.
+- The first network on hardware; a package of the runtime in Ports.
 - Firmware package in Ports.
 - A `man` page and `MAKEDEV` entry.
 - Power management while idle (d0i3), frequency and temperature reporting.
