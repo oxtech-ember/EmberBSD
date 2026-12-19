@@ -1852,24 +1852,12 @@ release_futex(uintptr_t const uptr, lwpid_t const tid, bool const is_pi,
 		return;
 
 	/*
-	 * There are two race conditions we need to handle here:
-	 *
-	 * 1. User space cleared the futex word but died before
-	 *    being able to issue the wakeup.  No wakeups will
-	 *    ever be issued, oops!
-	 *
-	 * 2. Awakened waiter died before being able to acquire
-	 *    the futex in user space.  Any other waiters are
-	 *    now stuck, oops!
-	 *
-	 * In both of these cases, the futex word will be 0 (because
-	 * it's updated before the wake is issued).  The best we can
-	 * do is detect this situation if it's the pending futex and
-	 * issue a wake without modifying the futex word.
-	 *
-	 * XXX eventual PI handling?
+	 * A thread can die before it wakes the next waiter, or after
+	 * it wakes up but before it takes the lock.  Pass on the wake
+	 * if there is no live owner.  Leave the word unchanged.
 	 */
-	if (__predict_false(is_pending && (oldval & ~FUTEX_WAITERS) == 0))
+	if (is_pending && ((oldval & FUTEX_TID_MASK) == 0 ||
+	    (oldval & FUTEX_OWNER_DIED) != 0))
 		goto wake;
 
 	/*
@@ -1892,9 +1880,14 @@ release_futex(uintptr_t const uptr, lwpid_t const tid, bool const is_pi,
 		return;
 
 wake:
-	/* The robust list does not indicate whether the key is private. */
-	(void)futex_func_wake(/*shared*/true, uaddr, 1,
-	    FUTEX_BITSET_MATCH_ANY, &retval);
+	/*
+	 * A pending release can leave only FUTEX_WAITERS set when
+	 * recovery failed.  Wake everyone since no owner will follow.
+	 * The robust list does not identify private keys.
+	 */
+	(void)futex_func_wake(/*shared*/true, uaddr,
+	    oldval == FUTEX_WAITERS ? INT_MAX : 1, FUTEX_BITSET_MATCH_ANY,
+	    &retval);
 }
 
 /*
