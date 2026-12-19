@@ -35,6 +35,12 @@ class BootstrapBaseTests(unittest.TestCase):
             path = self.libedit / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('fixture\n')
+        # The amd64 header walk also parses the EFI loader's zlib rules.
+        zlib = self.work / 'zlib'
+        zlib.mkdir()
+        for name in ('zlib.h', 'zconf.h', 'zutil.h', 'inflate.c', 'inftrees.c',
+                     'emberbsd-prepared-source.json'):
+            (zlib / name).touch()
         self.log = self.work / 'calls.jsonl'
         recorder = self.work / 'record.py'
         recorder.write_text('import json, os, sys, time\n'
@@ -52,7 +58,7 @@ class BootstrapBaseTests(unittest.TestCase):
                      'EXTERNAL_TOOLCHAIN=/selected/llvm', 'USETOOLS=yes', 'MKMAN=no',
                      'MKDOC=no', 'MKHTML=no', 'MKINFO=no', 'MKX11=no', 'MKLINT=no',
                      'MKDTB=no', 'MKKMOD=no', 'MKRUMP=no',
-                     'EMBER_LIBEDIT_SOURCE=' + str(self.libedit)]
+                     'EMBER_LIBEDIT_SOURCE=' + str(self.libedit), 'EMBER_ZLIB_SOURCE=' + str(zlib)]
         self.recorder = 'MAKEDIRTARGET=' + shlex.join([sys.executable, str(recorder)])
 
     def make(self, directory, *args):
@@ -70,7 +76,9 @@ class BootstrapBaseTests(unittest.TestCase):
                                       ('bootstrap-crt', 'yes', 'no'),
                                       ('bootstrap-crt', 'no', 'yes'),
                                       ('bootstrap-c', 'yes', 'no'),
-                                      ('bootstrap-c', 'no', 'yes')):
+                                      ('bootstrap-c', 'no', 'yes'),
+                                      ('bootstrap-llvm-headers', 'no', 'yes'),
+                                      ('bootstrap-llvm', 'yes', 'no')):
             with self.subTest(goal=goal, objects=objects, update=update):
                 self.log.unlink(missing_ok=True)
                 result = self.stage('-j4', 'MKOBJDIRS=' + objects, 'MKUPDATE=' + update, goal)
@@ -79,23 +87,40 @@ class BootstrapBaseTests(unittest.TestCase):
                             if objects == 'yes' else [])
                 expected.append(['.', 'do-distrib-dirs'])
                 for directory in HEADER_DIRS:
+                    args = (['EMBER_LLVM_BOOTSTRAP=yes']
+                            if goal.startswith('bootstrap-llvm') and directory == 'sys' else [])
                     if objects == 'yes':
-                        expected.append([directory, 'obj'])
-                    expected.append([directory, 'includes'])
+                        expected.append([directory, 'obj', *args])
+                    expected.append([directory, 'includes', *args])
                 expected.append(['lib/libedit', str(self.work / 'dest/usr/share/emberbsd/ports/editline.distinfo')])
-                if goal in ('bootstrap-crt', 'bootstrap-c'):
+                if goal in ('bootstrap-crt', 'bootstrap-c', 'bootstrap-llvm'):
                     if objects == 'yes':
                         expected.append(['lib/csu', 'obj'])
                     if update == 'no':
                         expected.append(['lib/csu', 'cleandir'])
                     expected += [['lib/csu', 'dependall'], ['lib/csu', 'install']]
-                if goal == 'bootstrap-c':
+                libs = ('libc',) if goal in ('bootstrap-c', 'bootstrap-llvm') else ()
+                if goal == 'bootstrap-llvm':
+                    libs += ('libm', 'libpthread', 'librt')
+                for name in libs:
+                    lib = 'lib/' + name
                     if objects == 'yes':
-                        expected.append(['lib/libc', 'obj'])
+                        expected.append([lib, 'obj'])
                     if update == 'no':
-                        expected.append(['lib/libc', 'cleandir'])
-                    expected += [['lib/libc', 'dependall'], ['lib/libc', 'install']]
+                        expected.append([lib, 'cleandir'])
+                    expected += [[lib, 'dependall'], [lib, 'install']]
                 self.assertEqual(self.calls(), expected)
+
+    def test_link_base_skips_only_the_driver_and_module_subtrees(self):
+        for value in ('yes', 'no'):
+            result = self.make(SOURCE / 'sys', '-V', 'SUBDIR', 'MKKMOD=yes',
+                               'EMBER_LLVM_BOOTSTRAP=' + value)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            names = result.stdout.split()
+            for name in ('dev', 'modules'):
+                self.assertEqual(name in names, value == 'no')
+            for name in ('arch', 'sys'):
+                self.assertIn(name, names)
 
     def test_full_includes_orders_lib_before_crypto(self):
         self.env['DELAY_LIB'] = '1'

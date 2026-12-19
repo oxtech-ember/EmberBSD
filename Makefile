@@ -37,6 +37,10 @@
 # Targets:
 #   bootstrap-headers:
 #	Install the base headers needed by the common LLVM runtime producer.
+#   bootstrap-llvm-headers:
+#	Install only the header trees for the LLVM bootstrap.
+#   bootstrap-llvm:
+#	Build the CRT and the libraries for the full LLVM runtime.
 #   bootstrap-crt:
 #	Install bootstrap headers and build only the native OS CRT objects.
 #   bootstrap-c:
@@ -520,13 +524,20 @@ do-lib: .PHONY .MAKE
 	${MAKEDIRTARGET} lib build_install
 
 # These are preliminary runtime inputs, not the complete base includes/libs.
-.if make(bootstrap-headers) || make(bootstrap-crt) || make(bootstrap-c)
+.if make(bootstrap-headers) || make(bootstrap-crt) || make(bootstrap-c) || \
+    make(bootstrap-llvm*)
 .if empty(DESTDIR) || ${DESTDIR} == "/"
 .error Bootstrap headers and CRT require a separate DESTDIR
 .endif
 .include "${NETBSDSRCDIR}/lib/libedit/source.mk"
 .endif
 
+# The LLVM build has no driver or module consumers. Pass the restriction
+# only to sys, never to the tools or the final distribution.
+.if make(bootstrap-llvm*)
+_BOOTSTRAP_sys= EMBER_LLVM_BOOTSTRAP=yes
+.endif
+bootstrap-llvm-headers: .PHONY .MAKE bootstrap-headers
 bootstrap-headers: .PHONY .MAKE
 .if ${MKOBJDIRS} != "no"
 	${MAKEDIRTARGET} . do-top-obj
@@ -535,9 +546,9 @@ bootstrap-headers: .PHONY .MAKE
 	${MAKEDIRTARGET} . do-distrib-dirs
 .for dir in include sys lib/libpthread lib/libedit lib/libossaudio
 .if ${MKOBJDIRS} != "no"
-	${MAKEDIRTARGET} ${dir} obj
+	${MAKEDIRTARGET} ${dir} obj ${_BOOTSTRAP_${dir}:U}
 .endif
-	${MAKEDIRTARGET} ${dir} includes
+	${MAKEDIRTARGET} ${dir} includes ${_BOOTSTRAP_${dir}:U}
 .endfor
 	${MAKEDIRTARGET} lib/libedit ${DESTDIR}/usr/share/emberbsd/ports/editline.distinfo
 
@@ -551,15 +562,22 @@ bootstrap-crt: .PHONY .MAKE bootstrap-headers
 	${MAKEDIRTARGET} lib/csu dependall
 	${MAKEDIRTARGET} lib/csu install
 
+_BOOTSTRAP_LIBS= libc
+.if make(bootstrap-llvm)
+_BOOTSTRAP_LIBS+= libm libpthread librt
+.endif
+bootstrap-llvm: .PHONY .MAKE bootstrap-c
 bootstrap-c: .PHONY .MAKE bootstrap-crt
+.for dir in ${_BOOTSTRAP_LIBS}
 .if ${MKOBJDIRS} != "no"
-	${MAKEDIRTARGET} lib/libc obj
+	${MAKEDIRTARGET} lib/${dir} obj
 .endif
 .if ${MKUPDATE} == "no"
-	${MAKEDIRTARGET} lib/libc cleandir
+	${MAKEDIRTARGET} lib/${dir} cleandir
 .endif
-	${MAKEDIRTARGET} lib/libc dependall
-	${MAKEDIRTARGET} lib/libc install
+	${MAKEDIRTARGET} lib/${dir} dependall
+	${MAKEDIRTARGET} lib/${dir} install
+.endfor
 
 do-compat-lib: .PHONY .MAKE
 	${MAKEDIRTARGET} compat build_install BOOTSTRAP_SUBDIRS="../../../lib"

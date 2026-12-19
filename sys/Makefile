@@ -19,4 +19,8 @@ SUBDIR+=modules
 SUBDIR+= rump
 .endif
 
+.if ${EMBER_LLVM_BOOTSTRAP:Uno} == "yes"
+SUBDIR:= ${SUBDIR:Ndev:Nmodules}
+.endif
+
 .include <bsd.kinc.mk>

@@ -158,6 +158,13 @@ are separate checks; selecting Clang does not establish a complete release.
 
 ### Headers and CRT for runtime bootstrap
 
+For a development distribution, the SDK uses `bootstrap-llvm-headers`
+and `bootstrap-llvm`. These operations omit the driver and module trees
+from the preliminary headers. The second operation adds the CRT, libc,
+libm, libpthread and librt for the LLVM runtime. The distribution builds
+the complete library set and installs all selected headers.
+Use separate object and destination directories for each bootstrap stage.
+
 The native `build.sh` operations `bootstrap-headers` and `bootstrap-crt`
 prepare preliminary inputs for the common Ports LLVM runtime producer.
 They use the same source export, target, external compiler and native tool

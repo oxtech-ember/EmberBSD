@@ -1291,6 +1291,8 @@ help()
     tools               Build and install tools.
     libs                Build and install target headers and libraries.
     bootstrap-headers   Install limited base headers for runtime bootstrap.
+    bootstrap-llvm-headers  Install headers for the LLVM bootstrap.
+    bootstrap-llvm      Build the CRT and libraries for the LLVM runtime.
     bootstrap-crt       Install bootstrap headers and build OS CRT objects.
     bootstrap-c         Build bootstrap headers, OS CRT and libc.
     install=IDIR        Run "make installworld" to IDIR to install all sets
@@ -1710,6 +1712,8 @@ parseoptions()
 
 		build|\
 		bootstrap-headers|\
+		bootstrap-llvm-headers|\
+		bootstrap-llvm|\
 		bootstrap-crt|\
 		bootstrap-c|\
 		cleandir|\
@@ -2250,7 +2254,7 @@ validatemakeparams()
 			tools)
 				_tools_requested=true
 				;;
-			build|bootstrap-crt|bootstrap-c|distribution|release|libs|kernel=*|kernel.gdb=*|\
+			build|bootstrap-crt|bootstrap-c|bootstrap-llvm|distribution|release|libs|kernel=*|kernel.gdb=*|\
 			kernels|modules|installmodules=*|pkg=*|rump|rumptest)
 				_target_toolchain_required=true
 				;;
@@ -3214,7 +3218,7 @@ main()
 			statusmsg "Successful make ${op}"
 			;;
 
-		bootstrap-headers|bootstrap-crt|bootstrap-c|\
+		bootstrap-headers|bootstrap-crt|bootstrap-c|bootstrap-llvm-headers|bootstrap-llvm|\
 		cleandir|obj|sourcesets|syspkgs|params|show-params)
 			${runcmd} "${makewrapper}" ${parallel} ${op} ||
 			    bomb "Failed to make ${op}"
