@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 typedef unsigned long paddr_t, bus_addr_t, bus_size_t, psize_t;
 typedef unsigned int u_int;
@@ -59,7 +60,28 @@ static unsigned mask;
 #define uvm_pgflcache_resume() ((void)0)
 /* At the reserve threshold, neither allocator has pages available. */
 #define uvm_pglistalloc_simple(...) ENOMEM
-#define uvm_pglistalloc_contig(n,l,h,a,b,r,w) ((void)(h), (void)(w), ENOMEM)
+#define uvm_pglistalloc_contig(n,l,h,a,b,r,w,p) \
+	((void)(h), (void)(w), assert(*(p) == 0), ENOMEM)
+
+/* Use a fixed clock for the failed contiguous allocation. */
+#define SDT_PROBE3(...) ((void)0)
+#define SDT_PROBE4(...) ((void)0)
+#define nanouptime(t) (*(t) = (struct timespec){ 1, 0 })
+#ifndef timespecsub
+#define timespecsub(a,b,r) \
+	(*(r) = (struct timespec){ (a)->tv_sec - (b)->tv_sec, \
+	    (a)->tv_nsec - (b)->tv_nsec })
+#endif
+
+static unsigned int contig_failures;
+
+static void
+uvm_contig_account(int error, int path, uint64_t ns)
+{
+
+	assert(error == ENOMEM && path == 0 && ns == 0);
+	contig_failures++;
+}
 
 static void
 uvm_pglist_add(int i, struct pglist *list)
@@ -242,6 +264,7 @@ main(void)
 		    PAGE_SIZE, 0, &list, nseg, 0);
 		assert(error == ENOMEM);
 	}
+	assert(contig_failures == 1);
 	puts("FDT DMA ranges and UVM page allocation passed");
 	return 0;
 }
