@@ -1,0 +1,15 @@
+{
+  "schema": "emberbsd.recovery-image.v1",
+  "arch": "x86_64",
+  "kernel_version": "11.99.11",
+  "label": "msi-recovery",
+  "hostname": "msi-vector-recovery",
+  "size_mib": 512,
+  "sets": ["base", "etc", "modules", "rescue"],
+  "modules_load": ["if_iwx"],
+  "firmware": ["if_iwx"],
+  "wired_interface": "rge0",
+  "wifi_interface": "iwx0",
+  "ddb_onpanic": 0,
+  "crash_reserve_mib": 64
+}

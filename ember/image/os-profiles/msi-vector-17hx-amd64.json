@@ -9,7 +9,8 @@
     "module_directory": "stand/amd64/11.99.11/modules",
     "modules": [
       "efidrm",
-      "if_iwx"
+      "if_iwx",
+      "usbverbose"
     ],
     "tree_directory": "",
     "trees": [],
@@ -33,6 +34,7 @@
     },
     "esp": "efi",
     "shared_data": "root",
+    "recovery": "msi-recovery",
     "dmi": {
       "vendor": "Micro-Star International Co., Ltd.",
       "product": "Vector 17 HX AI A2XWJG"

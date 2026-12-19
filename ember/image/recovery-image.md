@@ -11,6 +11,8 @@ This page does not change the boot loader and does not partition a disk.
 ## Scope
 
 The producer supports x86-64. The first profile is for the HP OMEN laptop.
+The `msi-vector-17hx-amd64` profile is for the MSI Vector 17 HX laptop.
+Its image has 512 MiB and keeps a small crash reserve.
 
 ## Contents
 
