@@ -287,7 +287,7 @@ def main():
     parser.add_argument("--cflags", default="")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    driver = root / "ember/development/iwx-be200/src"
+    driver = root / "sys/dev/pci"
     source = (driver / "if_iwx.c").read_text()
     bodies = []
     for kind, name in NAMES:

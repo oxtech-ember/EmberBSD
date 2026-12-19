@@ -71,7 +71,7 @@ name: Native net80211 crypto, scan, aggregation and WME contracts
       - 'sys/dev/pci/if_wpireg.h'
       - 'sys/dev/usb/if_run.c'
       - 'sys/dev/usb/if_urtwn.c'
-      - 'ember/development/iwx-be200/src/**'
+      - 'sys/dev/pci/if_iwx*'
       - 'ember/tools/iwx-*'
       - 'ember/tests/iwx-sae.sh'
   pull_request:
@@ -143,7 +143,7 @@ name: Native net80211 crypto, scan, aggregation and WME contracts
       - 'sys/dev/pci/if_wpireg.h'
       - 'sys/dev/usb/if_run.c'
       - 'sys/dev/usb/if_urtwn.c'
-      - 'ember/development/iwx-be200/src/**'
+      - 'sys/dev/pci/if_iwx*'
       - 'ember/tools/iwx-*'
       - 'ember/tests/iwx-sae.sh'
   workflow_dispatch:
@@ -234,7 +234,7 @@ jobs:
             /sys/dev/pci/if_wpireg.h
             /sys/dev/usb/if_run.c
             /sys/dev/usb/if_urtwn.c
-            /ember/development/iwx-be200/src/
+            /sys/dev/pci/if_iwx*
             /ember/tools/iwx-*
             /ember/tests/iwx-sae.sh
       - name: Prepare GCC16 and source analyzers

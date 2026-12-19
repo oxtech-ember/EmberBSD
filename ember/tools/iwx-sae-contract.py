@@ -23,7 +23,7 @@ def main():
     parser.add_argument("--build-dir", type=pathlib.Path, required=True)
     args = parser.parse_args()
     root = pathlib.Path(__file__).resolve().parents[2]
-    driver = root / "ember/development/iwx-be200/src"
+    driver = root / "sys/dev/pci"
     source = (driver / "if_iwx.c").read_text()
     prelude = r'''
 #include <assert.h>

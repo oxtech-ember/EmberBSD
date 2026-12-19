@@ -47,6 +47,6 @@ static struct cfattach * const iwx_cfattachinit[] = {
 };
 
 const struct cfattachinit cfattach_ioconf_if_iwx[] = {
-	{ "iwx", iwx_cfattachinit },
-	{ NULL, NULL }
+	{ "iwx", iwx_cfattachinit, NULL },
+	{ NULL, NULL, NULL }
 };

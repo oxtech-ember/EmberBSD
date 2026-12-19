@@ -27,7 +27,7 @@ the requirements and the state before the implementation.
   an identical software key. However, changing a GTK or IGTK calls
   `sae_hw_replace()`, which sends the complete live set, including the PTK,
   under a new publication serial. That serial is not proof of new key material.
-- In [iwx](../../../ember/development/iwx-be200/src/if_iwx.c),
+- In [iwx](../../dev/pci/if_iwx.c),
   `iwx_sae_replace()` drains traffic, removes installed keys and adds the
   supplied set. `iwx_sae_key_cmd()` zeroes the command, leaves `tx_seq` zero,
   and sets `IWX_SEC_KEY_FLAG_NO_TX`. Common software CCMP owns TX PN today;

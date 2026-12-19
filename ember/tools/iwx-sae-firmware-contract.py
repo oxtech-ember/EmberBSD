@@ -44,7 +44,7 @@ def main():
     parser.add_argument('--build-dir', required=True, type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    driver = root / 'ember/development/iwx-be200/src'
+    driver = root / 'sys/dev/pci'
     source = (driver / 'if_iwx.c').read_text()
     register = (driver / 'if_iwxreg.h').read_text()
     variables = (driver / 'if_iwxvar.h').read_text()

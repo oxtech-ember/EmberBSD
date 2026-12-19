@@ -24,7 +24,7 @@ Limits below are in canonical wire units. A rejected set returns
 | `sys/dev/pci/if_iwn.c`, `iwn_wme_update` | Firmware u16 microseconds | 2047 | Actual callback and command |
 | `sys/dev/pci/if_wpi.c`, `wpi_wme_update` | Firmware u16 microseconds | 2047 | Actual callback and command |
 | `sys/dev/pci/if_iwm.c`, MAC context command | Firmware u16 microseconds | 2047 | Actual outer command and common fill; REMOVE omits QoS |
-| `ember/development/iwx-be200/src/if_iwx.c`, MAC context command | Firmware u16 microseconds | 2047 | Actual outer command and common fill; REMOVE, monitor and MLD MAC paths have no EDCA payload |
+| `sys/dev/pci/if_iwx.c`, MAC context command | Firmware u16 microseconds | 2047 | Actual outer command and common fill; REMOVE, monitor and MLD MAC paths have no EDCA payload |
 | Same iwx source, MLD station/link commands | Firmware u16 microseconds | 2047 | Actual add/update, link fill and removal functions; validate only a QoS update, before any command |
 | `sys/dev/pci/if_rtwn.c`, `rtwn_wme_update` | Register raw units, 16 bits | 65535 | Actual callback and register writes; shift an unsigned 32-bit operand |
 | `sys/dev/usb/if_urtwn.c`, WME callback | Register raw units, 16 bits | 65535 | Actual deferred callback and register writes; unsigned shift |

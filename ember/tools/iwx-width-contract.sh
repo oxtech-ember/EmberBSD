@@ -4,7 +4,7 @@
 set -eu
 [ "$#" -le 1 ] || exit 2
 src=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-driver=${1:-"$src/ember/development/iwx-be200/src/if_iwx.c"}
+driver=${1:-"$src/sys/dev/pci/if_iwx.c"}
 work=$(mktemp -d "${TMPDIR:-/tmp}/iwx-width-contract.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 if [ "$(uname -s)" = Darwin ] && [ -z "${SDKROOT:-}" ]; then

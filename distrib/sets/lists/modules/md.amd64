@@ -178,6 +178,8 @@
 ./@MODULEDIR@/ichsmb/ichsmb.kmod		modules-base-kernel	kmod
 ./@MODULEDIR@/if_iavf				modules-base-kernel	kmod
 ./@MODULEDIR@/if_iavf/if_iavf.kmod		modules-base-kernel	kmod
+./@MODULEDIR@/if_iwx				modules-base-kernel	kmod
+./@MODULEDIR@/if_iwx/if_iwx.kmod		modules-base-kernel	kmod
 ./@MODULEDIR@/if_ixl				modules-base-kernel	kmod
 ./@MODULEDIR@/if_ixl/if_ixl.kmod		modules-base-kernel	kmod
 ./@MODULEDIR@/imc				modules-base-kernel	kmod

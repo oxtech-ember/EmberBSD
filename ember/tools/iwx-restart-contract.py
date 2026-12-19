@@ -488,7 +488,7 @@ def main():
     parser.add_argument("--cflags", default="")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    source = (root / "ember/development/iwx-be200/src/if_iwx.c").read_text()
+    source = (root / "sys/dev/pci/if_iwx.c").read_text()
     defines = re.findall(r"(?m)^#define IWX_RESTART_\w+.*\n", source)
     defines += [re.search(rf"(?ms)^struct {name} \{{.*?^\}}[^;]*;\n",
                           source)[0] for name in STRUCTS]

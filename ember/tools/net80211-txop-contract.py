@@ -108,7 +108,7 @@ intel = []
 for path, names in (
     ("sys/dev/pci/if_iwm.c", (("iwm_mac_ctxt_cmd_common", "static void"),
                             ("iwm_mac_ctxt_cmd", "static int"))),
-    ("ember/development/iwx-be200/src/if_iwx.c", (
+    ("sys/dev/pci/if_iwx.c", (
         ("iwx_mac_ctxt_cmd_common", "void"), ("iwx_mac_ctxt_cmd", "int"),
         ("iwx_mld_modify_link_fill", "void"), ("iwx_mld_add_sta_cmd", "int"),
         ("iwx_mld_rm_sta_cmd", "int"))),
@@ -119,4 +119,4 @@ for path, names in (
 (out / "native-txop-intel.inc").write_text("\n".join(intel))
 (out / "native-txop-intel-types.inc").write_text(
     structure("sys/dev/pci/if_iwmreg.h", "iwm_ac_qos") +
-    structure("ember/development/iwx-be200/src/if_iwxreg.h", "iwx_ac_qos"))
+    structure("sys/dev/pci/if_iwxreg.h", "iwx_ac_qos"))

@@ -6,6 +6,12 @@ for firmware evidence, software verification and remaining bench work.
 There is no new hardware acceptance result. The WPA2 measurements and
 stage descriptions below describe the earlier port.
 
+Status (2026-12-19): the driver sources moved to `sys/dev/pci/if_iwx*.[ch]`
+and the module to `sys/modules/if_iwx`. `make distribution` for amd64 builds
+`if_iwx.kmod` into the modules set (`stand/amd64/11.99.11/modules/if_iwx`), so
+the HP OMEN profile no longer needs a hand-built module. `build-native.sh` is
+removed. Paths below that start with `src/` now mean `sys/dev/pci/`.
+
 Status (2026-12-19): the interrupt handlers `iwx_intr()` and `iwx_intr_msix()`
 now only schedule a soft interrupt. The work runs in `iwx_intr_soft()` and
 `iwx_intr_msix_soft()`. Before, `ieee80211_input()` ran in hard interrupt

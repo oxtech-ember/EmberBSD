@@ -258,6 +258,10 @@ SUBDIR+=	tco
 SUBDIR+=	tprof_x86
 .endif
 
+.if ${MACHINE_ARCH} == "x86_64"
+SUBDIR+=	if_iwx
+.endif
+
 .if ${MACHINE_CPU} == "aarch64" || \
     ${MACHINE_ARCH} == "i386" || \
     ${MACHINE_ARCH} == "x86_64"
