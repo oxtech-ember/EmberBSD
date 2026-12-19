@@ -198,6 +198,11 @@ tco_attach(device_t parent, device_t self, void *aux)
 		}
 	}
 
+	/* This status stays set over the reset that the timer causes. */
+	if (bus_space_read_2(sc->sc_tcot, sc->sc_tcoh, TCO2_STS) &
+	    TCO2_STS_SECONDS_TO_STS)
+		aprint_normal_dev(self, "this timer caused the last reset\n");
+
 	/* Reset the watchdog status registers. */
 	tcotimer_status_reset(sc);
 
