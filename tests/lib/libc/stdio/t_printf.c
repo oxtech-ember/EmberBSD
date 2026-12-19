@@ -28,6 +28,7 @@
 
 #include <sys/types.h>
 #include <sys/resource.h>
+#include <sys/sysctl.h>
 
 #include <atf-c.h>
 #include <errno.h>
@@ -38,6 +39,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 ATF_TC(snprintf_c99);
 ATF_TC_HEAD(snprintf_c99, tc)
@@ -58,6 +60,7 @@ ATF_TC_BODY(snprintf_c99, tc)
 
 	ATF_REQUIRE(strlen(s) == 1);
 	ATF_REQUIRE(s[0] == '0');
+	ATF_CHECK_EQ(snprintf_ss(NULL, 0, "%d", 132), 3);
 }
 
 ATF_TC(snprintf_dotzero);
@@ -142,9 +145,17 @@ ATF_TC_BODY(snprintf_float, tc)
 	time_t now;
 	char buf[1000];
 	struct rlimit rl;
+	struct kinfo_proc2 kp;
+	size_t len = sizeof(kp);
+	int mib[] = { CTL_KERN, KERN_PROC2, KERN_PROC_PID, getpid(),
+	    sizeof(kp), 1 };
 
-	rl.rlim_cur = rl.rlim_max = 1 * 1024 * 1024;
-	ATF_CHECK(setrlimit(RLIMIT_AS, &rl) != -1);
+	/* Limit growth, including mappings made by the allocator. */
+	ATF_REQUIRE(sysctl(mib, __arraycount(mib), &kp, &len, NULL, 0) == 0);
+	ATF_REQUIRE_EQ(len, sizeof(kp));
+	rl.rlim_cur = rl.rlim_max =
+	    (rlim_t)kp.p_vm_vsize * getpagesize() + 1024 * 1024;
+	ATF_REQUIRE(setrlimit(RLIMIT_AS, &rl) != -1);
 	rl.rlim_cur = rl.rlim_max = 1 * 1024 * 1024;
 	ATF_CHECK(setrlimit(RLIMIT_DATA, &rl) != -1);
 
