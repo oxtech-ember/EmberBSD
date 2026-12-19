@@ -109,6 +109,12 @@ The counter needs a restart to act. A panic restarts the machine only with
 the kernel with `options DDB_ONPANIC=0`, as amd64 `GENERIC` does. A hang needs a hardware reset or a
 person. A fault that starts after the health check passes is not counted.
 
+Only a qualification loader built with `EFIBOOT_SLOT_TEST=yes` recognizes
+test markers. Build it in a separate object directory. A test ESP can contain `EFI/EmberBSD/manual-test` with exactly
+one byte, `1`. The test must have no `osplan.dat`. This permits explicit
+VM trials without a reset provider. The factory image and the installed
+updater do not create this file.
+
 ### Software watchdog without a hardware reset
 
 `software_watchdog` in the profile arms `swwdog0` in the slot image, with a
@@ -118,12 +124,6 @@ timer. The timer restarts the machine when userland stops. It does not help
 when the kernel or all processors stop. `heartbeat(9)` covers a stopped
 processor. A drop to single-user mode also stops the tickler; run `wdogctl -d`
 first.
-
-Only a qualification loader built with `EFIBOOT_SLOT_TEST=yes` recognizes
-test markers. Build it in a separate object directory. A test ESP can contain `EFI/EmberBSD/manual-test` with exactly
-one byte, `1`. The test must have no `osplan.dat`. This permits explicit
-VM trials without a reset provider. The factory image and the installed
-updater do not create this file.
 
 ## Raspberry Pi Compute Module 5
 
