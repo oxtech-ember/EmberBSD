@@ -16,12 +16,12 @@ LDADD+=		-L${LIBELFTOSBOBJDIR} -lelftosb
 CPPFLAGS+=	-I${DIST}/common
 CPPFLAGS+=	-I${DIST}/elftosb2
 CPPFLAGS+=	-DLinux
-CXXFLAGS+=	-std=gnu++03
+CXXFLAGS+=	-std=gnu++11
 
 CWARNFLAGS+=	-Wno-multichar
 CWARNFLAGS.clang+=	-Wno-switch -Wno-error=delete-non-virtual-dtor \
 			-Wno-bitwise-op-parentheses -Wno-parentheses \
-			-Wno-tautological-compare
+			-Wno-tautological-compare -Wno-deprecated-register
 
 LIBISCXX=	yes
 
