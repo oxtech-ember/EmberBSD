@@ -280,11 +280,12 @@ ichsmb_ssram_read_addr(bus_space_tag_t t, bus_space_handle_t h, bus_size_t o)
 
 /* Is this a usable address of a block of PMC registers? */
 static bool
-ichsmb_pmc_addr_ok(uint64_t addr)
+ichsmb_pmc_addr_ok(uint64_t addr, bus_size_t size)
 {
+	const uint64_t max = (bus_addr_t)-1;
 
 	return addr != 0 && addr != PMC_SSRAM_ADDR_MASK &&
-	    addr == (uint64_t)(bus_addr_t)addr;
+	    addr <= max - size;
 }
 
 /*
@@ -298,8 +299,8 @@ ichsmb_ssram_pwrm(device_t self, const struct pci_attach_args *pa)
 	const pci_chipset_tag_t pc = pa->pa_pc;
 	bus_space_handle_t h;
 	pcitag_t tag;
-	pcireg_t id, bar, csr;
-	uint64_t addr, pwrm;
+	pcireg_t id, bar, type, csr, command, enabled;
+	uint64_t addr, pwrm = 0;
 	uint16_t devid;
 	int error, func;
 
@@ -315,45 +316,81 @@ ichsmb_ssram_pwrm(device_t self, const struct pci_attach_args *pa)
 		    "at 00:14\n", PMC_SSRAM_SOC_ARL_S);
 		return 0;
 	}
-	csr = pci_conf_read(pc, tag, PCI_COMMAND_STATUS_REG);
-	if ((csr & PCI_COMMAND_MEM_ENABLE) == 0) {
-		aprint_normal_dev(self, "PMC: SSRAM 00:14.%d memory decode "
-		    "is off, command 0x%04x\n", func, csr & 0xffff);
+	/* Use the BAR that firmware assigned. Do not probe its size. */
+	bar = pci_conf_read(pc, tag, PCI_BAR0);
+	type = PCI_MAPREG_MEM_TYPE(bar);
+	if (PCI_MAPREG_TYPE(bar) != PCI_MAPREG_TYPE_MEM ||
+	    (type != PCI_MAPREG_MEM_TYPE_32BIT &&
+	    type != PCI_MAPREG_MEM_TYPE_64BIT)) {
+		aprint_normal_dev(self, "PMC: invalid SoC BAR0 0x%08x\n", bar);
 		return 0;
 	}
-
-	bar = pci_conf_read(pc, tag, PCI_BAR0);
 	addr = PCI_MAPREG_MEM_ADDR(bar);
-	if (PCI_MAPREG_MEM_TYPE(bar) == PCI_MAPREG_MEM_TYPE_64BIT)
+	if (type == PCI_MAPREG_MEM_TYPE_64BIT)
 		addr |= (uint64_t)pci_conf_read(pc, tag, PCI_BAR1) << 32;
 
 	/* The SoC block. */
-	error = ichsmb_pmc_addr_ok(addr) ?
+	error = ichsmb_pmc_addr_ok(addr, PMC_SSRAM_SIZE) &&
+	    (addr & (PMC_SSRAM_SIZE - 1)) == 0 ?
 	    bus_space_map(pa->pa_memt, addr, PMC_SSRAM_SIZE, 0, &h) : ENXIO;
 	if (error) {
 		aprint_normal_dev(self, "PMC: cannot map the SoC block at "
 		    "0x%"PRIx64", error %d\n", addr, error);
 		return 0;
 	}
+
+	csr = pci_conf_read(pc, tag, PCI_COMMAND_STATUS_REG);
+	if (csr == (pcireg_t)-1) {
+		aprint_normal_dev(self, "PMC: cannot read SSRAM PCI command\n");
+		bus_space_unmap(pa->pa_memt, h, PMC_SSRAM_SIZE);
+		return 0;
+	}
+	command = csr & PCI_COMMAND_MASK;
+	enabled = command | PCI_COMMAND_MEM_ENABLE;
+	if (command != enabled) {
+		/* Write zero to the write-one-to-clear PCI Status bits. */
+		pci_conf_write(pc, tag, PCI_COMMAND_STATUS_REG,
+		    PCI_COMMAND_STATUS_CODE(enabled, 0));
+		csr = pci_conf_read(pc, tag, PCI_COMMAND_STATUS_REG);
+		if ((csr & PCI_COMMAND_MASK) != enabled) {
+			aprint_normal_dev(self, "PMC: cannot enable SSRAM "
+			    "memory decode on 00:14.%d\n", func);
+			bus_space_unmap(pa->pa_memt, h, PMC_SSRAM_SIZE);
+			goto restore;
+		}
+	}
 	addr = ichsmb_ssram_read_addr(pa->pa_memt, h, PMC_SSRAM_PCH);
 	bus_space_unmap(pa->pa_memt, h, PMC_SSRAM_SIZE);
 
 	/* The PCH block. */
-	error = ichsmb_pmc_addr_ok(addr) ?
+	error = ichsmb_pmc_addr_ok(addr, PMC_SSRAM_SIZE) ?
 	    bus_space_map(pa->pa_memt, addr, PMC_SSRAM_SIZE, 0, &h) : ENXIO;
 	if (error) {
 		aprint_normal_dev(self, "PMC: cannot map the PCH block at "
 		    "0x%"PRIx64", error %d\n", addr, error);
-		return 0;
+		goto restore;
 	}
 	devid = bus_space_read_2(pa->pa_memt, h, PMC_SSRAM_DEVID);
 	pwrm = ichsmb_ssram_read_addr(pa->pa_memt, h, PMC_SSRAM_PWRM);
 	bus_space_unmap(pa->pa_memt, h, PMC_SSRAM_SIZE);
 
-	if (devid != PMC_SSRAM_PCH_ARL_S || !ichsmb_pmc_addr_ok(pwrm)) {
+	if (devid != PMC_SSRAM_PCH_ARL_S ||
+	    !ichsmb_pmc_addr_ok(pwrm, PWRM_ACPI_TMR_CTL + 4)) {
 		aprint_normal_dev(self, "PMC: unusable PCH block, devid "
 		    "0x%04x, PWRMBASE 0x%"PRIx64"\n", devid, pwrm);
-		return 0;
+		pwrm = 0;
+	}
+
+restore:
+	if (command != enabled) {
+		pci_conf_write(pc, tag, PCI_COMMAND_STATUS_REG,
+		    PCI_COMMAND_STATUS_CODE(command, 0));
+		csr = pci_conf_read(pc, tag, PCI_COMMAND_STATUS_REG);
+		if ((csr & PCI_COMMAND_MASK) != command) {
+			aprint_normal_dev(self, "PMC: cannot restore SSRAM "
+			    "PCI command on 00:14.%d\n", func);
+			return 0;
+		}
 	}
 	return pwrm;
 }
