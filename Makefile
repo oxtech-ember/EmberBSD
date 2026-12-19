@@ -258,6 +258,24 @@ BUILDTARGETS+=	do-build
 BUILDTARGETS+=	do-obsolete
 .endif
 
+# Only the SDK that installed this foundation can continue distribution.
+# Keep all post-installation and set checks in the ordinary build sequence.
+.if defined(EMBER_RELEASE_CONTINUE_DESTDIR)
+.if empty(DESTDIR) || ${DESTDIR} == "/" || \
+    "${EMBER_RELEASE_CONTINUE_DESTDIR}" != "${DESTDIR}"
+.error EMBER_RELEASE_CONTINUE_DESTDIR must match a separate DESTDIR
+.endif
+.if ${MKUPDATE} != "yes" || ${MKUNPRIVED} != "yes"
+.error distribution continuation requires MKUPDATE=yes and MKUNPRIVED=yes
+.endif
+.if !exists(${DESTDIR}/../.ember-libs-ready) || !exists(${DESTDIR}/METALOG) || \
+    !exists(${DESTDIR}/usr/include/sys/types.h) || \
+    !exists(${DESTDIR}/usr/lib/libc.a) || !exists(${DESTDIR}/usr/lib/libc.so)
+.error distribution continuation requires a completed libs step in this DESTDIR
+.endif
+BUILDTARGETS:=	${BUILDTARGETS:Ndo-top-obj:Ndo-tools-obj:Ndo-tools:Nobj:Nincludes:Ndo-lib}
+.endif
+
 #
 # Enforce proper ordering of some rules.
 #
