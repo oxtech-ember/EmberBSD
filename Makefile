@@ -568,12 +568,21 @@ _BOOTSTRAP_LIBS+= libm libpthread librt
 .endif
 bootstrap-llvm: .PHONY .MAKE bootstrap-c
 bootstrap-c: .PHONY .MAKE bootstrap-crt
+.if make(bootstrap-llvm)
+.if ${MKOBJDIRS} != "no"
+	${MAKEDIRTARGET} external/bsd/elftoolchain/common/sys obj
+.endif
+	${MAKEDIRTARGET} external/bsd/elftoolchain/common/sys includes
+.endif
 .for dir in ${_BOOTSTRAP_LIBS}
 .if ${MKOBJDIRS} != "no"
 	${MAKEDIRTARGET} lib/${dir} obj
 .endif
 .if ${MKUPDATE} == "no"
 	${MAKEDIRTARGET} lib/${dir} cleandir
+.endif
+.if make(bootstrap-llvm) && ${dir} == "libc"
+	${MAKEDIRTARGET} lib/libc includes
 .endif
 	${MAKEDIRTARGET} lib/${dir} dependall
 	${MAKEDIRTARGET} lib/${dir} install

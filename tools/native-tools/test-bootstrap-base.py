@@ -102,12 +102,18 @@ class BootstrapBaseTests(unittest.TestCase):
                 libs = ('libc',) if goal in ('bootstrap-c', 'bootstrap-llvm') else ()
                 if goal == 'bootstrap-llvm':
                     libs += ('libm', 'libpthread', 'librt')
+                    elf = 'external/bsd/elftoolchain/common/sys'
+                    if objects == 'yes':
+                        expected.append([elf, 'obj'])
+                    expected.append([elf, 'includes'])
                 for name in libs:
                     lib = 'lib/' + name
                     if objects == 'yes':
                         expected.append([lib, 'obj'])
                     if update == 'no':
                         expected.append([lib, 'cleandir'])
+                    if goal == 'bootstrap-llvm' and name == 'libc':
+                        expected.append([lib, 'includes'])
                     expected += [[lib, 'dependall'], [lib, 'install']]
                 self.assertEqual(self.calls(), expected)
 
