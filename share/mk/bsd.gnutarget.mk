@@ -80,10 +80,6 @@ _GNU_HOST_CONTEXT+= ${GNU_HOST_MAKE_TARGETS.${_GNU_DIR}:Uall:Q}
 gnu-target-config-inputs:
 	mkdir -p ${GNU_OBJDIR:Q}
 	@tmp=${GNU_OBJDIR:Q}/.configure-inputs.tmp.$$$$; \
-	    cp ${GNU_SOURCE:Q}/configure "$$tmp.source" || exit 1; \
-	    if test ${_GNU_LIBTOOL_VALUE:Q} != none; then \
-	        cp ${GNU_TARGET_LIBTOOL:U:Q} "$$tmp.libtool" || exit 1; \
-	    fi; \
 	    if test ${_GNU_DEPENDENCY_VALUE:Q} != none; then \
 	        ${HOST_PYTHON:Q} -B -S ${_GNU_DEPENDENCY_HELPER:Q} \
 	            --cache ${GNU_OBJDIR:Q}/.configure-dependency-cache \
@@ -104,17 +100,20 @@ gnu-target-config-inputs:
 	    if test ! -f ${GNU_OBJDIR:Q}/.cleanup-makefile && \
 	       test -f ${GNU_OBJDIR:Q}/.configure-inputs && \
 	       cmp -s "$$tmp" ${GNU_OBJDIR:Q}/.configure-inputs && \
-	       cmp -s "$$tmp.source" ${GNU_OBJDIR:Q}/.configure-source && \
+	       cmp -s ${GNU_SOURCE:Q}/configure ${GNU_OBJDIR:Q}/.configure-source && \
 	       { test ${_GNU_LIBTOOL_VALUE:Q} = none || \
 	         { test -f ${GNU_OBJDIR:Q}/.configure-libtool && \
-	           cmp -s "$$tmp.libtool" ${GNU_OBJDIR:Q}/.configure-libtool; }; } && \
+	           cmp -s ${GNU_TARGET_LIBTOOL:Q} ${GNU_OBJDIR:Q}/.configure-libtool; }; } && \
 	       { test ${_GNU_DEPENDENCY_VALUE:Q} = none || \
 	         { test -f ${GNU_OBJDIR:Q}/.configure-dependency && \
 	           cmp -s "$$tmp.dependency" ${GNU_OBJDIR:Q}/.configure-dependency; }; }; then \
-	        rm "$$tmp" "$$tmp.source"; \
-	        if test -f "$$tmp.libtool"; then rm "$$tmp.libtool"; fi; \
+	        rm "$$tmp"; \
 	        if test -f "$$tmp.dependency"; then rm "$$tmp.dependency"; fi; \
 	    else \
+	        cp ${GNU_SOURCE:Q}/configure "$$tmp.source" || exit 1; \
+	        if test ${_GNU_LIBTOOL_VALUE:Q} != none; then \
+	            cp ${GNU_TARGET_LIBTOOL:U:Q} "$$tmp.libtool" || exit 1; \
+	        fi; \
 	        if test -f ${GNU_OBJDIR:Q}/.cleanup-makefile; then \
 	            cp ${GNU_OBJDIR:Q}/.cleanup-makefile ${GNU_OBJDIR:Q}/.restore-makefile.tmp.$$$$ && \
 	                mv ${GNU_OBJDIR:Q}/.restore-makefile.tmp.$$$$ ${GNU_OBJDIR:Q}/Makefile || exit 1; \
