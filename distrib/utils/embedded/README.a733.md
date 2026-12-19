@@ -137,6 +137,13 @@ The image requires both files before it can replace the output.
 The GPU needs the file before userland mounts other filesystems.
 For a Zero 4 without graphics, select the standard `a733` profile and its kernel names.
 
+The Zero 4 image enables load-based CPU frequency control in
+[powerd(8)](../../../usr.sbin/powerd/powerd.8).
+For an existing system, update the kernel and base together.
+Set `powerd=YES` and add `-f` to `powerd_flags` in `/etc/rc.conf`.
+Restart `powerd`. Check each domain with `sysctl machdep.cpufreq`.
+Remove `-f` and restart the service to resume manual frequency control.
+
 The generated `boot.scr` sets `ember_boot_mode=graphics` before the
 shared selector. The selector verifies Zero 4 identity before it loads
 the graphics DTB. This board enables native HDMI and on-demand NPU

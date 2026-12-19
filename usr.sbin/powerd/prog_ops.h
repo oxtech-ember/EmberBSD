@@ -44,6 +44,8 @@ struct prog_ops {
 	int (*op_fcntl)(int, int, ...);
 	int (*op_ioctl)(int, unsigned long, ...);
 	int (*op_kqueue)(void);
+	int (*op_sysctlbyname)(const char *, void *, size_t *, const void *,
+	    size_t);
 	int (*op_kevent)(int, const struct kevent *, size_t, struct kevent *,
 			 size_t, const struct timespec *);
 };
@@ -57,6 +59,7 @@ extern const struct prog_ops prog_ops;
 #define prog_ioctl prog_ops.op_ioctl
 #define prog_fcntl prog_ops.op_fcntl
 #define prog_kqueue prog_ops.op_kqueue
+#define prog_sysctlbyname prog_ops.op_sysctlbyname
 
 #else
 
@@ -68,6 +71,7 @@ extern const struct prog_ops prog_ops;
 #define prog_ioctl ioctl
 #define prog_fcntl fcntl
 #define prog_kqueue kqueue
+#define prog_sysctlbyname sysctlbyname
 
 #endif /* CRUNCHOPS */
 

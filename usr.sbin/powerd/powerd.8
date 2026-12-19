@@ -33,7 +33,7 @@
 .\" ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 .\" POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd December 15, 2010
+.Dd December 19, 2026
 .Dt POWERD 8
 .Os
 .Sh NAME
@@ -41,7 +41,7 @@
 .Nd power management daemon for sysmon
 .Sh SYNOPSIS
 .Nm
-.Op Fl dn
+.Op Fl dfn
 .Sh DESCRIPTION
 .Nm
 acts upon power management events posted by the kernel's power management
@@ -62,6 +62,23 @@ Verbose messages and all messages intended for
 will be sent to stderr, and
 .Nm
 will stay in the foreground of the controlling terminal.
+.It Fl f
+Adjust CPU frequency by load on systems with
+.Va machdep.cpufreq
+clock domains.
+The
+.Va cpus
+node lists CPU indices as an array of unsigned 32-bit integers.
+Every 250 ms, sample
+.Va kern.cp_time
+and use the busiest CPU in each domain.
+Select the lowest available frequency after one second below 15 percent load.
+Restore the initial target at 50 percent load or on
+.Dv SIGINT
+or
+.Dv SIGTERM .
+Thermal limits take precedence.
+Use one frequency controller per domain.
 .It Fl n
 Prevent execution of power management scripts.
 .El

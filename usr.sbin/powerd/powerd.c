@@ -46,6 +46,9 @@
 #include <sys/param.h>
 #include <sys/event.h>
 #include <sys/power.h>
+#include <sys/sched.h>
+#include <sys/sysctl.h>
+#include <signal.h>
 #include <sys/wait.h>
 #include <err.h>
 #include <errno.h>
@@ -69,6 +72,7 @@ static int kq;
 
 #define	_PATH_POWERD_SCRIPTS	"/etc/powerd/scripts"
 
+static void cpufreq_init(void);
 static void usage(void) __dead;
 static void run_script(const char *[]);
 static struct kevent *allocchange(void);
@@ -89,16 +93,21 @@ main(int argc, char *argv[])
 	struct power_type power_type;
 	char *cp;
 	int ch, fd;
+	bool scale = false;
 
 	setprogname(*argv);
 
 	if (prog_init && prog_init() == -1)
 		err(1, "init failed");
 
-	while ((ch = getopt(argc, argv, "dn")) != -1) {
+	while ((ch = getopt(argc, argv, "dfn")) != -1) {
 		switch (ch) {
 		case 'd':
 			debug = 1;
+			break;
+
+		case 'f':
+			scale = true;
 			break;
 
 		case 'n':
@@ -114,6 +123,9 @@ main(int argc, char *argv[])
 
 	if (argc)
 		usage();
+
+	if (scale)
+		cpufreq_init();
 
 	if (debug == 0) {
 		(void)daemon(0, 0);
@@ -173,7 +185,7 @@ static void
 usage(void)
 {
 
-	(void)fprintf(stderr, "usage: %s [-dn]\n", getprogname());
+	(void)fprintf(stderr, "usage: %s [-dfn]\n", getprogname());
 	exit(EX_USAGE);
 }
 
@@ -275,6 +287,7 @@ wait_for_events(struct kevent *events, size_t nevents)
 		}
 	}
 
+	nchanges = 0;
 	return rv;
 }
 
@@ -376,9 +389,181 @@ powerd_log(int pri, const char *msg, ...)
 			if (prioritynames[i].c_val == pri)
 				break;
 		fprintf(stderr, "%s: ",
-		    (prioritynames[i].c_val == -1) ?
+		    (i == __arraycount(prioritynames) ||
+		    prioritynames[i].c_val == -1) ?
 			    "UNKNOWN" : prioritynames[i].c_name);
 		vfprintf(stderr, msg, arglist);
 	}
 	va_end(arglist);
+}
+
+/*
+ * A clock can serve several CPUs. Use the busiest member, so that
+ * one busy thread can use the administrator's full target frequency.
+ */
+struct freq_domain {
+	char target[64];
+	uint32_t *cpus;
+	size_t count;
+	int normal, idle, requested;
+	u_int quiet;
+};
+
+typedef uint64_t cputime_t[CPUSTATES];
+static struct freq_domain *domains;
+static size_t ndomains;
+static cputime_t *previous, *current;
+static size_t timebytes;
+
+static void
+cpufreq_event(struct kevent *ev)
+{
+	const bool stop = ev->filter == EVFILT_SIGNAL;
+	size_t len = timebytes;
+
+	if (!stop && (prog_sysctlbyname("kern.cp_time", current, &len,
+	    NULL, 0) == -1 || len != timebytes))
+		return;
+
+	for (size_t i = 0; i < ndomains; i++) {
+		struct freq_domain *d = &domains[i];
+		unsigned peak = 0;
+		for (size_t j = 0; !stop && j < d->count; j++) {
+			const uint32_t cpu = d->cpus[j];
+			uint64_t total = 0, busy = 0;
+			for (int k = 0; k < CPUSTATES; k++) {
+				uint64_t ticks = current[cpu][k] - previous[cpu][k];
+				total += ticks;
+				if (k != CP_IDLE)
+					busy += ticks;
+			}
+			if (total != 0)
+				peak = MAX(peak, busy * 100 / total);
+		}
+
+		int target = d->requested;
+		if (stop || peak >= 50)
+			target = d->normal;
+		if (stop || peak >= 15)
+			d->quiet = 0;
+		else if (d->quiet < 4 && ++d->quiet == 4)
+			target = d->idle;
+		if (target == d->requested)
+			continue;
+		int error;
+		for (int retry = 0; ; retry++) {
+			error = prog_sysctlbyname(d->target, NULL, NULL, &target,
+			    sizeof(target));
+			if (error == 0 || !stop || errno != EBUSY || retry == 4)
+				break;
+			usleep(10000);
+		}
+		if (error == -1) {
+			if (stop || (errno != EBUSY && d->requested != 0))
+				powerd_log(LOG_WARNING, "%s: %s", d->target,
+				    strerror(errno));
+			d->quiet = 0;
+			d->requested = 0;
+		} else {
+			d->requested = target;
+		}
+	}
+	if (stop)
+		exit(0);
+	cputime_t *tmp = previous;
+	previous = current;
+	current = tmp;
+}
+
+/* EVFILT_SIGNAL handles termination. Scripts inherit the default on exec. */
+static void
+cpufreq_signal(int signo)
+{
+
+	(void)signo;
+}
+
+static void
+cpufreq_init(void)
+{
+	struct kevent *ev;
+	unsigned ncpu;
+	size_t len = sizeof(ncpu);
+
+#ifndef CRUNCHOPS
+	if (prog_sysctlbyname == NULL) {
+		warnx("CPU frequency control unavailable");
+		return;
+	}
+#endif
+	if (prog_sysctlbyname("hw.ncpu", &ncpu, &len, NULL, 0) == -1 ||
+	    ncpu == 0) {
+		warnx("cannot read CPU count");
+		return;
+	}
+	domains = calloc(ncpu, sizeof(*domains));
+	previous = calloc(ncpu, sizeof(*previous));
+	current = calloc(ncpu, sizeof(*current));
+	if (domains == NULL || previous == NULL || current == NULL)
+		err(1, "calloc");
+
+	for (unsigned i = 0; i < ncpu; i++) {
+		struct freq_domain *d = &domains[ndomains];
+		char name[64], rates[512], *p, *next;
+
+		snprintf(name, sizeof(name), "machdep.cpufreq.cpu%u.cpus", i);
+		len = 0;
+		if (prog_sysctlbyname(name, NULL, &len, NULL, 0) == -1 ||
+		    len == 0 || len % sizeof(*d->cpus) != 0)
+			continue;
+		d->cpus = malloc(len);
+		if (d->cpus == NULL || prog_sysctlbyname(name, d->cpus,
+		    &len, NULL, 0) == -1)
+			err(1, "%s", name);
+		d->count = len / sizeof(*d->cpus);
+		for (size_t j = 0; j < d->count; j++)
+			if (d->cpus[j] >= ncpu)
+				errx(1, "%s: invalid CPU index", name);
+
+		snprintf(d->target, sizeof(d->target),
+		    "machdep.cpufreq.cpu%u.target", i);
+		len = sizeof(d->normal);
+		if (prog_sysctlbyname(d->target, &d->normal, &len, NULL, 0) == -1)
+			err(1, "%s", d->target);
+		d->requested = d->idle = d->normal;
+		snprintf(name, sizeof(name), "machdep.cpufreq.cpu%u.available", i);
+		len = sizeof(rates);
+		if (prog_sysctlbyname(name, rates, &len, NULL, 0) == -1)
+			err(1, "%s", name);
+		rates[sizeof(rates) - 1] = '\0';
+		for (p = rates; *p != '\0'; p = next) {
+			long rate = strtol(p, &next, 10);
+			if (p == next || rate <= 0)
+				errx(1, "%s: invalid frequency", name);
+			if (rate < d->idle)
+				d->idle = rate;
+		}
+		ndomains++;
+	}
+	if (ndomains == 0) {
+		warnx("no CPU frequency domains");
+		free(previous);
+		free(current);
+		free(domains);
+		return;
+	}
+	len = timebytes = ncpu * sizeof(*previous);
+	if (prog_sysctlbyname("kern.cp_time", previous, &len, NULL, 0) == -1 ||
+	    len != timebytes)
+		errx(1, "cannot read CPU times");
+
+	ev = allocchange();
+	EV_SET(ev, 0, EVFILT_TIMER, EV_ADD, 0, 250, (intptr_t)cpufreq_event);
+	const int signals[] = { SIGINT, SIGTERM };
+	for (size_t i = 0; i < __arraycount(signals); i++) {
+		signal(signals[i], cpufreq_signal);
+		ev = allocchange();
+		EV_SET(ev, signals[i], EVFILT_SIGNAL, EV_ADD, 0, 0,
+		    (intptr_t)cpufreq_event);
+	}
 }

@@ -80,24 +80,29 @@ struct cpufreq_dt_softc {
 	int			sc_node_current;
 	int			sc_node_available;
 
+	uint32_t		*sc_cpus;
+	u_int			sc_ncpu;
 	struct cpufreq_dt_table	sc_table;
 };
 
+#ifndef __HAVE_ATOMIC64_LOADSTORE
 static void
 cpufreq_dt_change_cb(void *arg1, void *arg2)
 {
 	struct cpufreq_dt_softc * const sc = arg1;
 	struct cpu_info *ci = curcpu();
 
-	ci->ci_data.cpu_cc_freq = clk_get_rate(sc->sc_clk);
+	for (u_int i = 0; i < sc->sc_ncpu; i++)
+		if (sc->sc_cpus[i] == cpu_index(ci))
+			ci->ci_data.cpu_cc_freq = *(const u_int *)arg2;
 }
+#endif
 
 static int
 cpufreq_dt_set_rate(struct cpufreq_dt_softc *sc, u_int freq_khz)
 {
 	struct cpufreq_dt_opp *opp = NULL;
 	u_int old_rate, new_rate, old_uv, target_uv, min_uv, max_uv;
-	uint64_t xc;
 	int error;
 	ssize_t n;
 
@@ -132,27 +137,38 @@ cpufreq_dt_set_rate(struct cpufreq_dt_softc *sc, u_int freq_khz)
 	}
 
 	error = clk_set_rate(sc->sc_clk, new_rate);
-	if (error != 0)
-		return error;
-
 	const u_int latency_us = howmany(opp->latency_ns, 1000);
 	if (latency_us > 0)
 		delay(latency_us);
 
-	if (sc->sc_supply != NULL) {
-		if (target_uv < old_uv) {
-			error = fdtbus_regulator_set_voltage_triple(
-			    sc->sc_supply, target_uv, min_uv, max_uv);
-			if (error != 0)
-				return error;
+	/* A failed transition can still change the clock divider. */
+	u_int rate = clk_get_rate(sc->sc_clk);
+	if (rate == 0)
+		return error != 0 ? error : EIO;
+	if (rate != old_rate) {
+#ifdef __HAVE_ATOMIC64_LOADSTORE
+		for (u_int i = 0; i < sc->sc_ncpu; i++) {
+			struct cpu_info *ci = cpu_lookup(sc->sc_cpus[i]);
+			atomic_store_relaxed(&ci->ci_data.cpu_cc_freq,
+			    (uint64_t)rate);
 		}
-	}
-
-	if (error == 0) {
-		xc = xc_broadcast(0, cpufreq_dt_change_cb, sc, NULL);
-		xc_wait(xc);
-
+#else
+		xc_wait(xc_broadcast(0, cpufreq_dt_change_cb, sc, &rate));
+#endif
 		pmf_event_inject(NULL, PMFE_SPEED_CHANGED);
+	}
+	if (error != 0)
+		return error;
+
+	/* Never lower voltage for a clock still above the requested OPP. */
+	if (sc->sc_supply != NULL && target_uv < old_uv) {
+		if (rate > new_rate)
+			return EIO;
+		error = fdtbus_regulator_set_voltage_triple(sc->sc_supply,
+		    target_uv, min_uv, max_uv);
+		if (error != 0)
+			aprint_error_dev(sc->sc_dev,
+			    "cannot lower voltage at %u Hz: %d\n", rate, error);
 	}
 
 	return 0;
@@ -232,7 +248,8 @@ cpufreq_dt_sysctl_helper(SYSCTLFN_ARGS)
 	if (error || newp == NULL)
 		return error;
 
-	if (fq == oldfq || rnode->sysctl_num != sc->sc_node_target)
+	if (rnode->sysctl_num != sc->sc_node_target ||
+	    (fq == oldfq && fq == clk_get_rate(sc->sc_clk) / 1000000))
 		return 0;
 
 	for (n = 0; n < sc->sc_nopp; n++)
@@ -244,12 +261,12 @@ cpufreq_dt_sysctl_helper(SYSCTLFN_ARGS)
 	if (atomic_cas_uint(&sc->sc_busy, 0, 1) != 0)
 		return EBUSY;
 
-	sc->sc_freq_target = fq;
-
 	if (sc->sc_freq_throttle)
 		error = 0;
 	else
 		error = cpufreq_dt_set_rate(sc, fq * 1000);
+	if (error == 0)
+		sc->sc_freq_target = fq;
 
 	atomic_dec_uint(&sc->sc_busy);
 
@@ -285,6 +302,23 @@ cpufreq_dt_init_sysctl(struct cpufreq_dt_softc *sc)
 	ci = cpufreq_dt_cpu_lookup(mpidr);
 	if (ci == NULL)
 		return;
+
+	/* A shared OPP table describes one frequency domain. */
+	sc->sc_cpus = kmem_alloc(sizeof(*sc->sc_cpus) * ncpu, KM_SLEEP);
+	sc->sc_cpus[sc->sc_ncpu++] = cpu_index(ci);
+	if (sc->sc_table.phandle > 0) {
+		for (int child = OF_child(OF_parent(sc->sc_phandle)); child;
+		    child = OF_peer(child)) {
+			if (child == sc->sc_phandle ||
+			    fdtbus_get_phandle(child, "operating-points-v2") !=
+			    sc->sc_table.phandle ||
+			    fdtbus_get_reg(child, 0, &mpidr, NULL) != 0)
+				continue;
+			struct cpu_info *member = cpufreq_dt_cpu_lookup(mpidr);
+			if (member != NULL && sc->sc_ncpu < ncpu)
+				sc->sc_cpus[sc->sc_ncpu++] = cpu_index(member);
+		}
+	}
 
 	sc->sc_freq_available = kmem_zalloc(strlen("XXXX ") * sc->sc_nopp, KM_SLEEP);
 	for (i = 0; i < sc->sc_nopp; i++) {
@@ -332,6 +366,13 @@ cpufreq_dt_init_sysctl(struct cpufreq_dt_softc *sc)
 	if (error)
 		goto sysctl_failed;
 	sc->sc_node_available = node->sysctl_num;
+
+	error = sysctl_createv(&cpufreq_log, 0, &cpunode, &node,
+	    0, CTLTYPE_STRUCT, "cpus", SYSCTL_DESCR("CPU indices in this domain"),
+	    NULL, 0, sc->sc_cpus, sc->sc_ncpu * sizeof(*sc->sc_cpus),
+	    CTL_CREATE, CTL_EOL);
+	if (error)
+		goto sysctl_failed;
 
 	return;
 

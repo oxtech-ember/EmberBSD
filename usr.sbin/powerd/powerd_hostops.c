@@ -34,6 +34,7 @@ __RCSID("$NetBSD: powerd_hostops.c,v 1.1 2010/12/19 22:52:08 pgoyette Exp $");
 #include <sys/types.h>
 #include <sys/event.h>
 #include <sys/ioctl.h>
+#include <sys/sysctl.h>
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -41,6 +42,7 @@ __RCSID("$NetBSD: powerd_hostops.c,v 1.1 2010/12/19 22:52:08 pgoyette Exp $");
 #include "prog_ops.h"
 
 const struct prog_ops prog_ops = {
+	.op_sysctlbyname = sysctlbyname,
 	.op_open =	open,
 	.op_close =	close,
 	.op_read =	read,
