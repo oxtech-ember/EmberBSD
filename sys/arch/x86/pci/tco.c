@@ -56,6 +56,7 @@ __KERNEL_RCSID(0, "$NetBSD: tco.c,v 1.10 2023/04/12 06:39:15 riastradh Exp $");
 #include "pcibvar.h"
 
 struct tco_softc {
+	device_t		sc_dev;
 	struct sysmon_wdog	sc_smw;
 	bus_space_tag_t		sc_pmt;
 	bus_space_handle_t	sc_pmh;
@@ -87,6 +88,7 @@ static void tcotimer_start(struct tco_softc *);
 static void tcotimer_status_reset(struct tco_softc *);
 static int  tcotimer_disable_noreboot(device_t);
 static bool tcotimer_running(struct tco_softc *);
+static bool tcotimer_counts(struct tco_softc *);
 static bool tco_boot_trial(void);
 
 CFATTACH_DECL3_NEW(tco, sizeof(struct tco_softc),
@@ -125,6 +127,8 @@ tco_attach(device_t parent, device_t self, void *aux)
 	unsigned int count, ticks;
 	bool trial;
 	int error;
+
+	sc->sc_dev = self;
 
 	/* Retrieve bus info shared with parent/siblings */
 	sc->sc_version = ta->ta_version;
@@ -320,7 +324,7 @@ tcotimer_setmode(struct sysmon_wdog *smw)
 
 	/* The boot handoff must not stop the timer that the loader armed. */
 	if (sc->sc_handoff)
-		return tcotimer_running(sc) ? 0 : EIO;
+		return tcotimer_running(sc) && tcotimer_counts(sc) ? 0 : EIO;
 
 	if ((smw->smw_mode & WDOG_MODE_MASK) == WDOG_MODE_DISARMED) {
 		/* Stop the TCO timer. */
@@ -357,6 +361,15 @@ tcotimer_setmode(struct sysmon_wdog *smw)
 
 		/* and start/reload the timer. */
 		tcotimer_start(sc);
+		tcotimer_tickle(smw);
+
+		/* Do not report a protection that the hardware lacks. */
+		if (!tcotimer_counts(sc)) {
+			tcotimer_stop(sc);
+			device_printf(sc->sc_dev, "the counter does not run; "
+			    "the timer cannot reset the system\n");
+			return EIO;
+		}
 		tcotimer_tickle(smw);
 	}
 
@@ -498,6 +511,39 @@ tcotimer_running(struct tco_softc *sc)
 		/* The EFI loader arms no other version. */
 		return false;
 	}
+}
+
+static uint16_t
+tcotimer_count(struct tco_softc *sc)
+{
+
+	if (sc->sc_version == TCO_VERSION_PCIB)
+		return bus_space_read_1(sc->sc_tcot, sc->sc_tcoh, TCO_RLD) &
+		    TCO_TMR_MASK;
+	return bus_space_read_2(sc->sc_tcot, sc->sc_tcoh, TCO_RLD) &
+	    TCO_TMR2_MASK;
+}
+
+/*
+ * A started timer does not always count.  Some firmware stops its clock,
+ * for example when it disables the ACPI PM timer.  Watch the counter for
+ * two ticks of 0.6 s.  Accept only a step down by one, because a late
+ * reload also changes the value.
+ */
+static bool
+tcotimer_counts(struct tco_softc *sc)
+{
+	uint16_t count, last = tcotimer_count(sc);
+	int i;
+
+	for (i = 0; i < 1300; i++) {
+		DELAY(1000);
+		count = tcotimer_count(sc);
+		if (count + 1 == last)
+			return true;
+		last = count;
+	}
+	return false;
 }
 
 /* Did the EFI loader arm this timer for a trial boot? */

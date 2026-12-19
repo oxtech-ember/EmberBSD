@@ -177,6 +177,7 @@ ichsmb_match(device_t parent, cfdata_t match, void *aux)
 		case PCI_PRODUCT_INTEL_6HS_LP_SMB:
 		case PCI_PRODUCT_INTEL_7HS_SMB:
 		case PCI_PRODUCT_INTEL_SMBUS_MTL:
+		case PCI_PRODUCT_INTEL_800SERIES_S_SMB:
 			return 1;
 		}
 	}
@@ -283,6 +284,7 @@ ichsmb_probe_tco(struct ichsmb_softc *sc, const struct pci_attach_args *pa)
 	case PCI_PRODUCT_INTEL_100SERIES_SMB:
 		break;
 	case PCI_PRODUCT_INTEL_7HS_SMB:
+	case PCI_PRODUCT_INTEL_800SERIES_S_SMB:
 		sc->sc_tco_cnl = true;
 		break;
 	default:

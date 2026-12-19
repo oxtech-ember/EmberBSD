@@ -259,6 +259,15 @@
 #define	LPCIB_RCBA_HPTC_3000_BASE	0xfed03000
 
 /*
+ * PMC memory registers of the 100 series PCH and newer, at PWRMBASE.
+ * The TCO timer stands still while the ACPI PM timer is disabled.
+ */
+#define PWRM_BASE_DEFAULT	0xfe000000U
+#define PWRM_SIZE		0x10000
+#define PWRM_ACPI_TMR_CTL	0x18fc
+# define PWRM_ACPI_TIM_DIS	(1U << 1)
+
+/*
  * System management TCO registers
  */
 #define TCO_RLD			0x00

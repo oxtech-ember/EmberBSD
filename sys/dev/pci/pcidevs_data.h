@@ -12344,6 +12344,8 @@ static const uint32_t pci_products[] = {
 	    31321, 23862, 4504, 3740, 7113, 0,
 	    PCI_VENDOR_INTEL, PCI_PRODUCT_INTEL_TB4USB_MTL, 
 	    31321, 23862, 30139, 6821, 6980, 6490, 0,
+	    PCI_VENDOR_INTEL, PCI_PRODUCT_INTEL_800SERIES_S_SMB, 
+	    31342, 6511, 31346, 9075, 0,
 	    PCI_VENDOR_INTEL, PCI_PRODUCT_INTEL_800SERIES_S_I2C_0, 
 	    31342, 6511, 31346, 17572, 8184, 0,
 	    PCI_VENDOR_INTEL, PCI_PRODUCT_INTEL_800SERIES_S_I2C_1, 
@@ -20041,7 +20043,7 @@ static const char pci_words[] = { "."
 	    "RAID\0" /* 65 refs @ 6485 */
 	    "Controller\0" /* 1109 refs @ 6490 */
 	    "7000/8000\0" /* 1 refs @ 6501 */
-	    "Series\0" /* 910 refs @ 6511 */
+	    "Series\0" /* 911 refs @ 6511 */
 	    "9000\0" /* 6 refs @ 6518 */
 	    "9550\0" /* 1 refs @ 6523 */
 	    "9650\0" /* 1 refs @ 6528 */
@@ -20400,7 +20402,7 @@ static const char pci_words[] = { "."
 	    "Hub\0" /* 51 refs @ 9062 */
 	    "7461\0" /* 1 refs @ 9066 */
 	    "LPC\0" /* 206 refs @ 9071 */
-	    "SMBus\0" /* 88 refs @ 9075 */
+	    "SMBus\0" /* 89 refs @ 9075 */
 	    "MC97\0" /* 1 refs @ 9081 */
 	    "756b\0" /* 1 refs @ 9086 */
 	    "(IDE)\0" /* 3 refs @ 9091 */
@@ -23569,8 +23571,8 @@ static const char pci_words[] = { "."
 	    "Meteor\0" /* 11 refs @ 31321 */
 	    "LPC/ISA\0" /* 1 refs @ 31328 */
 	    "SMbus\0" /* 4 refs @ 31336 */
-	    "800\0" /* 6 refs @ 31342 */
-	    "PCH-S\0" /* 6 refs @ 31346 */
+	    "800\0" /* 7 refs @ 31342 */
+	    "PCH-S\0" /* 7 refs @ 31346 */
 	    "Arrow\0" /* 2 refs @ 31352 */
 	    "Lake-S\0" /* 1 refs @ 31358 */
 	    "SCH\0" /* 1 refs @ 31365 */
