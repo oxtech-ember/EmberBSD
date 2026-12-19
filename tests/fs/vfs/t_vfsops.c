@@ -58,6 +58,9 @@ tstatvfs(const atf_tc_t *tc, const char *path)
 		atf_tc_fail_errno("statvfs");
 
 	ATF_REQUIRE(svb.f_namemax > 0 && svb.f_namemax <= MAXNAMLEN);
+	ATF_CHECK(svb.f_bsize > 0);
+	ATF_CHECK(svb.f_frsize > 0);
+	ATF_CHECK(svb.f_iosize > 0);
 	if (!(FSTYPE_PUFFS(tc) || FSTYPE_P2K_FFS(tc)))
 		ATF_REQUIRE_STREQ(svb.f_fstypename, fstype);
 	ATF_REQUIRE_STREQ(svb.f_mntonname, path);

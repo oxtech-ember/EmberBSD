@@ -591,9 +591,12 @@ p2k_fs_statvfs(struct puffs_usermount *pu, struct puffs_statvfs *sbp)
 	struct p2k_mount *p2m = puffs_getspecific(pu);
 	struct mount *mp = p2m->p2m_mp;
 	struct statvfs sb;
-	puffs_statvfs_to_statvfs(sbp, &sb);
+	int error;
 
-	return rump_pub_vfs_statvfs(mp, &sb);
+	error = rump_pub_vfs_statvfs(mp, &sb);
+	if (error == 0)
+		statvfs_to_puffs_statvfs(&sb, sbp);
+	return error;
 }
 
 /*ARGSUSED*/
