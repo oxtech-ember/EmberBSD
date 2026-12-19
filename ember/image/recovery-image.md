@@ -116,3 +116,12 @@ fsck_ffs -n /dev/rdkN
 The kernel is `/netbsd` on that partition. The boot loader must start it from
 that partition, for example `boot NAME=LABEL:netbsd`. The recovery root loads
 its modules itself. It needs no `load` command in `boot.cfg`.
+
+The boot loader stays on the recovery root until the attempt counter is zero.
+Repair the slots first. Then reset the counter:
+
+```sh
+mount -t msdos NAME=EFI /mnt
+printf 0 > /mnt/EFI/EmberBSD/attempts.dat
+umount /mnt
+```

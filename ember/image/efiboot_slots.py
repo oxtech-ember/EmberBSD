@@ -42,6 +42,10 @@ def initialize_efi(boot, loader, profile, *, indices, extra_args=()):
     check(set(roots) == {'A', 'B'} and roots['A'] != roots['B'] and
           all(isinstance(label, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,35}', label)
               for label in roots.values()), 'invalid EFI root labels')
+    recovery = profile.get('recovery')
+    check(recovery is None or (arch == 'x86_64' and isinstance(recovery, str) and
+          re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,35}', recovery) and
+          recovery not in (*roots.values(), profile.get('esp'))), 'invalid EFI recovery label')
     directory = boot / 'EFI' / 'EmberBSD'
     for path in (boot, boot / 'EFI', boot / 'EFI' / 'BOOT', directory):
         check(not path.is_symlink(), f'unexpected link in EFI stage: {path}')
@@ -55,4 +59,9 @@ def initialize_efi(boot, loader, profile, *, indices, extra_args=()):
         command = ' '.join([f'boot bootpart{part}:netbsd', *args])
         config = f'menu=Boot EmberBSD slot {slot}:{command}\ndefault=1\ntimeout=0\n'
         atomic(directory / ('boot-' + slot.lower() + '.cfg'), config.encode('ascii'), 0o644, fat=True)
+    if recovery is not None:
+        # The loader counts boots only while both files exist.
+        config = f'menu=Boot EmberBSD recovery:boot NAME={recovery}:netbsd\ndefault=1\ntimeout=0\n'
+        atomic(directory / 'recovery.cfg', config.encode('ascii'), 0o644, fat=True)
+        atomic(directory / 'attempts.dat', b'0', 0o644, fat=True)
     return directory

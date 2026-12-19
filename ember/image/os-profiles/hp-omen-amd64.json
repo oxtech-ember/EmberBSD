@@ -32,6 +32,7 @@
       "B": "omen-b"
     },
     "esp": "EFI",
+    "recovery": "omen-recovery",
     "dmi": {
       "vendor": "HP",
       "product": "OMEN by HP Gaming Laptop"

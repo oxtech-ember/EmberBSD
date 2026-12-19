@@ -66,6 +66,8 @@ class ImageTest(unittest.TestCase):
         self.assertEqual((directory / 'reset-provider').read_bytes(), b'none')
         self.assertEqual(self.profile['roots'], {'A': 'omen-a', 'B': 'omen-b'})
         self.assertNotIn('watchdog', self.profile)
+        self.assertEqual((directory / 'attempts.dat').read_bytes(), b'0')
+        self.assertIn(b'boot NAME=omen-recovery:netbsd', (directory / 'recovery.cfg').read_bytes())
         for slot, part in [('a', 'b'), ('b', 'c')]:
             self.assertIn(f'boot bootpart{part}:netbsd\n',
                           (directory / f'boot-{slot}.cfg').read_text())
