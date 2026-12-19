@@ -685,6 +685,9 @@ void	iwx_rx_pkt(struct iwx_softc *, struct iwx_rx_data *);
 void	iwx_notif_intr(struct iwx_softc *);
 int	iwx_intr(void *);
 int	iwx_intr_msix(void *);
+void	iwx_softintr(void *);
+int	iwx_intr_soft(struct iwx_softc *);
+int	iwx_intr_msix_soft(struct iwx_softc *);
 int	iwx_match(struct device *, cfdata_t, void *);
 int	iwx_preinit(struct iwx_softc *);
 void	iwx_attach_hook(struct device *);
@@ -14178,15 +14181,12 @@ iwx_notif_intr(struct iwx_softc *sc)
 }
 
 int
-iwx_intr(void *arg)
+iwx_intr_soft(struct iwx_softc *sc)
 {
-	struct iwx_softc *sc = arg;
 	struct ieee80211com *ic = &sc->sc_ic;
 	struct ifnet *ifp = IC2IFP(ic);
 	uint32_t r1;
 	int handled = 0, r2, rv = 0;
-
-	IWX_WRITE(sc, IWX_CSR_INT_MASK, 0);
 
 	if (sc->sc_flags & IWX_FLAG_USE_ICT) {
 		uint32_t *ict = sc->ict_dma.vaddr;
@@ -14321,9 +14321,8 @@ iwx_intr(void *arg)
 }
 
 int
-iwx_intr_msix(void *arg)
+iwx_intr_msix_soft(struct iwx_softc *sc)
 {
-	struct iwx_softc *sc = arg;
 	struct ieee80211com *ic = &sc->sc_ic;
 	struct ifnet *ifp = IC2IFP(ic);
 	uint32_t inta_fh, inta_hw;
@@ -14415,6 +14414,44 @@ iwx_intr_msix(void *arg)
 	 */
 	IWX_WRITE(sc, IWX_CSR_MSIX_AUTOMASK_ST_AD, 1 << vector);
 	return 1;
+}
+
+/*
+ * Interrupt handling.  net80211 asserts that ieee80211_input() does not run
+ * in hard interrupt context, so the hard handlers only silence the device and
+ * hand the work to a soft interrupt.  The MSI-X vector stays masked by the
+ * hardware until iwx_intr_msix_soft() writes IWX_CSR_MSIX_AUTOMASK_ST_AD.
+ * The legacy handler leaves IWX_CSR_INT_MASK at zero until
+ * iwx_restore_interrupts() runs in iwx_intr_soft().
+ */
+int
+iwx_intr(void *arg)
+{
+	struct iwx_softc *sc = arg;
+
+	IWX_WRITE(sc, IWX_CSR_INT_MASK, 0);
+	softint_schedule(sc->sc_soft_ih);
+	return 1;
+}
+
+int
+iwx_intr_msix(void *arg)
+{
+	struct iwx_softc *sc = arg;
+
+	softint_schedule(sc->sc_soft_ih);
+	return 1;
+}
+
+void
+iwx_softintr(void *arg)
+{
+	struct iwx_softc *sc = arg;
+
+	if (sc->sc_msix)
+		iwx_intr_msix_soft(sc);
+	else
+		iwx_intr_soft(sc);
 }
 
 typedef void *iwx_match_t;
@@ -15201,6 +15238,13 @@ iwx_attach(struct device *parent, struct device *self, void *aux)
 	    sizeof(intrbuf));
 	sc->sc_msix = (pci_intr_type(sc->sc_pct, sc->sc_pihp[0]) ==
 	    PCI_INTR_TYPE_MSIX);
+	sc->sc_soft_ih = softint_establish(SOFTINT_NET | SOFTINT_MPSAFE,
+	    iwx_softintr, sc);
+	if (sc->sc_soft_ih == NULL) {
+		printf("%s: can't establish soft interrupt\n",
+		    device_xname(sc->sc_dev));
+		return;
+	}
 	sc->sc_ih = pci_intr_establish_xname(sc->sc_pct, sc->sc_pihp[0],
 	    IPL_NET, sc->sc_msix ? iwx_intr_msix : iwx_intr, sc,
 	    device_xname(sc->sc_dev));

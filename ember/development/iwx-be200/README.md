@@ -6,6 +6,15 @@ for firmware evidence, software verification and remaining bench work.
 There is no new hardware acceptance result. The WPA2 measurements and
 stage descriptions below describe the earlier port.
 
+Status (2026-12-19): the interrupt handlers `iwx_intr()` and `iwx_intr_msix()`
+now only schedule a soft interrupt. The work runs in `iwx_intr_soft()` and
+`iwx_intr_msix_soft()`. Before, `ieee80211_input()` ran in hard interrupt
+context and the net80211 SAE event allocated with `kmem_zalloc()`. A kernel
+with DIAGNOSTIC (the 11.99 trunk kernel) panicked on both, at the first received
+frame with `!cpu_intr_p()` and then with `!cpu_softintr_p()` in `kmem_zalloc()`.
+`sae_event()` now uses `kmem_intr_zalloc()`. Run on the HP OMEN (BE200) with
+the trunk kernel: SAE association to the AP, VHT 80 MHz, DHCP, ping.
+
 Status (2026-11-12): the mode report and the diagnostics below ran on
 the MSI (`VHT mode 11ac`, 80 MHz, two streams, MCS 9). Also run there:
 the driver follows the AP on an announced channel switch instead of

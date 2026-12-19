@@ -727,6 +727,7 @@ struct iwx_softc {
 	pci_chipset_tag_t sc_pct;
 	pcitag_t sc_pcitag;
 	void *sc_ih;
+	void *sc_soft_ih;
 	pci_intr_handle_t *sc_pihp;
 	int sc_msix;
 

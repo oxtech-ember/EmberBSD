@@ -605,7 +605,7 @@ sae_event(struct ieee80211com *ic, uint16_t op, const void *data, size_t len)
 
 	if (len > IEEE80211_SAE_DATA_MAX)
 		return EINVAL;
-	ev = kmem_zalloc(sizeof(*ev), KM_NOSLEEP);
+	ev = kmem_intr_zalloc(sizeof(*ev), KM_NOSLEEP);
 	if (ev == NULL)
 		return ENOMEM;
 	ev->version = IEEE80211_SAE_VERSION;
@@ -617,7 +617,7 @@ sae_event(struct ieee80211com *ic, uint16_t op, const void *data, size_t len)
 	rt_ieee80211msg(ic->ic_ifp, RTM_IEEE80211_SAE, ev,
 	    offsetof(struct ieee80211req_sae, data) + len);
 	explicit_memset(ev, 0, sizeof(*ev));
-	kmem_free(ev, sizeof(*ev));
+	kmem_intr_free(ev, sizeof(*ev));
 	return 0;
 }
 

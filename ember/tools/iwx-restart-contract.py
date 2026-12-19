@@ -456,7 +456,7 @@ def check_callers(source):
     require(ioctl, r"\} else \{\s+timeout_del\(&sc->sc_restart_to\);\s+"
             r"sc->sc_restart_tries = 0;\s+if \(ifp->if_flags & IFF_RUNNING\)"
             r"\s+iwx_stop\(ifp, 1\);", "down does not cancel the next try")
-    for name in ("iwx_intr", "iwx_intr_msix"):
+    for name in ("iwx_intr_soft", "iwx_intr_msix_soft"):
         require(function(source, "int", name),
                 r"fatal firmware error.*\n.*IWX_FLAG_SHUTDOWN\) == 0\) \{\s+"
                 r"sc->sc_fw_err = true;\s+task_add\(",

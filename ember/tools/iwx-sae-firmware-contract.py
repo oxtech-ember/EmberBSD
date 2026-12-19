@@ -84,7 +84,7 @@ def main():
     abi += '\nstatic uint32_t\n' + function(register, 'iwx_rx_packet_len')
     abi += '\nstatic uint32_t\n' + function(register, 'iwx_rx_packet_payload_len')
     irq_source = '\n'.join(function(source, name) for name in
-                           ('iwx_intr', 'iwx_intr_msix', 'iwx_check_rfkill'))
+                           ('iwx_intr_soft', 'iwx_intr_msix_soft', 'iwx_check_rfkill'))
     needed = set(re.findall(r'\bIWX_[A-Z0-9_]+', irq_source))
     ignored = {'IWX_READ', 'IWX_WRITE', 'IWX_WRITE_1'}
     collected = {}
@@ -422,7 +422,7 @@ static const char *device_xname(void *device) { (void)device; return "fixture-iw
             ('iwx_tx_crypto','int'), ('iwx_rm_sta','int'),
             ('iwx_agg_tx_allowed','int'), ('iwx_sae_rx','int'),
             ('iwx_rx_mpdu_prepare','int'), ('iwx_check_rfkill','int'),
-            ('iwx_intr','int'), ('iwx_intr_msix','int')))
+            ('iwx_intr_soft','int'), ('iwx_intr_msix_soft','int')))
     implementation += '\n' + re.search(
         r'^static const struct ieee80211_sae_hw_ops iwx_sae_ops\[\] = \{.*?^\};',
         source, re.M | re.S).group()
@@ -850,29 +850,29 @@ static void interrupts(void) {
         IWX_MSIX_HW_INT_CAUSES_REG_HW_ERR,IWX_MSIX_HW_INT_CAUSES_REG_RF_KILL};
     setup(&sc,&ifp); sc.sc_sae_epoch=42; sc.sc_sae_keys=1;
     irq_legacy=IWX_CSR_INT_BIT_FH_RX;
-    CHECK(iwx_intr(&sc)==1 && irq_accepted==1 && irq_retired==0);
+    CHECK(iwx_intr_soft(&sc)==1 && irq_accepted==1 && irq_retired==0);
     for(unsigned i=0;i<sizeof(legacy)/sizeof(legacy[0]);i++) {
         setup(&sc,&ifp); sc.sc_sae_epoch=42; sc.sc_sae_keys=1;
         irq_legacy=IWX_CSR_INT_BIT_FH_RX|legacy[i];
-        CHECK(iwx_intr(&sc)==1);
+        CHECK(iwx_intr_soft(&sc)==1);
         CHECK(irq_retired>0 && irq_accepted==0 && sc.sc_sae_epoch==0);
         CHECK(resets==1);
     }
     setup(&sc,&ifp); sc.sc_sae_epoch=42; sc.sc_sae_keys=1;
     irq_msix_fh=IWX_MSIX_FH_INT_CAUSES_Q0;
-    CHECK(iwx_intr_msix(&sc)==1 && irq_accepted==1 && irq_retired==0);
+    CHECK(iwx_intr_msix_soft(&sc)==1 && irq_accepted==1 && irq_retired==0);
     for(unsigned queue=0;queue<2;queue++) {
         for(unsigned i=0;i<sizeof(hardware)/sizeof(hardware[0]);i++) {
             setup(&sc,&ifp); sc.sc_sae_epoch=42; sc.sc_sae_keys=1;
             irq_msix_fh=queue?IWX_MSIX_FH_INT_CAUSES_Q1:IWX_MSIX_FH_INT_CAUSES_Q0;
             irq_msix_hw=hardware[i];
-            CHECK(iwx_intr_msix(&sc)==1);
+            CHECK(iwx_intr_msix_soft(&sc)==1);
             CHECK(irq_retired>0 && irq_accepted==0 && sc.sc_sae_epoch==0);
             CHECK(irq_blocked==1 && events[0]=='T' && resets==1);
         }
         setup(&sc,&ifp); sc.sc_sae_epoch=42; sc.sc_sae_keys=1;
         irq_msix_fh=(queue?IWX_MSIX_FH_INT_CAUSES_Q1:IWX_MSIX_FH_INT_CAUSES_Q0)|IWX_MSIX_FH_INT_CAUSES_FH_ERR;
-        CHECK(iwx_intr_msix(&sc)==1);
+        CHECK(iwx_intr_msix_soft(&sc)==1);
         CHECK(irq_retired>0 && irq_accepted==0 && sc.sc_sae_epoch==0);
         CHECK(irq_blocked==1 && events[0]=='T' && resets==1);
     }
@@ -880,7 +880,7 @@ static void interrupts(void) {
     irq_msix_fh=IWX_MSIX_FH_INT_CAUSES_Q0;
     irq_msix_hw=IWX_MSIX_HW_INT_CAUSES_REG_RF_KILL;
     irq_gp=IWX_CSR_GP_CNTRL_REG_FLAG_HW_RF_KILL_SW;
-    CHECK(iwx_intr_msix(&sc)==1);
+    CHECK(iwx_intr_msix_soft(&sc)==1);
     CHECK(irq_retired==1 && irq_accepted==0 && irq_blocked==1);
     sleeping_sc=NULL;
 }
@@ -959,10 +959,10 @@ int main(void) { legacy_keys(); transactions(); instances(); transmit(); crypto(
             'short-payload': ('len > maxlen - desc_size', 'false'),
             'bad-mic': ('!(status & IWX_RX_MPDU_RES_STATUS_MIC_OK)', 'false'),
         }
-        legacy = function(source, 'iwx_intr')
+        legacy = function(source, 'iwx_intr_soft')
         replacements['legacy-no-retire'] = (
             legacy, legacy.replace('ieee80211_sae_retire(ic);', '(void)0;'))
-        msix = function(source, 'iwx_intr_msix')
+        msix = function(source, 'iwx_intr_msix_soft')
         start = msix.index('\t/* Fatal and RF-kill causes')
         end = msix.index('\n\tif (inta_fh & IWX_MSIX_FH_INT_CAUSES_Q0', start)
         retirement = msix[start:end]
