@@ -36,7 +36,7 @@ static int
 test_slots(void)
 {
 	struct uvm_object *obj;
-	struct vm_page *pg, *pgs[2];
+	struct vm_page *loan, *pg, *pgs[2];
 	vaddr_t va;
 	int error, i, n = __arraycount(pgs), slot;
 
@@ -44,7 +44,7 @@ test_slots(void)
 	if (slot == 0)
 		return ENOSPC;
 
-	/* Write both slots. Wiring page 1 will read back the first. */
+	/* Write both slots. The loan will read back page 1. */
 	for (i = 0; i < n; i++) {
 		pgs[i] = uvm_pagealloc(NULL, 0, NULL, UVM_PGA_ZERO);
 		if (pgs[i] == NULL)
@@ -74,6 +74,10 @@ test_slots(void)
 	atomic_add_int(&uvmexp.swpgonly, n);
 	rw_exit(obj->vmobjlock);
 
+	/* Wiring must leave the borrower with the original page. */
+	error = uvm_loanuobjpages(obj, PAGE_SIZE, 1, &loan);
+	if (error)
+		goto out;
 	error = uvm_obj_wirepages(obj, PAGE_SIZE, 2 * PAGE_SIZE, NULL);
 	if (error == 0) {
 		rw_enter(obj->vmobjlock, RW_WRITER);
@@ -90,12 +94,18 @@ test_slots(void)
 		}
 		pg = uvm_pagelookup(obj, PAGE_SIZE);
 		rw_exit(obj->vmobjlock);
+		if (pg == loan || !page_filled(loan, 0x5a)) {
+			printf("wiring page 1 did not keep the loaned copy\n");
+			error = EIO;
+		}
 		if (pg == NULL || !page_filled(pg, 0x5a)) {
 			printf("page 1 did not read back its swap slot\n");
 			error = EIO;
 		}
 		uvm_obj_unwirepages(obj, PAGE_SIZE, 2 * PAGE_SIZE);
 	}
+	uvm_unloan(&loan, 1, UVM_LOAN_TOPAGE);
+out:
 	uao_detach(obj);
 	return error;
 }
