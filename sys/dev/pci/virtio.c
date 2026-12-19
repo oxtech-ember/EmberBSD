@@ -1321,9 +1321,12 @@ virtio_dequeue(struct virtio_softc *sc, struct virtqueue *vq,
 {
 	uint16_t slot, usedidx;
 
-	if (vq->vq_used_idx == virtio_rw16(sc, vq->vq_used->idx))
-		return ENOENT;
+	/* Polling and interrupt handlers can drain the same used ring. */
 	mutex_enter(&vq->vq_uring_lock);
+	if (vq->vq_used_idx == virtio_rw16(sc, vq->vq_used->idx)) {
+		mutex_exit(&vq->vq_uring_lock);
+		return ENOENT;
+	}
 	usedidx = vq->vq_used_idx++;
 	mutex_exit(&vq->vq_uring_lock);
 	usedidx %= vq->vq_num;
