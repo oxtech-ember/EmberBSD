@@ -24,6 +24,11 @@ Quote-only private-header lookup prevents portable compatibility headers from
 shadowing target libc headers. Generated editor headers use the build-host awk.
 The original mdoc manual files are copied to the native manual build targets.
 
+The OS refresh map in `share/mk/prepared-source-refresh.json` names the
+libedit producer, header paths and link consumers. Keep the static callers
+in this map. Their binaries can lack a shared library reference.
+The SDK refreshes generated files with their owner in `lib/libedit`.
+
 The installed library retains SONAME `libedit.so.3`. Minor version 2 adds the
 upstream `rl_kill_full_line` symbol. `edit.expsym` checks the native exports.
 Existing history, tokenizer and readline ABI remains available. Native headers

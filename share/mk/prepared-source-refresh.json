@@ -82,6 +82,46 @@
         "libfido2.a"
       ]
     },
+    "EMBER_LIBEDIT_SOURCE": {
+      "producer_dirs": ["lib/libedit"],
+      "recursive_producer_dirs": ["lib/libedit"],
+      "header_prefixes": [
+        "usr/include/histedit.h",
+        "usr/include/readline/"
+      ],
+      "consumer_dirs": [
+        "bin/csh",
+        "bin/sh",
+        "crypto/external/bsd/heimdal/bin/gsstool",
+        "crypto/external/bsd/heimdal/bin/hxtool",
+        "crypto/external/bsd/heimdal/bin/kcc",
+        "crypto/external/bsd/heimdal/bin/kvno",
+        "crypto/external/bsd/heimdal/sbin/iprop-log",
+        "crypto/external/bsd/heimdal/sbin/kadmin",
+        "crypto/external/bsd/heimdal/sbin/kdigest",
+        "crypto/external/bsd/heimdal/sbin/ktutil",
+        "crypto/external/bsd/openssh/bin/sftp",
+        "external/apache2/llvm/bin/clang-repl",
+        "external/bsd/bc/bin",
+        "external/bsd/ntp/bin/ntpdc",
+        "external/bsd/ntp/bin/ntpq",
+        "external/bsd/wpa/bin/wpa_cli",
+        "external/gpl2/lvm2/sbin/lvm",
+        "external/gpl3/gdb/bin/gdb",
+        "external/gpl3/gdb/bin/gdbtui",
+        "external/mit/lua/usr.bin/lua",
+        "external/mpl/bind/bin/nslookup",
+        "external/mpl/bind/bin/nsupdate",
+        "external/public-domain/sqlite/bin",
+        "sbin/fsdb",
+        "usr.bin/cdplay",
+        "usr.bin/ftp",
+        "usr.bin/mail",
+        "usr.sbin/crash",
+        "usr.sbin/lpr/lpc"
+      ],
+      "linked_names": ["libedit.a", "libedit.so", "libedit.so.3"]
+    },
     "EMBER_LIBFETCH_SOURCE": {
       "producer_dirs": [
         "external/bsd/fetch/lib"
