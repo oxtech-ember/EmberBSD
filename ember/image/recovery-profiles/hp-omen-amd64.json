@@ -4,12 +4,12 @@
   "kernel_version": "11.99.11",
   "label": "omen-recovery",
   "hostname": "hp-omen-recovery",
-  "size_mib": 1536,
+  "size_mib": 512,
   "sets": ["base", "etc", "modules", "rescue"],
   "modules_load": ["if_iwx"],
   "firmware": ["if_iwx"],
   "wired_interface": "re0",
   "wifi_interface": "iwx0",
   "ddb_onpanic": 0,
-  "crash_reserve_mib": 256
+  "crash_reserve_mib": 64
 }

@@ -23,7 +23,8 @@ Its image has 512 MiB and keeps a small crash reserve.
 | Wi-Fi | Module and firmware that the profile names |
 | Access | Developer public keys, one host key for each device |
 
-The content is about 330 MiB. The file system is 1536 MiB.
+The content is about 330 MiB. Set `size_mib` to the size of the recovery partition.
+The HP OMEN and MSI profiles use 512 MiB.
 The free space holds crash dumps. `/var/crash/minfree` keeps a reserve.
 
 The profile is in `recovery-profiles/`. It names the GPT label of the root, the
