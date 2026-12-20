@@ -28,12 +28,16 @@ sh "$OS_SOURCE/distrib/utils/embedded/mkimage" -h "$BOARD" -U "$UPDATE_PROFILE" 
     -S "$OS_SOURCE" -D "$DESTDIR" -K "$KERNEL_DIRECTORY" "$IMAGE"
 ```
 
-For a set-based embedded image, combine `-m` with `-U` to limit writes during normal operation.
-Runtime state uses a small tmpfs. Log and mail directories use union mounts.
+When `mkimage` generates `fstab` from sets, it uses `-m` by default, with or without `-U`.
+Select `-M` to keep runtime files and logs on disk.
+Use `-M` if an overlay sets the early mount policy or supplies its own `fstab`.
+The update profile always owns `fstab` with `-U`.
+A prepared root (`-F`) supplies its own mount policy. Existing installations keep their settings.
+In the default mode, `/var/run` uses a small tmpfs. Log and chroot directories use union mounts.
+Mailboxes and Postfix queues stay on disk in both modes.
 New files in tmpfs disappear at restart.
 `syslogd` can still append to an existing `/var/log/messages` on FFS.
 Keep `/var/tmp` on the active FFS root for slot preparation.
-Use persistent logs or mail queues if they must survive a restart.
 
 The host checks the profile, machine code in the release and target programs, module list and configuration baseline.
 The image includes its hardware profile, local health check, release anchor and initial slot markers.

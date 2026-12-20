@@ -40,7 +40,7 @@
 #
 #  - validate_inputs: Checks profile inputs before writing the image (optional).
 #  - make_fstab: Creates the host's /etc/fstab with / on ${rootdev}.
-#    If -m is given, a number of directories are put on a tmpfs RAM disk
+#    Set-based images use tmpfs for runtime state unless -M is given.
 #  - customize: After unpacking the sets, this gets the system to
 #    a working state, e.g., by setting up /etc/rc.conf and /dev
 #  - populate: Add common goods like kernel and bootloader
@@ -64,9 +64,6 @@ MKUBOOTIMAGE=${TOOL_MKUBOOTIMAGE:-mkubootimage}
 GZIP_CMD=${TOOL_GZIP:-gzip} # ${GZIP} is special to gzip(1)
 SED=${TOOL_SED:-sed}
 PWD_MKDB=${TOOL_PWD_MKDB:-pwd_mkdb}
-
-postfix=false
-[ "${MKPOSTFIX:-yes}" = no ] || postfix=true
 
 src="/usr/src"
 sets="base comp etc games gpufw man manhtml misc modules rescue tests text"
@@ -101,9 +98,17 @@ finalize_image() { :; }
 # existing contract. makefs -r selects the final directory's file contents;
 # the final mtree entries select its modes with target root/wheel ownership.
 prepare_root_overlay() {
+	local file
 	$root_overlay || return 0
 	[ -n "${custom}" ] || return 0
 	[ -d "${custom}" ] || fail "Root overlay is not a directory"
+	if $minwrites; then
+		for file in etc/fstab etc/rc.conf.d/mountcritlocal; do
+			if [ -e "$custom/$file" ] || [ -L "$custom/$file" ]; then
+				fail "Use -M for a custom $file"
+			fi
+		done
+	fi
 	${MTREE} -cn -k type,mode,link -p "${custom}" > "$tmp/overlay.tree"
 	${MTREE} -C -k type,mode,link -f "$tmp/overlay.tree" > "$tmp/overlay.flat"
 	# The overlay directory's own mode must not change the image root.
@@ -151,15 +156,8 @@ minwrites_fstab_entries() {
 	cat << EOF
 tmpfs		/var/log		tmpfs	rw,union,-s32M
 tmpfs		/var/run		tmpfs	rw,-s1M
-tmpfs		/var/mail		tmpfs	rw,union,-s10M
 tmpfs		/var/chroot		tmpfs	rw,union,-s10M
 EOF
-	if $postfix; then
-	cat << EOF
-tmpfs		/var/spool/postfix	tmpfs	rw,union,-s20M
-tmpfs		/var/db/postfix		tmpfs	rw,union,-s1M
-EOF
-	fi
 }
 
 make_fstab_gpt() {
@@ -183,7 +181,6 @@ EOF
 
 # From Richard Neswold's:
 # http://rich-tbp.blogspot.com/2013/03/netbsd-on-rpi-minimizing-disk-writes.html
-# Also for the postfix stuff below
 make_fstab_normal() {
 	local rootopts=
 	if $minwrites; then
@@ -218,21 +215,22 @@ make_fstab_default() {
 
 usage() {
 	cat << EOF 1>&2
-Usage: $PROG -h <host-arch> [-bdmx] [-U <update-profile.json>] [-B <byte-order>] [-K <kerneldir>] [-S <srcdir>] [-D <destdir>] [-F <root.spec>] [-c <custom-files-dir>] [-s <Mb size>] [<image>]
+Usage: $PROG -h <host-arch> [-bdx] [-m | -M] [-U <update-profile.json>] [-B <byte-order>] [-K <kerneldir>] [-S <srcdir>] [-D <destdir>] [-F <root.spec>] [-c <custom-files-dir>] [-s <Mb size>] [<image>]
 
 -U	Enable automatic OS updates with the selected image profile
 -b	Boot only, no sets loaded
 -F	Use the prepared root from -D and its mtree specification
 -r	root device kind (sd, wd, ld)
 -d	Add the debug sets
--m	Optimize the OS installation to minimize disk writes for SSDs
+-m	Reduce writes with tmpfs for runtime state and nodevmtime (default for sets)
+-M	Keep runtime state on disk and use the standard root mount options
 -x	Load the X sets too, not just the base ones
 EOF
 	exit 1
 }
 
 # First pass for options to get the host and src directories
-OPTS="B:C:D:F:K:S:U:bc:dh:mr:s:x"
+OPTS="B:C:D:F:K:S:U:bc:dh:mMr:s:x"
 while getopts "$OPTS" f
 do
 	case $f in
@@ -284,7 +282,7 @@ release=
 selected_sets="$sets"
 dsets_p=false
 xsets_p=false
-minwrites=false
+minwrites=
 rootdev=ld
 endian=
 
@@ -311,6 +309,7 @@ do
 	c)	custom="$OPTARG";;
 	h)	;;
 	m)	minwrites=true;;
+	M)	minwrites=false;;
 	r)	rootdev="$OPTARG";;
 	s)	size="$OPTARG";;
 	x)	xsets_p=true
@@ -326,7 +325,7 @@ if [ -n "$root_spec" ]; then
 	$supports_root_spec || fail "The selected profile does not support a prepared root"
 	[ -n "$release" ] && [ -d "$release" ] && [ -s "$root_spec" ] ||
 	    fail "Select the prepared root with -D and its mtree specification with -F"
-	if [ -n "$bootonly$update_profile$custom" ] || $dsets_p || $xsets_p || $minwrites; then
+	if [ -n "$bootonly$update_profile$custom" ] || $dsets_p || $xsets_p || [ -n "$minwrites" ]; then
 		fail "A prepared root supplies its own files and startup configuration"
 	fi
 	cp "$root_spec" "$tmp/selected_sets"
@@ -403,6 +402,7 @@ if [ -z "${bootonly}$root_spec" ]; then
 fi
 
 if [ -z "$root_spec" ]; then
+	: ${minwrites:=true}
 	make_fstab
 	customize
 fi

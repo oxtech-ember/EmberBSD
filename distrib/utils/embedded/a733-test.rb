@@ -104,12 +104,16 @@ if ARGV.first == '--tool'
         end
         fstab = File.read(File.join(root, 'etc/fstab'))
         abort 'wrong root label' unless fstab.match?(/^NAME=#{Regexp.escape(slots.fetch('roots').fetch('A'))}\s+\/\s/)
+        if ENV['TEST_DISK_STATE']
+          abort '-M enabled volatile runtime state' if fstab.match?(%r{^tmpfs\s+/var/(run|log|chroot)\s|nodevmtime})
+        end
         abort 'wrong boot label' unless fstab.match?(/^NAME=#{Regexp.escape(slots.fetch('esp'))}\s+\/boot\s/)
         selector = File.read(File.join(boot, 'boot.scr.uimg'))
         slots.fetch('roots').each_value { |label| abort 'wrong selector labels' unless selector.include?(label) }
         %w[marker_address script_address].each { |key| abort 'wrong RAM address' unless selector.include?(profile.fetch(key)) }
         names += %w[slotboot.scr boot.scr.uimg]
         if ENV['ZERO4_TEST_KERNEL']
+          abort 'volatile mail' if fstab.match?(%r{^tmpfs\s+/var/(mail|spool/postfix|db/postfix)\s})
           abort 'missing runtime tmpfs' unless fstab.match?(%r{^tmpfs\s+/var/run\s+tmpfs\s+rw,-s1M$})
           # A compiled U-Boot script starts with its 64-byte header and an 8-byte
           # entry length; the mock compiler copies the script text unchanged.
@@ -211,6 +215,7 @@ Dir.mktmpdir('a733-image-test-') do |work|
   File.write(File.join(dest, 'etc/mtree/NetBSD.dist'), <<~SPEC)
     . type=dir uname=root gname=wheel mode=0755
     ./etc type=dir uname=root gname=wheel mode=0755
+    ./etc/rc.conf.d type=dir uname=root gname=wheel mode=0755
     ./etc/rc.d type=dir uname=root gname=wheel mode=0755
     ./etc/ssh type=dir uname=root gname=wheel mode=0755
     ./root type=dir uname=root gname=wheel mode=0755
@@ -348,7 +353,8 @@ Dir.mktmpdir('a733-image-test-') do |work|
       f.seek(18)
       f.write("\xb7\0".b)
     end
-    tag = "EmberBSD:#{revision}\n\0NetBSD 11.1 (EMBER64)".b
+    release = JSON.parse(File.read(File.join(source, 'ember/source.json'))).fetch('kernelRelease')
+    tag = "EmberBSD:#{revision}\n\0NetBSD #{release} (EMBER64)".b
     File.open(File.join(kernel, 'netbsd'), 'ab') { |file| file.write(tag) }
     File.open(File.join(kernel, 'netbsd.img'), 'ab') { |file| file.write(tag) }
     FileUtils.mkdir_p(File.join(kernel, 'modules'))
@@ -374,8 +380,8 @@ Dir.mktmpdir('a733-image-test-') do |work|
     update_env = env.merge('OS_UPDATE_PYTHON' => options[:update_python], 'OS_UPDATE_OS_COMMIT' => revision,
                            'OS_UPDATE_ETC' => archive, 'OS_UPDATE_ETC_SHA256' => Digest::SHA256.file(archive).hexdigest,
                            'SLOT_TEST_PROFILE' => profile)
-    update_command = command.map { |arg| arg == 'a733' ? 'orangepi-zero3w' : arg }.insert(-2, '-U', family)
-    result, state = Open3.capture2e(update_env, *update_command)
+    update_command = command.map { |arg| arg == 'a733' ? 'orangepi-zero3w' : arg }.insert(-2, '-M', '-U', family)
+    result, state = Open3.capture2e(update_env.merge('TEST_DISK_STATE' => 'yes'), *update_command)
     check(state.success?, "two-slot mkimage failed:\n#{result}")
     File.open(image, 'rb') do |f|
       f.seek(131072)
@@ -388,6 +394,7 @@ Dir.mktmpdir('a733-image-test-') do |work|
     check(root_sector.call(a, '-s') == root_sector.call(b, '-s') &&
           root_sector.call(a, '-b') + root_sector.call(a, '-s') == root_sector.call(b, '-b'), 'slots overlap or differ in size')
     meta = File.read(spec)
+    check(!meta.include?('./etc/rc.conf.d/mountcritlocal '), '-M enabled runtime tmpfs')
     %w[etc/ember-update-profile.json etc/ember-os-health etc/rc.conf.d/resize_root etc/rc.conf.d/resize_gpt
        var/db/ember-update/os-release.json var/db/ember-update/etc.tar.xz].each do |path|
       check(meta.include?("./#{path} "), "two-slot root omits #{path}")
@@ -399,7 +406,7 @@ Dir.mktmpdir('a733-image-test-') do |work|
     zero4_slots = File.join(work, 'orangepi-zero4-slots.img')
     zero4_update = zero4_command.dup
     zero4_update[-1] = zero4_slots
-    zero4_update.insert(-2, '-m', '-U', family)
+    zero4_update.insert(-2, '-U', family)
     zero4_update_env = update_env.merge('SLOT_TEST_PROFILE' => zero4_profile, 'ZERO4_TEST_KERNEL' => zero4_elf)
     result, state = Open3.capture2e(zero4_update_env, *zero4_update)
     check(state.success?, "Zero 4 two-slot mkimage failed:\n#{result}")
@@ -445,7 +452,7 @@ Dir.mktmpdir('a733-image-test-') do |work|
     second = File.join(fixture, 'fixture.json')
     File.write(second, JSON.generate(alternate))
     alt_command = ['/bin/sh', File.join(fixture, 'mkimage'), '-h', 'fixture', '-S', source,
-                   '-D', dest, '-K', kernel, '-c', overlay, '-U', second, File.join(fixture, 'test.img')]
+                   '-D', dest, '-K', kernel, '-c', overlay, '-m', '-U', second, File.join(fixture, 'test.img')]
     result, state = Open3.capture2e(update_env.merge('SLOT_TEST_PROFILE' => second, 'FIXTURE_BOOT' => boot_script), *alt_command)
     check(state.success?, "independent board failed: #{result}")
     slots = alternate.fetch('slots')
@@ -486,6 +493,8 @@ Dir.mktmpdir('a733-image-test-') do |work|
     File.write(fstab, "NAME=wrong / ffs rw 1 1\n")
     result, state = Open3.capture2e(update_env, *update_command)
     check(!state.success? && result.include?('overrides profile-owned path: etc/fstab'), 'custom root label accepted')
+    result, state = Open3.capture2e(env, *command)
+    check(!state.success? && result.include?('Use -M for a custom etc/fstab'), 'mixed mount policies')
     File.unlink(fstab)
     elf = File.join(kernel, 'netbsd')
     File.open(elf, 'r+b') { |file| file.seek(18); file.write([62].pack('v')) }
