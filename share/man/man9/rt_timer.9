@@ -36,7 +36,8 @@
 .Nm rt_timer_add ,
 .Nm rt_timer_queue_create ,
 .Nm rt_timer_queue_change ,
-.Nm rt_timer_queue_destroy
+.Nm rt_timer_queue_destroy ,
+.Nm rt_timer_remove_all
 .Nd route callout functions
 .Sh SYNOPSIS
 .In net/route.h
@@ -73,7 +74,10 @@ for the route
 A new request replaces the same callback for that route.
 The callback must release the route reference with
 .Fn rt_unref .
-Deleting a route removes its outstanding timers.
+The routing subsystem calls the internal
+.Fn rt_timer_remove_all
+when it deletes a route.
+This removes outstanding timers without calling their callbacks.
 .El
 .Sh CODE REFERENCES
 The
