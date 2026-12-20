@@ -51,6 +51,7 @@ __KERNEL_RCSID(0, "$NetBSD: igmp.c,v 1.70 2020/05/15 06:34:34 maxv Exp $");
 #include <sys/mbuf.h>
 #include <sys/socket.h>
 #include <sys/socketvar.h>
+#include <sys/protosw.h>
 #include <sys/systm.h>
 #include <sys/cprng.h>
 #include <sys/sysctl.h>
@@ -77,7 +78,7 @@ typedef struct router_info {
 } router_info_t;
 
 /*
- * The router-info list and the timer flag are protected by in_multilock.
+ * The router-info list is protected by in_multilock.
  *
  * Lock order:
  *
@@ -86,7 +87,6 @@ typedef struct router_info {
  */
 static struct pool	igmp_rti_pool		__cacheline_aligned;
 static LIST_HEAD(, router_info)	rti_head	__cacheline_aligned;
-static int		igmp_timers_on		__cacheline_aligned;
 static percpu_t *	igmpstat_percpu		__read_mostly;
 
 #define	IGMP_STATINC(x)		_NET_STATINC(igmpstat_percpu, x)
@@ -260,6 +260,7 @@ igmp_input(struct mbuf *m, int off, int proto)
 			}
 			rti->rti_type = IGMP_v1_ROUTER;
 			rti->rti_age = 0;
+			pfslowtimo_want();
 
 			/*
 			 * Start the timers in all of our membership records
@@ -276,7 +277,7 @@ igmp_input(struct mbuf *m, int off, int proto)
 					inm->inm_state = IGMP_DELAYING_MEMBER;
 					inm->inm_timer = IGMP_RANDOM_DELAY(
 					    IGMP_MAX_HOST_REPORT_DELAY * PR_FASTHZ);
-					igmp_timers_on = true;
+					pffasttimo_want();
 				}
 				inm = in_next_multi(&step);
 			}
@@ -320,7 +321,7 @@ igmp_input(struct mbuf *m, int off, int proto)
 						    IGMP_DELAYING_MEMBER;
 						inm->inm_timer =
 						    IGMP_RANDOM_DELAY(timer);
-						igmp_timers_on = true;
+						pffasttimo_want();
 						break;
 					case IGMP_SLEEPING_MEMBER:
 						inm->inm_state =
@@ -502,7 +503,7 @@ igmp_joingroup(struct in_multi *inm)
 		inm->inm_state = IGMP_DELAYING_MEMBER;
 		inm->inm_timer = IGMP_RANDOM_DELAY(
 		    IGMP_MAX_HOST_REPORT_DELAY * PR_FASTHZ);
-		igmp_timers_on = true;
+		pffasttimo_want();
 	} else
 		inm->inm_timer = 0;
 
@@ -535,19 +536,10 @@ igmp_fasttimo(void)
 	struct in_multi *inm;
 	struct in_multistep step;
 
-	/*
-	 * Quick check to see if any work needs to be done, in order
-	 * to minimize the overhead of fasttimo processing.
-	 */
-	if (!igmp_timers_on) {
-		return;
-	}
-
 	/* XXX: Needed for ip_output(). */
 	SOFTNET_LOCK_UNLESS_NET_MPSAFE();
 
 	in_multi_lock(RW_WRITER);
-	igmp_timers_on = false;
 	inm = in_first_multi(&step);
 	while (inm != NULL) {
 		if (inm->inm_timer == 0) {
@@ -563,7 +555,7 @@ igmp_fasttimo(void)
 				inm->inm_state = IGMP_IDLE_MEMBER;
 			}
 		} else {
-			igmp_timers_on = true;
+			pffasttimo_want();
 		}
 		inm = in_next_multi(&step);
 	}
@@ -578,10 +570,12 @@ igmp_slowtimo(void)
 
 	in_multi_lock(RW_WRITER);
 	LIST_FOREACH(rti, &rti_head, rti_link) {
-		if (rti->rti_type == IGMP_v1_ROUTER &&
-		    ++rti->rti_age >= IGMP_AGE_THRESHOLD) {
+		if (rti->rti_type != IGMP_v1_ROUTER)
+			continue;
+		if (++rti->rti_age >= IGMP_AGE_THRESHOLD)
 			rti->rti_type = IGMP_v2_ROUTER;
-		}
+		else
+			pfslowtimo_want();
 	}
 	in_multi_unlock();
 }

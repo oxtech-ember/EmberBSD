@@ -55,6 +55,7 @@ __KERNEL_RCSID(0, "$NetBSD: ip_reass.c,v 1.23 2022/05/31 08:43:16 andvar Exp $")
 #include <sys/mbuf.h>
 #include <sys/mutex.h>
 #include <sys/pool.h>
+#include <sys/protosw.h>
 #include <sys/queue.h>
 #include <sys/sysctl.h>
 #include <sys/systm.h>
@@ -267,6 +268,7 @@ ip_reass(ipfr_qent_t *ipqe, ipfr_queue_t *fp, const u_int hash)
 		fp->ipq_src = ip->ip_src;
 		fp->ipq_dst = ip->ip_dst;
 		LIST_INSERT_HEAD(&ip_frags[hash], fp, ipq_q);
+		pfslowtimo_want();
 		p = NULL;
 		goto insert;
 	} else {
@@ -600,6 +602,8 @@ ip_reass_slowtimo(void)
 		}
 		dropscanidx = i;
 	}
+	if (ip_nfragpackets > 0)
+		pfslowtimo_want();
 	mutex_exit(&ipfr_lock);
 }
 

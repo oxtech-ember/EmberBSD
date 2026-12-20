@@ -41,8 +41,9 @@
  * which is used for protocol-protocol and system-protocol communication.
  *
  * A protocol is called through the pr_init entry before any other.
- * Thereafter it is called every 200ms through the pr_fasttimo entry and
- * every 500ms through the pr_slowtimo for timer based actions.
+ * Call pffasttimo_want() or pfslowtimo_want() after starting work
+ * that needs a fast (200 ms) or slow (500 ms) timeout. Request the
+ * next interval from the callback if work remains.
  * The system will call the pr_drain entry if it is low on space and
  * this should throw away any non-critical data.
  *
@@ -259,10 +260,13 @@ struct pr_usrreqs {
 };
 
 /*
- * Monotonically increasing time values for slow and fast timers.
+ * Protocol ticks. These counters stop while the timers are idle.
  */
 extern	u_int pfslowtimo_now;
 extern	u_int pffasttimo_now;
+
+void	pffasttimo_want(void);
+void	pfslowtimo_want(void);
 
 #define	PRT_SLOW_ARM(t, nticks)	(t) = (pfslowtimo_now + (nticks))
 #define	PRT_FAST_ARM(t, nticks)	(t) = (pffasttimo_now + (nticks))

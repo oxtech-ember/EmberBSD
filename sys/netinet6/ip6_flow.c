@@ -45,6 +45,7 @@ __KERNEL_RCSID(0, "$NetBSD: ip6_flow.c,v 1.44 2026/10/14 20:19:32 joe Exp $");
 #endif
 
 #include <sys/param.h>
+#include <sys/protosw.h>
 #include <sys/systm.h>
 #include <sys/malloc.h>
 #include <sys/mbuf.h>
@@ -534,6 +535,8 @@ ip6flow_slowtimo_work(struct work *wk, void *arg)
 		rtcache_unref(rt, &ip6f->ip6f_ro);
 	}
 
+	if (!TAILQ_EMPTY(&ip6flowlist))
+		pfslowtimo_want();
 	mutex_exit(&ip6flow_lock);
 	SOFTNET_KERNEL_UNLOCK_UNLESS_NET_MPSAFE();
 }
@@ -621,6 +624,7 @@ ip6flow_create(struct route *ro, struct mbuf *m)
 	 */
 	hash = ip6flow_hash(ip6);
 	IP6FLOW_INSERT(hash, ip6f);
+	pfslowtimo_want();
 
  out:
 	mutex_exit(&ip6flow_lock);

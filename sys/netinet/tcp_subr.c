@@ -234,7 +234,7 @@ static void	tcp6_mtudisc(struct inpcb *, int);
 
 static struct pool tcpcb_pool;
 
-static int tcp_drainwanted;
+static unsigned int tcp_drainwanted;
 
 #ifdef TCP_CSUM_COUNTERS
 #include <sys/device.h>
@@ -1191,16 +1191,15 @@ tcp_freeq(struct tcpcb *tp)
 void
 tcp_fasttimo(void)
 {
-	if (tcp_drainwanted) {
+	if (atomic_swap_uint(&tcp_drainwanted, 0))
 		tcp_drain();
-		tcp_drainwanted = 0;
-	}
 }
 
 void
 tcp_drainstub(void)
 {
-	tcp_drainwanted = 1;
+	atomic_store_relaxed(&tcp_drainwanted, 1);
+	pffasttimo_want();
 }
 
 /*

@@ -37,6 +37,7 @@ __KERNEL_RCSID(0, "$NetBSD: ip_flow.c,v 1.88 2026/10/14 20:11:20 joe Exp $");
 #endif
 
 #include <sys/param.h>
+#include <sys/protosw.h>
 #include <sys/systm.h>
 #include <sys/malloc.h>
 #include <sys/mbuf.h>
@@ -502,6 +503,8 @@ ipflow_slowtimo_work(struct work *wk, void *arg)
 			ipf->ipf_uses = 0;
 		}
 	}
+	if (!TAILQ_EMPTY(&ipflowlist))
+		pfslowtimo_want();
 	mutex_exit(&ipflow_lock);
 	SOFTNET_KERNEL_UNLOCK_UNLESS_NET_MPSAFE();
 }
@@ -572,6 +575,7 @@ ipflow_create(struct route *ro, struct mbuf *m)
 	 */
 	hash = ipflow_hash(ip);
 	IPFLOW_INSERT(hash, ipf);
+	pfslowtimo_want();
 
  out:
 	mutex_exit(&ipflow_lock);

@@ -82,6 +82,7 @@ __KERNEL_RCSID(0, "$NetBSD: if_arp.c,v 1.321 2026/07/23 21:49:19 riastradh Exp $
 #include "bridge.h"
 
 #include <sys/param.h>
+#include <sys/atomic.h>
 #include <sys/systm.h>
 #include <sys/callout.h>
 #include <sys/kmem.h>
@@ -216,7 +217,7 @@ static int myip_initialized = 0;
 static int revarp_in_progress = 0;
 static struct ifnet *myip_ifp = NULL;
 
-static int arp_drainwanted;
+static unsigned int arp_drainwanted;
 
 static int log_movements = 0;
 static int log_permanent_modify = 1;
@@ -227,10 +228,8 @@ DOMAIN_DEFINE(arpdomain);	/* forward declare and add to link set */
 static void
 arp_fasttimo(void)
 {
-	if (arp_drainwanted) {
+	if (atomic_swap_uint(&arp_drainwanted, 0))
 		arp_drain();
-		arp_drainwanted = 0;
-	}
 }
 
 static const struct protosw arpsw[] = {
@@ -283,7 +282,8 @@ arp_init(void)
 static void
 arp_drainstub(void)
 {
-	arp_drainwanted = 1;
+	atomic_store_relaxed(&arp_drainwanted, 1);
+	pffasttimo_want();
 }
 
 /*

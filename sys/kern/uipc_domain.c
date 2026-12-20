@@ -35,6 +35,7 @@
 __KERNEL_RCSID(0, "$NetBSD: uipc_domain.c,v 1.112 2024/12/07 02:31:14 riastradh Exp $");
 
 #include <sys/param.h>
+#include <sys/atomic.h>
 #include <sys/types.h>
 
 #include <sys/callout.h>
@@ -71,6 +72,8 @@ struct domainhead domains = STAILQ_HEAD_INITIALIZER(domains);
 static struct domain *domain_array[AF_MAX];
 
 callout_t pffasttimo_ch, pfslowtimo_ch;
+/* The initial pass also services requests made during domain attach. */
+static unsigned int pffasttimo_armed = 1, pfslowtimo_armed = 1;
 
 /*
  * Current time values for fast and slow timeouts.  We can use u_int
@@ -745,6 +748,35 @@ pfctlinput2(int cmd, const struct sockaddr *sa, void *ctlparam)
 	}
 }
 
+/*
+ * Publish the protocol state before testing the flag. The callback
+ * clears it before reading that state. Either the callback sees the
+ * new work or the caller requests another interval.
+ */
+static void
+pftimo_want(unsigned int *armed, callout_t *ch, int period)
+{
+
+	membar_sync();
+	if (atomic_load_relaxed(armed) == 0 &&
+	    atomic_cas_uint(armed, 0, 1) == 0)
+		callout_schedule(ch, MAX(period, 1));
+}
+
+void
+pffasttimo_want(void)
+{
+
+	pftimo_want(&pffasttimo_armed, &pffasttimo_ch, hz / PR_FASTHZ);
+}
+
+void
+pfslowtimo_want(void)
+{
+
+	pftimo_want(&pfslowtimo_armed, &pfslowtimo_ch, hz / PR_SLOWHZ);
+}
+
 void
 pfslowtimo(void *arg)
 {
@@ -752,13 +784,14 @@ pfslowtimo(void *arg)
 	const struct protosw *pr;
 
 	pfslowtimo_now++;
+	atomic_store_relaxed(&pfslowtimo_armed, 0);
+	membar_sync();
 
 	DOMAIN_FOREACH(dp) {
 		for (pr = dp->dom_protosw; pr < dp->dom_protoswNPROTOSW; pr++)
 			if (pr->pr_slowtimo)
 				(*pr->pr_slowtimo)();
 	}
-	callout_schedule(&pfslowtimo_ch, hz / PR_SLOWHZ);
 }
 
 void
@@ -768,11 +801,12 @@ pffasttimo(void *arg)
 	const struct protosw *pr;
 
 	pffasttimo_now++;
+	atomic_store_relaxed(&pffasttimo_armed, 0);
+	membar_sync();
 
 	DOMAIN_FOREACH(dp) {
 		for (pr = dp->dom_protosw; pr < dp->dom_protoswNPROTOSW; pr++)
 			if (pr->pr_fasttimo)
 				(*pr->pr_fasttimo)();
 	}
-	callout_schedule(&pffasttimo_ch, hz / PR_FASTHZ);
 }

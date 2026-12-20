@@ -38,6 +38,8 @@ __KERNEL_RCSID(0, "$NetBSD: frag6.c,v 1.79 2026/07/23 19:52:22 riastradh Exp $")
 #endif
 
 #include <sys/param.h>
+#include <sys/atomic.h>
+#include <sys/protosw.h>
 #include <sys/systm.h>
 #include <sys/mbuf.h>
 #include <sys/errno.h>
@@ -100,7 +102,7 @@ static void frag6_insque(struct ip6q *, struct ip6q *);
 static void frag6_remque(struct ip6q *);
 static void frag6_freef(struct ip6q *);
 
-static int frag6_drainwanted;
+static unsigned int frag6_drainwanted;
 
 static u_int frag6_nfragpackets;
 static u_int frag6_nfrags;
@@ -288,6 +290,7 @@ frag6_input(struct mbuf **mp, int *offp, int proto)
 			goto dropfrag;
 		}
 		frag6_insque(q6, &ip6q);
+		pfslowtimo_want();
 
 		/* ip6q_nxt will be filled afterwards, from 1st fragment */
 		q6->ip6q_down	= q6->ip6q_up = (struct ip6asfrag *)q6;
@@ -663,10 +666,8 @@ frag6_fasttimo(void)
 
 	SOFTNET_KERNEL_LOCK_UNLESS_NET_MPSAFE();
 
-	if (frag6_drainwanted) {
+	if (atomic_swap_uint(&frag6_drainwanted, 0))
 		frag6_drain();
-		frag6_drainwanted = 0;
-	}
 
 	SOFTNET_KERNEL_UNLOCK_UNLESS_NET_MPSAFE();
 }
@@ -708,6 +709,8 @@ frag6_slowtimo(void)
 		/* XXX in6_ifstat_inc(ifp, ifs6_reass_fail) */
 		frag6_freef(ip6q.ip6q_prev);
 	}
+	if (ip6q.ip6q_next != &ip6q)
+		pfslowtimo_want();
 	mutex_exit(&frag6_lock);
 
 	SOFTNET_KERNEL_UNLOCK_UNLESS_NET_MPSAFE();
@@ -726,7 +729,8 @@ frag6_slowtimo(void)
 void
 frag6_drainstub(void)
 {
-	frag6_drainwanted = 1;
+	atomic_store_relaxed(&frag6_drainwanted, 1);
+	pffasttimo_want();
 }
 
 /*

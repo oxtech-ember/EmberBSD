@@ -106,6 +106,7 @@ __KERNEL_RCSID(0, "$NetBSD: ip_input.c,v 1.408 2026/12/04 06:33:14 ozaki-r Exp $
 #include "arp.h"
 
 #include <sys/param.h>
+#include <sys/atomic.h>
 #include <sys/systm.h>
 #include <sys/cpu.h>
 #include <sys/mbuf.h>
@@ -233,7 +234,7 @@ struct ip_srcrt {
 	struct in_addr	isr_routes[MAX_IPOPTLEN/sizeof(struct in_addr)];
 };
 
-static int ip_drainwanted;
+static unsigned int ip_drainwanted;
 
 static void save_rte(struct mbuf *, u_char *, struct in_addr);
 
@@ -1306,16 +1307,15 @@ const int inetctlerrmap[PRC_NCMDS] = {
 void
 ip_fasttimo(void)
 {
-	if (ip_drainwanted) {
+	if (atomic_swap_uint(&ip_drainwanted, 0))
 		ip_drain();
-		ip_drainwanted = 0;
-	}
 }
 
 void
 ip_drainstub(void)
 {
-	ip_drainwanted = 1;
+	atomic_store_relaxed(&ip_drainwanted, 1);
+	pffasttimo_want();
 }
 
 /*
