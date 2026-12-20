@@ -5,10 +5,6 @@ LIB=isc
 
 .include <bsd.own.mk>
 
-LIBUVDIR=${NETBSDSRCDIR}/external/mit/libuv
-LIBUVOBJDIR!=   cd ${LIBUVDIR}/lib && ${PRINTOBJDIR}
-CPPFLAGS+=-I${LIBUVDIR}/dist/include
-
 .include "${.CURDIR}/../Makefile.inc"
 
 DIST=	${IDIST}/lib/isc

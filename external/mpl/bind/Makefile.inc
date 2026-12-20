@@ -15,11 +15,18 @@ CWARNFLAGS.clang+=	-Wno-unused-value -Wno-parentheses \
 .include <bsd.own.mk>
 
 LIBUVDIR=	${NETBSDSRCDIR}/external/mit/libuv
-LIBUVOBJDIR!=   cd ${LIBUVDIR}/lib && ${PRINTOBJDIR}
 LIBURCUDIR=	${NETBSDSRCDIR}/external/lgpl2/userspace-rcu
+.if defined(_EMPTY_OBJDIR)
+LIBUVOBJDIR:=	${LIBUVDIR}/lib
+LIBURCUMBOBJDIR:=	${LIBURCUDIR}/lib/liburcu-mb
+LIBURCUCDSOBJDIR:=	${LIBURCUDIR}/lib/liburcu-cds
+LIBURCUCOMMONOBJDIR:=	${LIBURCUDIR}/lib/liburcu-common
+.else
+LIBUVOBJDIR!=   cd ${LIBUVDIR}/lib && ${PRINTOBJDIR}
 LIBURCUMBOBJDIR!=   cd ${LIBURCUDIR}/lib/liburcu-mb && ${PRINTOBJDIR}
 LIBURCUCDSOBJDIR!=   cd ${LIBURCUDIR}/lib/liburcu-cds && ${PRINTOBJDIR}
 LIBURCUCOMMONOBJDIR!=   cd ${LIBURCUDIR}/lib/liburcu-common && ${PRINTOBJDIR}
+.endif
 CPPFLAGS+=	-I${LIBUVDIR}/dist/include
 CPPFLAGS+=	-I${LIBURCUDIR}/dist/include -I${LIBURCUDIR}/include
 CFLAGS+=	-std=gnu18

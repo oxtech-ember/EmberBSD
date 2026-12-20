@@ -15,7 +15,11 @@ CWARNFLAGS.clang+=	-Wno-unused-value -Wno-parentheses \
 .include <bsd.own.mk>
 
 LIBUVDIR=${NETBSDSRCDIR}/external/mit/libuv
+.if defined(_EMPTY_OBJDIR)
+LIBUVOBJDIR:=	${LIBUVDIR}/lib
+.else
 LIBUVOBJDIR!=   cd ${LIBUVDIR}/lib && ${PRINTOBJDIR}
+.endif
 
 NAMED_USE_OPENSSL?=yes
 

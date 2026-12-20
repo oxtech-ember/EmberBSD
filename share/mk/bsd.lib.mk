@@ -100,9 +100,12 @@ DPADD+=         ${LIBDO.${_lib}}/lib${_lib}.a
 MKDEP_SUFFIXES?=	.o .po .pico .go .ln .d
 
 .if !defined(SHLIB_MAJOR) && exists(${SHLIB_VERSION_FILE})		# {
-SHLIB_MAJOR != . ${SHLIB_VERSION_FILE} ; echo $$major
-SHLIB_MINOR != . ${SHLIB_VERSION_FILE} ; echo $$minor
-SHLIB_TEENY != . ${SHLIB_VERSION_FILE} ; echo $$teeny
+# Read the file once. Keep a tag for each optional version component.
+_SHLIB_VERSION!=	. ${SHLIB_VERSION_FILE:Q}; \
+			echo "major=$$major minor=$$minor teeny=$$teeny"
+SHLIB_MAJOR:=	${_SHLIB_VERSION:Mmajor=*:S,^major=,,}
+SHLIB_MINOR:=	${_SHLIB_VERSION:Mminor=*:S,^minor=,,}
+SHLIB_TEENY:=	${_SHLIB_VERSION:Mteeny=*:S,^teeny=,,}
 
 DPADD+=	${SHLIB_VERSION_FILE}
 

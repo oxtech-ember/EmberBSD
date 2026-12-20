@@ -36,3 +36,18 @@ test "$(query "$@")" = "$work/obj/external/ibm-public/postfix/lib/dns
 $work/obj/tools/llvm
 $src/tools/llvm-include"
 echo "PASS: empty and populated object directories select the expected paths"
+
+# A version file can omit either optional component.
+cat > "$work/probe.mk" <<'EOF_MK'
+LIB= sample
+.include <bsd.lib.mk>
+EOF_MK
+versions()
+{
+    query SHLIB_VERSION_FILE="$work/shlib_version" -V '${SHLIB_MAJOR}.${SHLIB_MINOR}.${SHLIB_TEENY}'
+}
+printf '%s\n' major=5 minor=0 > "$work/shlib_version"
+test "$(versions)" = '5.0.'
+printf '%s\n' major=7 teeny=3 > "$work/shlib_version"
+test "$(versions)" = '7..3'
+echo "PASS: absent version fields do not shift other components"
