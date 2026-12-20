@@ -158,10 +158,13 @@ writes by other users. Reserve `/data/pkg.alt` and
 
 An EFI workstation mounts its ESP at `/boot`. The boot adapter does not
 find the disk without this mount. Add the entry to each root's fstab. The
-ESP label is the `esp` value of the profile.
+ESP label is the `esp` value of the profile. The `-l` option selects long
+file names. Without it, an ESP with no long name in its root directory uses
+short names. A `reset-provider` file written there gets a short name, and the
+loader does not find it.
 
 ```
-NAME=EFI-LABEL /boot msdos rw 0 2
+NAME=EFI-LABEL /boot msdos rw,-l 0 2
 ```
 
 The loader selects a root by its GPT partition number. In `boot-a.cfg` and

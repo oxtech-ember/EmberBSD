@@ -427,7 +427,7 @@ slot_layout(struct slot *s)
 	running[1] = 0;
 	s->trial = s->efi ? efi_trial(running) : uboot_trial();
 	if (s->trial < 0)
-		errx(1, "loader does not identify this boot");
+		err(1, "loader does not identify this boot");
 	s->good = marker(s, "osgood.dat");
 	s->back = marker(s, "osback.dat");
 	s->next = marker(s, "osnext.dat");

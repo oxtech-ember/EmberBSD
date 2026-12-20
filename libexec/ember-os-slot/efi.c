@@ -9,10 +9,31 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 int efi_trial(const char *);
 int efi_reset_capable(const char *);
+
+/*
+ * The kernel permits one open of /dev/efi at a time.  Another caller keeps it
+ * only for a short time, so try again for a maximum of 10 seconds.
+ */
+static int
+open_efi(void)
+{
+	const struct timespec pause = { .tv_nsec = 50 * 1000 * 1000 };
+	int fd;
+
+	for (int i = 0; i < 200; i++) {
+		fd = open("/dev/efi", O_RDONLY | O_CLOEXEC);
+		if (fd != -1 || errno != EBUSY)
+			return fd;
+		(void)nanosleep(&pause, NULL);
+	}
+	errno = EBUSY;
+	return -1;
+}
 
 static int
 read_receipt(const char *key, char *data, size_t size)
@@ -34,7 +55,7 @@ read_receipt(const char *key, char *data, size_t size)
 	}
 	for (size_t i = 0; i < v.namesize / sizeof(name[0]); i++)
 		name[i] = (unsigned char)key[i];
-	if ((fd = open("/dev/efi", O_RDONLY | O_CLOEXEC)) == -1)
+	if ((fd = open_efi()) == -1)
 		return -1;
 	rv = ioctl(fd, EFIIOC_VAR_GET, &v);
 	e = errno;
