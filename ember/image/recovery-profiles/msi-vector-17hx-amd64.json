@@ -1,7 +1,7 @@
 {
   "schema": "emberbsd.recovery-image.v1",
   "arch": "x86_64",
-  "kernel_version": "11.99.11",
+  "kernel_version": "11.2",
   "label": "msi-recovery",
   "hostname": "msi-vector-recovery",
   "size_mib": 512,

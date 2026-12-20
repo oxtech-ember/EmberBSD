@@ -6,8 +6,9 @@ preserves the NetBSD source tree and history, adding device drivers,
 kernel fixes, and build tools for specific boards. Changes in this fork
 should not be treated as changes accepted by the NetBSD developers.
 
-This tree integrates NetBSD-current 11.99.11 from the Git revision in
-[ember/source.json](ember/source.json). Build the adapted EmberBSD tree directly.
+This tree integrates NetBSD-current from the Git revision in
+[ember/source.json](ember/source.json) and reports release 11.2.
+Build the adapted EmberBSD tree directly.
 The patches in `ember/patches` record earlier work. Do not apply them again.
 The X11 archive has a separate source pin. The base build does not use X11.
 

@@ -6,7 +6,7 @@
       "Intel 686-class"
     ],
     "kernel": "(GENERIC)",
-    "module_directory": "stand/amd64/11.99.11/modules",
+    "module_directory": "stand/amd64/11.2/modules",
     "modules": [
       "if_iwx",
       "nvmm"
@@ -24,7 +24,7 @@
     "target": {
       "arch": "x86_64",
       "triplet": "x86_64--netbsd",
-      "abi": "netbsd-11.99.11",
+      "abi": "netbsd-11",
       "runtime": "libc++"
     },
     "roots": {

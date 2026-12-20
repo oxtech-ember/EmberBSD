@@ -8,7 +8,7 @@
     ],
     "kernel": "(EMBER64)",
     "watchdog": "sunxiwdt0",
-    "module_directory": "stand/evbarm/11.99.11/modules",
+    "module_directory": "stand/evbarm/11.2/modules",
     "modules": [
       "bcm2712btcom",
       "bcmexpgpio",
