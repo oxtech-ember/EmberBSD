@@ -22,7 +22,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 /* Timeouts, microseconds. */
 #define IVPU_US_WP		(1500 * 1000)
 #define IVPU_US_RESET		(150 * 1000)
-#define IVPU_US_D0I3		(5 * 1000)
+#define IVPU_US_D0I3		(150 * 1000)
 #define IVPU_US_ISLAND		(5 * 1000)
 #define IVPU_US_NOC		100
 #define IVPU_US_BAR		100
