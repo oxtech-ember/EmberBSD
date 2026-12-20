@@ -80,11 +80,11 @@ SRCS=		addicmp.c \
 		printaddr.c \
 		printaps.c \
 		printbuf.c \
-		printdstlist.o \
-		printdstlistdata.o \
-		printdstlistnode.o \
-		printdstlistpolicy.o \
-		printdstl_live.o \
+		printdstlist.c \
+		printdstlistdata.c \
+		printdstlistnode.c \
+		printdstlistpolicy.c \
+		printdstl_live.c \
 		printfieldhdr.c \
 		printfr.c \
 		printfraginfo.c \

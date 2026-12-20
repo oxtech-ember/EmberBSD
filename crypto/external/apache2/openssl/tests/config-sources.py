@@ -32,6 +32,6 @@ use Exporter 'import'; our @EXPORT = qw(%%unified_info); our %%unified_info = (
         assert expected in (result.stdout if success else result.stderr), (result.stdout, result.stderr)
     check("'obj1','obj2'", '', 'ssl', False, 'duplicate object stem')
     check("'obj1'", "'obj3'", 'ssl-shared', False, 'conflicting shared object stem')
-    check("'obj1'", "'obj1','obj4'", 'ssl-shared', True, 'SOBJS+= bar.pico')
+    check("'obj1'", "'obj1','obj4'", 'ssl-shared', True, 'SOBJS+= bar.pico\nDEPFILE_SRCS+= bar.c')
     check('', '', 'crypto-shared', True)
 print('PASS: object stem collisions and shared-only sources')

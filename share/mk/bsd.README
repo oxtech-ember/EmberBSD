@@ -807,7 +807,7 @@ that are C, C++, or Objective C source files, and builds .depend from the
 .d files.  All other files in SRCS and all of DPSRCS will be used as
 dependencies for the .d files.  In order for this to function correctly,
 it should be .included after all other .mk files and directives that may
-modify SRCS or DPSRCS.
+modify SRCS, DPSRCS or DEPFILE_SRCS.
 
 <bsd.dep.mk> uses the following variables:
 
@@ -815,6 +815,11 @@ SRCS		List of source files to build the program.
 
 DPSRCS		List of source files which are needed for generating
 		dependencies, but are not needed in ${SRCS}.
+
+DEPFILE_SRCS	Additional sources for .d files in a target with SRCS.
+		Use this for explicit objects such as shared-only objects.
+		Each source affects its own dependency file. The object
+		lists and the prerequisites of other objects stay unchanged.
 
 NODPSRCS	List of source files to not add to .depend.
 

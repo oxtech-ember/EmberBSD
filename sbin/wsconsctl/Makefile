@@ -2,7 +2,7 @@
 
 PROG=	wsconsctl
 SRCS=	display.c keyboard.c keysym.c map_parse.y map_scan.l \
-		mouse.c util.c wsconsctl.c edid.c vesagtf.o videomode.o
+		mouse.c util.c wsconsctl.c edid.c vesagtf.c videomode.c
 MAN=	wsconsctl.8
 
 YHEADER=	1

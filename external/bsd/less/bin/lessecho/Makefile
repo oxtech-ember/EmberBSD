@@ -4,6 +4,6 @@
 
 PROG=	lessecho
 
-SRCS=	lessecho version.c  
+SRCS=	lessecho.c version.c
 
 .include "bsd.prog.mk"

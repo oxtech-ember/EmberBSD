@@ -1,6 +1,6 @@
 #	$NetBSD: Makefile,v 1.2 2015/06/21 06:06:01 mrg Exp $
 
-SRCS=	midirecord decode.c
+SRCS=	midirecord.c decode.c
 PROG=	midirecord
 
 .include <bsd.own.mk>

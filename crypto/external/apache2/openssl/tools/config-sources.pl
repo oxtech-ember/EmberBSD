@@ -81,6 +81,7 @@ if ($group =~ /-shared\z/) {
     for my $name (@sources) {
         (my $object = $name) =~ s/\.(?:c|S|s)\z/.pico/;
         print "SOBJS+= $object\n";
+        print "DEPFILE_SRCS+= $name\n";
     }
 } else {
     print "SRCS+= $_\n" for @sources;

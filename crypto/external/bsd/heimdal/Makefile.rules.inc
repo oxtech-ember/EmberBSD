@@ -58,6 +58,7 @@ ASN1_INCS += ${src:.asn1=_asn1.h}
 
 DPSRCS +=	${src:.asn1=_asn1.h} ${src:.asn1=_asn1-priv.h}
 OBJS +=		${ASN1_FILES.${src}:.x=.o}
+DEPFILE_SRCS +=	${ASN1_FILES.${src}:.x=.c}
 
 ${ASN1_FILES.${src}}: ${src:.asn1=.ts}
 
