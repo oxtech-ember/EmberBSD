@@ -1,6 +1,6 @@
 #	$NetBSD: Makefile.inc,v 1.8 2019/02/17 04:05:41 rin Exp $
 
-S!=		cd ${.PARSEDIR}/..;pwd
+S:=		${.PARSEDIR:tA:H}
 CPPFLAGS+=	-I${NETBSDSRCDIR}/common/include
 USE_FORT=	no
 WARNS?=		5

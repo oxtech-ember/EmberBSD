@@ -74,14 +74,15 @@ BUILDER=	builder@localhost.NetBSD.org
 .endif
 .if ${MKREPRO_TIMESTAMP:Uno} == "no"
 PAX_TIMESTAMP=
-BUILD_DATE!=	date -u
+BUILD_DATE_CMD=	date -u
 .else
 PAX_TIMESTAMP=--timestamp "${MKREPRO_TIMESTAMP}"
-BUILD_DATE!=	${TOOL_DATE} -u -r "${MKREPRO_TIMESTAMP}"
+BUILD_DATE_CMD=	${TOOL_DATE} -u -r "${MKREPRO_TIMESTAMP}"
 .if ${MKISOFS} == ${TOOL_MKHYBRID}
 MKISOFS_FLAGS+=	-timestamp "${MKREPRO_TIMESTAMP}"
 .endif
 .endif
+BUILD_DATE=	${BUILD_DATE_CMD:sh}
 
 # MD Makefile.inc may append MD targets to BIN[123].  Make sure all
 # are empty, to preserve the old semantics of setting them below with "+=".

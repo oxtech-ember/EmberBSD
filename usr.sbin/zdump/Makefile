@@ -10,7 +10,9 @@ MAN=	zdump.8
 LDADD+= -lintl
 DPADD+= ${LIBINTL}
 
+.if "${.TARGETS:ts,}" != "obj"
 TZVERSION!= ${TOOL_CAT} ${NETBSDSRCDIR}/lib/libc/time/version
+.endif
 CPPFLAGS+=-DPKGVERSION='"(tzcode) "' -DTZVERSION='"${TZVERSION}"'
 
 COPTS.zdump.c += -Wno-format-nonliteral

@@ -33,21 +33,20 @@ CLEANFILES+=	esdb.dir.${code}
 # ----------------------------------------------------------------------
 # esdb.alias
 #
-.for i in ${${code}_PART:S/:/@/}
-${code}_$i_aliases!= echo \
-	`${TOOL_SED} \
-	    '/^\#/d;/^ *$$/d;/^${i:S/@/:/}[ 	]/!d;s/^[^ 	]*[ 	]*//' \
-		${ALIASFILE_${code}}`
-.endfor
+# Read the aliases once. Keep the order of the parts and their aliases.
 esdb.alias.${code}: ${PARTFILE_${code}} ${ALIASFILE_${code}}
 	${_MKTARGET_CREATE}
-	echo "# ${code}" > $@
-.for i in ${${code}_PART:S/:/@/}
-.for j in ${${code}_$i_aliases}
-	printf "%-32s%s\n" "$j" "${code}${SEP_${code}}${i:S/@/:/}" >> $@
-.endfor
-.endfor
-	echo >> $@
+	${TOOL_AWK} -v code="${code}" -v sep="${SEP_${code}}" ' \
+	    BEGIN { print "# " code } \
+	    /^#/ || NF == 0 { next } \
+	    FILENAME == ARGV[1] { \
+		for (i = 2; i <= NF; i++) \
+		    alias[$$1, ++n[$$1]] = $$i; \
+		next; \
+	    } \
+	    { for (i = 1; i <= n[$$1]; i++) \
+		printf "%-32s%s\n", alias[$$1, i], code sep $$1 } \
+	    END { print "" }' ${ALIASFILE_${code}} ${PARTFILE_${code}} > $@
 SRC_esdb.alias+=esdb.alias.${code}
 CLEANFILES+=	esdb.alias.${code}
 

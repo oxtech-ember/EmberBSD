@@ -3,6 +3,12 @@
 .include <bsd.own.mk>
 
 .if !make(includes)
+# Recursive makes use the same source tree and kernel release.
+.if !defined(_OSRELEASE) && !make(obj)
+_OSRELEASE!=	${HOST_SH} ${.CURDIR}/../conf/osrelease.sh -k
+.MAKEOVERRIDES+= _OSRELEASE
+.endif
+
 # For all platforms
 
 # Modules for compatibility with earlier versions of NetBSD

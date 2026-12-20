@@ -41,9 +41,18 @@ DTSDIR+=$S/external/gpl2/dts/dist/arch/${_arch}/boot/dts/${DTSSUBDIR}
 
 DTSPATH=${DTSINC} ${DTSDIR} ${.OBJDIR}/dts
 
-.for _d in ${DTS}
-DTBSCMD_${_d}:=		${MAKE} -C ${ARCHDTSDIR}/${DTSSUBDIR} ${DTSMAKEVARS} -v ${_d:S/.dtb/-dtbs/}
-DTOVERLAYS_${_d}:=	${DTBSCMD_${_d}:sh}
+# Read all overlay lists in one make. Tag each word in the child so
+# that empty lists and lists with several entries survive shell folding.
+_DTB_NAMES:=	${DTS}
+.if !empty(_DTB_NAMES)
+_DTBS_CMD=	${MAKE} -C ${ARCHDTSDIR}/${DTSSUBDIR} ${DTSMAKEVARS}
+.for _d in ${_DTB_NAMES}
+_DTBS_CMD+=	-V '$${${_d:S/.dtb/-dtbs/}:S,^,${_d}=,}'
+.endfor
+_DTBS_VALUES!=	${_DTBS_CMD}
+.endif
+.for _d in ${_DTB_NAMES}
+DTOVERLAYS_${_d}:=	${_DTBS_VALUES:M${_d}=*:S,^${_d}=,,}
 DTOVERLAYS+=		${DTOVERLAYS_${_d}}
 .if empty(DTOVERLAYS_${_d})
 DTSBASE+=${_d}

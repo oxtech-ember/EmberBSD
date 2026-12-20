@@ -213,7 +213,7 @@ ${PROG}: ${_PROGLINK} ${PROGDEBUG}
 .endif
 
 ##### Install rules
-.if !target(kmodinstall)
+.if !target(kmodinstall) && "${.TARGETS:ts,}" != "obj"
 .if !defined(KMODULEDIR)
 .if ${KERNEL_DIR:Uno} == "yes"
 _INST_DIRS=	/netbsd
@@ -221,7 +221,9 @@ _INST_DIRS+=	/netbsd/modules
 KMODULEDIR=	/netbsd/modules/${KMOD}
 .else
 # Ensure these are recorded properly in METALOG on unprived installes:
+.if !defined(_OSRELEASE)
 _OSRELEASE!=	${HOST_SH} $S/conf/osrelease.sh -k
+.endif
 KMODULEARCHDIR?= ${MACHINE}
 _INST_DIRS=	/stand/${KMODULEARCHDIR}
 _INST_DIRS+=	/stand/${KMODULEARCHDIR}/${_OSRELEASE}
@@ -268,7 +270,7 @@ kmodinstall::	${_P}
 
 .undef _PPROG
 .undef _PPROGDEBUG
-.endif # !target(kmodinstall)
+.endif # install rules
 
 ##### Clean rules
 CLEANFILES+= a.out [Ee]rrs mklog core *.core ${PROG} ${OBJS} ${LOBJS}
