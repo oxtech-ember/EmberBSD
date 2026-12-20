@@ -108,6 +108,15 @@ sh ember/tests/darwin-host-flags.sh /absolute/source /absolute/nbmake-evbarm \
     /absolute/host-gcc /absolute/host-clang /absolute/SDK /absolute/new-work
 ```
 
+### Target object cache
+
+The development SDK can pass an absolute launcher in `EMBER_CCACHE`.
+The default C and C++ object rules use it. The compiler variables, host
+tools and link rules keep their original commands. Header tracing with
+`CC_PRINT_HEADERS` or `CC_PRINT_HEADERS_FILE` always selects the compiler
+directly. Run `ember/tests/compile-cache.sh /absolute/sdk/bin/bmake` to
+check the selection.
+
 ## Compiler selection
 
 The common toolchain recipe belongs to

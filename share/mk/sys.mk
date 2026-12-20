@@ -61,7 +61,14 @@ DTRACE_OPTS?=	-fno-omit-frame-pointer -fno-optimize-sibling-calls \
 .endif
 CFLAGS?=	${DBG}
 LDFLAGS?=
-COMPILE.c?=	${CC} ${CFLAGS} ${DTRACE_OPTS} ${CPPFLAGS} -c
+# The SDK can supply a launcher for target C and C++ objects. Keep the
+# selected compiler for configuration, header traces, links and host tools.
+.if defined(EMBER_CCACHE) && !empty(EMBER_CCACHE) && \
+    !defined(CC_PRINT_HEADERS) && !defined(CC_PRINT_HEADERS_FILE)
+_EMBER_COMPILE_C=	${EMBER_CCACHE:Q} ${CC}
+_EMBER_COMPILE_CXX=	${EMBER_CCACHE:Q} ${CXX}
+.endif
+COMPILE.c?=	${_EMBER_COMPILE_C:U${CC}} ${CFLAGS} ${DTRACE_OPTS} ${CPPFLAGS} -c
 LINK.c?=	${CC} ${CFLAGS} ${LDSTATIC} ${LDFLAGS} ${LD_DRIVER_FLAGS}
 COMPILE_LINK.c?=${LINK.c} ${CPPFLAGS}
 
@@ -88,7 +95,7 @@ __INITSEED=	${__ALLSRC4:N*/../*:O}
 __BUILDSEED=	${BUILDSEED}/${__INITSEED}/${.TARGET}
 _CXXSEED?=	${BUILDSEED:D-frandom-seed=${__BUILDSEED:hash}}
 
-COMPILE.cc?=	${CXX} ${_CXXSEED} ${CXXFLAGS} ${DTRACE_OPTS} ${CPPFLAGS} -c
+COMPILE.cc?=	${_EMBER_COMPILE_CXX:U${CXX}} ${_CXXSEED} ${CXXFLAGS} ${DTRACE_OPTS} ${CPPFLAGS} -c
 LINK.cc?=	${CXX} ${CXXFLAGS} ${LDSTATIC} ${LDFLAGS} ${LD_DRIVER_FLAGS} ${CXXLDFLAGS}
 COMPILE_LINK.cc?=${LINK.cc} ${CPPFLAGS}
 
