@@ -86,7 +86,7 @@ case "$1" in
     populate)
         test "$#" -eq 5
         test "$3:$4" = prepare:B
-        case "$2" in /var/run/ember-slot.????????/root) ;; *) exit 1 ;; esac
+        case "$2" in /var/tmp/ember-slot.????????/root) ;; *) exit 1 ;; esac
         for point in data usr/pkg home; do
             test -d "$2/$point"
             test -z "$(ls -A "$2/$point")"
@@ -100,7 +100,7 @@ chmod 0555 "$installer"
 
 extattrs=0
 for method in full packages; do
-    work=$(mktemp -d /var/run/ember-slot.XXXXXXXX)
+    work=$(mktemp -d /var/tmp/ember-slot.XXXXXXXX)
     /usr/libexec/ember-stage-ffs "$work" "/dev/$b" "$method" prepare B "$proof" shared
     if [ "$method" = packages ]; then
         test -f "$proof/nodev"

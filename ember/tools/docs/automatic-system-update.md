@@ -28,6 +28,13 @@ sh "$OS_SOURCE/distrib/utils/embedded/mkimage" -h "$BOARD" -U "$UPDATE_PROFILE" 
     -S "$OS_SOURCE" -D "$DESTDIR" -K "$KERNEL_DIRECTORY" "$IMAGE"
 ```
 
+For a set-based embedded image, combine `-m` with `-U` to limit writes during normal operation.
+Runtime state uses a small tmpfs. Log and mail directories use union mounts.
+New files in tmpfs disappear at restart.
+`syslogd` can still append to an existing `/var/log/messages` on FFS.
+Keep `/var/tmp` on the active FFS root for slot preparation.
+Use persistent logs or mail queues if they must survive a restart.
+
 The host checks the profile, machine code in the release and target programs, module list and configuration baseline.
 The image includes its hardware profile, local health check, release anchor and initial slot markers.
 Use the verified `update.json`, kernel, modules and input sets from a single SDK `fetch-os-update` directory.

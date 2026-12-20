@@ -25,6 +25,8 @@
 #define DB "var/db/ember-update"
 #define PLAN "emberbsd.install-plan.v1"
 #define LOCAL "emberbsd.local-kernel.v1"
+#define STAGE_PARENT "/var/tmp"
+#define STAGE_PREFIX STAGE_PARENT "/ember-slot."
 #define SELF "/usr/libexec/ember-install-slot"
 #define ROOTDB "/usr/pkg/pkgdb"
 
@@ -757,8 +759,8 @@ populate(const struct slot *s, int dest, const struct input *in, const char *roo
 	const char *tail;
 	struct stat parent;
 	if (!realpath(root, canonical) || strcmp(canonical, root) ||
-	    strncmp(root, "/var/run/ember-slot.", sizeof("/var/run/ember-slot.") - 1) ||
-	    (tail = strchr(root + sizeof("/var/run/ember-slot.") - 1, '/')) == NULL ||
+	    strncmp(root, STAGE_PREFIX, sizeof(STAGE_PREFIX) - 1) ||
+	    (tail = strchr(root + sizeof(STAGE_PREFIX) - 1, '/')) == NULL ||
 	    strcmp(tail, "/root"))
 		errx(1, "expected private stage root");
 	if (pkg_only && (!pkg || !in->packages || in->os || in->local))
@@ -808,7 +810,7 @@ main(int argc, char **argv)
 {
 	struct slot s;
 	struct input in;
-	char work[] = "/var/run/ember-slot.XXXXXXXX";
+	char work[] = STAGE_PREFIX "XXXXXXXX";
 	char dir[MAXPATHLEN];
 	int dest, pos;
 	if (argc == 3 && !strcmp(argv[1], "sync-file") && geteuid() == 0) {
@@ -826,8 +828,8 @@ main(int argc, char **argv)
 		struct statvfs m;
 		struct stat st;
 		if (geteuid() || !realpath(argv[3], dir) || strcmp(dir, argv[3]) ||
-		    strncmp(dir, "/var/run/ember-slot.", sizeof("/var/run/ember-slot.") - 1) ||
-		    strchr(dir + sizeof("/var/run/ember-slot.") - 1, '/') ||
+		    strncmp(dir, STAGE_PREFIX, sizeof(STAGE_PREFIX) - 1) ||
+		    strchr(dir + sizeof(STAGE_PREFIX) - 1, '/') ||
 		    lstat(dir, &st) || !S_ISDIR(st.st_mode) || st.st_uid || (st.st_mode & 077))
 			errx(1, "expected private stage directory");
 		slot_layout(&s);
@@ -880,6 +882,15 @@ main(int argc, char **argv)
 	if (eu_get(s.profile, "shared_data") && in.os && in.packages)
 		errx(1, "this profile needs separate OS and application plans");
 	slot_inactive(&s, dest);
+	/* Keep the FFS snapshot and extracted sets off the runtime tmpfs.
+	 * The snapshot walk already excludes the contents of /var/tmp. */
+	char canonical[MAXPATHLEN];
+	struct stat parent, root;
+	if (!realpath(STAGE_PARENT, canonical) || strcmp(canonical, STAGE_PARENT) ||
+	    stat(canonical, &parent) || !S_ISDIR(parent.st_mode) || parent.st_uid ||
+	    ((parent.st_mode & 022) && !(parent.st_mode & S_ISVTX)) ||
+	    stat("/", &root) || parent.st_dev != root.st_dev)
+		errx(1, "expected a protected %s on the active root", STAGE_PARENT);
 	if (!mkdtemp(work))
 		err(1, "create slot work directory");
 	slot_begin_prepare(&s, dest);

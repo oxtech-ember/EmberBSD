@@ -50,7 +50,7 @@ status=$(/usr/libexec/ember-os-slot status)
 printf '%s\n' "$status"
 printf '%s\n' "$status" | grep -Eq '"running"[[:space:]]*:[[:space:]]*"A"'
 
-work=$(mktemp -d /var/run/ember-slot.XXXXXXXX)
+work=$(mktemp -d /var/tmp/ember-slot.XXXXXXXX)
 root=$work/root
 mkdir "$root"
 b=$(dkctl ld0 listwedges | awk '$2=="ab-system-b," {sub(":$","",$1);print $1;n++} END{exit !(n==1)}')

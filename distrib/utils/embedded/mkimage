@@ -141,9 +141,16 @@ getsectors() {
 
 minwrites_fstab_entries() {
 	$minwrites || return 0
+	# Run before network daemons create sockets and PID files. A site
+	# overlay can supply its own rc.conf without hiding this setting.
+	mkdir -p "$mnt/etc/rc.conf.d"
+	echo 'critical_filesystems_local="$critical_filesystems_local /var/run /var/log /var/chroot"' \
+	    > "$mnt/etc/rc.conf.d/mountcritlocal"
+	echo "./etc/rc.conf.d/mountcritlocal type=file uname=root gname=wheel mode=0644" \
+	    >> "$tmp/selected_sets"
 	cat << EOF
 tmpfs		/var/log		tmpfs	rw,union,-s32M
-tmpfs		/var/run		tmpfs	rw,union,-s1M
+tmpfs		/var/run		tmpfs	rw,-s1M
 tmpfs		/var/mail		tmpfs	rw,union,-s10M
 tmpfs		/var/chroot		tmpfs	rw,union,-s10M
 EOF

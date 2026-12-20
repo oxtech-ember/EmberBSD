@@ -210,6 +210,16 @@ The controller writes a root-owned directory with these files:
 * Package archives use `packages/NAME.tgz`, with NAME from the signed catalog.
 
 `/usr/libexec/ember-install-slot prepare SLOT DIR` writes the inactive slot.
+The FFS installer needs a root-owned `/var/tmp` on the active root.
+If other users can write to this directory, set the sticky bit (mode 1777).
+The installer checks it before it changes the slot receipt.
+A private directory holds the mount points, file lists and extracted sets.
+Its contents stay out of the snapshot copy. Locks and PID files stay in `/var/run`,
+which can use a small tmpfs.
+After a power failure, check free space on the root.
+Before removing an abandoned work directory, verify its owner and contents.
+Make sure no installer or mount still uses it.
+
 For a package-only plan, the installer takes a read-only snapshot of the running FFS root.
 The installer mounts the snapshot with `nodev`. It copies device nodes and their
 metadata without opening live devices while it reads extended attributes.

@@ -75,10 +75,11 @@ if setextattr -q user note original "$src/attributes" 2>/dev/null; then
 else
 	rm "$src/attributes" "$dst/attributes"
 fi
-mkdir -p "$src/app/tmp" "$src/app/var/run" "$src/var/run" "$src/var/db/ember-update/incoming"
+mkdir -p "$src/var/tmp/ember-slot.12345678" "$src/app/tmp" "$src/app/var/run" "$src/var/run" "$src/var/db/ember-update/incoming"
 echo installed >"$src/app/tmp/required"
 echo configured >"$src/app/var/run/site"
 echo excluded >"$src/var/run/volatile"
+echo excluded >"$src/var/tmp/ember-slot.12345678/paths"
 echo excluded >"$src/var/db/ember-update/incoming/stale"
 mkdir "$src/tmp/user" "$dst/tmp/old"
 echo cached >"$dst/tmp/old/unused"
@@ -120,6 +121,7 @@ for t in "$work/reference" "$dst"; do
 	test "$(cat "$t/app/var/run/site")" = configured
 	test -d "$t/var/run"
 	test ! -e "$t/var/run/volatile"
+	test ! -e "$t/var/tmp/ember-slot.12345678"
 	test ! -e "$t/var/db/ember-update/incoming"
 	test "$(stat -f %i "$t/hard1")" = "$(stat -f %i "$t/hard2")"
 	cmp "$src/sparse" "$t/sparse"

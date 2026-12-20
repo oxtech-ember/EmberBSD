@@ -22,7 +22,7 @@ case "$current" in
 /data/pkg.alt) alternate=/data/pkg ;;
 *) fail 'invalid current package directory' ;;
 esac
-case "$root" in /var/run/ember-slot.????????/root) ;; *) fail 'invalid work root' ;; esac
+case "$root" in /var/tmp/ember-slot.????????/root) ;; *) fail 'invalid work root' ;; esac
 case "$action:$slot" in
 prepare:A|prepare:B|prepare-kernel:A|prepare-kernel:B) ;;
 *) fail 'invalid preparation or slot' ;;

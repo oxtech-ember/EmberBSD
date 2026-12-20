@@ -151,7 +151,7 @@ main(int argc, char **argv)
 	add_mount(1, "/data", "/dev/dk3", "ffs");
 	add_mount(2, "/usr/pkg", "/data/pkg", "null");
 	add_mount(3, "/home", "/data/home", "null");
-	add_mount(4, "/var/run/ember-slot.test/root/usr/pkg", "/data/pkg.alt",
+	add_mount(4, "/var/tmp/ember-slot.test/root/usr/pkg", "/data/pkg.alt",
 	    "null");
 	if (!strcmp(scenario, "alternate"))
 		add_mount(2, "/usr/pkg", "/data/pkg.alt", "null");

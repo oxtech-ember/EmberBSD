@@ -53,6 +53,13 @@ if ARGV.first == '--tool'
         end
       end
       if ENV['SLOT_TEST_PROFILE']
+        if ENV['ZERO4_TEST_KERNEL']
+          mount = 'etc/rc.conf.d/mountcritlocal'
+          abort 'missing early mount policy' unless result.include?("#{mount} ")
+          source = trees.reverse.find { |tree| File.file?(File.join(tree, mount)) }
+          rc = File.read(File.join(source, mount))
+          abort 'late runtime mount' unless rc.match?(%r{^critical_filesystems_local=.* /var/run\b})
+        end
         policy = trees.pop
         abort 'unexpected policy overlay' unless Dir.chdir(policy) { Dir.glob('**/*').sort } == %w[etc etc/rc.conf]
         site = File.binread(File.join(ENV.fetch('A733_TEST_OVERLAY'), 'etc/rc.conf'))
@@ -103,6 +110,7 @@ if ARGV.first == '--tool'
         %w[marker_address script_address].each { |key| abort 'wrong RAM address' unless selector.include?(profile.fetch(key)) }
         names += %w[slotboot.scr boot.scr.uimg]
         if ENV['ZERO4_TEST_KERNEL']
+          abort 'missing runtime tmpfs' unless fstab.match?(%r{^tmpfs\s+/var/run\s+tmpfs\s+rw,-s1M$})
           # A compiled U-Boot script starts with its 64-byte header and an 8-byte
           # entry length; the mock compiler copies the script text unchanged.
           slotboot = File.binread(File.join(boot, 'slotboot.scr'))
@@ -391,7 +399,7 @@ Dir.mktmpdir('a733-image-test-') do |work|
     zero4_slots = File.join(work, 'orangepi-zero4-slots.img')
     zero4_update = zero4_command.dup
     zero4_update[-1] = zero4_slots
-    zero4_update.insert(-2, '-U', family)
+    zero4_update.insert(-2, '-m', '-U', family)
     zero4_update_env = update_env.merge('SLOT_TEST_PROFILE' => zero4_profile, 'ZERO4_TEST_KERNEL' => zero4_elf)
     result, state = Open3.capture2e(zero4_update_env, *zero4_update)
     check(state.success?, "Zero 4 two-slot mkimage failed:\n#{result}")
