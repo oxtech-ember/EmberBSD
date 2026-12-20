@@ -20,6 +20,7 @@ with tempfile.TemporaryDirectory(dir=a.work_dir) as tmp:
     source = work / 'source'
     source.mkdir()
     (source / 'configure').write_text('''"$MAKE" --version > configure-make
+printf "%s" "$CC_PRINT_HEADERS_FILE" > configure-trace
 mkdir -p host/sub nested header
 cat > header/Makefile <<'HEADER'
 all:
@@ -36,6 +37,7 @@ HOSTSUB
 cat > nested/Makefile <<'NESTED'
 LIBTOOL=wrong-libtool
 all:
+\tprintf '%s' "$$CC_PRINT_HEADERS_FILE" > make-trace
 \t$(LIBTOOL) --tag=CC --mode=link
 \tprintf '%s\\n' '$(CFLAGS)' > nested-flags
 NESTED
@@ -80,10 +82,15 @@ all: gnu-target-build
     env = dict(os.environ, PATH=str(host / 'bin') + ':' + str(host / 'gnu/bin'),
                TMPDIR=str(a.work_dir), MAKEOVERRIDES='HOSTILE=1')
     cmd = [str(host / 'bin/bmake'), '-r', '-m', str(root / 'share/mk'), '-f', str(makefile), 'all']
+    trace = str(work / 'headers.trace')
+    cmd.append('GNU_HEADER_TRACE=' + trace)
     result = subprocess.run(cmd, cwd=work, env=env, capture_output=True, text=True)
     if result.returncode:
         raise SystemExit(result.stdout + result.stderr)
     build = work / 'build'
+    for marker in ('configure-trace', 'nested/make-trace'):
+        if (build / marker).read_text() != trace:
+            raise SystemExit('missing Clang header trace in ' + marker)
     if not (build / 'configure-make').read_text().startswith('GNU Make'):
         raise SystemExit('configure did not receive selected GNU make')
     if (build / 'header/generated').read_text() != 'generated' or (build / 'header/unexpected').exists():

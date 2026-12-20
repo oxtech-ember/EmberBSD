@@ -61,6 +61,12 @@ _GNU_TARGET_ENV= MAKE=${HOST_GMAKE:Q} CC=${CC:Q}\ ${_GNU_DRIVER_SYSROOT:Q} \
 	CPPFLAGS=${CPPFLAGS:Q} \
 	CFLAGS=${GNU_CONFIGURE_CFLAGS:Q} CXXFLAGS=${CXXFLAGS:Q} \
 	LDFLAGS=${LDFLAGS:Q}\ ${LD_DRIVER_FLAGS:Q}
+# Include failed configure probes and target builds in the selected libtool
+# context. Clang appends to this file. Keep the host generator flags separate.
+.if defined(GNU_HEADER_TRACE) && defined(GNU_TARGET_LIBTOOL) && \
+    ${GNU_USE_TARGET_LIBTOOL} == "yes"
+_GNU_TARGET_ENV+= CC_PRINT_HEADERS=1 CC_PRINT_HEADERS_FILE=${GNU_HEADER_TRACE:Q}
+.endif
 .if !empty(GNU_HOST_MAKE_DIRS)
 _GNU_HOST_CONTEXT= ${GNU_HOST_MAKE_DIRS:Q} ${GNU_HOST_MAKE_ENV:Q} \
 	${HOST_CC:Q} ${HOST_CXX:Q} ${HOST_AR:Q} ${HOST_RANLIB:Q} ${HOST_LD:Q} \
