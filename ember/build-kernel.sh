@@ -19,7 +19,7 @@ run_cpp() (
     run_native_os --capture -- "$@"
 )
 [ "$#" -ge 1 ] && [ "$#" -le 2 ] ||
-    fail 'usage: build-kernel.sh ABSOLUTE_OUTPUT [CONFIG | ABSOLUTE_CONFIG_PATH] | --outputs [CONFIG]; set all EMBER_KERNEL_SETS_* inputs to postprocess a sets kernel'
+    fail 'usage: build-kernel.sh ABSOLUTE_OUTPUT [CONFIG | ABSOLUTE_CONFIG_PATH] | --outputs [CONFIG]; see ember/image/ for boot sets and sets postprocessing'
 out=$1
 # EMBER_KERNEL_TARGET names the SDK target of the kernel.
 target=${EMBER_KERNEL_TARGET:-aarch64}
@@ -79,6 +79,32 @@ sets_objects=${EMBER_KERNEL_SETS_OBJECTS:-}
 sets_tools=${EMBER_KERNEL_SETS_TOOLS:-}
 sets_routing=${EMBER_KERNEL_SETS_ROUTING:-}
 sets_postprocess=no
+boot_set=${EMBER_KERNEL_BOOT_SET:-}
+if [ -n "$boot_set" ]; then
+    [ "$boot_set:$target" = msi-vector-17hx-amd64:amd64 ] ||
+        fail 'EMBER_KERNEL_BOOT_SET requires the msi-vector-17hx-amd64 profile and amd64 target'
+    [ -z "$sets_objects$sets_tools$sets_routing" ] ||
+        fail 'a release boot set requires a kernel build, not sets postprocessing'
+    boot_tool="$src/ember/tools/boot-set.py"
+    boot_python="${EMBER_HOST_PREFIX:-}/bin/python3.15"
+    case ${EMBER_HOST_PREFIX:-} in
+    /*) [ -x "$boot_python" ] || fail 'selected prefix lacks its Python 3.15';;
+    *) fail 'set EMBER_HOST_PREFIX to the selected native prefix';;
+    esac
+    modules=$("$boot_python" -B "$boot_tool" --list-modules "$config_arg") ||
+        fail 'boot set requires the kernel configuration of the release profile'
+    release_git=$(command -v git) || fail 'a release boot set requires Git'
+    release_revision=$("$release_git" -C "$src" rev-parse --verify 'HEAD^{commit}')
+    check_release_source() {
+        release_head=$("$release_git" -C "$src" rev-parse --verify 'HEAD^{commit}') ||
+            fail 'cannot read the OS source commit'
+        release_status=$("$release_git" -C "$src" status --porcelain --untracked-files=normal) ||
+            fail 'cannot check the OS source checkout'
+        [ "$release_head" = "$release_revision" ] && [ -z "$release_status" ] ||
+            fail 'a release boot set requires a clean, unchanged OS checkout'
+    }
+    check_release_source
+fi
 if [ -n "$sets_objects$sets_tools$sets_routing" ]; then
     [ -n "$sets_objects" ] && [ -n "$sets_tools" ] && [ -n "$sets_routing" ] ||
         fail 'set all of EMBER_KERNEL_SETS_OBJECTS, EMBER_KERNEL_SETS_TOOLS and EMBER_KERNEL_SETS_ROUTING together'
@@ -119,7 +145,16 @@ if [ -n "$sets_objects$sets_tools$sets_routing" ]; then
     fi
     sets_postprocess=yes
 fi
-mkdir -p "$out"
+if [ -n "$boot_set" ]; then
+    out_parent=$(CDPATH= cd -- "$(dirname -- "$out")" && pwd -P) ||
+        fail 'boot set output parent must exist'
+    out="$out_parent/$(basename -- "$out")"
+    case "$out_parent/" in "$src/"*) fail 'boot set output must be outside the source tree';; esac
+    # An old object tree can contain modules from another source revision.
+    mkdir "$out" || fail 'a release boot set requires a new build output directory'
+else
+    mkdir -p "$out"
+fi
 out=$(CDPATH= cd -- "$out" && pwd -P)
 case "$out/" in //|"$src/"*) fail 'output must be outside the source tree' ;; esac
 if [ "$sets_postprocess" = yes ]; then
@@ -153,7 +188,7 @@ clear_outputs() {
         rm -f "$out/netbsd-$config.ub" "$out/$lyra_dtb"
     fi
     case "$target" in
-    amd64) outputs="efidrm $drm618_modules usbverbose" ;;
+    amd64) outputs="efidrm $drm618_modules usbverbose ${boot_set:+if_iwx}" ;;
     *) outputs=$modules ;;
     esac
     for module in $outputs; do
@@ -378,6 +413,10 @@ fi
 PATH="$native_routing:$host_prefix/bin:$host_prefix/sbin:$host_prefix/gnu/bin"
 export PATH
 if [ "$sets_postprocess" != yes ]; then make="$out/tools/bin/nbmake-$machine"; fi
+if [ -n "$boot_set" ]; then
+    [ -f "$kernel_obj/netbsd" ] && [ ! -L "$kernel_obj/netbsd" ] ||
+        fail 'boot set kernel must be a regular build output'
+fi
 cp "$kernel_obj/netbsd" "$stage/netbsd-$config"
 [ "$kernel_image" = no ] || cp "$kernel_obj/netbsd.img" "$stage/netbsd-$config.img"
 if [ "$machine" = evbarm ]; then
@@ -415,6 +454,16 @@ for module in $modules; do
     run_make_build -j"$jobs" EMBER_KERNEL_CONFIG="$config" \
         EMBER_KERNEL_OBJDIR="$kernel_obj" dependall
     module_obj=$(run_make -V .OBJDIR)
+    if [ -n "$boot_set" ]; then
+        module_obj=$(CDPATH= cd -- "$module_obj" && pwd -P) ||
+            fail "cannot identify $module object directory"
+        case "$module_obj/" in
+        "$out/obj/"*) ;;
+        *) fail "$module objects must come from this build";;
+        esac
+        [ -f "$module_obj/$module.kmod" ] && [ ! -L "$module_obj/$module.kmod" ] ||
+            fail "$module must be a regular build output"
+    fi
     cp "$module_obj/$module.kmod" "$stage/"
 done
 # The SDK build plan reads the prepared sources of a kernel from
@@ -434,6 +483,11 @@ run_artifact_check "$out/shared-sources.log" \
     "$config" $registered
 set +f
 cp "$stage/"* "$out/"
+if [ -n "$boot_set" ]; then
+    check_release_source
+    "$python" -B -c 'import runpy, sys; runpy.run_path(sys.argv[1])["publish"](*sys.argv[2:])' \
+        "$boot_tool" "$stage" "$out" "$release_revision" "$repro_timestamp"
+fi
 success=yes
 echo "kernel and modules built ($mode): $out"
 echo "check the kernel sources: ember/check-kernel.sh $out [BASE_COMMIT]"

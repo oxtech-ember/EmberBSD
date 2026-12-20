@@ -5,7 +5,7 @@
     "model": [
       "Intel 686-class"
     ],
-    "kernel": "(GENERIC_ARL_TOUCHPAD_HZ1000)",
+    "kernel": "(MSI_VECTOR_17HX_HZ1000)",
     "module_directory": "stand/amd64/11.99.11/modules",
     "modules": [
       "efidrm",

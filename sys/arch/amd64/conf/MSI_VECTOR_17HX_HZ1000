@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Origin: EmberBSD (AI-assisted).
+# Leave the internal card reader disabled until it passes device checks.
+
+include "arch/amd64/conf/GENERIC_ARL_TOUCHPAD_HZ1000"
+
+no sdmmc* at rtsx?
+no rtsx* at pci?

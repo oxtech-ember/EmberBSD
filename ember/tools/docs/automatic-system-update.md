@@ -61,6 +61,30 @@ A person must restart a trial that hangs. The automatic service therefore does n
 An explicit update can still arm a trial.
 [Command and receipt contracts](../../../usr.sbin/ember-update/README.md) · [U-Boot adapter](uboot-ffs-slots.md)
 
+## Build the MSI boot set
+
+Use a clean, full OS checkout of the release commit and the selected SDK environment.
+Choose an unused absolute build directory under an existing parent.
+The builder uses fresh objects for the kernel and all modules in the MSI profile.
+
+```sh
+EMBER_KERNEL_TARGET=amd64 EMBER_KERNEL_BOOT_SET=msi-vector-17hx-amd64 \
+    sh ember/build-kernel.sh "$BUILD_OUTPUT" MSI_VECTOR_17HX_HZ1000
+"$EMBER_HOST_PREFIX/bin/python3.15" -B ember/tools/boot-set.py \
+    "$BUILD_OUTPUT/boot-set" "$(git rev-parse HEAD)"
+```
+
+The `boot-set` directory contains `boot.tar.xz` and `receipt.json`.
+Keep the receipt with the producer output and verify the archive again before preparing the release.
+Use the archive as the `boot` role with the qualified OS sets and EFI loader for the same source commit.
+The receipt records local build results. The SDK release process authenticates the descriptor and its dependencies.
+The MSI kernel omits the internal PCIe card reader. The generic Arrow Lake
+kernel configurations are available for their existing uses.
+An older installed MSI profile expects the previous kernel tag. Prepare the
+new profile and matching kernel together on the alternate root from a verified
+recovery system. Keep the confirmed root available for rollback. Verify the
+trial and rollback before enabling ordinary updates with the new profile.
+
 ## Earlier releases
 
 Already installed G4 images use the service and receipts shipped with that generation.

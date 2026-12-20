@@ -6,6 +6,7 @@ set -eu
 export EMBER_VERSION=9.9
 # Fixtures select their own build mode and toolchain, independent of the shell.
 unset EMBER_KERNEL_SETS_OBJECTS EMBER_KERNEL_SETS_ROUTING EMBER_KERNEL_SETS_TOOLS
+unset EMBER_KERNEL_BOOT_SET
 unset EMBER_KERNEL_TARGET EMBER_HOST_BFD_CONFIG EMBERBSD_SDK_SOURCE EMBER_HOST_PREFIX EMBER_HOST_COMPILER_FAMILY EMBER_BUILD_MODE EMBER_EXTERNAL_TOOLCHAIN EMBER_COMPILER_FAMILY EMBER_LLVM_SOURCE EMBER_BYACC_SOURCE EMBER_HEIMDAL_SOURCE EMBER_ZLIB_SOURCE PVR_QUERY_FIRMWARE EMBER_WPA_SOURCE EMBER_NATIVE_ASAN_RESOURCE_DIR MKREPRO_TIMESTAMP
 # A fixed source timestamp keeps the fixture kernels reproducible.
 export MKREPRO_TIMESTAMP=1700000000
@@ -62,6 +63,9 @@ for input in zlib.h zconf.h zutil.h inflate.c inftrees.c emberbsd-prepared-sourc
     : > "$work/zlib/$input"
 done
 cp "$repo/ember/build-kernel.sh" "$work/src/ember/"
+mkdir -p "$work/src/ember/image/os-profiles"
+cp "$repo/ember/image/os-profiles/msi-vector-17hx-amd64.json" "$work/src/ember/image/os-profiles/"
+cp "$repo/ember/tools/boot-set.py" "$work/src/ember/tools/"
 cp "$repo/ember/shared-sources.json" "$work/src/ember/"
 cp "$repo/ember/tools/shared-sources.py" "$work/src/ember/tools/"
 cp "$repo/ember/check-kernel.sh" "$work/src/ember/"
@@ -87,7 +91,7 @@ SH
 chmod +x "$work/src/ember/tools/dma-memory-contract.sh"
 cp "$repo/sys/arch/evbarm/conf/EMBER64" "$repo/sys/arch/evbarm/conf/GENERIC" \
     "$work/src/sys/arch/evbarm/conf/"
-for config in GENERIC GENERIC_ARL_TOUCHPAD_HZ1000 GENERIC_ARL_DRM618 GENERIC_ARL_DRM618_DEBUG; do
+for config in GENERIC GENERIC_ARL_TOUCHPAD_HZ1000 GENERIC_ARL_DRM618 GENERIC_ARL_DRM618_DEBUG MSI_VECTOR_17HX_HZ1000; do
     printf '# amd64 fixture configuration\n' > "$work/src/sys/arch/amd64/conf/$config"
 done
 mkdir -p "$work/src/sys/external/gpl2/dts/dist/arch/arm64/boot/dts/allwinner"
@@ -228,7 +232,7 @@ SCRIPT
 : > "$work/src/tools/Makefile"
 : > "$work/src/share/mk/bsd.own.mk"
 cp "$repo/share/mk/bsd.sys.mk" "$work/src/share/mk/"
-for module in bcm2712btcom bcmexpgpio rp1wmcodec rpi5button efidrm usbverbose drmkms618 drmkms618_sched drmkms618_ttm efidrm618 nouveau618; do
+for module in bcm2712btcom bcmexpgpio rp1wmcodec rpi5button efidrm if_iwx usbverbose drmkms618 drmkms618_sched drmkms618_ttm efidrm618 nouveau618; do
     mkdir -p "$work/src/sys/modules/$module"
 done
 cat > "$work/bin/uname" <<'SH'
@@ -311,6 +315,19 @@ if [ ! -f "$version_obj" ]; then
     cp "$TEST_OUT/obj/kernels/$config/vers.c" "$version_obj"
 fi
 cp "$version_obj" "$TEST_OUT/obj/kernels/$config/netbsd"
+if [ "${TEST_BOOT_SET:-no}" = yes ]; then
+    "$TEST_PYTHON" - "$TEST_OUT/obj/kernels/$config/netbsd" \
+        "${TEST_BOOT_TAG:-$config}" "${TEST_BOOT_ID:-$BUILDINFO}" <<'PY'
+from pathlib import Path
+import struct
+import sys
+
+header = bytearray(64)
+header[:6] = b"\x7fELF\x02\x01"
+struct.pack_into("<HH", header, 16, 2, 62)
+Path(sys.argv[1]).write_bytes(header + ("(" + sys.argv[2] + ")\0" + sys.argv[3] + "\0").encode())
+PY
+fi
 # evbarm makes a raw image. ARMv7 also makes a legacy U-Boot image.
 case " $* " in *" -a earmv7hf "*) printf uboot > "$TEST_OUT/obj/kernels/$config/netbsd.ub";; esac
 [ "$machine" != evbarm ] || printf image > "$TEST_OUT/obj/kernels/$config/netbsd.img"
@@ -351,7 +368,21 @@ done
 case "$dir" in */sys/modules/*)
     [ "${FAIL_AT:-}" != module ]
     mkdir -p "$TEST_OUT/obj/modules/${dir##*/}"
-    printf module > "$TEST_OUT/obj/modules/${dir##*/}/${dir##*/}.kmod";;
+    file="$TEST_OUT/obj/modules/${dir##*/}/${dir##*/}.kmod"
+    if [ "${TEST_BOOT_SET:-no}" = yes ]; then
+        "$TEST_PYTHON" - "$file" "${dir##*/}" "${TEST_BOOT_BAD_MODULE:-}" <<'PY'
+from pathlib import Path
+import struct
+import sys
+
+header = bytearray(64)
+header[:6] = b"\x7fELF\x02\x01"
+struct.pack_into("<HH", header, 16, 1, 183 if sys.argv[2] == sys.argv[3] else 62)
+Path(sys.argv[1]).write_bytes(header + sys.argv[2].encode())
+PY
+    else
+        printf module > "$file"
+    fi;;
 esac
 SH
 cat > "$work/bin/config" <<'SH'
@@ -1093,6 +1124,77 @@ grep -q 'EMBER_KERNEL_OBJDIR=.*/obj/kernels/GENERIC_ARL_TOUCHPAD_HZ1000' "$TEST_
 ! grep -Eq '^(cpp|dtc) ' "$TEST_LOG"
 ! grep -q a733-boot-modes-contract "$TEST_LOG"
 grep -q '^contract .*/shared-sources.py check-kernel .* GENERIC_ARL_TOUCHPAD_HZ1000 EMBER_LLVM_SOURCE$' "$TEST_LOG"
+# Only a producer run with a new object tree may create a release boot set.
+test -z "$(git -C "$work/src" status --porcelain)"
+build_boot_set() {
+    TEST_OUT=$1 TEST_BOOT_SET=yes EMBER_KERNEL_TARGET=amd64 \
+        EMBER_KERNEL_BOOT_SET=msi-vector-17hx-amd64 \
+        sh "$work/src/ember/build-kernel.sh" "$1" "${2:-MSI_VECTOR_17HX_HZ1000}" \
+        > "$work/run.log" 2>&1
+}
+if ! build_boot_set "$work/amd64-release"; then
+    echo 'MSI boot set producer rejected a clean build' >&2; exit 1
+fi
+bundle="$work/amd64-release/boot-set"
+test -f "$bundle/boot.tar.xz" || { echo 'MSI boot set missing' >&2; exit 1; }
+tar -tJf "$bundle/boot.tar.xz" > "$work/members"
+test "$(cat "$work/members")" = 'netbsd
+modules/efidrm.kmod
+modules/if_iwx.kmod
+modules/usbverbose.kmod'
+mkdir "$work/boot-extract"
+tar -xpf "$bundle/boot.tar.xz" -C "$work/boot-extract"
+for module in efidrm if_iwx usbverbose; do
+    cmp "$work/boot-extract/modules/$module.kmod" "$work/amd64-release/$module.kmod"
+done
+cmp "$work/boot-extract/netbsd" "$work/amd64-release/netbsd-MSI_VECTOR_17HX_HZ1000"
+commit=$(git -C "$work/src" rev-parse HEAD)
+"$TEST_PYTHON" "$repo/ember/tools/boot-set.py" "$bundle" "$commit"
+if "$TEST_PYTHON" "$repo/ember/tools/boot-set.py" "$bundle" "$(printf '%040d' 0)"; then
+    echo 'verified a boot set for another OS commit' >&2; exit 1
+fi
+cp -R "$bundle" "$work/changed-boot-set"
+printf changed >> "$work/changed-boot-set/boot.tar.xz"
+if "$TEST_PYTHON" "$repo/ember/tools/boot-set.py" "$work/changed-boot-set" "$commit"; then
+    echo 'verified a changed archive' >&2; exit 1
+fi
+cp -R "$bundle" "$work/changed-receipt"
+"$TEST_PYTHON" - "$work/changed-receipt/receipt.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+receipt = json.loads(path.read_text())
+receipt["unpacked_size"] += 1
+path.write_text(json.dumps(receipt))
+PY
+if "$TEST_PYTHON" "$repo/ember/tools/boot-set.py" "$work/changed-receipt" "$commit"; then
+    echo 'verified the wrong unpacked size' >&2; exit 1
+fi
+if build_boot_set "$work/amd64-release"; then
+    echo 'overwrote the existing release output' >&2; exit 1
+fi
+"$TEST_PYTHON" "$repo/ember/tools/boot-set.py" "$bundle" "$commit"
+if build_boot_set "$work/foreign-config" GENERIC_ARL_TOUCHPAD_HZ1000; then
+    echo 'accepted the old MSI profile kernel configuration' >&2; exit 1
+fi
+for failure in config commit module build; do
+    case "$failure" in
+    config) (TEST_BOOT_TAG=OXV113_TRIAL build_boot_set "$work/boot-$failure") && exit 1;;
+    commit) (TEST_BOOT_ID=EmberBSD:$(printf '%040d' 0) build_boot_set "$work/boot-$failure") && exit 1;;
+    module) (TEST_BOOT_BAD_MODULE=if_iwx build_boot_set "$work/boot-$failure") && exit 1;;
+    build) (FAIL_AT=module build_boot_set "$work/boot-$failure") && exit 1;;
+    esac
+    test ! -e "$work/boot-$failure/boot-set"
+done
+touch "$work/src/dirty-source"
+if build_boot_set "$work/dirty-boot"; then
+    echo 'produced a release boot set from a dirty checkout' >&2; exit 1
+fi
+rm "$work/src/dirty-source"
+test ! -e "$work/dirty-boot/boot-set"
+echo 'PASS: MSI boot set provenance and installer layout'
 # An output keeps the tools and objects of one target.
 if sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1; then
     echo 'accepted an aarch64 build into an amd64 output' >&2; exit 1
