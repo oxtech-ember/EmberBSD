@@ -71,14 +71,12 @@ struct ivpu_softc {
 };
 
 enum { VPU_IPC_MSG_UNREGISTER_DB, VPU_IPC_MSG_UNREGISTER_DB_DONE,
-       VPU_IPC_MSG_DESTROY_CMD_QUEUE, VPU_IPC_MSG_DESTROY_CMD_QUEUE_RSP,
-       VPU_IPC_MSG_SSID_RELEASE, VPU_IPC_MSG_SSID_RELEASE_DONE };
+       VPU_IPC_MSG_DESTROY_CMD_QUEUE, VPU_IPC_MSG_DESTROY_CMD_QUEUE_RSP };
 struct vpu_ipc_msg {
     uint32_t type;
     union {
         struct { uint32_t db_idx; } unregister_db;
         struct { uint32_t host_ssid, cmdq_id; } hws_destroy_cmdq;
-        struct { uint32_t host_ssid; } ssid_release;
     } payload;
 };
 
@@ -228,7 +226,8 @@ def main():
     job = functions(driver / "ivpu_job.c", ("ivpu_db_free", "ivpu_cmdq_free",
                     "ivpu_job_finish", "ivpu_job_abort_all", "ivpu_job_reset_queues"))
     power = functions(driver / "ivpu.c", ("ivpu_power_off", "ivpu_recover"))
-    release = functions(driver / "ivpu_job.c", ("ivpu_job_ctx_release",))
+    release = functions(driver / "ivpu_job.c",
+                        ("ivpu_cmdq_remove", "ivpu_job_ctx_release"))
     close = functions(driver / "ivpu.c", ("ivpu_close",))
     program = "\n".join((PREAMBLE, *types, DRIVER_DOUBLES, *mem, *job,
                          *power, *release, *close, TESTS))

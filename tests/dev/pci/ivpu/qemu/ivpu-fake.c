@@ -447,7 +447,9 @@ static void ipc_receive(IvpuFake *s, uint32_t hdr_va)
         }
         break;
     case VPU_IPC_MSG_SSID_RELEASE:
+        /* As the 37XX firmware: it rejects this with hardware scheduling. */
         rsp.type = VPU_IPC_MSG_SSID_RELEASE_DONE;
+        rsp.result = VPU_JSM_STATUS_PROCESSING_ERR;
         break;
     default:
         LOG("unknown message %#x", req.type);

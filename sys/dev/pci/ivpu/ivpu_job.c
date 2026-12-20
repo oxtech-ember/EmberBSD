@@ -146,6 +146,31 @@ fail:
 	return error;
 }
 
+/* Remove a queue from the firmware. */
+static int
+ivpu_cmdq_remove(struct ivpu_softc *sc, struct ivpu_ctx *ctx,
+    struct ivpu_cmdq *cq)
+{
+	struct vpu_ipc_msg req;
+	int error;
+
+	if (cq->registered) {
+		memset(&req, 0, sizeof(req));
+		req.type = VPU_IPC_MSG_UNREGISTER_DB;
+		req.payload.unregister_db.db_idx = cq->db;
+		error = ivpu_ipc_call(sc, &req,
+		    VPU_IPC_MSG_UNREGISTER_DB_DONE, NULL);
+		if (error)
+			return error;
+	}
+	memset(&req, 0, sizeof(req));
+	req.type = VPU_IPC_MSG_DESTROY_CMD_QUEUE;
+	req.payload.hws_destroy_cmdq.host_ssid = ctx->ssid;
+	req.payload.hws_destroy_cmdq.cmdq_id = cq->id;
+	return ivpu_ipc_call(sc, &req, VPU_IPC_MSG_DESTROY_CMD_QUEUE_RSP,
+	    NULL);
+}
+
 static int
 ivpu_cmdq_register(struct ivpu_softc *sc, struct ivpu_ctx *ctx,
     struct ivpu_cmdq *cq, unsigned band)
@@ -183,7 +208,7 @@ ivpu_cmdq_register(struct ivpu_softc *sc, struct ivpu_ctx *ctx,
 	error = ivpu_ipc_call(sc, &req,
 	    VPU_IPC_MSG_SET_CONTEXT_SCHED_PROPERTIES_RSP, NULL);
 	if (error)
-		return error;
+		goto remove;
 
 	memset(&req, 0, sizeof(req));
 	req.type = VPU_IPC_MSG_HWS_REGISTER_DB;
@@ -194,10 +219,16 @@ ivpu_cmdq_register(struct ivpu_softc *sc, struct ivpu_ctx *ctx,
 	req.payload.hws_register_db.cmdq_size = cq->buf.mem.size;
 	error = ivpu_ipc_call(sc, &req, VPU_IPC_MSG_REGISTER_DB_DONE, NULL);
 	if (error)
-		return error;
+		goto remove;
 
 	cq->registered = true;
 	return 0;
+
+remove:
+	/* The firmware must not keep a queue of memory that can go. */
+	if (ivpu_cmdq_remove(sc, ctx, cq) != 0)
+		ivpu_recover(sc, "command queue removal failed");
+	return error;
 }
 
 static uint32_t
@@ -402,13 +433,15 @@ ivpu_job_timed_out(struct ivpu_softc *sc)
 	return false;
 }
 
-/* The owner of the context goes away: stop its work, remove its queues. */
+/*
+ * The owner of the context goes away: stop its work, remove its queues.
+ * With hardware scheduling the removal of the queues is all that the firmware
+ * needs.  SSID_RELEASE belongs to OS scheduling, and the firmware rejects it.
+ */
 void
 ivpu_job_ctx_release(struct ivpu_softc *sc, struct ivpu_ctx *ctx)
 {
 	const time_t end = ivpu_uptime_ms() + IVPU_TIMEOUT_TDR;
-	struct vpu_ipc_msg req;
-	bool used = false;
 	unsigned i;
 	int error = 0;
 
@@ -423,31 +456,9 @@ ivpu_job_ctx_release(struct ivpu_softc *sc, struct ivpu_ctx *ctx)
 	for (i = 0; i < IVPU_NUM_PRIORITIES; i++) {
 		struct ivpu_cmdq *cq = &ctx->cmdq[i];
 
-		used |= cq->allocated;
-		if (!cq->registered || sc->sc_stage != IVPU_STAGE_RUN ||
-		    error != 0)
-			continue;
-
-		memset(&req, 0, sizeof(req));
-		req.type = VPU_IPC_MSG_UNREGISTER_DB;
-		req.payload.unregister_db.db_idx = cq->db;
-		error = ivpu_ipc_call(sc, &req,
-		    VPU_IPC_MSG_UNREGISTER_DB_DONE, NULL);
-		if (error)
-			continue;
-		memset(&req, 0, sizeof(req));
-		req.type = VPU_IPC_MSG_DESTROY_CMD_QUEUE;
-		req.payload.hws_destroy_cmdq.host_ssid = ctx->ssid;
-		req.payload.hws_destroy_cmdq.cmdq_id = cq->id;
-		error = ivpu_ipc_call(sc, &req,
-		    VPU_IPC_MSG_DESTROY_CMD_QUEUE_RSP, NULL);
-	}
-	if (used && sc->sc_stage == IVPU_STAGE_RUN && error == 0) {
-		memset(&req, 0, sizeof(req));
-		req.type = VPU_IPC_MSG_SSID_RELEASE;
-		req.payload.ssid_release.host_ssid = ctx->ssid;
-		error = ivpu_ipc_call(sc, &req, VPU_IPC_MSG_SSID_RELEASE_DONE,
-		    NULL);
+		if (cq->registered && sc->sc_stage == IVPU_STAGE_RUN &&
+		    error == 0)
+			error = ivpu_cmdq_remove(sc, ctx, cq);
 	}
 	/* The memory can go only when the firmware forgot the context. */
 	if (error)

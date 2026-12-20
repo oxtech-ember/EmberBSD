@@ -102,9 +102,10 @@ them. Firmware memory, messages and queues belong to the driver.
 
 ### Release
 
-A close removes the queues of the context, releases its address space in the
-firmware and then frees the memory. A module unload is refused while a
-descriptor is open.
+A close unregisters and destroys the queues of the context in the firmware and
+then frees the memory. The driver uses hardware scheduling, so it does not send
+`SSID_RELEASE`: Linux sends it only with OS scheduling, and the 37XX firmware
+rejects it. A module unload is refused while a descriptor is open.
 
 ## Activation stages
 

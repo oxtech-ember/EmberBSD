@@ -322,6 +322,7 @@ test_jobs(void)
 {
 	struct bo cmd, src, dst, big;
 	uint32_t status;
+	int restarts;
 	uint64_t done;
 	int fd, i, error, child, wstatus;
 
@@ -392,7 +393,11 @@ test_jobs(void)
 	    "job with a closed buffer: status %u", status);
 	bo_close(fd, &cmd);
 	bo_close(fd, &dst);
+	/* The close of a context that ran jobs must not restart the NPU. */
+	restarts = get_int("hw.ivpu0.restarts");
 	(void)close(fd);
+	CHECK(get_int("hw.ivpu0.restarts") == restarts,
+	    "close restarted the NPU: %d", get_int("hw.ivpu0.restarts"));
 }
 
 static void
