@@ -24,10 +24,17 @@ LIBMAGIC!= cd ${.CURDIR}/../lib && ${PRINTOBJDIR}
 CPPFLAGS+=-I${LIBMAGIC}
 
 .if ${MKSHARE} != "no"
-magic.mgc: ${TOOL_MKMAGIC}
+# file records the input name in rules with an empty description.
+# Use the same relative name in every object and source tree.
+MAGDIR=	${DIST}/magic/magdir
+magic.mgc: ${TOOL_MKMAGIC} ${.PARSEDIR}/Makefile ${MAGDIR} ${MAGDIR}/*
 	${_MKTARGET_CREATE}
-	${TOOL_MKMAGIC} -C -m ${DIST}/magic/magdir
-	@mv magdir.mgc ${.TARGET}
+	@set -e; \
+	tmp=$$(${TOOL_MKTEMP} -d .magic.XXXXXX); \
+	trap 'rm -rf "$$tmp"' 0; \
+	ln -s ${MAGDIR:Q} "$$tmp/magdir"; \
+	(cd "$$tmp" && ${TOOL_MKMAGIC} -C -m magdir); \
+	mv "$$tmp/magdir.mgc" ${.TARGET:Q}
 
 .else
 magic.mgc:
