@@ -74,7 +74,11 @@ PGFLAGS+=	-fPIC
 .if defined(LIBDPLIBS) && ${MKPIC} != "no"				# {
 .  for _lib _dir in ${LIBDPLIBS}
 .    if !defined(LIBDO.${_lib})
+.if defined(_EMPTY_OBJDIR)
+LIBDO.${_lib}:=	${_dir:tA}
+.else
 LIBDO.${_lib}!=	cd "${_dir}" && ${PRINTOBJDIR}
+.endif
 .MAKEOVERRIDES+=LIBDO.${_lib}
 .    endif
 .    if ${LIBDO.${_lib}} == "_external"

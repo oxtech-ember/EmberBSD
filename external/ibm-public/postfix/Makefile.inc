@@ -76,7 +76,12 @@ PFIX_LIBSDIRS+=	tls tls
 
 .for _LD _LL in	${PFIX_LIBSDIRS}
 .if !defined(POBJDIR.${_LL})
+.if defined(_EMPTY_OBJDIR)
+_PDIR:=		${PFIX_SRCDIR}/lib/${_LD}
+POBJDIR.${_LL}:=	${_PDIR:tA}
+.else
 POBJDIR.${_LL}!=cd ${PFIX_SRCDIR}/lib/${_LD} && ${PRINTOBJDIR}
+.endif
 .MAKEOVERRIDES+=POBJDIR.${_LL}
 .endif
 LIBP${_LL:tu}=	${POBJDIR.${_LL}}/lib${_LL}.a

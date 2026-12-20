@@ -28,8 +28,13 @@ MODULES_CXXFLAGS=	-fmodules -fcxx-modules -Werror=incomplete-umbrella \
 .if defined(HOSTLIB) || defined(HOSTPROG) || defined(_BSD_HOSTINIT_MK_)
 LLVM_INCLUDE_CONFIG=	${LLVM_TOOLCONF_OBJDIR}/config/include
 CLANG_INCLUDE_CONFIG=	${LLVM_TOOLCONF_OBJDIR}/config/tools/clang/include
+.if defined(_EMPTY_OBJDIR)
+LLVM_INCLUDE_OBJDIR:=	${NETBSDSRCDIR:tA}/tools/llvm-include
+LLVM_TOOLCONF_OBJDIR:=	${NETBSDSRCDIR:tA}/tools/llvm
+.else
 LLVM_INCLUDE_OBJDIR!=	cd ${NETBSDSRCDIR}/tools/llvm-include && ${PRINTOBJDIR}
 LLVM_TOOLCONF_OBJDIR!=	cd ${NETBSDSRCDIR}/tools/llvm && ${PRINTOBJDIR}
+.endif
 LLVM_MODULE_CACHE=	${LLVM_TOOLCONF_OBJDIR}/module.cache
 HOST_CPPFLAGS+=	${CPPFLAGS}
 HOST_CXXFLAGS+=	-O2 -fno-rtti -fno-exceptions -fno-strict-aliasing

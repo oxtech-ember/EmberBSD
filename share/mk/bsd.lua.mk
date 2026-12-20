@@ -83,7 +83,11 @@ CFLAGS+=	-fPIC
 ##### Libraries that modules may depend upon.
 .for _lib _dir in ${LUA_DPLIBS}
 .if !defined(LIBDO.${_lib})
+.if defined(_EMPTY_OBJDIR)
+LIBDO.${_lib}:=	${_dir:tA}
+.else
 LIBDO.${_lib}!=	cd "${_dir}" && ${PRINTOBJDIR}
+.endif
 .MAKEOVERRIDES+=LIBDO.${_lib}
 .endif
 LDADD+=-L${LIBDO.${_lib}} -l${_lib}

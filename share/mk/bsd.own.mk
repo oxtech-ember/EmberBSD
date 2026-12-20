@@ -350,7 +350,12 @@ EXTERNAL_JEMALLOC_SUBDIR = jemalloc.old
 EXTERNAL_JEMALLOC_SUBDIR = /does/not/exist
 .endif
 
-.if empty(.MAKEFLAGS:tW:M*-V .OBJDIR*)
+# The SDK queries source guards with no object directories. In this
+# case bmake selects the physical source directory for every lookup.
+.if ${EMBER_EMPTY_OBJDIR:Uno} == "yes" && "${.TARGETS:ts,}" == "obj"
+_EMPTY_OBJDIR=	yes
+PRINTOBJDIR=	pwd -P
+.elif empty(.MAKEFLAGS:tW:M*-V .OBJDIR*)
 .if defined(MAKEOBJDIRPREFIX) || defined(MAKEOBJDIR)
 PRINTOBJDIR=	${MAKE} -B -r -V .OBJDIR -f /dev/null xxx
 .else
