@@ -1092,6 +1092,16 @@ vnddoclear(struct vnd_softc *vnd, int pmask, int minor, bool force)
 		return error;
 
 	/*
+	 * Another caller can have unconfigured the unit while this
+	 * caller waited for the lock.
+	 */
+	if ((vnd->sc_flags & VNF_INITED) == 0 ||
+	    (vnd->sc_flags & VNF_CLEARING) != 0) {
+		vndunlock(vnd);
+		return ENXIO;
+	}
+
+	/*
 	 * Don't unconfigure if any other partitions are open
 	 * or if both the character and block flavors of this
 	 * partition are open.
@@ -1100,9 +1110,6 @@ vnddoclear(struct vnd_softc *vnd, int pmask, int minor, bool force)
 		vndunlock(vnd);
 		return EBUSY;
 	}
-
-	/* Delete all of our wedges */
-	dkwedge_delall(&vnd->sc_dkdev);
 
 	/*
 	 * XXX vndclear() might call vndclose() implicitly;
@@ -1113,6 +1120,15 @@ vnddoclear(struct vnd_softc *vnd, int pmask, int minor, bool force)
 	 */
 	vnd->sc_flags |= VNF_CLEARING;
 	vndunlock(vnd);
+
+	/*
+	 * Delete all of our wedges without the lock.  Closing a wedge
+	 * calls vndclose(), which takes the lock.  dkwedge_read() and
+	 * dkfirstopen() hold dk_rawlock while vndopen() waits for the
+	 * lock, so holding the lock here would be a lock order reversal.
+	 */
+	dkwedge_delall(&vnd->sc_dkdev);
+
 	vndclear(vnd, minor);
 #ifdef DEBUG
 	if (vnddebug & VDB_INIT)
