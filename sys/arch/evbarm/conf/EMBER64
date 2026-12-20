@@ -56,6 +56,15 @@ cixreset*	at acpi?		# Passive RST0 mapping; no reset operations.
 cixvpu*		at acpi? flags 0x0 # Describe resources; do not activate the VPU.
 cixgpio*	at acpi? flags 0x1	# Bounded GPI4 pin6 ACPI event; 0x0 is passive.
 
+#	CIX P1 UART1/UART3 and the fixed GPI5 inputs of the Orange Pi 6 Plus.
+#	flags 0x1 selects the native PL011 path only for a UART that has a CIX
+#	provider; DEBUG UART2 and every other PL011 attach as before. The SCMI
+#	attachment with flags 0x100 only reads the UART functional rates.
+cixscmi*	at acpi? flags 0x100
+no plcom*	at acpi?
+plcom*		at acpi? flags 0x1
+cixgpioin*	at acpi? flags 0x1
+
 #	The power management chip of the Orange Pi Zero 4: its power key
 #	(../patches/sun60i-a733.diff).
 axp8191pm*	at iic?

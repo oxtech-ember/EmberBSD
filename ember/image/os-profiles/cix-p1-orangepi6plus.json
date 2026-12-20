@@ -1,0 +1,35 @@
+{
+  "health": "ember/image/ssh-route-health",
+  "slots": {
+    "profile": "cix-p1-orangepi6plus",
+    "model": [
+      "Cix Technology Group Co., Ltd. CIX Phecda Board"
+    ],
+    "kernel": "(EMBER64)",
+    "module_directory": "stand/evbarm/11.2/modules",
+    "modules": [],
+    "tree_directory": "",
+    "trees": [],
+    "sets": [
+      "boot",
+      "base",
+      "etc",
+      "comp"
+    ],
+    "adapter": "efiboot",
+    "storage": "ffs",
+    "target": {
+      "arch": "aarch64",
+      "triplet": "aarch64--netbsd",
+      "abi": "netbsd-11",
+      "runtime": "libc++"
+    },
+    "roots": {
+      "A": "ember-cix-main",
+      "B": "ember-cix-main-b"
+    },
+    "esp": "EFI",
+    "reset_provider": "none"
+  },
+  "efi_loader": "bootaa64.efi"
+}
