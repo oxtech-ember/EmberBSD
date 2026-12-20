@@ -104,7 +104,7 @@ Use a separate destination tree for the reduced base. The following flags
 keep C/C++ support and omit new compiler commands, debuggers, tests,
 manuals, X11, LDAP and additional modules. The minimal profile selects
 `MKLDAP=no` for either compiler family; `bsd.own.mk` also sets `USE_LDAP=no`
-for consumers such as OpenSSH, Postfix, racoon and amd. Local SSH keys in
+for consumers such as OpenSSH, racoon and amd. Local SSH keys in
 `authorized_keys` remain supported. A full base can keep LDAP enabled.
 The generic SDK `aarch64-sysroot` profile is a complete base/comp producer;
 apply this reduced profile through the OS build variables when preparing a

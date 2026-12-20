@@ -77,7 +77,7 @@ set is missing. Desktop bundles have separate checks in the installer contract.
 Configure hostname, timezone, account and required services. The isolated old
 expert profile with no NIC needs its hostname set through the configuration
 shell: inspect the mount and installed `rc.conf` first, then update the hostname
-once without removing the defaults include. Disable Postfix if unused.
+once without removing the defaults include.
 Current first-login and SSH requirements are in
 [First login](text-installer.md#first-login); an isolated old receipt is not
 evidence of current remote-access acceptance.

@@ -106,9 +106,9 @@
 ./etc/login.conf		type=file mode=0644 optional
 ./etc/mail			type=dir  mode=0755
 ./etc/mail.rc			type=file mode=0644
-./etc/mail/aliases		type=file mode=0644
+./etc/mail/aliases		type=file mode=0644 optional
 ./etc/mail/aliases.db		type=file mode=0644 optional tags=exclude
-./etc/mailer.conf		type=file mode=0644
+./etc/mailer.conf		type=file mode=0644 optional
 ./etc/man.conf			type=file mode=0644
 ./etc/master.passwd		type=file mode=0600 tags=nodiff
 ./etc/mk.conf			type=file mode=0644 optional
@@ -269,7 +269,7 @@
 ./etc/rc.d/pf			type=file mode=0555
 ./etc/rc.d/pf_boot		type=file mode=0555
 ./etc/rc.d/pflogd		type=file mode=0555
-./etc/rc.d/postfix		type=file mode=0555
+./etc/rc.d/postfix		type=file mode=0555 optional
 ./etc/rc.d/powerd		type=file mode=0555
 ./etc/rc.d/ppp			type=file mode=0555
 ./etc/rc.d/pwcheck		type=file mode=0555
@@ -324,8 +324,8 @@
 ./etc/rpc			type=file mode=0644
 ./etc/rtadvd.conf		type=file mode=0644 optional
 ./etc/saslc.d			type=dir  mode=0755
-./etc/saslc.d/postfix		type=dir  mode=0755
-./etc/saslc.d/postfix/mech	type=dir  mode=0755
+./etc/saslc.d/postfix		type=dir  mode=0755 optional
+./etc/saslc.d/postfix/mech	type=dir  mode=0755 optional
 ./etc/saslc.d/saslc		type=dir  mode=0755
 ./etc/saslc.d/saslc/mech	type=dir  mode=0755
 ./etc/security			type=file mode=0644

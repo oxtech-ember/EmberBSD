@@ -37,7 +37,7 @@ A prepared root (`-F`) supplies its own mount policy.
 With `-m`, `/tmp`, `/var/run` and `/var/log` use separate tmpfs mounts.
 Only `/var/chroot` uses a union mount. The system creates empty standard logs
 with the permissions from the installed etc set. Use matching base and etc sets.
-A restart discards the temporary files. Mailboxes and Postfix queues stay on disk.
+A restart discards the temporary files. Mailboxes and optional mail queues stay on disk.
 Keep `/var/tmp` on the active FFS root for slot preparation.
 
 On the first boot after an update, an enrolled system converts the original

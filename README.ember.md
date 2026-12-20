@@ -51,6 +51,10 @@ Host contracts cover interrupted operations; the complete factory installer rema
 
 ## Building
 
+The base build omits Postfix on all targets. Set `MKPOSTFIX=yes` in
+`mk.conf` to include the server, queue directories and mailer configuration.
+Use a clean destination when changing the set selection. Keep the object directory.
+
 Cross-build on the development host with the common LLVM/Clang toolchain
 from Ports. Use a full source export of a pinned commit and the SDK host
 Python. Select the external prefix explicitly. Clang is the default compiler

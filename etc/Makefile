@@ -108,7 +108,7 @@ UTMPGRP= utmp
 BIN1+=	auto_master bootptab changelist csh.cshrc csh.login \
 	csh.logout daily daily.conf dm.conf envsys.conf floppytab ftpchroot \
 	ftpusers gettytab gpio.conf group hosts hosts.lpd inetd.conf \
-	locate.conf login.conf mailer.conf man.conf monthly monthly.conf \
+	locate.conf login.conf man.conf monthly monthly.conf \
 	mrouted.conf named.conf netconfig networks newsyslog.conf \
 	nsswitch.conf ntp.conf passwd.conf pkgpath.conf phones printcap \
 	profile protocols rbootd.conf rc rc.conf rc.local rc.subr \
@@ -248,7 +248,8 @@ FILESDIR_emberbsd-release-root.pem=	/etc/openssl
 FILESMODE_emberbsd-release-root.pem=	444
 
 .if (${MKPOSTFIX} != "no")
-CONFIGFILES+=		aliases
+CONFIGFILES+=		aliases mailer.conf
+FILESMODE_mailer.conf=	644
 FILESDIR_aliases=	/etc/mail
 FILESMODE_aliases=	644
 .endif

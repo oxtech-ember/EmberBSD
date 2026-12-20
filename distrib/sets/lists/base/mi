@@ -106,7 +106,7 @@
 ./etc/kerberosIV				base-obsolete		obsolete
 ./etc/kerberosV					base-krb5-root
 ./etc/kyua					base-kyua-root
-./etc/mail					base-postfix-bin
+./etc/mail					base-mailwrapper-bin
 ./etc/mtree					base-sys-root
 ./etc/mtree/set.base				base-sys-root
 ./etc/namedb					base-bind-root
@@ -121,7 +121,7 @@
 ./etc/openssl/misc				base-crypto-root
 ./etc/openssl/private				base-crypto-root
 ./etc/pam.d					base-sys-root
-./etc/postfix					base-postfix-bin
+./etc/postfix					base-postfix-bin	postfix
 ./etc/powerd					base-sysutil-bin
 ./etc/powerd/scripts				base-sysutil-bin
 ./etc/racoon					base-netutil-bin
@@ -1252,7 +1252,7 @@
 ./usr/lib/openssl/modules/legacy.so		base-crypto-usr		compatfile,pic,openssl=30
 ./usr/lib/openssl/modules/legacy.so		base-crypto-usr		compatfile,pic,openssl=35
 ./usr/lib/openssl/modules/legacy.so		base-crypto-usr		compatfile,pic,openssl=41
-./usr/lib/postfix				base-postfix-usr
+./usr/lib/postfix				base-postfix-usr	postfix
 ./usr/lib/private				base-sys-usr		compatfile
 ./usr/lib/runemodule				base-obsolete		obsolete
 ./usr/lib/runemodule/libBIG5.a			base-obsolete		obsolete
@@ -1304,7 +1304,7 @@
 ./usr/libdata/debug/usr/libexec			base-sys-usr
 ./usr/libdata/debug/usr/libexec/ching		base-sys-usr
 ./usr/libdata/debug/usr/libexec/lpr		base-sys-usr
-./usr/libdata/debug/usr/libexec/postfix		base-sys-usr
+./usr/libdata/debug/usr/libexec/postfix		base-sys-usr	postfix
 ./usr/libdata/debug/usr/libexec/uucp		base-obsolete		obsolete
 ./usr/libdata/debug/usr/mdec			base-sys-usr
 ./usr/libdata/debug/usr/sbin			base-sys-usr
@@ -1369,7 +1369,7 @@
 ./usr/libexec/pfspamd				base-obsolete		obsolete
 ./usr/libexec/pfspamd-setup			base-obsolete		obsolete
 ./usr/libexec/pfspamlogd			base-obsolete		obsolete
-./usr/libexec/postfix				base-postfix-usr
+./usr/libexec/postfix				base-postfix-usr	postfix
 ./usr/libexec/postfix/anvil			base-postfix-bin	postfix
 ./usr/libexec/postfix/bounce			base-postfix-bin	postfix
 ./usr/libexec/postfix/cleanup			base-postfix-bin	postfix
@@ -2511,7 +2511,7 @@
 ./usr/share/doc/reference/ref8/bind9		base-htmldoc-share
 ./usr/share/doc/reference/ref8/bind9/arm	base-htmldoc-share
 ./usr/share/doc/reference/ref8/lpd		base-smm-share
-./usr/share/doc/reference/ref8/postfix		base-htmldoc-share
+./usr/share/doc/reference/ref8/postfix		base-htmldoc-share	postfix
 ./usr/share/doc/reference/ref8/timed		base-smm-share
 ./usr/share/doc/reference/ref9			base-sys-share
 ./usr/share/doc/reference/ref9/net		base-smm-share
@@ -2632,7 +2632,7 @@
 ./usr/share/examples/nsd			base-netutil-examples   share
 ./usr/share/examples/openssl			base-crypto-examples
 ./usr/share/examples/pf				base-netutil-examples
-./usr/share/examples/postfix			base-postfix-examples
+./usr/share/examples/postfix			base-postfix-examples	postfix
 ./usr/share/examples/racoon			base-netutil-examples
 ./usr/share/examples/racoon/roadwarrior		base-netutil-examples
 ./usr/share/examples/racoon/roadwarrior/client	base-netutil-examples
@@ -6486,7 +6486,7 @@
 ./var/db/ns					base-sys-root
 ./var/db/obsolete				base-sys-root
 ./var/db/obsolete/base				base-sys-root
-./var/db/postfix				base-postfix-root
+./var/db/postfix				base-postfix-root	postfix
 ./var/db/xdm					base-sys-root
 ./var/db/xkb					base-sys-root
 ./var/empty					base-obsolete		obsolete
@@ -6528,8 +6528,8 @@
 ./var/spool/lock				base-sys-root
 ./var/spool/output				base-lpr-root
 ./var/spool/output/lpd				base-lpr-root
-./var/spool/postfix				base-postfix-root
-./var/spool/postfix/etc				base-postfix-root
+./var/spool/postfix				base-postfix-root	postfix
+./var/spool/postfix/etc				base-postfix-root	postfix
 ./var/spool/sockets				base-sys-root
 ./var/spool/uucp				base-obsolete		obsolete
 ./var/spool/uucppublic				base-obsolete		obsolete

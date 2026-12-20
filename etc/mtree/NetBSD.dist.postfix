@@ -1,0 +1,11 @@
+./etc/postfix
+./etc/saslc.d/postfix
+./etc/saslc.d/postfix/mech
+./usr/lib/postfix
+./usr/libdata/debug/usr/libexec/postfix
+./usr/libexec/postfix
+./usr/share/doc/reference/ref8/postfix
+./usr/share/examples/postfix
+./var/db/postfix		uname=postfix gname=postfix mode=0755
+./var/spool/postfix
+./var/spool/postfix/etc

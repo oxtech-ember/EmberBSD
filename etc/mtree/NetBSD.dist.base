@@ -49,15 +49,12 @@
 ./etc/openssl/misc
 ./etc/openssl/private		mode=0700
 ./etc/pam.d
-./etc/postfix
 ./etc/powerd
 ./etc/powerd/scripts
 ./etc/racoon
 ./etc/rc.conf.d
 ./etc/rc.d
 ./etc/saslc.d
-./etc/saslc.d/postfix
-./etc/saslc.d/postfix/mech
 ./etc/saslc.d/saslc
 ./etc/saslc.d/saslc/mech
 ./etc/skel
@@ -365,7 +362,6 @@
 ./usr/lib/openssl/engines
 ./usr/lib/openssl/modules
 ./usr/lib/pkgconfig
-./usr/lib/postfix
 ./usr/lib/private
 ./usr/lib/security
 ./usr/libdata
@@ -387,7 +383,6 @@
 ./usr/libdata/debug/usr/libexec
 ./usr/libdata/debug/usr/libexec/ching
 ./usr/libdata/debug/usr/libexec/lpr
-./usr/libdata/debug/usr/libexec/postfix
 ./usr/libdata/debug/usr/mdec
 ./usr/libdata/debug/usr/sbin
 ./usr/libdata/firmware
@@ -399,7 +394,6 @@
 ./usr/libexec
 ./usr/libexec/ching
 ./usr/libexec/lpr
-./usr/libexec/postfix
 ./usr/mdec
 ./usr/pkg			ignore optional
 ./usr/sbin
@@ -468,7 +462,6 @@
 ./usr/share/doc/reference/ref8/ntp/drivers
 ./usr/share/doc/reference/ref8/ntp/drivers/scripts
 ./usr/share/doc/reference/ref8/ntp/scripts
-./usr/share/doc/reference/ref8/postfix
 ./usr/share/doc/reference/ref8/timed
 ./usr/share/doc/reference/ref9
 ./usr/share/doc/reference/ref9/net
@@ -516,7 +509,6 @@
 ./usr/share/examples/nsd
 ./usr/share/examples/openssl
 ./usr/share/examples/pf
-./usr/share/examples/postfix
 ./usr/share/examples/pppd
 ./usr/share/examples/racoon
 ./usr/share/examples/racoon/roadwarrior
@@ -1454,7 +1446,6 @@
 ./var/db/dhcpcd			mode=0750
 ./var/db/ns
 ./var/db/obsolete
-./var/db/postfix		uname=postfix gname=postfix mode=0755
 ./var/db/xdm
 ./var/db/xkb
 ./var/games			uname=games gname=games mode=0775
@@ -1482,8 +1473,6 @@
 ./var/spool/lock		uname=uucp gname=daemon
 ./var/spool/output
 ./var/spool/output/lpd
-./var/spool/postfix
-./var/spool/postfix/etc
 ./var/spool/sockets		mode=0777
 ./var/tmp			mode=01777
 ./var/tmp/vi.recover		mode=01777

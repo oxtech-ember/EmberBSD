@@ -1553,6 +1553,8 @@ do_mailerconf()
 	local op="$1"
 
 	local failed=0
+	[ -f "${SRC_DIR}/etc/mailer.conf" ] || return 0
+	[ -f "${DEST_DIR}/etc/mailer.conf" ] || return 0
 	mta_path="$(${AWK} '/^sendmail[ \t]/{print$2}' \
 		"${DEST_DIR}/etc/mailer.conf")"
 	old_sendmail_path="/usr/libexec/sendmail/sendmail"

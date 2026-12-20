@@ -92,7 +92,7 @@
 ./etc/login.conf				etc-sys-etc
 ./etc/mail.rc					etc-mail-etc
 ./etc/mail/aliases				etc-postfix-etc		postfix
-./etc/mailer.conf				etc-mailwrapper-etc
+./etc/mailer.conf				etc-mailwrapper-etc	postfix
 ./etc/man.conf					etc-man-etc
 ./etc/master.passwd				etc-sys-etc
 ./etc/moduli					etc-secsh-etc
@@ -352,8 +352,8 @@
 ./etc/rpc					etc-net-etc
 ./etc/saslc.d					etc-libsaslc-etc
 ./etc/saslc.d/mech				obsolete		obsolete
-./etc/saslc.d/postfix				etc-libsaslc-postfix
-./etc/saslc.d/postfix/mech			etc-libsaslc-postfix
+./etc/saslc.d/postfix				etc-libsaslc-postfix	postfix
+./etc/saslc.d/postfix/mech			etc-libsaslc-postfix	postfix
 ./etc/saslc.d/saslc				etc-libsaslc-etc
 ./etc/saslc.d/saslc/mech			etc-libsaslc-etc
 ./etc/security					etc-sys-etc
