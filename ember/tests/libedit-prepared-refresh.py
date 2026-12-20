@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 EmberBSD contributors.
-"""Check scoped libedit and TDB refresh ownership."""
+"""Check prepared source refresh ownership for libraries and boot programs."""
 import argparse
 import json
 import pathlib
@@ -97,4 +97,16 @@ with tempfile.TemporaryDirectory() as tmp:
     expected_tdb = set(tdb["producer_dirs"]) | set(tdb["consumer_dirs"])
     assert tdb_planned == expected_tdb, tdb_planned
     assert nested == [str(waf)], nested
+
+    # Each acorn32 boot program builds libriscos under its own object directory.
+    acorn = base / "acorn"
+    programs = {"sys/arch/acorn32/stand/" + name for name in ("boot32", "nbfs")}
+    outputs = {acorn / name / "lib/riscos" for name in programs}
+    for directory in outputs:
+        directory.mkdir(parents=True)
+        (directory / "devopen.o").write_bytes(b"object without a dependency file")
+    nested = []
+    planned = set(prepared_refresh.plan(source, acorn, ["libedit"], nested_outputs=nested))
+    assert planned == programs, planned
+    assert set(nested) == {str(path) for path in outputs}, nested
 print("prepared source refresh contracts PASS")
