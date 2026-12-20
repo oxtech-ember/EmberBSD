@@ -58,11 +58,22 @@ PRELUDE = r'''
 #define BUS_DMASYNC_PREWRITE 4
 #define BUS_DMASYNC_POSTWRITE 8
 #define SEC_TO_NSEC(n) (n)
+/* Some hosts define these in headers that <stdlib.h> includes. */
+#ifndef le16toh
 #define le16toh(x) (x)
+#endif
+#ifndef le32toh
 #define le32toh(x) (x)
+#endif
+#ifndef htole16
 #define htole16(x) (x)
+#endif
+#ifndef htole32
 #define htole32(x) (x)
+#endif
+#ifndef htole64
 #define htole64(x) (x)
+#endif
 #define nitems(a) (sizeof(a) / sizeof((a)[0]))
 #define IC2IFP(ic) ((ic)->ic_ifp)
 #define DPRINTF(x) do { } while (0)
@@ -123,7 +134,7 @@ static struct iwx_softc sc;
 static struct ifnet the_if, *ifp = &the_if;
 static struct mbuf frame;
 static struct iwx_dmamap map;
-static int restarts, started, flush_reads, drains;
+static int restarts, started;
 static struct iwx_rx_packet flush_answer;
 static struct iwx_context_info_dram ctxt_dram;
 static const char *device_xname(void *dev) { (void)dev; return "iwx0"; }
@@ -146,11 +157,11 @@ static size_t iwx_rx_packet_payload_len(const struct iwx_rx_packet *p)
 static void if_statinc(struct ifnet *i, int what) { (void)i; (void)what; }
 enum { if_oerrors };
 static int iwx_send_cmd(struct iwx_softc *s, struct iwx_host_cmd *h)
-{ (void)s; flush_reads++; h->resp_pkt = &flush_answer; return 0; }
+{ (void)s; h->resp_pkt = &flush_answer; return 0; }
 static void iwx_free_resp(struct iwx_softc *s, struct iwx_host_cmd *h)
 { (void)s; (void)h; }
 static int iwx_drain_sta(struct iwx_softc *s, void *in, int drain)
-{ (void)s; (void)in; (void)drain; drains++; return 0; }
+{ (void)s; (void)in; (void)drain; return 0; }
 static void ieee80211_watchdog(struct ieee80211com *ic) { (void)ic; }
 static void iwx_nic_error(struct iwx_softc *s) { (void)s; }
 static void iwx_dump_driver_status(struct iwx_softc *s) { (void)s; }
