@@ -489,6 +489,35 @@ map_v4(struct addrinfo **list)
 	return 0;
 }
 
+/*
+ * Whether hostname is an IPv4 address in a form explore_numeric takes
+ * (inet_aton, nothing after it) or an IPv6 address, with or without a
+ * scope.
+ */
+static int
+numeric_address(const char *hostname)
+{
+	char buf[INET6_ADDRSTRLEN + 1];
+	struct in6_addr in6;
+	struct in_addr in;
+	size_t len;
+
+	if (strchr(hostname, ':') != NULL) {
+		len = strcspn(hostname, "%");
+		if (len >= sizeof(buf))
+			return 0;
+		memcpy(buf, hostname, len);
+		buf[len] = '\0';
+		return inet_pton(AF_INET6, buf, &in6) == 1;
+	}
+	if (hostname[0] < '0' || hostname[0] > '9')
+		return 0;
+	if (strspn(hostname, "0123456789.xabcdefXABCDEF") !=
+	    strlen(hostname))
+		return 0;
+	return inet_aton(hostname, &in) == 1;
+}
+
 /* Errors that mean "no address of this family", not a failure. */
 static int
 gai_none(int error)
@@ -699,11 +728,6 @@ getaddrinfo_one(const char *hostname, const char *servname,
 			cur = cur->ai_next;
 	}
 
-	/*
-	 * XXX
-	 * If numeric representation of AF1 can be interpreted as FQDN
-	 * representation of AF2, we need to think again about the code below.
-	 */
 	if (sentinel.ai_next) {
 		numeric = 1;
 		goto good;
@@ -712,6 +736,13 @@ getaddrinfo_one(const char *hostname, const char *servname,
 	if (hostname == NULL)
 		ERR(EAI_NODATA);
 	if (pai->ai_flags & AI_NUMERICHOST)
+		ERR(EAI_NONAME);
+	/*
+	 * A numeric address of the other family is not a host name: it
+	 * has no address of the family asked for, and a DNS query for it
+	 * could only fail, after a timeout when no server answers.
+	 */
+	if (numeric_address(hostname))
 		ERR(EAI_NONAME);
 
 	/*

@@ -22,4 +22,6 @@ FILES+=		spec_fam_v4.exp	spec_fam_v4v6.exp
 FILES+=		scoped.exp
 FILES+=		unsup_fam.exp
 
+TESTS_C+=	t_numeric
+
 .include <bsd.test.mk>
