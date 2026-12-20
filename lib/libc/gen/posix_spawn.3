@@ -36,7 +36,7 @@
 .\"
 .\" $FreeBSD: src/lib/libc/gen/posix_spawn.3,v 1.2.2.1.4.1 2010/06/14 02:09:06 kensmith Exp $
 .\"
-.Dd December 18, 2026
+.Dd December 20, 2026
 .Dt POSIX_SPAWN 3
 .Os
 .Sh NAME
@@ -346,128 +346,50 @@ in the variable pointed to by a
 .Pf non- Dv NULL
 .Fa pid
 argument, and return zero as the function return value.
-Otherwise, no child process is created, no value is stored into
-the variable pointed to by
-.Fa pid ,
-and an error number is returned as the function return value to
-indicate the error.
-If the
-.Fa pid
-argument is a null pointer, the process ID of the child is not returned
-to the caller.
+On failure, the functions return an error number and do not store a
+process ID.
+.Pp
+The child applies the spawn attributes before the caller resumes.
+File actions and loading the new image can proceed in parallel with
+the caller.
+If child setup fails after creation, the child exits with status 127.
+By default, the caller receives success and can collect the status with
+.Xr waitpid 2 .
+.Pp
+With the
+.Dv POSIX_SPAWN_RETURNERROR
+extension, the caller waits for image loading and receives a setup
+error directly.
+An error after child creation can still leave a child to reap.
 .Sh ERRORS
-.Bl -enum
-.It
-If
-.Fn posix_spawn
+The functions can return errors from process creation and initial
+executable checks as described in
+.Xr vfork 2
 and
-.Fn posix_spawnp
-fail for any of the reasons that would cause
-.Fn vfork
-or one of the
-.Nm exec
-to fail, an error value is returned as described by
-.Fn vfork
-and
-.Nm exec ,
-respectively (or, if the error occurs after the calling process successfully
-returns, the child process exits with exit status 127).
-.It
-If
-.Nm POSIX_SPAWN_SETPGROUP
-is set in the spawn-flags attribute of the object referenced by attrp, and
-.Fn posix_spawn
-or
-.Fn posix_spawnp
-fails while changing the child's process group, an error value is returned as
-described by
-.Fn setpgid
-(or, if the error occurs after the calling process successfully returns,
-the child process exits with exit status 127).
-.It
-If
-.Nm POSIX_SPAWN_SETSID
-is set in the spawn-flags attribute of the object referenced by attrp, and
-.Fn posix_spawn
-or
-.Fn posix_spawnp
-fails while creating the new session, an error value is returned as
-described by
-.Fn setsid
-(or, if the error occurs after the calling process successfully returns,
-the child process exits with exit status 127).
-If
-.Nm POSIX_SPAWN_SETPGROUP
-is set as well,
+.Xr execve 2 .
+They return
 .Er EINVAL
-is returned.
-.It
-If
-.Nm POSIX_SPAWN_SETSCHEDPARAM
-is set and
-.Nm POSIX_SPAWN_SETSCHEDULER
-is not set in the spawn-flags attribute of the object referenced by attrp, then
-if
-.Fn posix_spawn
-or
-.Fn posix_spawnp
-fails for any of the reasons that would cause
-.Fn sched_setparam
-to fail, an error value is returned as described by
-.Fn sched_setparam
-(or, if the error occurs after the calling process successfully returns, the
-child process exits with exit status 127).
-.It
-If
-.Nm POSIX_SPAWN_SETSCHEDULER
-is set in the spawn-flags attribute of the object referenced by attrp, and if
-.Fn posix_spawn
-or
-.Fn posix_spawnp
-fails for any of the reasons that would cause
-.Fn sched_setscheduler
-to fail, an error value is returned as described by
-.Fn sched_setscheduler
-(or, if the error occurs after the calling process successfully returns,
-the child process exits with exit status 127).
-.It
-If the
-.Fa file_actions
-argument is not
-.Dv NULL ,
-and specifies any
-.Fn close ,
-.Fn dup2 ,
-or
-.Fn open
-actions to be performed, and if
-.Fn posix_spawn
-or
-.Fn posix_spawnp
-fails for any of the reasons that would cause
-.Fn close ,
-.Fn dup2 ,
-or
-.Fn open
-to fail, an error value is returned as described by
-.Fn close ,
-.Fn dup2 ,
+if the number of file actions exceeds the limit or if both
+.Dv POSIX_SPAWN_SETPGROUP
 and
-.Fn open ,
-respectively (or, if the error occurs after the calling process successfully
-returns, the child process exits with exit status 127). An open file action
-may, by itself, result in any of the errors described by
-.Fn close
-or
-.Fn dup2 ,
-in addition to those described by
-.Fn open .
-Finally, if the number of
-.Fa file_actions
-objects exceeds the allowed limit,
-.Er EINVAL
-is returned.
-.El
+.Dv POSIX_SPAWN_SETSID
+are set.
+.Pp
+With
+.Dv POSIX_SPAWN_RETURNERROR ,
+errors from the requested attributes, file actions and image loading
+are also returned.
+See
+.Xr setpgid 2 ,
+.Xr setsid 2 ,
+.Xr sched_setparam 3 ,
+.Xr sched_setscheduler 3 ,
+.Xr close 2 ,
+.Xr dup2 2 ,
+.Xr open 2
+and
+.Xr execve 2 .
+An open action can also fail during close or descriptor duplication.
 .Sh SEE ALSO
 .Xr close 2 ,
 .Xr dup2 2 ,

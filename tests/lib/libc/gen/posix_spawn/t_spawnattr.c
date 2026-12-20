@@ -246,11 +246,53 @@ ATF_TC_BODY(t_spawn_setsid, tc)
 	RZ(posix_spawn_file_actions_destroy(&fa));
 }
 
+ATF_TC(t_spawn_schedparam);
+ATF_TC_HEAD(t_spawn_schedparam, tc)
+{
+	atf_tc_set_md_var(tc, "require.user", "root");
+	atf_tc_set_md_var(tc, "descr",
+	    "SETSCHEDPARAM alone changes only the child's priority");
+}
+ATF_TC_BODY(t_spawn_schedparam, tc)
+{
+	posix_spawnattr_t attr;
+	posix_spawn_file_actions_t fa;
+	char *args[] = { __UNCONST("cat"), NULL };
+	struct sched_param mine, req, got;
+	int pfd[2], status;
+	pid_t pid;
+
+	/* The child inherits a policy with distinct priorities. */
+	RL(mine.sched_priority = sched_get_priority_min(SCHED_RR));
+	RL(sched_setscheduler(0, SCHED_RR, &mine));
+	req.sched_priority = get_different_priority(SCHED_RR);
+	RZ(posix_spawnattr_init(&attr));
+	RZ(posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSCHEDPARAM));
+	RZ(posix_spawnattr_setschedparam(&attr, &req));
+
+	RL(pipe(pfd));
+	RZ(posix_spawn_file_actions_init(&fa));
+	RZ(posix_spawn_file_actions_adddup2(&fa, pfd[0], STDIN_FILENO));
+	RZ(posix_spawn_file_actions_addclose(&fa, pfd[1]));
+	RZ(posix_spawn(&pid, "/bin/cat", &fa, &attr, args, NULL));
+	RL(sched_getparam(pid, &got));
+	ATF_CHECK_EQ(got.sched_priority, req.sched_priority);
+	RL(close(pfd[0]));
+	RL(close(pfd[1]));
+	RL(waitpid(pid, &status, 0));
+	ATF_CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	RL(sched_getparam(0, &got));
+	ATF_CHECK_EQ(got.sched_priority, mine.sched_priority);
+	RZ(posix_spawn_file_actions_destroy(&fa));
+	RZ(posix_spawnattr_destroy(&attr));
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 	ATF_TP_ADD_TC(tp, t_spawnattr);
 	ATF_TP_ADD_TC(tp, t_spawn_resetids);
 	ATF_TP_ADD_TC(tp, t_spawn_setsid);
+	ATF_TP_ADD_TC(tp, t_spawn_schedparam);
 
 	return atf_no_error();
 }

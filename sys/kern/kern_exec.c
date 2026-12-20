@@ -2299,7 +2299,7 @@ handle_posix_spawn_attrs(struct posix_spawnattr *attrs, struct proc *parent)
 		error = do_sched_setparam(p->p_pid, 0, attrs->sa_schedpolicy,
 		    &attrs->sa_schedparam);
 	else if (attrs->sa_flags & POSIX_SPAWN_SETSCHEDPARAM) {
-		error = do_sched_setparam(parent->p_pid, 0,
+		error = do_sched_setparam(p->p_pid, 0,
 		    SCHED_NONE, &attrs->sa_schedparam);
 	}
 	if (error)
@@ -2310,7 +2310,7 @@ handle_posix_spawn_attrs(struct posix_spawnattr *attrs, struct proc *parent)
 		error = do_setresgid(l, -1, kauth_cred_getgid(l->l_cred), -1,
 		     ID_E_EQ_R | ID_E_EQ_S);
 		if (error)
-			return error;
+			goto out;
 		error = do_setresuid(l, -1, kauth_cred_getuid(l->l_cred), -1,
 		    ID_E_EQ_R | ID_E_EQ_S);
 		if (error)
@@ -2351,16 +2351,8 @@ out:
 }
 
 /*
- * A child lwp of a posix_spawn operation starts here and ends up in
- * cpu_spawn_return, dealing with all filedescriptor and scheduler
- * manipulations in between.
- * The parent waits for the child, as it is not clear whether the child
- * will be able to acquire its own exec_lock. If it can, the parent can
- * be released early and continue running in parallel. If not (or if the
- * magic debug flag is passed in the scheduler attribute struct), the
- * child rides on the parent's exec lock until it is ready to return to
- * to userland - and only then releases the parent. This method loses
- * concurrency, but improves error reporting.
+ * Apply the attributes while the parent holds exec_lock and keeps
+ * sed_parent alive.  File actions can wait for the caller (e.g., FIFO).
  */
 static void
 spawn_return(void *arg)
@@ -2371,28 +2363,9 @@ spawn_return(void *arg)
 	int error;
 	bool have_reflock;
 	bool parent_is_waiting = true;
-
-	/*
-	 * Check if we can release parent early.
-	 * We either need to have no sed_attrs, or sed_attrs does not
-	 * have POSIX_SPAWN_RETURNERROR or one of the flags, that require
-	 * safe access to the parent proc (passed in sed_parent).
-	 * We then try to get the exec_lock, and only if that works, we can
-	 * release the parent here already.
-	 */
 	struct posix_spawnattr *attrs = spawn_data->sed_attrs;
-	if ((!attrs || (attrs->sa_flags
-		& (POSIX_SPAWN_RETURNERROR | POSIX_SPAWN_SETPGROUP |
-		    POSIX_SPAWN_SETSID)) == 0)
-	    && rw_tryenter(&exec_lock, RW_READER)) {
-		parent_is_waiting = false;
-		mutex_enter(&spawn_data->sed_mtx_child);
-		KASSERT(!spawn_data->sed_child_ready);
-		spawn_data->sed_error = 0;
-		spawn_data->sed_child_ready = true;
-		cv_signal(&spawn_data->sed_cv_child_ready);
-		mutex_exit(&spawn_data->sed_mtx_child);
-	}
+	const bool wait_for_exec = attrs != NULL &&
+	    (attrs->sa_flags & POSIX_SPAWN_RETURNERROR) != 0;
 
 	/* don't allow debugger access yet */
 	rw_enter(&p->p_reflock, RW_WRITER);
@@ -2402,6 +2375,17 @@ spawn_return(void *arg)
 	error = handle_posix_spawn_attrs(attrs, spawn_data->sed_parent);
 	if (error)
 		goto report_error;
+
+	/* Keep the parent waiting if we must borrow its exec_lock. */
+	if (!wait_for_exec && rw_tryenter(&exec_lock, RW_READER)) {
+		parent_is_waiting = false;
+		mutex_enter(&spawn_data->sed_mtx_child);
+		KASSERT(!spawn_data->sed_child_ready);
+		spawn_data->sed_error = 0;
+		spawn_data->sed_child_ready = true;
+		cv_signal(&spawn_data->sed_cv_child_ready);
+		mutex_exit(&spawn_data->sed_mtx_child);
+	}
 
 	/* handle posix_spawn_file_actions */
 	error = handle_posix_spawn_file_actions(spawn_data->sed_actions);
@@ -2444,25 +2428,24 @@ spawn_return(void *arg)
 	if (have_reflock) {
 		/*
 		 * We have not passed through execve_runproc(),
-		 * which would have released the p_reflock and also
-		 * taken ownership of the sed_exec part of spawn_data,
-		 * so release/free both here.
+		 * which releases p_reflock and any local exec_lock
+		 * and takes ownership of sed_exec.
 		 */
 		rw_exit(&p->p_reflock);
 		exec_free_emul_arg(&spawn_data->sed_exec.ed_pack);
 		execve_free_data(&spawn_data->sed_exec);
+		if (!parent_is_waiting)
+			rw_exit(&exec_lock);
 	}
 
 	if (parent_is_waiting) {
-		/* pass error to parent */
+		/* Otherwise the parent reaps a child with status 127. */
 		mutex_enter(&spawn_data->sed_mtx_child);
 		KASSERT(!spawn_data->sed_child_ready);
-		spawn_data->sed_error = error;
+		spawn_data->sed_error = wait_for_exec ? error : 0;
 		spawn_data->sed_child_ready = true;
 		cv_signal(&spawn_data->sed_cv_child_ready);
 		mutex_exit(&spawn_data->sed_mtx_child);
-	} else {
-		rw_exit(&exec_lock);
 	}
 
 	/* release our refcount on the data */
