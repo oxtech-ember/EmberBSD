@@ -29,6 +29,11 @@ SRCS.t_ubsanxx+=	ubsan.c
 UBSAN_FLAGS=		-fsanitize=undefined
 UBSAN_FLAGS+=		${${ACTIVE_CC} == "clang" :? -fsanitize=integer :}
 UBSAN_FLAGS+=		${${ACTIVE_CC} == "clang" :? -fsanitize=nullability :}
+.if ${ACTIVE_CC} == "clang"
+# Keep the file name in diagnostics without recording the build directory.
+UBSAN_FLAGS+=		-fsanitize-undefined-strip-path-components=-1
+t_ubsan.o t_ubsanxx.o:	${.PARSEDIR}/Makefile
+.endif
 CWARNFLAGS+=		-Wno-return-type -Wno-strict-aliasing
 CWARNFLAGS.clang+=	-Wno-incompatible-pointer-types-discards-qualifiers
 CWARNFLAGS.clang+=	-Wno-nullability-completeness 
