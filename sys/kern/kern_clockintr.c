@@ -685,7 +685,17 @@ clockintr_idle_delegate(struct clockintr *wake, uint64_t min_ns)
 		return 0;
 
 	mutex_spin_enter(&cq->cq_mtx);
-	deadline = (local || (cq->cq_flags & CQ_TICKLESS)) ? cq->cq_timer : 0;
+	/*
+	 * The primary covers its own timer, including hardware steps.
+	 * A stopped secondary only needs the deadline that remote
+	 * insertions compare against.  Its timer need not step.
+	 */
+	if (local)
+		deadline = cq->cq_timer;
+	else if (cq->cq_flags & CQ_TICKLESS)
+		deadline = cq->cq_armed;
+	else
+		deadline = 0;
 	mutex_spin_exit(&cq->cq_mtx);
 	now = clockintr_nsecuptime();
 	if (deadline <= now || deadline - now < min_ns)

@@ -271,7 +271,10 @@ The local clock still dispatches events.
 Return true if a wake timer has registered.
 .It Fn clockintr_idle_delegate wake min_ns
 Cover the next deadline while a CPU stops its local timer.
-A secondary CPU with a deferred tick asks the primary to send an interrupt.
+A secondary CPU with a deferred tick asks the primary to wake it
+at the armed deadline.
+The primary need not wake it for intermediate steps of its local timer.
+An earlier request still interrupts the owner.
 The primary CPU can cover its own deadline with the registered wake timer.
 Each CPU keeps its queue.
 Supply a permanent, initially zeroed event per CPU.
