@@ -331,6 +331,21 @@ gttwsi_wait(struct gttwsi_softc *sc, uint32_t control, uint32_t expect,
 	mutex_enter(&sc->sc_mtx);
 	gttwsi_write_4(sc, TWSI_CONTROL, control | CONTROL_TWSIEN);
 
+	/*
+	 * START, an address or one byte at 100-400 kHz takes up to about
+	 * 100 microseconds. Poll that long before sleeping, so a short step
+	 * completes without cv_timedwait and a scheduler wakeup. The
+	 * interrupt still arrives; its handler clears INTEN and keeps IFLG.
+	 */
+	if (!(flags & I2C_F_POLL)) {
+		mutex_exit(&sc->sc_mtx);
+		for (timo = 0; timo < TWSI_SPIN_POLLS; timo++) {
+			if (gttwsi_read_4(sc, TWSI_CONTROL) & CONTROL_IFLG)
+				break;
+		}
+		mutex_enter(&sc->sc_mtx);
+	}
+
 	timo = 0;
 	for (;;) {
 		control = gttwsi_read_4(sc, TWSI_CONTROL);

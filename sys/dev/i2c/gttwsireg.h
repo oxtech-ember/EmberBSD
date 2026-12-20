@@ -98,5 +98,6 @@
 #define	TWSI_STAT_DELAY		1		/* poll status delay */
 #define	TWSI_READ_DELAY		2		/* read delay */
 #define	TWSI_WRITE_DELAY	2		/* write delay */
+#define	TWSI_SPIN_POLLS		50		/* reads before sleeping, ~100 us */
 
 #endif	/* _GTTWSIREG_H_ */
