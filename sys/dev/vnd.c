@@ -422,6 +422,7 @@ vndclose(dev_t dev, int flags, int mode, struct lwp *l)
 	int unit = vndunit(dev);
 	struct vnd_softc *sc;
 	int error = 0, part;
+	bool lastclose;
 
 #ifdef DEBUG
 	if (vnddebug & VDB_FOLLOW)
@@ -452,7 +453,8 @@ vndclose(dev_t dev, int flags, int mode, struct lwp *l)
 	    sc->sc_dkdev.dk_copenmask | sc->sc_dkdev.dk_bopenmask;
 
 	/* are we last opener ? */
-	if (sc->sc_dkdev.dk_openmask == 0) {
+	lastclose = (sc->sc_dkdev.dk_openmask == 0);
+	if (lastclose) {
 		if ((sc->sc_flags & VNF_KLABEL) == 0)
 			sc->sc_flags &= ~VNF_VLABEL;
 	}
@@ -461,7 +463,14 @@ vndclose(dev_t dev, int flags, int mode, struct lwp *l)
 
 	vndunlock(sc);
 
-	if ((sc->sc_flags & VNF_INITED) == 0) {
+	/*
+	 * Detach an unconfigured unit only at the last close.  Another
+	 * open can exist on a unit that VNDIOCCLR has cleared, for
+	 * example the open that dkwedge_discover() holds while it reads
+	 * the disk.  Detaching earlier destroys the disk while that
+	 * caller, or the caller of this close, still uses it.
+	 */
+	if (lastclose && (sc->sc_flags & VNF_INITED) == 0) {
 		if ((error = vnd_destroy(sc->sc_dev)) != 0) {
 			aprint_error_dev(sc->sc_dev,
 			    "unable to detach instance\n");

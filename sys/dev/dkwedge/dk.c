@@ -1261,13 +1261,17 @@ dkwedge_read(struct disk *pdk, struct vnode *vp, daddr_t blkno,
 	error = biowait(bp);
 	putiobuf(bp);
 
-	mutex_enter(&pdk->dk_rawlock);
 	if (isopen) {
+		mutex_enter(&pdk->dk_rawlock);
 		--pdk->dk_rawopens;
+		mutex_exit(&pdk->dk_rawlock);
 	} else {
+		/*
+		 * Do not hold dk_rawlock here.  The last close of the
+		 * parent can detach it and destroy dk_rawlock.
+		 */
 		dk_close_parent(bdvp, FREAD);
 	}
-	mutex_exit(&pdk->dk_rawlock);
 
 	return error;
 }
