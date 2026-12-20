@@ -49,7 +49,7 @@
 .\"
 .\"
 .\"
-.Dd February 27, 2011
+.Dd December 20, 2026
 .Dt MDNSD 8
 .Os
 .\"
@@ -59,63 +59,36 @@
 .\"
 .Sh SYNOPSIS
 .Nm
-.\"
+.Op Fl foreground | Fl debug
 .Sh DESCRIPTION
 .Nm
-(also known as
-.Nm mDNSResponder
-on some systems)
-is a daemon invoked at boot time to implement Multicast DNS and DNS Service Discovery.
-On
-Mac OS X 10.6 (Snow Leopard),
-.Nm
-is also the system-wide Unicast DNS Resolver.
+implements Multicast DNS and DNS Service Discovery.
+It listens on UDP port 5353, publishes local records
+and answers queries from clients.
+An address renewal keeps the current registrations
+if the interface settings stay the same.
+.Ss Logging
+By default, the daemon skips routine packet and query details.
+Errors and warnings still go to
+.Xr syslogd 8 .
 .Pp
-.Nm
-listens on UDP port 5353 for Multicast DNS Query packets.
-When it receives a query for which it knows an answer,
-.Nm
-issues the appropriate Multicast DNS Reply packet.
+Send
+.Dv SIGUSR1
+to write a state summary to the log.
+Send
+.Dv SIGUSR2
+to toggle debug and packet logging.
+Send it again to stop.
+Detailed logs can include names and addresses.
 .Pp
-.Nm
-also performs Unicast and Multicast DNS Queries on behalf of client processes, and
-maintains a cache of the replies.
-.Pp
-.Nm
-has no user-specifiable command-line argument, and users should not run
-.Nm
-manually.
-.Ss LOGGING
-There are several methods with which to examine
-.Nm Ap s
-internal state for debugging and diagnostic purposes.
-The
-.Xr syslogd 8
-logging levels map as follows:
-.Pp
-.Dl Error - Error messages
-.Dl Warning - Client-initiated operations
-.Dl Notice - Sleep proxy operations
-.Dl Info - Informational messages
-.Pp
-By default, only log level Error is logged.
-.Pp
-A SIGUSR1 signal toggles additional logging, with Warning and Notice
-enabled by default:
-.Pp
-.Dl # pkill -USR1 mdnsd
-.Pp
-A SIGUSR2 signal toggles packet logging:
-.Pp
-.Dl # pkill -USR2 mdnsd
-.Pp
-A SIGINFO signal will dump a snapshot summary of the internal state to
-.Pa /var/log/system.log :
-.Pp
-.Dl # pkill -INFO mdnsd
+Use
+.Fl foreground
+to run without detaching.
+Use
+.Fl debug
+to run in the foreground and write diagnostics to standard error.
 .Sh FILES
-.Pa /usr/sbin/mdnsd \" Pathname
-.\"
+.Pa /usr/sbin/mdnsd
 .Sh SEE ALSO
 .Xr dns-sd 1 ,
 .Xr pkill 1 ,
