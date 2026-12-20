@@ -1495,9 +1495,11 @@ rawdev_mounted(vnode_t *vp, vnode_t **bvpp)
 	vnode_t *bvp;
 	dev_t dev;
 	int d_type;
+	bool mounted;
 
 	bvp = NULL;
 	d_type = D_OTHER;
+	mounted = false;
 
 	if (iskmemvp(vp))
 		return SET_ERROR(EINVAL);
@@ -1515,7 +1517,16 @@ rawdev_mounted(vnode_t *vp, vnode_t **bvpp)
 			if (blkdev != NODEV) {
 				if (vfinddev(blkdev, VBLK, &bvp) != 0) {
 					d_type = (cdev->d_flag & D_TYPEMASK);
-					/* XXX: what if bvp disappears? */
+					/*
+					 * Test the vnode while we hold the
+					 * reference.  This narrows the race
+					 * with a concurrent close but does
+					 * not close it: vdevgone() clears
+					 * v_specnode even on a referenced
+					 * vnode.
+					 */
+					if (d_type == D_DISK)
+						mounted = vfs_mountedon(bvp);
 					vrele(bvp);
 				}
 			}
@@ -1533,6 +1544,8 @@ rawdev_mounted(vnode_t *vp, vnode_t **bvpp)
 			d_type = (bdev->d_flag & D_TYPEMASK);
 
 		bvp = vp;
+		if (d_type == D_DISK)
+			mounted = vfs_mountedon(bvp);
 
 		break;
 	}
@@ -1552,7 +1565,7 @@ rawdev_mounted(vnode_t *vp, vnode_t **bvpp)
 	 * XXX: not only if this specific slice is mounted, but
 	 * XXX: if it's on a disk with any other mounted slice.
 	 */
-	if (vfs_mountedon(bvp))
+	if (mounted)
 		return SET_ERROR(EBUSY);
 
 	return 0;
