@@ -168,6 +168,10 @@ mmap_write_body() {
 	[ ${st_mtime} -gt ${ost_mtime} ] || \
 	    atf_fail "Incorrect mtime: ${st_mtime} <= ${ost_mtime}"
 
+	# Later stores through this mapping must mark both times again.
+	atf_check -s exit:0 -o empty -e empty \
+	    $(atf_get_srcdir)/h_tools mmapwrite a 3
+
 	test_unmount
 }
 

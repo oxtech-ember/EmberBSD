@@ -39,6 +39,7 @@
 #include <sys/mount.h>
 #include <sys/statvfs.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/un.h>
 
@@ -276,23 +277,46 @@ statvfs_main(int argc, char **argv)
 
 /* --------------------------------------------------------------------- */
 
-/* Change a file through a shared mapping and sync the write. */
+/*
+ * Change and sync a shared mapping [cycles] times.  Check that later
+ * writes update the file timestamps.
+ */
 static int
 mmapwrite_main(int argc, char **argv)
 {
+	struct stat before, after;
 	char *p;
-	int fd;
+	int cycles = 1, fd;
 
-	if (argc != 2)
+	if (argc != 2 && argc != 3)
 		return EXIT_FAILURE;
+	if (argc == 3)
+		cycles = atoi(argv[2]);
+	if (cycles < 1)
+		errx(EXIT_FAILURE, "invalid cycle count");
 	if ((fd = open(argv[1], O_RDWR)) == -1)
 		err(EXIT_FAILURE, "open");
 	p = mmap(NULL, 1, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	if (p == MAP_FAILED)
 		err(EXIT_FAILURE, "mmap");
-	p[0] ^= 1;
-	if (msync(p, 1, MS_SYNC) == -1)
-		err(EXIT_FAILURE, "msync");
+	for (int i = 0; i < cycles; i++) {
+		if (i > 0) {
+			sleep(1);
+			if (fstat(fd, &before) == -1)
+				err(EXIT_FAILURE, "fstat");
+		}
+		p[0] ^= 1;
+		if (msync(p, 1, MS_SYNC) == -1)
+			err(EXIT_FAILURE, "msync");
+		if (i == 0)
+			continue;
+		if (fstat(fd, &after) == -1)
+			err(EXIT_FAILURE, "fstat");
+		if (timespeccmp(&after.st_ctim, &before.st_ctim, <=))
+			errx(EXIT_FAILURE, "cycle %d: st_ctime not updated", i + 1);
+		if (timespeccmp(&after.st_mtim, &before.st_mtim, <=))
+			errx(EXIT_FAILURE, "cycle %d: st_mtime not updated", i + 1);
+	}
 	munmap(p, 1);
 	close(fd);
 	return EXIT_SUCCESS;
