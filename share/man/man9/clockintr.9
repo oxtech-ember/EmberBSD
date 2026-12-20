@@ -326,6 +326,22 @@ counts events by lateness in powers of two: the first bucket under
 1024 nanoseconds, each next one twice as wide, the last one everything
 beyond.
 .El
+.Pp
+The
+.Li clockintr
+event counters in
+.Xr vmstat 1
+with
+.Fl e
+classify each call to
+.Fn clockintr_dispatch
+on the primary CPU by its first due event.
+They distinguish a periodic tick, an idle callout, the timecounter limit,
+a wake request from another CPU, another event, and no event due.
+A callout takes precedence when its deadline equals the timecounter limit.
+An immediate request to reconsider the tick counts as another event.
+One interrupt can run several callbacks.
+These counts do not measure exits from CPU idle.
 .Sh SEE ALSO
 .Xr callout 9 ,
 .Xr hardclock 9 ,

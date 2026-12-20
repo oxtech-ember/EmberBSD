@@ -60,6 +60,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <sys/callout.h>
 #include <sys/clockintr.h>
 #include <sys/cpu.h>
+#include <sys/evcnt.h>
 #include <sys/intr.h>
 #include <sys/ipi.h>
 #include <sys/kernel.h>
@@ -74,6 +75,7 @@ static void clockintr_cancel_locked(struct clockintr *);
 static void clockintr_hardclock(struct clockrequest *, void *, void *);
 #ifdef MULTIPROCESSOR
 static void clockintr_kick(void *);
+static void clockintr_wake(struct clockrequest *, void *, void *);
 #endif
 static void clockintr_schedule_locked(struct clockintr *, uint64_t);
 static void clockqueue_intrclock_reprogram(struct clockqueue *);
@@ -91,6 +93,29 @@ static uint64_t hardclock_period;	/* ns */
 static uint64_t first_tick;	/* First primary deadline, fixed at boot. */
 static struct cpu_info *primary_cpu;
 static int clockintr_tickless = 1;	/* kern.clockintr.tickless */
+
+/* Only the primary updates these counters, under its queue lock. */
+static uint64_t primary_limit;
+static struct evcnt clockintr_tick_ev =
+    EVCNT_INITIALIZER(EVCNT_TYPE_MISC, NULL, "clockintr", "tick");
+EVCNT_ATTACH_STATIC(clockintr_tick_ev);
+static struct evcnt clockintr_wheel_ev =
+    EVCNT_INITIALIZER(EVCNT_TYPE_MISC, NULL, "clockintr", "idle callout");
+EVCNT_ATTACH_STATIC(clockintr_wheel_ev);
+static struct evcnt clockintr_limit_ev =
+    EVCNT_INITIALIZER(EVCNT_TYPE_MISC, NULL, "clockintr", "timecounter");
+EVCNT_ATTACH_STATIC(clockintr_limit_ev);
+#ifdef MULTIPROCESSOR
+static struct evcnt clockintr_wake_ev =
+    EVCNT_INITIALIZER(EVCNT_TYPE_MISC, NULL, "clockintr", "delegated");
+EVCNT_ATTACH_STATIC(clockintr_wake_ev);
+#endif
+static struct evcnt clockintr_other_ev =
+    EVCNT_INITIALIZER(EVCNT_TYPE_MISC, NULL, "clockintr", "other");
+EVCNT_ATTACH_STATIC(clockintr_other_ev);
+static struct evcnt clockintr_empty_ev =
+    EVCNT_INITIALIZER(EVCNT_TYPE_MISC, NULL, "clockintr", "none due");
+EVCNT_ATTACH_STATIC(clockintr_empty_ev);
 
 static inline struct clockqueue *
 clockqueue_of(struct cpu_info *ci)
@@ -313,6 +338,23 @@ clockintr_dispatch(void *frame)
 	start = clockintr_nsecuptime();
 	cq->cq_uptime = start;
 	cl = TAILQ_FIRST(&cq->cq_pend);
+	/* Attribute a dispatch once, even if several deadlines coincide. */
+	if (CPU_IS_PRIMARY(cq->cq_cpu)) {
+		if (cl == NULL || start < cl->cl_expiration)
+			clockintr_empty_ev.ev_count++;
+#ifdef MULTIPROCESSOR
+		else if (cl->cl_func == clockintr_wake)
+			clockintr_wake_ev.ev_count++;
+#endif
+		else if (cl != &cq->cq_hardclock || cl->cl_expiration == 0)
+			clockintr_other_ev.ev_count++;
+		else if ((cq->cq_flags & CQ_TICKLESS) == 0)
+			clockintr_tick_ev.ev_count++;
+		else if (cl->cl_expiration == primary_limit)
+			clockintr_limit_ev.ev_count++;
+		else
+			clockintr_wheel_ev.ev_count++;
+	}
 	if (cl == NULL)
 		goto rearm;
 	next = cl->cl_expiration;
@@ -733,6 +775,8 @@ clockintr_hardclock_stop(u_int dist, uint64_t *whenp, uint64_t *periodp)
 	    hardclock_period;
 	if (CPU_IS_PRIMARY(cq->cq_cpu)) {
 		const uint64_t limit = tc_idle_deadline();
+		/* A remote pull can replace this deadline before dispatch. */
+		primary_limit = limit < wake ? limit : UINT64_MAX;
 		wake = MIN(wake, limit);
 	}
 	if (wake <= when + hardclock_period) {
