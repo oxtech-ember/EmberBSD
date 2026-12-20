@@ -99,6 +99,8 @@ acpi_fdt_attach(device_t parent, device_t self, void *aux)
 	acpi_fdt_smbios_init(self);
 	platform_init();
 
+	if (psci_available())
+		psci_poweroff_init();
 	fdtbus_register_power_controller(self, faa->faa_phandle,
 	    &acpi_fdt_power_funcs);
 

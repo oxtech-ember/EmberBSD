@@ -178,10 +178,12 @@ if [ "${FAIL_AT:-}" = network-contract ] || [ "${FAIL_AT:-}" = "${0##*/}" ]; the
 fi
 SH
 done
+device_count=0
 for contract in dwc2-port-reset rk3506-radio net80211-eapol-protect imt-touchpad \
     drm2-firmware-path efidrm-kver genfb-pci-pwm x86-fb-owner amd64-intr-stack \
     usb-hub-reset-changes usb-hub-address-retry xhci-command-abort acpi-sleep-disabled \
-    virtio-dequeue; do
+    psci-poweroff virtio-dequeue; do
+device_count=$((device_count + 1))
 cat > "$work/src/ember/tests/$contract.sh" <<'SH'
 #!/bin/sh
 set -eu
@@ -663,7 +665,7 @@ count_contracts() {
     test "$(grep -c '^gpu-contract ' "$TEST_LOG")" -eq 44
     test "$(grep -c '^ruby-contract ' "$TEST_LOG")" -eq 15
     test "$(grep -c '^network-contract ' "$TEST_LOG")" -eq 11
-    test "$(grep -c '^device-contract ' "$TEST_LOG")" -eq 14
+    test "$(grep -c '^device-contract ' "$TEST_LOG")" -eq "$device_count"
     test "$(grep -c '^dma-contract ' "$TEST_LOG")" -eq 1
 }
 # The build runs only its DTB boot-mode contract and the shared source check.

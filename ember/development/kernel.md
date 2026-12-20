@@ -269,6 +269,22 @@ Static analysis and host execution supplement device acceptance.
 The [native CMA import contract](../../sys/external/bsd/drm2/drm/docs/drm-cma-import.md) checks imported-page
 ownership and segment bounds with the actual native source.
 
+### Check Arm poweroff
+
+Run `sh ember/tests/psci-poweroff.sh` with the selected host compiler.
+The test exercises the kernel code without a scheduler. It checks IPI targets,
+early shutdown, pending CPU transitions and firmware errors.
+
+Boot an AArch64 VM with one CPU and then with multiple CPUs. Run `halt -p -q`
+and `halt -p` on separate boots. Check for a guest shutdown event in QEMU.
+A zero exit status alone can also indicate a reboot with `-no-reboot`.
+
+For a contention test, use a diagnostic kernel. After `pmf_system_shutdown()`
+and before the final `splhigh()`, queue a low-priority `xc_unicast()` on
+another CPU. Keep that request busy for two seconds without waiting for it
+on the caller. Confirm that the guest powers off while the request is busy.
+Remove the diagnostic code and repeat the shutdown tests on the final kernel.
+
 ### Check page mappings and swap
 
 Run `/usr/tests/modules/t_uvm swap_slots` as root with matching kernel modules.

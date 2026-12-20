@@ -163,8 +163,10 @@ int	psci_features(uint32_t);
 int	psci_call(register_t, register_t, register_t, register_t);
 
 /*
- * Stop all other CPUs and then shut down the system.
+ * Register the secondary CPU stop handler at attach time.  The final
+ * poweroff path runs with interrupts disabled.
  */
+void	psci_poweroff_init(void);
 void	psci_poweroff(void);
 
 #endif /* _ARM_PSCI_H */

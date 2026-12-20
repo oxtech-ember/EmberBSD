@@ -33,7 +33,8 @@ __KERNEL_RCSID(0, "$NetBSD: psci.c,v 1.9 2026/05/15 22:44:58 jmcneill Exp $");
 #include <sys/bus.h>
 #include <sys/cpu.h>
 #include <sys/device.h>
-#include <sys/xcall.h>
+#include <sys/ipi.h>
+#include <sys/systm.h>
 
 #include <arm/arm/psci.h>
 
@@ -191,45 +192,78 @@ psci_setfunc(enum psci_function func, uint32_t fid)
 	psci_functions[func] = fid;
 }
 
-static void
-psci_cpu_off_xcall(void *arg1, void *arg2)
+#ifdef MULTIPROCESSOR
+static u_int psci_off_ipi;
+
+static bool
+psci_poweroff_target(const struct cpu_info *ci)
 {
-	if (curcpu() != arg1) {
-		aprint_debug("%s: power down\n", cpu_name(curcpu()));
-		psci_cpu_off();
-		printf("WARNING: %s power down failed\n", cpu_name(curcpu()));
-	}
+
+	return ci != curcpu() &&
+	    (ci->ci_schedstate.spc_flags & SPCF_RUNNING) != 0;
+}
+
+static void
+psci_cpu_off_ipi(void *arg)
+{
+
+	(void)arg;
+	/* CPU_OFF does not return on success. */
+	(void)psci_cpu_off();
+}
+#endif
+
+void
+psci_poweroff_init(void)
+{
+
+#ifdef MULTIPROCESSOR
+	/* Both the ACPI and FDT power controllers use this handler. */
+	if (psci_off_ipi == 0)
+		psci_off_ipi = ipi_register(psci_cpu_off_ipi, NULL);
+#endif
 }
 
 void
 psci_poweroff(void)
 {
-	if (ncpuonline > 1) {
+
+#ifdef MULTIPROCESSOR
+	/*
+	 * cpu_reboot normally runs at IPL_HIGH here.  Submitting a low
+	 * priority cross-call can sleep behind another request.  Send
+	 * asynchronous IPIs because CPU_OFF cannot acknowledge a call.
+	 * Early shutdown can bypass splhigh() or IPI initialization.
+	 */
+	if (ncpuonline > 1 && psci_off_ipi != 0 && ipi_percpu_ready() &&
+	    kpreempt_disabled()) {
 		CPU_INFO_ITERATOR cii;
 		struct cpu_info *ci;
-		int ret;
 
-		/* Call PSCI_CPU_OFF on all CPUs except for ourselves. */
-		xc_broadcast(0, psci_cpu_off_xcall, curcpu(), NULL);
-
-		/* Wait for all CPUs to enter OFF state. */
 		for (CPU_INFO_FOREACH(cii, ci)) {
-			if (ci == curcpu()) {
+			if (!psci_poweroff_target(ci))
 				continue;
-			}
-			for (;;) {
-				ret = psci_affinity_info(ci->ci_cpuid, 0);
-				if (ret < 0) {
-					printf("WARNING: %s state %d\n",
-					    cpu_name(ci), ret);
-				}
-				if (ret != PSCI_AFFINITY_INFO_ON) {
+			ipi_trigger(psci_off_ipi, ci);
+		}
+
+		/* Allow up to 100 ms per CPU if firmware denies CPU_OFF. */
+		for (CPU_INFO_FOREACH(cii, ci)) {
+			int state;
+
+			if (!psci_poweroff_target(ci))
+				continue;
+			for (u_int i = 0; i < 10000; i++) {
+				state = psci_affinity_info(ci->ci_cpuid, 0);
+				if (state < 0 ||
+				    state == PSCI_AFFINITY_INFO_OFF)
 					break;
-				}
+				delay(10);
 			}
+			if (state != PSCI_AFFINITY_INFO_OFF)
+				printf("WARNING: %s PSCI affinity state %d\n",
+				    cpu_name(ci), state);
 		}
 	}
-
-	/* Power off the system. */
+#endif
 	psci_system_off();
 }

@@ -58,6 +58,9 @@ ember/tests/aicwf-usb-id.sh sys/dev/ic/aicwf_sta.h
 ember/tests/aicwf-usb-id.sh sys/dev/usb/uaicfw.c
 ember/tests/aicwf-usb-id.sh sys/dev/usb/usbdevs
 ember/tests/aicwf-usb-id.sh sys/dev/usb/usbdevs.h
+ember/tests/psci-poweroff.sh ember/tests/psci-poweroff.c
+ember/tests/psci-poweroff.sh sys/arch/arm/arm/psci.c
+ember/tests/psci-poweroff.sh sys/arch/arm/arm/psci.h
 ember/tests/virtio-dequeue.sh ember/tests/virtio-dequeue.c
 ember/tests/virtio-dequeue.sh sys/dev/pci/virtio.c
 ember/tests/virtio-dequeue.sh sys/dev/pci/virtioreg.h

@@ -100,6 +100,7 @@ psci_fdt_attach(device_t parent, device_t self, void *aux)
 	aprint_naive("\n");
 	aprint_normal(": PSCI %u.%u\n", ver_maj, ver_min);
 
+	psci_poweroff_init();
 	fdtbus_register_power_controller(self, phandle,
 	    &psci_power_funcs);
 }
