@@ -235,6 +235,8 @@ struct iwx_dma_info {
 #define IWX_TX_RING_COUNT	IWX_DEFAULT_QUEUE_SIZE
 #define IWX_TX_RING_LOMARK	192
 #define IWX_TX_RING_HIMARK	224
+/* Seconds without a released frame before the driver restarts. */
+#define IWX_TX_WD_SECS		15
 
 struct iwx_tx_data {
 	bus_dmamap_t	map;

@@ -340,6 +340,7 @@ static int iwx_binding_cmd(struct iwx_softc *sc, struct iwx_node *in, int action
 static void iwx_ba_reset(struct iwx_softc *sc, int hw)
 { (void)sc; (void)hw; }
 static void iwx_csa_clear(struct iwx_softc *sc) { (void)sc; }
+static void iwx_tx_resume(struct iwx_softc *sc) { (void)sc; }
 static void iwx_unprotect_session(struct iwx_softc *sc, struct iwx_node *in)
 { (void)sc; (void)in; }
 static int iwx_rm_sta_cmd(struct iwx_softc *sc, struct iwx_node *in)

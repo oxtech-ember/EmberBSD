@@ -220,6 +220,7 @@ static void iwx_ht_reorder_flush(int *ro, void (*drop)(void *,void *), void *arg
 }
 static void task_add(void *q, int *task) { (void)q; (void)task; resets++; }
 static void wakeup(void *p) { (void)p; wakes++; }
+static void iwx_tx_resume(struct iwx_softc *sc) { (void)sc; }
 static int iwx_flush_sta(struct iwx_softc *sc, void *node) {
     (void)node; event('F'); return boundary(sc);
 }

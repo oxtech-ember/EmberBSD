@@ -320,8 +320,6 @@ void	iwx_set_ltr(struct iwx_softc *);
 int	iwx_ctxt_info_init(struct iwx_softc *, const struct iwx_fw_sects *);
 int	iwx_ctxt_info_gen3_init(struct iwx_softc *,
 	    const struct iwx_fw_sects *);
-void	iwx_ctxt_info_free_fw_img(struct iwx_softc *);
-void	iwx_ctxt_info_free_paging(struct iwx_softc *);
 int	iwx_init_fw_sec(struct iwx_softc *, const struct iwx_fw_sects *,
 	    struct iwx_context_info_dram *);
 void	iwx_fw_version_str(char *, size_t, uint32_t, uint32_t, uint32_t);
@@ -353,6 +351,7 @@ int	iwx_clear_bits_prph(struct iwx_softc *, uint32_t, uint32_t);
 int	iwx_dma_contig_alloc(bus_dma_tag_t, struct iwx_dma_info *, bus_size_t,
 	    bus_size_t);
 void	iwx_dma_contig_free(struct iwx_dma_info *);
+int	iwx_dma_contig_keep(bus_dma_tag_t, struct iwx_dma_info *, bus_size_t);
 int	iwx_alloc_rx_ring(struct iwx_softc *, struct iwx_rx_ring *);
 void	iwx_disable_rx_dma(struct iwx_softc *);
 void	iwx_reset_rx_ring(struct iwx_softc *, struct iwx_rx_ring *);
@@ -456,6 +455,7 @@ void	iwx_txq_advance(struct iwx_softc *, struct iwx_tx_ring *, uint16_t);
 void	iwx_rx_tx_cmd(struct iwx_softc *, struct iwx_rx_packet *,
 	    struct iwx_rx_data *);
 void	iwx_clear_oactive(struct iwx_softc *, struct iwx_tx_ring *);
+void	iwx_tx_resume(struct iwx_softc *);
 void	iwx_rx_bmiss(struct iwx_softc *, struct iwx_rx_packet *,
 	    struct iwx_rx_data *);
 int	iwx_binding_cmd(struct iwx_softc *, struct iwx_node *, uint32_t);
@@ -775,7 +775,7 @@ int
 iwx_ctxt_info_alloc_dma(struct iwx_softc *sc,
     const struct iwx_fw_onesect *sec, struct iwx_dma_info *dram)
 {
-	int err = iwx_dma_contig_alloc(sc->sc_dmat, dram, sec->fws_len, 0);
+	int err = iwx_dma_contig_keep(sc->sc_dmat, dram, sec->fws_len);
 	if (err) {
 		printf("%s: could not allocate context info DMA memory\n",
 		    device_xname(sc->sc_dev));
@@ -783,26 +783,10 @@ iwx_ctxt_info_alloc_dma(struct iwx_softc *sc,
 	}
 
 	memcpy(dram->vaddr, sec->fws_data, sec->fws_len);
+	bus_dmamap_sync(sc->sc_dmat, dram->map, 0, sec->fws_len,
+	    BUS_DMASYNC_PREWRITE);
 
 	return 0;
-}
-
-void
-iwx_ctxt_info_free_paging(struct iwx_softc *sc)
-{
-	struct iwx_self_init_dram *dram = &sc->init_dram;
-	int i;
-
-	if (!dram->paging)
-		return;
-
-	/* free paging*/
-	for (i = 0; i < dram->paging_cnt; i++)
-		iwx_dma_contig_free(&dram->paging[i]);
-
-	iwx_free(dram->paging, M_DEVBUF, dram->paging_cnt * sizeof(*dram->paging));
-	dram->paging_cnt = 0;
-	dram->paging = NULL;
 }
 
 int
@@ -827,8 +811,6 @@ iwx_init_fw_sec(struct iwx_softc *sc, const struct iwx_fw_sects *fws,
 	struct iwx_self_init_dram *dram = &sc->init_dram;
 	int i, ret, fw_cnt = 0;
 
-	KASSERT(dram->paging == NULL);
-
 	dram->lmac_cnt = iwx_get_num_sections(fws, 0);
 	/* add 1 due to separator */
 	dram->umac_cnt = iwx_get_num_sections(fws, dram->lmac_cnt + 1);
@@ -836,16 +818,19 @@ iwx_init_fw_sec(struct iwx_softc *sc, const struct iwx_fw_sects *fws,
 	dram->paging_cnt = iwx_get_num_sections(fws,
 	    dram->lmac_cnt + dram->umac_cnt + 2);
 
-	dram->fw = mallocarray(dram->umac_cnt + dram->lmac_cnt,
-	    sizeof(*dram->fw), M_DEVBUF,  M_ZERO | M_NOWAIT);
+	/* The image does not change: the arrays and buffers are reused. */
+	if (dram->fw == NULL)
+		dram->fw = mallocarray(dram->umac_cnt + dram->lmac_cnt,
+		    sizeof(*dram->fw), M_DEVBUF,  M_ZERO | M_NOWAIT);
 	if (!dram->fw) {
 		printf("%s: could not allocate memory for firmware sections\n",
 		    device_xname(sc->sc_dev));
 		return ENOMEM;
 	}
 
-	dram->paging = mallocarray(dram->paging_cnt, sizeof(*dram->paging),
-	    M_DEVBUF, M_ZERO | M_NOWAIT);
+	if (dram->paging == NULL)
+		dram->paging = mallocarray(dram->paging_cnt,
+		    sizeof(*dram->paging), M_DEVBUF, M_ZERO | M_NOWAIT);
 	if (!dram->paging) {
 		printf("%s: could not allocate memory for firmware paging\n",
 		    device_xname(sc->sc_dev));
@@ -1134,18 +1119,14 @@ iwx_ctxt_info_init(struct iwx_softc *sc, const struct iwx_fw_sects *fws)
 
 	/* allocate ucode sections in dram and set addresses */
 	err = iwx_init_fw_sec(sc, fws, &ctxt_info->dram);
-	if (err) {
-		iwx_ctxt_info_free_fw_img(sc);
+	if (err)
 		return err;
-	}
 
 	/* Configure debug, if exists */
 	if (sc->sc_fw.dbg_dest_tlv_v1) {
 		err = iwx_apply_debug_destination(sc);
-		if (err) {
-			iwx_ctxt_info_free_fw_img(sc);
+		if (err)
 			return err;
-		}
 	}
 
 	/*
@@ -1158,16 +1139,12 @@ iwx_ctxt_info_init(struct iwx_softc *sc, const struct iwx_fw_sects *fws)
 	IWX_WRITE(sc, IWX_CSR_CTXT_INFO_BA + 4, paddr >> 32);
 
 	/* kick FW self load */
-	if (!iwx_nic_lock(sc)) {
-		iwx_ctxt_info_free_fw_img(sc);
+	if (!iwx_nic_lock(sc))
 		return EBUSY;
-	}
 
 	iwx_set_ltr(sc);
 	iwx_write_prph(sc, IWX_UREG_CPU_INIT_RUN, 1);
 	iwx_nic_unlock(sc);
-
-	/* Context info will be released upon alive or failure to get one */
 
 	return 0;
 }
@@ -1186,16 +1163,14 @@ iwx_ctxt_info_gen3_init(struct iwx_softc *sc, const struct iwx_fw_sects *fws)
 	if (sc->sc_fw.iml == NULL || sc->sc_fw.iml_len == 0) {
 		printf("%s: no image loader found in firmware file\n",
 		    device_xname(sc->sc_dev));
-		iwx_ctxt_info_free_fw_img(sc);
 		return EINVAL;
 	}
 
-	err = iwx_dma_contig_alloc(sc->sc_dmat, &sc->iml_dma,
-	    sc->sc_fw.iml_len, 0);
+	err = iwx_dma_contig_keep(sc->sc_dmat, &sc->iml_dma,
+	    sc->sc_fw.iml_len);
 	if (err) {
 		printf("%s: could not allocate DMA memory for "
 		    "firmware image loader\n", device_xname(sc->sc_dev));
-		iwx_ctxt_info_free_fw_img(sc);
 		return ENOMEM;
 	}
 
@@ -1225,8 +1200,6 @@ iwx_ctxt_info_gen3_init(struct iwx_softc *sc, const struct iwx_fw_sects *fws)
 	/* allocate ucode sections in dram and set addresses */
 	err = iwx_init_fw_sec(sc, fws, &prph_scratch->dram);
 	if (err) {
-		iwx_dma_contig_free(&sc->iml_dma);
-		iwx_ctxt_info_free_fw_img(sc);
 		return err;
 	}
 
@@ -1267,8 +1240,6 @@ iwx_ctxt_info_gen3_init(struct iwx_softc *sc, const struct iwx_fw_sects *fws)
 
 	/* kick FW self load */
 	if (!iwx_nic_lock(sc)) {
-		iwx_dma_contig_free(&sc->iml_dma);
-		iwx_ctxt_info_free_fw_img(sc);
 		return EBUSY;
 	}
 	iwx_set_ltr(sc);
@@ -1287,27 +1258,7 @@ iwx_ctxt_info_gen3_init(struct iwx_softc *sc, const struct iwx_fw_sects *fws)
 		    IWX_CSR_GP_CNTRL_REG_FLAG_ROM_START);
 	}
 
-	/* Context info will be released upon alive or failure to get one */
 	return 0;
-}
-
-void
-iwx_ctxt_info_free_fw_img(struct iwx_softc *sc)
-{
-	struct iwx_self_init_dram *dram = &sc->init_dram;
-	int i;
-
-	if (!dram->fw)
-		return;
-
-	for (i = 0; i < dram->lmac_cnt + dram->umac_cnt; i++)
-		iwx_dma_contig_free(&dram->fw[i]);
-
-	iwx_free(dram->fw, M_DEVBUF,
-	    (dram->lmac_cnt + dram->umac_cnt) * sizeof(*dram->fw));
-	dram->lmac_cnt = 0;
-	dram->umac_cnt = 0;
-	dram->fw = NULL;
 }
 
 int
@@ -2104,6 +2055,23 @@ fail:	iwx_dma_contig_free(dma);
 	return err;
 }
 
+/*
+ * Firmware load memory stays with the device.  A restart after hours of
+ * uptime cannot count on contiguous memory of this size: the first load
+ * gets it, and each next start fills it again.
+ */
+int
+iwx_dma_contig_keep(bus_dma_tag_t tag, struct iwx_dma_info *dma,
+    bus_size_t size)
+{
+	if (dma->vaddr != NULL && dma->size == size) {
+		memset(dma->vaddr, 0, size);
+		return 0;
+	}
+	iwx_dma_contig_free(dma);
+	return iwx_dma_contig_alloc(tag, dma, size, 0);
+}
+
 void
 iwx_dma_contig_free(struct iwx_dma_info *dma)
 {
@@ -2395,6 +2363,7 @@ iwx_reset_tx_ring(struct iwx_softc *sc, struct iwx_tx_ring *ring)
 	ring->tail = 0;
 	ring->tail_hw = 0;
 	ring->tid = 0;
+	sc->sc_tx_timer[ring->qid] = 0;
 }
 
 void
@@ -2996,11 +2965,7 @@ iwx_stop_device(struct iwx_softc *sc)
 
 	iwx_prepare_card_hw(sc);
 
-	iwx_ctxt_info_free_paging(sc);
-	iwx_dma_contig_free(&sc->pnvm_dma);
-	for (i = 0; i < sc->pnvm_segs; i++)
-		iwx_dma_contig_free(&sc->pnvm_seg_dma[i]);
-	sc->pnvm_segs = 0;
+	/* Paging and PNVM memory stays: iwx_dma_contig_keep(). */
 }
 
 void
@@ -3240,6 +3205,7 @@ iwx_disable_txq(struct iwx_softc *sc, int sta_id, int qid, uint8_t tid)
 
 	sc->qenablemsk &= ~(1 << qid);
 	iwx_reset_tx_ring(sc, ring);
+	iwx_clear_oactive(sc, ring);
 out:
 	iwx_free_resp(sc, &hcmd);
 	return err;
@@ -4369,11 +4335,7 @@ iwx_load_firmware(struct iwx_softc *sc)
 	if (err || !sc->sc_uc.uc_ok) {
 		printf("%s: could not load firmware, %d\n", device_xname(sc->sc_dev), err);
 		iwx_dump_fwload_state(sc);
-		iwx_ctxt_info_free_paging(sc);
 	}
-
-	iwx_dma_contig_free(&sc->iml_dma);
-	iwx_ctxt_info_free_fw_img(sc);
 
 	if (!sc->sc_uc.uc_ok)
 		return EINVAL;
@@ -5806,6 +5768,7 @@ void
 iwx_txq_advance(struct iwx_softc *sc, struct iwx_tx_ring *ring, uint16_t idx)
 {
  	struct iwx_tx_data *txd;
+	int queued = ring->queued;
 
 	while (ring->tail_hw != idx) {
 		txd = &ring->data[ring->tail];
@@ -5817,6 +5780,18 @@ iwx_txq_advance(struct iwx_softc *sc, struct iwx_tx_ring *ring, uint16_t idx)
 		}
 		ring->tail = (ring->tail + 1) % IWX_TX_RING_COUNT;
 		ring->tail_hw = (ring->tail_hw + 1) % sc->max_tfd_queue_size;
+	}
+
+	/*
+	 * As Linux iwl_txq_progress(): the watchdog stays while frames are
+	 * on the queue.  Only a released frame restarts its count; an
+	 * answer of the firmware by itself is no progress.
+	 */
+	if (ring->queued == 0)
+		sc->sc_tx_timer[ring->qid] = 0;
+	else if (ring->queued < queued) {
+		sc->sc_tx_timer[ring->qid] = IWX_TX_WD_SECS;
+		IC2IFP(&sc->sc_ic)->if_timer = 1;
 	}
 }
 
@@ -5844,8 +5819,6 @@ iwx_rx_tx_cmd(struct iwx_softc *sc, struct iwx_rx_packet *pkt,
 	if (qid >= IWX_FIRST_AGG_TX_QUEUE && sizeof(*tx_resp) + sizeof(ssn) +
 	    tx_resp->frame_count * sizeof(tx_resp->status) > len)
 		return;
-
-	sc->sc_tx_timer[qid] = 0;
 
 	if (tx_resp->frame_count > 1) /* A-MPDU */
 		return;
@@ -5877,6 +5850,19 @@ iwx_rx_tx_cmd(struct iwx_softc *sc, struct iwx_rx_packet *pkt,
 		iwx_txq_advance(sc, ring, ssn);
 		iwx_clear_oactive(sc, ring);
 	}
+}
+
+/*
+ * The stack calls if_start only for a frame that it could queue.  With a
+ * full send queue, the driver must start again after each pause.
+ */
+void
+iwx_tx_resume(struct iwx_softc *sc)
+{
+	struct ifnet *ifp = IC2IFP(&sc->sc_ic);
+
+	if (!IFQ_IS_EMPTY(&ifp->if_snd))
+		(*ifp->if_start)(ifp);
 }
 
 void
@@ -5950,7 +5936,6 @@ iwx_rx_compressed_ba(struct iwx_softc *sc, struct iwx_rx_packet *pkt)
 			continue;
 
 		idx = le16toh(ba_tfd->tfd_index);
-		sc->sc_tx_timer[qid] = 0;
 		iwx_txq_advance(sc, ring, idx);
 		iwx_clear_oactive(sc, ring);
 	}
@@ -6905,8 +6890,10 @@ iwx_tx(struct iwx_softc *sc, struct mbuf *m, struct ieee80211_node *ni)
 		sc->qfullmsk |= 1 << ring->qid;
 	}
 
-	if (ic->ic_ifp->if_flags & IFF_UP)
-		sc->sc_tx_timer[ring->qid] = 15;
+	/* The first frame starts the watchdog; released frames restart it. */
+	if ((ic->ic_ifp->if_flags & IFF_UP) &&
+	    sc->sc_tx_timer[ring->qid] == 0)
+		sc->sc_tx_timer[ring->qid] = IWX_TX_WD_SECS;
 
 	return 0;
 }
@@ -6973,6 +6960,7 @@ iwx_flush_sta_tids(struct iwx_softc *sc, int sta_id, uint16_t tids)
 			continue;
 
 		iwx_txq_advance(sc, txq, read_after);
+		iwx_clear_oactive(sc, txq);
 	}
 out:
 	iwx_free_resp(sc, &hcmd);
@@ -7045,6 +7033,7 @@ iwx_flush_sta(struct iwx_softc *sc, struct iwx_node *in)
 	err = iwx_drain_sta(sc, in, 0);
 done:
 	sc->sc_flags &= ~IWX_FLAG_TXFLUSH;
+	iwx_tx_resume(sc);
 	return err;
 }
 
@@ -9942,11 +9931,11 @@ iwx_rx_ba_notif(struct iwx_softc *sc, struct iwx_rx_packet *pkt)
 		int qid = le16toh(ba->tfd[i].q_num);
 		struct iwx_tx_ring *ring;
 
-		if (qid < IWX_FIRST_AGG_TX_QUEUE || qid > IWX_LAST_AGG_TX_QUEUE ||
+		/* Any data queue: the default one carries data frames too. */
+		if (qid <= IWX_DQA_CMD_QUEUE || qid > IWX_LAST_AGG_TX_QUEUE ||
 		    (sc->qenablemsk & (1 << qid)) == 0)
 			continue;
 		ring = &sc->txq[qid];
-		sc->sc_tx_timer[qid] = 0;
 		iwx_txq_advance(sc, ring, le16toh(ba->tfd[i].tfd_index));
 		iwx_clear_oactive(sc, ring);
 	}
@@ -11463,6 +11452,7 @@ done:
 	else if (IC2IFP(ic)->if_flags & IFF_RUNNING)
 		task_add(sc->sc_initq, &sc->init_task);
 	sc->sc_sae_replacing = false;
+	iwx_tx_resume(sc);
 	return error;
 }
 
@@ -12143,6 +12133,8 @@ out:
 			    !ieee80211_sae_active(ic))
 				ic->ic_state = IEEE80211_S_SCAN;
 			sc->sc_newstate(ic, nstate, arg);
+			if (nstate == IEEE80211_S_RUN)
+				iwx_tx_resume(sc);
 		}
 	}
 	refcnt_rele_wake(&sc->task_refs);
@@ -12994,6 +12986,8 @@ iwx_stop(struct ifnet *ifp, int disable __unused)
 	}
 	ifp->if_flags &= ~IFF_RUNNING;
 	ifp->if_flags &= ~IFF_OACTIVE;
+	/* A restart by the driver must not begin with a full queue. */
+	IFQ_PURGE(&ifp->if_snd);
 
 	in->in_phyctxt = NULL;
 	in->in_flags = 0;
@@ -13052,7 +13046,14 @@ iwx_watchdog(struct ifnet *ifp)
 	for (i = 0; i < (int)nitems(sc->sc_tx_timer); i++) {
 		if (sc->sc_tx_timer[i] > 0) {
 			if (--sc->sc_tx_timer[i] == 0) {
-				printf("%s: device timeout\n", device_xname(sc->sc_dev));
+				struct iwx_tx_ring *ring = &sc->txq[i];
+
+				printf("%s: device timeout: TX queue %d keeps "
+				    "%d frames (read %d, write %d), full mask "
+				    "0x%x, send queue %d; restarting\n",
+				    device_xname(sc->sc_dev), i, ring->queued,
+				    ring->tail_hw, ring->cur_hw, sc->qfullmsk,
+				    ifp->if_snd.ifq_len);
 				if (ifp->if_flags & IFF_DEBUG) {
 					iwx_nic_error(sc);
 					iwx_dump_driver_status(sc);

@@ -12,6 +12,8 @@ CFLAGS="$flags" sh "$src/ember/tools/iwx-ht-contract.sh"
     --cc "$CC" --cflags="$flags"
 "${PYTHON:-python3}" "$src/ember/tools/iwx-restart-contract.py" \
     --cc "$CC" --cflags="$flags"
+"${PYTHON:-python3}" "$src/ember/tools/iwx-txq-contract.py" \
+    --cc "$CC" --cflags="$flags"
 "${PYTHON:-python3}" "$src/ember/tools/iwx-sae-contract.py" \
     --cc "$CC" --cflags="$flags" --build-dir "$work/management"
 "${PYTHON:-python3}" "$src/ember/tools/iwx-sae-firmware-contract.py" \
