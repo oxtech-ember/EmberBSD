@@ -658,7 +658,8 @@ ivpu_close(struct file *fp)
 
 	mutex_enter(&sc->sc_lock);
 	ivpu_job_ctx_release(sc, ctx);
-	ivpu_ctx_destroy(sc, ctx);
+	if (!sc->sc_dead)
+		ivpu_ctx_destroy(sc, ctx);
 	sc->sc_nopen--;
 	mutex_exit(&sc->sc_lock);
 	fp->f_data = NULL;
@@ -907,6 +908,7 @@ ivpu_attach(device_t parent, device_t self, void *aux)
 	cv_init(&sc->sc_ipc_cv, "ivpuipc");
 	cv_init(&sc->sc_work_cv, "ivpuwork");
 	LIST_INIT(&sc->sc_ctxs);
+	LIST_INIT(&sc->sc_retained_bos);
 	TAILQ_INIT(&sc->sc_jobs);
 
 	if (ivpu_map_bar(sc, IVPU_BAR_V, IVPU_BARV_MIN_SIZE, &sc->sc_vt,

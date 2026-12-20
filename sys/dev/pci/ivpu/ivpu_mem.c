@@ -159,6 +159,8 @@ ivpu_ctx_create(struct ivpu_softc *sc, struct ivpu_ctx **ctxp)
 
 	KASSERT(mutex_owned(&sc->sc_lock));
 
+	if (sc->sc_dead)
+		return EIO;
 	for (n = 0; n < IVPU_NUM_CONTEXTS; n++) {
 		if ((sc->sc_ssid_map[n / 64] & __BIT(n % 64)) == 0)
 			break;
@@ -230,6 +232,8 @@ ivpu_bo_create(struct ivpu_softc *sc, struct ivpu_ctx *ctx, size_t size,
 
 	KASSERT(mutex_owned(&sc->sc_lock));
 
+	if (sc->sc_dead)
+		return EIO;
 	if (size == 0 || size > IVPU_BO_SIZE_MAX || (flags & ~IVPU_BO_FLAGS))
 		return EINVAL;
 	if (handle && ctx->nbos >= IVPU_BO_PER_CTX_MAX)
@@ -312,6 +316,11 @@ ivpu_bo_rele(struct ivpu_softc *sc, struct ivpu_ctx *ctx, struct ivpu_bo *bo)
 	KASSERT(bo->refs > 0);
 	if (--bo->refs > 0)
 		return;
+	if (sc->sc_dead) {
+		/* Reset failed. Keep the DMA mapping and its wired pages. */
+		LIST_INSERT_HEAD(&sc->sc_retained_bos, bo, link);
+		return;
+	}
 
 	ivpu_mmu_unmap(sc, ctx->pgd, bo->vaddr, bo->size);
 	(void)ivpu_mmu_flush(sc, ctx->ssid);

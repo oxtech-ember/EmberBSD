@@ -452,6 +452,8 @@ ivpu_job_ctx_release(struct ivpu_softc *sc, struct ivpu_ctx *ctx)
 	/* The memory can go only when the firmware forgot the context. */
 	if (error)
 		ivpu_recover(sc, "context release failed");
+	if (sc->sc_dead)
+		return;
 
 	for (i = 0; i < IVPU_NUM_PRIORITIES; i++)
 		ivpu_cmdq_free(sc, ctx, &ctx->cmdq[i]);

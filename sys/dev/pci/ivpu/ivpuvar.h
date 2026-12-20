@@ -116,7 +116,7 @@ struct ivpu_mmu {
 };
 
 struct ivpu_bo {
-	LIST_ENTRY(ivpu_bo)	link;		/* context list, if handle */
+	LIST_ENTRY(ivpu_bo)	link;		/* context or retained list */
 	uint32_t		handle;
 	uint32_t		flags;
 	size_t			size;
@@ -242,6 +242,7 @@ struct ivpu_softc {
 
 	/* Contexts and jobs. */
 	LIST_HEAD(, ivpu_ctx)	sc_ctxs;
+	LIST_HEAD(, ivpu_bo)	sc_retained_bos;
 	TAILQ_HEAD(, ivpu_job)	sc_jobs;
 	uint64_t		sc_ssid_map[2];
 	uint64_t		sc_db_map[4];

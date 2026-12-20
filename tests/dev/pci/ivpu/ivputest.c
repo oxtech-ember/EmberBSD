@@ -472,9 +472,30 @@ test_bootfail(void)
 static void
 test_noreset(void)
 {
+	struct bo cmd, data, extra;
+	uint32_t status = 0;
+	int fd, newfd;
 
 	CHECK(set_stage(4) == 0, "start");
+	fd = dev_open();
+	if (bo_create(fd, 4096, 0, &cmd) != 0 ||
+	    bo_create(fd, 4096, 0, &data) != 0)
+		errx(1, "allocate buffers for failed reset");
+	CHECK(submit(fd, &cmd, &data, NULL, FJOB_HANG, 0, 0) == 0,
+	    "start a job before reset");
+	bo_close(fd, &data);
 	CHECK(set_stage(0) == EIO, "stop must report the failed reset");
+	CHECK(bo_wait(fd, &cmd, 5000, &status) == 0 &&
+	    status == IVPU_JOB_STATUS_ABORTED, "abort pending job: status %u",
+	    status);
+	CHECK(bo_create(fd, 4096, 0, &extra) == EIO,
+	    "no new buffer on a dead device");
+	bo_close(fd, &cmd);
+	CHECK(close(fd) == 0, "close after failed reset");
+	newfd = open("/dev/ivpu0", O_RDWR | O_CLOEXEC);
+	CHECK(newfd == -1 && errno == EIO, "no new context on a dead device");
+	if (newfd != -1)
+		(void)close(newfd);
 	CHECK(set_stage(4) == EIO, "no restart of a dead device");
 }
 

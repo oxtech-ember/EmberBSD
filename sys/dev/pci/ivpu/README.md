@@ -196,6 +196,11 @@ The module is not loaded automatically.
 ## Tests
 
 - `tests/dev/pci/ivpu/fwimage_test.c`: host test of the firmware file checks.
+- `python3 tests/dev/pci/ivpu/dma-lifetime-test.py`: host test of DMA
+  mapping retention after a reset failure and release after a successful
+  stop. It compiles the driver's lifecycle functions with test replacements
+  for the kernel and device operations. Add `--sanitize` to use ASan and
+  UBSan with a compatible host compiler.
 - `tests/dev/pci/ivpu/qemu/run.sh`: builds a QEMU device that models the NPU
   registers, its MMU and the firmware messages. Then it loads the module in an
   amd64 guest and runs `ivputest`: stages, jobs, argument checks, two
