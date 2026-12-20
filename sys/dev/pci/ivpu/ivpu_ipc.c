@@ -198,6 +198,7 @@ ivpu_ipc_call(struct ivpu_softc *sc, struct vpu_ipc_msg *req, uint32_t rtype,
 	uint8_t *tx = sc->sc_ipc_tx.mem.kva;
 	struct ivpu_ipc_hdr *hdr = (struct ivpu_ipc_hdr *)tx;
 	const time_t end = ivpu_uptime_ms() + IVPU_TIMEOUT_JSM;
+	uint32_t result = VPU_JSM_STATUS_SUCCESS;
 	int error = 0;
 
 	KASSERT(mutex_owned(&sc->sc_lock));
@@ -237,14 +238,18 @@ ivpu_ipc_call(struct ivpu_softc *sc, struct vpu_ipc_msg *req, uint32_t rtype,
 	}
 	sc->sc_wait_request = 0;
 	if (error == 0) {
-		if (sc->sc_reply.result != VPU_JSM_STATUS_SUCCESS)
+		result = sc->sc_reply.result;
+		if (result != VPU_JSM_STATUS_SUCCESS)
 			error = EIO;
 		if (resp != NULL)
 			*resp = sc->sc_reply;
 	}
 	mutex_spin_exit(&sc->sc_intr_lock);
 
-	if (error) {
+	if (result != VPU_JSM_STATUS_SUCCESS) {
+		IVPU_ERR(sc, "firmware command %#x failed: result %#x",
+		    (unsigned)req->type, result);
+	} else if (error) {
 		IVPU_ERR(sc, "firmware command %#x failed: %d",
 		    (unsigned)req->type, error);
 	}
