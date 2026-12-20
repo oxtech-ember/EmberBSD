@@ -100,6 +100,7 @@
 __KERNEL_RCSID(0, "$NetBSD: route.c,v 1.240 2025/09/21 15:11:52 christos Exp $");
 
 #include <sys/param.h>
+#include <sys/atomic.h>
 #ifdef RTFLUSH_DEBUG
 #include <sys/sysctl.h>
 #endif
@@ -161,6 +162,8 @@ static struct pool	rttimer_pool;
 static struct callout	rt_timer_ch; /* callout for rt_timer_timer() */
 static struct workqueue	*rt_timer_wq;
 static struct work	rt_timer_wk;
+static unsigned int	rt_timer_queued;
+static time_t		rt_timer_next;	/* Uptime, or zero if disarmed. */
 
 static void	rt_timer_init(void);
 static void	rt_timer_queue_remove_all(struct rttimer_queue *);
@@ -1823,8 +1826,42 @@ rt_timer_init(void)
 	    rt_timer_work, NULL, PRI_USER, IPL_SOFTNET, RT_WQ_FLAGS);
 	if (error)
 		panic("%s: workqueue_create failed (%d)\n", __func__, error);
-	callout_reset(&rt_timer_ch, hz, rt_timer_timer, NULL);
+	callout_setfunc(&rt_timer_ch, rt_timer_timer, NULL);
 	rt_init_done = 1;
+}
+
+/*
+ * Each queue appends entries in uptime order.  The first second past
+ * the timeout of its head is the first possible expiration.
+ */
+static void
+rt_timer_arm_locked(void)
+{
+	struct rttimer_queue *rtq;
+	struct rttimer *r;
+	time_t next = 0, due, delta;
+
+	RT_ASSERT_WLOCK();
+	if (atomic_load_relaxed(&rt_timer_queued))
+		return;
+	LIST_FOREACH(rtq, &rttimer_queue_head, rtq_link) {
+		r = TAILQ_FIRST(&rtq->rtq_head);
+		if (r == NULL)
+			continue;
+		due = r->rtt_time + rtq->rtq_timeout + 1;
+		if (next == 0 || due < next)
+			next = due;
+	}
+	if (next != 0 && next == rt_timer_next)
+		return;
+	rt_timer_next = next;
+	if (next == 0) {
+		callout_stop(&rt_timer_ch);
+		return;
+	}
+	delta = next - time_uptime;
+	callout_schedule(&rt_timer_ch, delta <= 0 ? 1 :
+	    (int)MIN(delta, (time_t)(INT_MAX / 2 / hz)) * hz);
 }
 
 struct rttimer_queue *
@@ -1853,7 +1890,10 @@ void
 rt_timer_queue_change(struct rttimer_queue *rtq, long timeout)
 {
 
+	RT_WLOCK();
 	rtq->rtq_timeout = timeout;
+	rt_timer_arm_locked();
+	RT_UNLOCK();
 }
 
 static void
@@ -1887,6 +1927,7 @@ rt_timer_queue_destroy(struct rttimer_queue *rtq)
 	RT_WLOCK();
 	rt_timer_queue_remove_all(rtq);
 	LIST_REMOVE(rtq, rtq_link);
+	rt_timer_arm_locked();
 	RT_UNLOCK();
 
 	/*
@@ -1906,6 +1947,10 @@ rt_timer_remove_all(struct rtentry *rt)
 	struct rttimer *r;
 
 	RT_WLOCK();
+	if (LIST_EMPTY(&rt->rt_timer)) {
+		RT_UNLOCK();
+		return;
+	}
 	while ((r = LIST_FIRST(&rt->rt_timer)) != NULL) {
 		LIST_REMOVE(r, rtt_link);
 		TAILQ_REMOVE(&r->rtt_queue->rtq_head, r, rtt_next);
@@ -1915,6 +1960,7 @@ rt_timer_remove_all(struct rtentry *rt)
 			printf("rt_timer_remove_all: rtq_count reached 0\n");
 		pool_put(&rttimer_pool, r);
 	}
+	rt_timer_arm_locked();
 	RT_UNLOCK();
 }
 
@@ -1959,6 +2005,7 @@ rt_timer_add(struct rtentry *rt,
 	LIST_INSERT_HEAD(&rt->rt_timer, r, rtt_link);
 	TAILQ_INSERT_TAIL(&queue->rtq_head, r, rtt_next);
 	r->rtt_queue->rtq_count++;
+	rt_timer_arm_locked();
 
 	RT_UNLOCK();
 
@@ -1972,38 +2019,36 @@ rt_timer_work(struct work *wk, void *arg)
 	struct rttimer *r;
 
 	RT_WLOCK();
+again:
 	LIST_FOREACH(rtq, &rttimer_queue_head, rtq_link) {
-		while ((r = TAILQ_FIRST(&rtq->rtq_head)) != NULL &&
-		    (r->rtt_time + rtq->rtq_timeout) < time_uptime) {
-			LIST_REMOVE(r, rtt_link);
-			TAILQ_REMOVE(&rtq->rtq_head, r, rtt_next);
-			/*
-			 * Take a reference to avoid the rtentry is freed
-			 * accidentally after RT_UNLOCK.  The callback
-			 * (rtt_func) must rt_unref it by itself.
-			 */
-			rt_ref(r->rtt_rt);
-			RT_REFCNT_TRACE(r->rtt_rt);
-			RT_UNLOCK();
-			(*r->rtt_func)(r->rtt_rt, r);
-			pool_put(&rttimer_pool, r);
-			RT_WLOCK();
-			if (rtq->rtq_count > 0)
-				rtq->rtq_count--;
-			else
-				printf("rt_timer_timer: rtq_count reached 0\n");
-		}
+		r = TAILQ_FIRST(&rtq->rtq_head);
+		if (r == NULL || r->rtt_time + rtq->rtq_timeout >= time_uptime)
+			continue;
+		LIST_REMOVE(r, rtt_link);
+		TAILQ_REMOVE(&rtq->rtq_head, r, rtt_next);
+		KASSERT(rtq->rtq_count > 0);
+		rtq->rtq_count--;
+		/* The callback drops this reference and can change the list. */
+		rt_ref(r->rtt_rt);
+		RT_REFCNT_TRACE(r->rtt_rt);
+		RT_UNLOCK();
+		(*r->rtt_func)(r->rtt_rt, r);
+		pool_put(&rttimer_pool, r);
+		RT_WLOCK();
+		goto again;
 	}
+	rt_timer_next = 0;
+	atomic_store_relaxed(&rt_timer_queued, 0);
+	rt_timer_arm_locked();
 	RT_UNLOCK();
-
-	callout_reset(&rt_timer_ch, hz, rt_timer_timer, NULL);
 }
 
 static void
 rt_timer_timer(void *arg)
 {
 
-	workqueue_enqueue(rt_timer_wq, &rt_timer_wk, NULL);
+	if (atomic_swap_uint(&rt_timer_queued, 1) == 0)
+		workqueue_enqueue(rt_timer_wq, &rt_timer_wk, NULL);
 }
 
 static struct rtentry *

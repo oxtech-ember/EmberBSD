@@ -73,6 +73,7 @@ __KERNEL_RCSID(0, "$NetBSD: icmp6.c,v 1.259 2026/03/24 21:32:17 christos Exp $")
 #include <sys/param.h>
 #include <sys/systm.h>
 #include <sys/kmem.h>
+#include <sys/malloc.h>
 #include <sys/mbuf.h>
 #include <sys/protosw.h>
 #include <sys/socket.h>
@@ -2408,6 +2409,10 @@ icmp6_redirect_input(struct mbuf *m, int off)
 		 * (there will be additional hops, though).
 		 */
 		mutex_enter(&icmp6_mtx);
+		if (icmp6_redirect_timeout_q == NULL) {
+			mutex_exit(&icmp6_mtx);
+			goto freeit;
+		}
 		rtcount = rt_timer_count(icmp6_redirect_timeout_q);
 		if (0 <= ip6_maxdynroutes && rtcount >= ip6_maxdynroutes) {
 			mutex_exit(&icmp6_mtx);
@@ -2871,6 +2876,7 @@ icmp6_mtudisc_timeout(struct rtentry *rt, struct rttimer *r)
 	} else {
 		if (!(rt->rt_rmx.rmx_locks & RTV_MTU))
 			rt->rt_rmx.rmx_mtu = 0;
+		rt_unref(rt);
 	}
 }
 
@@ -2889,7 +2895,8 @@ icmp6_redirect_timeout(struct rtentry *rt, struct rttimer *r)
 		rt_newmsg_dynamic(RTM_DELETE, retrt);
 		rt_unref(rt);
 		rt_free(retrt);
-	}
+	} else
+		rt_unref(rt);
 }
 
 static int
@@ -2917,20 +2924,22 @@ sysctl_net_inet6_icmp6_redirtimeout(SYSCTLFN_ARGS)
 		error = EINVAL;
 		goto out;
 	}
-	icmp6_redirtimeout = tmp;
-
-	if (icmp6_redirect_timeout_q != NULL) {
-		if (icmp6_redirtimeout == 0) {
-			rt_timer_queue_destroy(icmp6_redirect_timeout_q);
-		} else {
-			rt_timer_queue_change(icmp6_redirect_timeout_q,
-			    icmp6_redirtimeout);
+	if (tmp == 0 && icmp6_redirect_timeout_q != NULL) {
+		rt_timer_queue_destroy(icmp6_redirect_timeout_q);
+		free(icmp6_redirect_timeout_q, M_RTABLE);
+		icmp6_redirect_timeout_q = NULL;
+	} else if (tmp > 0) {
+		if (icmp6_redirect_timeout_q != NULL)
+			rt_timer_queue_change(icmp6_redirect_timeout_q, tmp);
+		else {
+			icmp6_redirect_timeout_q = rt_timer_queue_create(tmp);
+			if (icmp6_redirect_timeout_q == NULL) {
+				error = ENOBUFS;
+				goto out;
+			}
 		}
-	} else if (icmp6_redirtimeout > 0) {
-		icmp6_redirect_timeout_q =
-		    rt_timer_queue_create(icmp6_redirtimeout);
 	}
-	error = 0;
+	icmp6_redirtimeout = tmp;
 out:
 	mutex_exit(&icmp6_mtx);
 	return error;

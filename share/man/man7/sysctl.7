@@ -29,7 +29,7 @@
 .\"
 .\"	@(#)sysctl.3	8.4 (Berkeley) 5/9/95
 .\"
-.Dd December 5, 2026
+.Dd December 20, 2026
 .Dt SYSCTL 7
 .Os
 .Sh NAME
@@ -2179,8 +2179,10 @@ constant in IPv6 neighbor discovery specification
 The duration stale neighbors will be kept for, before being garbage collected,
 in seconds.
 .It Li icmp6.nd6_prune
-The variable specifies interval between IPv6 neighbor cache babysitting,
-in seconds.
+Minimum delay in seconds before the next IPv6 address lifetime check.
+The timer waits for the first preferred or valid lifetime to expire.
+It stops when no finite lifetime remains.
+An address change requests a new check.
 .It Li icmp6.nd6_umaxtries
 The variable specifies
 .Dv MAX_UNICAST_SOLICIT

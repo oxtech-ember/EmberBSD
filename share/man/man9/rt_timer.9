@@ -28,7 +28,7 @@
 .\" ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 .\" POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd June 1, 2016
+.Dd December 20, 2026
 .Dt RT_TIMER 9
 .Os
 .Sh NAME
@@ -36,80 +36,44 @@
 .Nm rt_timer_add ,
 .Nm rt_timer_queue_create ,
 .Nm rt_timer_queue_change ,
-.Nm rt_timer_queue_destroy ,
-.Nm rt_timer_remove_all
+.Nm rt_timer_queue_destroy
 .Nd route callout functions
 .Sh SYNOPSIS
 .In net/route.h
 .Ft "struct rttimer_queue *"
-.Fn rt_timer_queue_create "time_t timeout"
+.Fn rt_timer_queue_create "u_int timeout"
 .Ft void
-.Fn rt_timer_queue_change "struct rttimer_queue *q" "time_t timeout"
+.Fn rt_timer_queue_change "struct rttimer_queue *q" "long timeout"
 .Ft void
-.Fn rt_timer_queue_destroy "struct rttimer_queue *q" "int destroy"
+.Fn rt_timer_queue_destroy "struct rttimer_queue *q"
 .Ft int
 .Fn rt_timer_add "struct rtentry *rt" \
 "void(*f)(struct rtentry *, struct rttimer *)" "struct rttimer_queue *q"
-.Ft void
-.Fn rt_timer_remove_all "struct rtentry *rt"
 .Sh DESCRIPTION
-The
-.Nm
-functions provide a generic route callout functionality.
-They allow a function to be called for a route at any time.
-This was originally intended to be used to remove routes added
-by path MTU discovery code.
-.Pp
-For maximum efficiency, a separate queue should be defined for each
-timeout period.
-For example, one queue should be created for the 10 minute path MTU
-discovery timeouts, another for 20 minute ARP timeouts after 20
-minutes, and so on.
-This permits extremely fast queue manipulations so that the timeout
-functions remain scalable, even in the face of thousands of route
-manipulations per minute.
-.Pp
-It is possible to create only a single timeout queue for all possible
-timeout values, but doing so is not scalable as queue manipulations
-become quite expensive if the timeout deltas are not roughly constant.
-.Pp
-The
-.Nm
-interface provides the following functions:
+A route timer schedules a callback for a route.
+Each queue has one timeout in seconds.
+The first entry in each queue determines the next deadline.
+An entry expires when its age exceeds the timeout.
+Empty queues need no timer.
 .Bl -tag -width compact
-.It Fn rt_timer_queue_create "time_t timeout"
-This function creates a new timer queue with the specified timeout period
-.Fa timeout ,
-expressed in seconds.
-.It Fn rt_timer_queue_change "rttimer_queue *q" "time_t timeout"
-This function modifies the timeout period for a timer queue.
-Any value, including 0, is valid.
-The next time the timer queue's timeout expires (based on the previous
-timeout value), all entries which are valid to execute based on the new
-timeout will be executed, and the new timeout period scheduled.
-.It Fn rt_timer_queue_destroy "rttimer_queue *q" "int destroy"
-This function destroys a timeout queue.
-All entries are removed, and if the
-.Fa destroy
-argument is non-zero, the timeout action is performed for each entry.
-.It Fn rt_timer_add "struct rtentry *rt" \
-"void(*f)(struct rtentry *, struct rttimer *)" "struct rttimer_queue *q"
-This function adds an entry to a timeout queue.
-The function
+.It Fn rt_timer_queue_create
+Create a queue or return
+.Dv NULL
+if allocation fails.
+.It Fn rt_timer_queue_change
+Change the timeout and recompute the next deadline for existing entries.
+.It Fn rt_timer_queue_destroy
+Remove the queue and call the callbacks for the remaining entries.
+The caller frees the queue.
+.It Fn rt_timer_add
+Schedule the non-null callback
 .Fa f
-will be called after the timeout period for queue
-.Fa q
-has elapsed.
-If
-.Fa f
-is NULL
-the route will be deleted when the timeout expires.
-.It Fn rt_timer_remove_all "struct rtentry *rt"
-This function removes all references to the given route from the
-.Nm
-subsystem.
-This is used when a route is deleted to ensure that no dangling
-references remain.
+for the route
+.Fa rt .
+A new request replaces the same callback for that route.
+The callback must release the route reference with
+.Fn rt_unref .
+Deleting a route removes its outstanding timers.
 .El
 .Sh CODE REFERENCES
 The

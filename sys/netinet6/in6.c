@@ -1311,6 +1311,9 @@ in6_update_ifa1(struct ifnet *ifp, struct in6_aliasreq *ifra,
 		ia->ia6_lifetime.ia6t_preferred = time_uptime;
 	}
 
+	if (!hostIsNew)
+		nd6_timer_kick();
+
 	if (!send_rtm_newaddr) {
 		/*
 		 * We will not send RTM_NEWADDR if the only difference between
@@ -1423,6 +1426,7 @@ in6_update_ifa1(struct ifnet *ifp, struct in6_aliasreq *ifra,
 		/* +1 ensures callout is always used */
 		nd6_dad_start(&ia->ia_ifa, dad_delay + 1);
 	}
+	nd6_timer_kick();
 
 	if (iap != NULL) {
 		*iap = ia;
@@ -1501,6 +1505,7 @@ in6_unlink_ifa(struct in6_ifaddr *ia, struct ifnet *ifp)
 	/* Assume ifa_remove called pserialize_perform and psref_destroy */
 	mutex_exit(&in6_ifaddr_lock);
 	IN6_ADDRLIST_ENTRY_DESTROY(ia);
+	nd6_timer_kick();
 
 	/*
 	 * release another refcnt for the link from in6_ifaddr.

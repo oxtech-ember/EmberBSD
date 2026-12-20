@@ -107,6 +107,7 @@ __KERNEL_RCSID(0, "$NetBSD: ip_icmp.c,v 1.180 2025/06/05 06:29:27 ozaki-r Exp $"
 #include <sys/socket.h>
 #include <sys/socketvar.h> /* For softnet_lock */
 #include <sys/kmem.h>
+#include <sys/malloc.h>
 #include <sys/time.h>
 #include <sys/kernel.h>
 #include <sys/syslog.h>
@@ -644,7 +645,7 @@ reflect:
 		rtredirect(sintosa(&icmpsrc), sintosa(&icmpdst),
 		    NULL, RTF_GATEWAY | RTF_HOST, sintosa(&icmpgw), &rt);
 		mutex_enter(&icmp_mtx);
-		if (rt != NULL && icmp_redirtimeout != 0) {
+		if (rt != NULL && icmp_redirect_timeout_q != NULL) {
 			i = rt_timer_add(rt, icmp_redirect_timeout,
 					 icmp_redirect_timeout_q);
 			if (i) {
@@ -1014,25 +1015,22 @@ sysctl_net_inet_icmp_redirtimeout(SYSCTLFN_ARGS)
 		error = EINVAL;
 		goto out;
 	}
-	icmp_redirtimeout = tmp;
-
-	/*
-	 * was it a *defined* side-effect that anyone even *reading*
-	 * this value causes these things to happen?
-	 */
-	if (icmp_redirect_timeout_q != NULL) {
-		if (icmp_redirtimeout == 0) {
-			rt_timer_queue_destroy(icmp_redirect_timeout_q);
-			icmp_redirect_timeout_q = NULL;
-		} else {
-			rt_timer_queue_change(icmp_redirect_timeout_q,
-			    icmp_redirtimeout);
+	if (tmp == 0 && icmp_redirect_timeout_q != NULL) {
+		rt_timer_queue_destroy(icmp_redirect_timeout_q);
+		free(icmp_redirect_timeout_q, M_RTABLE);
+		icmp_redirect_timeout_q = NULL;
+	} else if (tmp > 0) {
+		if (icmp_redirect_timeout_q != NULL)
+			rt_timer_queue_change(icmp_redirect_timeout_q, tmp);
+		else {
+			icmp_redirect_timeout_q = rt_timer_queue_create(tmp);
+			if (icmp_redirect_timeout_q == NULL) {
+				error = ENOBUFS;
+				goto out;
+			}
 		}
-	} else if (icmp_redirtimeout > 0) {
-		icmp_redirect_timeout_q =
-		    rt_timer_queue_create(icmp_redirtimeout);
 	}
-	error = 0;
+	icmp_redirtimeout = tmp;
 out:
 	mutex_exit(&icmp_mtx);
 	return error;
@@ -1284,6 +1282,7 @@ icmp_mtudisc_timeout(struct rtentry *rt, struct rttimer *r)
 		if ((rt->rt_rmx.rmx_locks & RTV_MTU) == 0) {
 			rt->rt_rmx.rmx_mtu = 0;
 		}
+		rt_unref(rt);
 	}
 }
 
@@ -1302,7 +1301,8 @@ icmp_redirect_timeout(struct rtentry *rt, struct rttimer *r)
 		rt_newmsg_dynamic(RTM_DELETE, retrt);
 		rt_unref(rt);
 		rt_free(retrt);
-	}
+	} else
+		rt_unref(rt);
 }
 
 /*

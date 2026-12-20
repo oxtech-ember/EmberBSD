@@ -42,6 +42,7 @@ __KERNEL_RCSID(0, "$NetBSD: nd6.c,v 1.287 2026/07/10 22:24:02 andvar Exp $");
 #include "carp.h"
 
 #include <sys/param.h>
+#include <sys/atomic.h>
 #include <sys/systm.h>
 #include <sys/callout.h>
 #include <sys/kmem.h>
@@ -85,7 +86,7 @@ __KERNEL_RCSID(0, "$NetBSD: nd6.c,v 1.287 2026/07/10 22:24:02 andvar Exp $");
 #define ND6_RECALC_REACHTM_INTERVAL (60 * 120) /* 2 hours */
 
 /* timer values */
-int	nd6_prune	= 1;	/* walk list every 1 seconds */
+int	nd6_prune	= 1;	/* minimum lifetime timer interval, seconds */
 int	nd6_useloopback = 1;	/* use loopback interface for local traffic */
 
 /* preventing too many loops in ND option parsing */
@@ -119,6 +120,7 @@ static callout_t nd6_slowtimo_ch;
 static callout_t nd6_timer_ch;
 static struct workqueue	*nd6_timer_wq;
 static struct work	nd6_timer_wk;
+static unsigned int	nd6_timer_queued;
 
 struct nd_domain nd6_nd_domain = {
 	.nd_family = AF_INET6,
@@ -162,7 +164,7 @@ nd6_init(void)
 	/* start timer */
 	callout_reset(&nd6_slowtimo_ch, ND6_SLOWTIMER_INTERVAL * hz,
 	    nd6_slowtimo, NULL);
-	callout_reset(&nd6_timer_ch, hz, nd6_timer, NULL);
+	callout_setfunc(&nd6_timer_ch, nd6_timer, NULL);
 }
 
 struct nd_kifinfo *
@@ -444,83 +446,103 @@ nd6_llinfo_missed(struct ifnet *ifp, const union l3addr *taddr,
 	rt_clonedmsg(RTM_MISS, sa, sin6tosa(&tsin6), NULL, ifp);
 }
 
-/*
- * ND6 timer routine to expire default route list and prefix list
- */
+/* The interface lock protects both the address list and its lifetimes. */
+static time_t
+nd6_expire_addrs(struct ifnet *ifp, time_t next)
+{
+	struct ifaddr *ifa, *nifa;
+
+	IFADDR_FOREACH_SAFE(ifa, ifp, nifa) {
+		struct in6_ifaddr *ia6;
+		uint32_t life;
+		bool deprecated;
+
+		if (ifa->ifa_addr->sa_family != AF_INET6)
+			continue;
+		ia6 = (struct in6_ifaddr *)ifa;
+		if (IFA6_IS_INVALID(ia6)) {
+			in6_purgeaddr(ifa);
+			continue;
+		}
+		life = ia6->ia6_lifetime.ia6t_vltime;
+		deprecated = (ia6->ia6_flags & IN6_IFF_DEPRECATED) != 0;
+		if (IFA6_IS_DEPRECATED(ia6)) {
+			if (!deprecated) {
+				ia6->ia6_flags |= IN6_IFF_DEPRECATED;
+				rt_addrmsg(RTM_NEWADDR, ifa);
+			}
+		} else if (!deprecated || ia6->ia6_lifetime.ia6t_pltime != 0) {
+			/* A new lifetime can make an address preferred again. */
+			if (deprecated) {
+				ia6->ia6_flags &= ~IN6_IFF_DEPRECATED;
+				rt_addrmsg(RTM_NEWADDR, ifa);
+			}
+			life = MIN(life, ia6->ia6_lifetime.ia6t_pltime);
+		}
+		if (life != ND6_INFINITE_LIFETIME) {
+			/* Both IFA6_IS_* tests use strict inequality. */
+			time_t due = ia6->ia6_updatetime + (time_t)life + 1;
+			if (next == 0 || due < next)
+				next = due;
+		}
+	}
+	return next;
+}
+
+/* Only this worker arms the lifetime timer. */
 static void
 nd6_timer_work(struct work *wk, void *arg)
 {
-	struct in6_ifaddr *ia6, *nia6;
-	int s, bound;
+	struct ifnet *ifp;
 	struct psref psref;
+	int s, bound;
+	time_t next = 0;
 
-	callout_reset(&nd6_timer_ch, nd6_prune * hz,
-	    nd6_timer, NULL);
+	/* A lifetime change during this walk queues another pass. */
+	(void)atomic_swap_uint(&nd6_timer_queued, 0);
+	membar_acquire();
 
 	SOFTNET_KERNEL_LOCK_UNLESS_NET_MPSAFE();
-
-	/* expire interface addresses */
 	bound = curlwp_bind();
 	s = pserialize_read_enter();
-	for (ia6 = IN6_ADDRLIST_READER_FIRST(); ia6; ia6 = nia6) {
-		nia6 = IN6_ADDRLIST_READER_NEXT(ia6);
-
-		ia6_acquire(ia6, &psref);
+	IFNET_READER_FOREACH(ifp) {
+		if_acquire(ifp, &psref);
 		pserialize_read_exit(s);
-
-		/* check address lifetime */
-		if (IFA6_IS_INVALID(ia6)) {
-			struct ifnet *ifp;
-
-			ifp = ia6->ia_ifa.ifa_ifp;
-			IFNET_LOCK(ifp);
-			/*
-			 * Need to take the lock first to prevent if_detach
-			 * from running in6_purgeaddr concurrently.
-			 */
-			if (!if_is_deactivated(ifp)) {
-				ia6_release(ia6, &psref);
-				in6_purgeaddr(&ia6->ia_ifa);
-			} else {
-				/*
-				 * ifp is being destroyed, ia6 will be destroyed
-				 * by if_detach.
-				 */
-				ia6_release(ia6, &psref);
-			}
-			ia6 = NULL;
-			IFNET_UNLOCK(ifp);
-		} else if (IFA6_IS_DEPRECATED(ia6)) {
-			int oldflags = ia6->ia6_flags;
-
-			if ((oldflags & IN6_IFF_DEPRECATED) == 0) {
-				ia6->ia6_flags |= IN6_IFF_DEPRECATED;
-				rt_addrmsg(RTM_NEWADDR, (struct ifaddr *)ia6);
-			}
-		} else {
-			/*
-			 * A new RA might have made a deprecated address
-			 * preferred.
-			 */
-			if (ia6->ia6_flags & IN6_IFF_DEPRECATED) {
-				ia6->ia6_flags &= ~IN6_IFF_DEPRECATED;
-				rt_addrmsg(RTM_NEWADDR, (struct ifaddr *)ia6);
-			}
-		}
+		IFNET_LOCK(ifp);
+		if (!if_is_deactivated(ifp))
+			next = nd6_expire_addrs(ifp, next);
+		IFNET_UNLOCK(ifp);
 		s = pserialize_read_enter();
-		ia6_release(ia6, &psref);
+		if_release(ifp, &psref);
 	}
 	pserialize_read_exit(s);
 	curlwp_bindx(bound);
-
 	SOFTNET_KERNEL_UNLOCK_UNLESS_NET_MPSAFE();
+
+	if (next == 0)
+		callout_stop(&nd6_timer_ch);
+	else {
+		time_t delay = MAX(next - time_uptime, MAX(nd6_prune, 1));
+
+		callout_schedule(&nd6_timer_ch,
+		    (int)MIN(delay, (time_t)(INT_MAX / 2 / hz)) * hz);
+	}
+}
+
+void
+nd6_timer_kick(void)
+{
+
+	membar_release();
+	if (atomic_swap_uint(&nd6_timer_queued, 1) == 0)
+		workqueue_enqueue(nd6_timer_wq, &nd6_timer_wk, NULL);
 }
 
 static void
 nd6_timer(void *ignored_arg)
 {
 
-	workqueue_enqueue(nd6_timer_wq, &nd6_timer_wk, NULL);
+	nd6_timer_kick();
 }
 
 /*
