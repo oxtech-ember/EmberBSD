@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 EmberBSD contributors.
-"""Check libedit refresh ownership and its recursive readline build."""
+"""Check scoped libedit and TDB refresh ownership."""
 import argparse
 import json
 import pathlib
@@ -27,6 +27,29 @@ assert set(entry["linked_names"]) == {"libedit.a", "libedit.so", "libedit.so.3"}
 assert consumers.isdisjoint({"bin", "lib", "sbin", "usr.bin", "usr.sbin"})
 assert not any("gdb.old" in path for path in consumers)
 
+tdb = contract["sources"]["EMBER_TDB_SOURCE"]
+assert tdb["producer_dirs"] == ["external/bsd/tdb/lib"]
+assert tdb["header_prefixes"] == ["usr/include/tdb.h"]
+assert tdb["consumer_dirs"] == ["external/bsd/ppp/usr.sbin/pppd"]
+assert set(tdb["linked_names"]) == {"libtdb.a", "libtdb.so", "libtdb.so.1"}
+assert "native_producer_dirs" not in tdb
+assert contract["nested_object_owners"]["external/bsd/tdb/lib/waf-build"] == "external/bsd/tdb/lib"
+tdb_makefile = (source / "external/bsd/tdb/lib/Makefile").read_text()
+pppd_makefile = (source / "external/bsd/ppp/usr.sbin/pppd/Makefile").read_text()
+assert re.search(r"(?m)^INCS=\s+tdb\.h\s*$", tdb_makefile)
+assert "${LIBDIR}/libtdb.so.1" in tdb_makefile and "${LIBDIR}/libtdb.so" in tdb_makefile
+assert "-ltdb" in pppd_makefile and "${DESTDIR}${LIBDIR}/libtdb.a" in pppd_makefile
+
+tdb_paths = subprocess.check_output([
+    "git", "-C", str(source), "grep", "-lzE",
+    "-e", r"(^|[^a-zA-Z0-9_])-ltdb([^a-zA-Z0-9_]|$)", "--",
+    "Makefile*", "*/Makefile*", ":(exclude)share/**", ":(exclude)**/Makefile*.inc",
+    *(":(exclude)**/" + name + "/**" for name in ("dist", "tests", "test", "TEST"))])
+tdb_consumers = {pathlib.PurePosixPath(path.decode()).parent.as_posix()
+                 for path in tdb_paths.split(b"\0") if path}
+assert tdb_consumers == set(tdb["consumer_dirs"]), (
+    "TDB consumer coverage differs", sorted(tdb_consumers), tdb["consumer_dirs"])
+
 # Every active Makefile owner that links libedit is covered. Ignore upstream
 # dist trees, tests, the retired gdb tree, and shared make rules.
 paths = subprocess.check_output([
@@ -50,7 +73,8 @@ with tempfile.TemporaryDirectory() as tmp:
     target_contract = osroot / prepared_refresh.CONTRACT
     target_contract.parent.mkdir(parents=True)
     target_contract.write_text(json.dumps(contract))
-    owners = set(entry["producer_dirs"]) | consumers | {"lib/libedit/readline"}
+    owners = (set(entry["producer_dirs"]) | consumers | {"lib/libedit/readline"} |
+              set(tdb["producer_dirs"]) | set(tdb["consumer_dirs"]))
     for name in owners | {"bin/other", "bin/headers"}:
         (osroot / name / "Makefile").parent.mkdir(parents=True, exist_ok=True)
         (osroot / name / "Makefile").touch()
@@ -62,4 +86,15 @@ with tempfile.TemporaryDirectory() as tmp:
     dep.write_text("readline.o: /tmp/dest/usr/include/readline/readline.h\n")
     planned = set(prepared_refresh.plan(osroot, obj, ["libedit"]))
     assert planned == consumers | {"lib/libedit", "bin/headers"}, planned
-print("libedit scoped refresh contract PASS")
+    tdb_consumer = obj / "external/bsd/ppp/usr.sbin/pppd/tdb.d"
+    tdb_consumer.write_text("pppd.o: /tmp/dest/usr/include/tdb.h\n")
+    waf = obj / "external/bsd/tdb/lib/waf-build"
+    waf.mkdir()
+    (waf / "build.ninja").touch()
+    nested = []
+    tdb_planned = set(prepared_refresh.plan(osroot, obj, ["tdb"], nested_outputs=nested,
+                                            archive_members=lambda _: []))
+    expected_tdb = set(tdb["producer_dirs"]) | set(tdb["consumer_dirs"])
+    assert tdb_planned == expected_tdb, tdb_planned
+    assert nested == [str(waf)], nested
+print("prepared source refresh contracts PASS")

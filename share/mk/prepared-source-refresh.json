@@ -571,6 +571,22 @@
         "external/gpl2/gettext/gnu"
       ],
       "linked_names": []
+    },
+    "EMBER_TDB_SOURCE": {
+      "producer_dirs": [
+        "external/bsd/tdb/lib"
+      ],
+      "header_prefixes": [
+        "usr/include/tdb.h"
+      ],
+      "consumer_dirs": [
+        "external/bsd/ppp/usr.sbin/pppd"
+      ],
+      "linked_names": [
+        "libtdb.a",
+        "libtdb.so",
+        "libtdb.so.1"
+      ]
     }
   },
   "header_independent_object_patterns": [
