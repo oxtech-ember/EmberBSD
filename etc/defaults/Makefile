@@ -2,7 +2,7 @@
 
 .include <bsd.own.mk>
 
-CONFIGFILES=	daily.conf monthly.conf pkgpath.conf \
+CONFIGFILES=	daily.conf fstab.minwrites monthly.conf pkgpath.conf \
 		    security.conf weekly.conf
 
 .if (${MKNPF} != "no")

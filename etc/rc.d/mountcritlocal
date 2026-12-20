@@ -12,8 +12,67 @@ name="mountcritlocal"
 start_cmd="mountcritlocal_start"
 stop_cmd=":"
 
+# An installed updater copies the old fstab into the trial root. Upgrade
+# only the two unmodified GPT layouts from mkimage. Keep the slot labels.
+upgrade_embedded_fstab()
+{
+	local site early
+
+	site=/etc/rc.conf.d/mountcritlocal
+	[ -f /etc/ember-update-profile.json ] && [ ! -L /etc/fstab ] &&
+	    [ -r /etc/defaults/fstab.minwrites ] && [ -x /usr/bin/awk ] ||
+	    return 0
+	if [ -f "$site" ]; then
+		# Only the original image hook needs its log mount made optional.
+		early=' /var/run /var/log /var/chroot'
+		[ "$(cat "$site")" = \
+		    'critical_filesystems_local="$critical_filesystems_local /var/run /var/log /var/chroot"' ] ||
+		    return 0
+		critical_filesystems_local=${critical_filesystems_local%"$early"}
+	fi
+	if ! grep -qx '# mkimage -m' /etc/fstab; then
+		upgrade_fstab || return 1
+	fi
+	if [ -f "$site" ] || grep -qx '# mkimage -m' /etc/fstab; then
+		critical_filesystems_local="$critical_filesystems_local /var/run OPTIONAL:/var/log /var/chroot OPTIONAL:/tmp"
+	fi
+}
+
+upgrade_fstab()
+{
+	local tmp
+
+	awk '
+	    NR == 1 && $0 == "# NetBSD /etc/fstab" { next }
+	    NR == 2 && $0 == "# See /usr/share/examples/fstab/ for more examples." { next }
+	    NR == 3 && /^NAME=[^ \t]+[ \t]+\/[ \t]+ffs[ \t]+rw,noatime(,log,nodevmtime)?[ \t]+1 1$/ {
+		logging = ($4 == "rw,noatime,log,nodevmtime"); next
+	    }
+	    NR == 4 && /^NAME=[^ \t]+[ \t]+\/boot[ \t]+msdos[ \t]+rw[ \t]+1 1$/ { next }
+	    NR == 5 && $0 == "ptyfs\t\t/dev/pts\tptyfs\trw" { next }
+	    NR == 6 && $0 == "procfs\t\t/proc\t\tprocfs\trw" { next }
+	    NR == 7 && $0 == "tmpfs\t\t/var/shm\ttmpfs\trw,-m1777,-sram%25" { next }
+	    NR == 8 && $0 == "tmpfs\t\t/var/log\t\ttmpfs\trw,union,-s32M" { next }
+	    NR == 9 && $0 == "tmpfs\t\t/var/run\t\ttmpfs\trw,-s1M" { next }
+	    NR == 10 && $0 == "tmpfs\t\t/var/chroot\t\ttmpfs\trw,union,-s10M" { next }
+	    { bad = 1; exit }
+	    END { exit bad || NR != (logging ? 10 : 7) }
+	' /etc/fstab || return 0
+
+	tmp=$(mktemp /etc/fstab.XXXXXXXX) || return 1
+	if ! (sed -n '3s/rw,noatime\([ 	]\)/rw,noatime,log,nodevmtime\1/;1,7p' /etc/fstab &&
+	    cat /etc/defaults/fstab.minwrites) > "$tmp" ||
+	    ! chmod 644 "$tmp" || ! mv -f "$tmp" /etc/fstab; then
+		rm -f "$tmp"
+		return 1
+	fi
+	mount /
+}
+
 mountcritlocal_start()
 {
+	upgrade_embedded_fstab || return 1
+
 	#	Mount critical file systems that are `local'
 	#	(as specified in $critical_filesystems_local)
 	#	This usually includes /var.

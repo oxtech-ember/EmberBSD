@@ -46,6 +46,7 @@
 ./etc/default/security.conf			etc-obsolete		obsolete
 ./etc/default/weekly.conf			etc-obsolete		obsolete
 ./etc/defaults/daily.conf			etc-sys-defaults
+./etc/defaults/fstab.minwrites			etc-sys-defaults
 ./etc/defaults/monthly.conf			etc-sys-defaults
 ./etc/defaults/npf.boot.conf			etc-pf-defaults		npf
 ./etc/defaults/pf.boot.conf			etc-pf-defaults		pf

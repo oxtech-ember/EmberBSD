@@ -28,6 +28,7 @@ sysdb_start()
 	comma=" "
 	$devdb_cmd
 	$utmp_cmd
+	build_logfiles || warn "Cannot initialize /var/log"
 	$services_cmd
 	$netgroup_cmd
 	$password_cmd
@@ -70,6 +71,30 @@ build_password()
 {
 	local p=/etc/master.passwd
 	check_file $p /etc/spwd.db pwd_mkdb -w $p
+}
+
+# A fresh log tmpfs has no files for syslogd to open. Use the ownership
+# and modes from the installed etc set. Never truncate a running log.
+build_logfiles()
+{
+	local files file group mode
+
+	case "$(mount)" in
+	*" on /var/log type tmpfs ("*) ;;
+	*) return 0 ;;
+	esac
+	files=$(awk '$1 ~ /^\.\/var\/log\/[a-z0-9_-]+$/ && $2 == "type=file" &&
+	    $3 == "uname=root" && $4 ~ /^gname=/ && $5 ~ /^mode=/ {
+		print substr($1, 2), substr($4, 7), substr($5, 6)
+	}' /etc/mtree/set.etc) || return 1
+	[ -n "$files" ] || return 1
+	while read -r file group mode; do
+		if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+			install -o root -g "$group" -m "$mode" /dev/null "$file" || return 1
+		fi
+	done <<EOF
+$files
+EOF
 }
 
 build_utmp()

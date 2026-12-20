@@ -32,12 +32,25 @@ When `mkimage` generates `fstab` from sets, it uses `-m` by default, with or wit
 Select `-M` to keep runtime files and logs on disk.
 Use `-M` if an overlay sets the early mount policy or supplies its own `fstab`.
 The update profile always owns `fstab` with `-U`.
-A prepared root (`-F`) supplies its own mount policy. Existing installations keep their settings.
-In the default mode, `/var/run` uses a small tmpfs. Log and chroot directories use union mounts.
-Mailboxes and Postfix queues stay on disk in both modes.
-New files in tmpfs disappear at restart.
-`syslogd` can still append to an existing `/var/log/messages` on FFS.
+A prepared root (`-F`) supplies its own mount policy.
+
+With `-m`, `/tmp`, `/var/run` and `/var/log` use separate tmpfs mounts.
+Only `/var/chroot` uses a union mount. The system creates empty standard logs
+with the permissions from the installed etc set. Use matching base and etc sets.
+A restart discards the temporary files. Mailboxes and Postfix queues stay on disk.
 Keep `/var/tmp` on the active FFS root for slot preparation.
+
+On the first boot after an update, an enrolled system converts the original
+embedded GPT layout in the trial root. The confirmed root stays unchanged.
+The original seven-line layout did not record an explicit `-M` selection.
+To keep this layout, add a line with `# mkimage -M` to `/etc/fstab` before the update.
+New `-M` images include this line. The conversion skips custom layouts.
+
+To keep logs on disk with `-m`, comment out only the `/var/log` entry in
+`/etc/fstab` and restart. Save any temporary logs you need before the restart.
+The original FFS logs remain under the mount and become visible again.
+A site that supplies its own early mount list must also remove the required
+`/var/log` mount from that list.
 
 The host checks the profile, machine code in the release and target programs, module list and configuration baseline.
 The image includes its hardware profile, local health check, release anchor and initial slot markers.

@@ -105,6 +105,7 @@ if ARGV.first == '--tool'
         fstab = File.read(File.join(root, 'etc/fstab'))
         abort 'wrong root label' unless fstab.match?(/^NAME=#{Regexp.escape(slots.fetch('roots').fetch('A'))}\s+\/\s/)
         if ENV['TEST_DISK_STATE']
+          abort 'missing -M opt-out' unless fstab.include?('# mkimage -M')
           abort '-M enabled volatile runtime state' if fstab.match?(%r{^tmpfs\s+/var/(run|log|chroot)\s|nodevmtime})
         end
         abort 'wrong boot label' unless fstab.match?(/^NAME=#{Regexp.escape(slots.fetch('esp'))}\s+\/boot\s/)
@@ -114,6 +115,8 @@ if ARGV.first == '--tool'
         names += %w[slotboot.scr boot.scr.uimg]
         if ENV['ZERO4_TEST_KERNEL']
           abort 'volatile mail' if fstab.match?(%r{^tmpfs\s+/var/(mail|spool/postfix|db/postfix)\s})
+          abort 'missing private log tmpfs' unless fstab.match?(%r{^tmpfs\s+/var/log\s+tmpfs\s+rw,-s32M$})
+          abort 'missing temporary directory' unless fstab.match?(%r{^tmpfs\s+/tmp\s+tmpfs\s+rw,-m1777,-s32M$})
           abort 'missing runtime tmpfs' unless fstab.match?(%r{^tmpfs\s+/var/run\s+tmpfs\s+rw,-s1M$})
           # A compiled U-Boot script starts with its 64-byte header and an 8-byte
           # entry length; the mock compiler copies the script text unchanged.
