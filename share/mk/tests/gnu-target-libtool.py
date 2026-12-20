@@ -38,6 +38,8 @@ cat > nested/Makefile <<'NESTED'
 LIBTOOL=wrong-libtool
 all:
 \tprintf '%s' "$$CC_PRINT_HEADERS_FILE" > make-trace
+\tprintf '%s' '$(CC)' > make-cc
+\tprintf '%s' "$$CCACHE_NODIRECT" > cache-mode
 \t$(LIBTOOL) --tag=CC --mode=link
 \tprintf '%s\\n' '$(CFLAGS)' > nested-flags
 NESTED
@@ -83,7 +85,7 @@ all: gnu-target-build
                TMPDIR=str(a.work_dir), MAKEOVERRIDES='HOSTILE=1')
     cmd = [str(host / 'bin/bmake'), '-r', '-m', str(root / 'share/mk'), '-f', str(makefile), 'all']
     trace = str(work / 'headers.trace')
-    cmd.append('GNU_HEADER_TRACE=' + trace)
+    cmd += ['GNU_HEADER_TRACE=' + trace, 'EMBER_CCACHE=/selected/ccache', 'CC=/selected/clang']
     result = subprocess.run(cmd, cwd=work, env=env, capture_output=True, text=True)
     if result.returncode:
         raise SystemExit(result.stdout + result.stderr)
@@ -91,6 +93,10 @@ all: gnu-target-build
     for marker in ('configure-trace', 'nested/make-trace'):
         if (build / marker).read_text() != trace:
             raise SystemExit('missing Clang header trace in ' + marker)
+    if (build / 'nested/cache-mode').read_text() != '1':
+        raise SystemExit('first build can skip compiler header measurements')
+    if (build / 'nested/make-cc').read_text().strip() != '/selected/ccache /selected/clang':
+        raise SystemExit('the recursive target did not select the compiler cache')
     if not (build / 'configure-make').read_text().startswith('GNU Make'):
         raise SystemExit('configure did not receive selected GNU make')
     if (build / 'header/generated').read_text() != 'generated' or (build / 'header/unexpected').exists():
@@ -107,6 +113,10 @@ all: gnu-target-build
     result = subprocess.run(cmd, cwd=work, env=env, capture_output=True, text=True)
     if result.returncode:
         raise SystemExit(result.stdout + result.stderr)
+    if (build / 'nested/make-trace').read_bytes() or (build / 'nested/cache-mode').read_bytes():
+        raise SystemExit('the incremental build repeated header measurements')
+    if (build / 'nested/make-cc').read_text().strip() != '/selected/ccache /selected/clang':
+        raise SystemExit('the incremental build lost the compiler cache')
     if not (build / 'marker').exists():
         raise SystemExit('unchanged libtool discarded reusable objects')
     inputs = build / '.configure-inputs'

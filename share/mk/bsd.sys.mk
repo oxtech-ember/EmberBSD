@@ -29,6 +29,26 @@ NETBSDOBJDIR= ${MAKEOBJDIRPREFIX}${NETBSDSRCDIR}
 .if ${EMBER_COMPILER_FAMILY} == "gcc"
 CPPFLAGS+= -Wp,-fno-canonical-system-headers
 .endif
+.if defined(EMBER_CCACHE_SRC_FROM_OBJ) && ${EMBER_COMPILER_FAMILY} == "clang" && \
+    !empty(.OBJDIR:M${NETBSDOBJDIR}/*)
+# ccache makes absolute input names relative to the compiler directory.
+# Restore the source and generated file names before the absolute maps.
+# Use make modifiers so each directory needs no external process.
+_EMBER_OBJ_REL:= ${.OBJDIR:S,^${NETBSDOBJDIR}/,,}
+_EMBER_OBJ_UP:= ${_EMBER_OBJ_REL:C,[^/]+,../,g:S,//,/,g}
+# Clang records the main file and the current directory separately in
+# DWARF when ccache shortens an absolute generated source name.
+_EMBER_INPUT= ${.IMPSRC:U${.ALLSRC:[1]}}
+# Keep the spelling of source paths that use parent components.
+# ccache would collapse those components before Clang expands __FILE__.
+_EMBER_CACHE_OPTIONS= ${_EMBER_INPUT:M/*:M*/../*:@p@base_dir=${NETBSDOBJDIR:Q}@}
+_EMBER_GENERATED= ${_EMBER_INPUT:M${.OBJDIR}/*:S,^${.OBJDIR}/,,}
+_EMBER_OBJ_INC= ${CPPFLAGS:M-I${.OBJDIR}/*:S,^-I${.OBJDIR}/,,}
+_EMBER_CCACHE_MAPS= \
+    ${_EMBER_OBJ_INC:@d@-fmacro-prefix-map=${d:Q}/=/usr/obj/${_EMBER_OBJ_REL:Q}/${d:Q}/@} \
+    ${_EMBER_GENERATED:@f@-ffile-prefix-map=${f:Q}=/usr/obj/${_EMBER_OBJ_REL:Q}/${f:Q} -fdebug-prefix-map=.=/usr/obj/${_EMBER_OBJ_REL:Q}@} \
+    -ffile-prefix-map=${_EMBER_OBJ_UP}${EMBER_CCACHE_SRC_FROM_OBJ:Q}=/usr/src
+.endif
 .if !empty(DESTDIR)
 REPROFLAGS+= -fdebug-prefix-map=${DESTDIR:Q}=
 REPROFLAGS+= -fmacro-prefix-map=${DESTDIR:Q}=

@@ -21,9 +21,17 @@ WAF_CONFIGURE_CFLAGS?= ${CFLAGS:N-Werror}
 .if defined(WAF_ANSWERS_SOURCE)
 _WAF_ANSWERS_INPUT= ${WAF_ANSWERS_SOURCE:Q}
 .endif
+# Keep the configuration probes and the compilation dependencies separate.
+# Waf uses -MMD. Ask Clang to include system headers in those same files.
+_WAF_ADDITIONAL_CFLAGS= ${CFLAGS}
+_WAF_TRACE=
+.if ${EMBER_COMPILER_FAMILY:U} == "clang"
+_WAF_ADDITIONAL_CFLAGS+= -Xclang -sys-header-deps
+_WAF_TRACE= CC_PRINT_HEADERS=1 CC_PRINT_HEADERS_FILE=${WAF_OBJDIR:Q}/.configured.tmp.$$$$
+.endif
 _WAF_TARGET_ENV= CC=${CC:Q} AR=${AR:Q} RANLIB=${RANLIB:Q} \
 	CPPFLAGS=${CPPFLAGS:Q} CFLAGS=${WAF_CONFIGURE_CFLAGS:Q} \
-	ADDITIONAL_CFLAGS=${CFLAGS:Q} LDFLAGS=${LDFLAGS:Q}\ ${LD_DRIVER_FLAGS:Q} \
+	ADDITIONAL_CFLAGS=${_WAF_ADDITIONAL_CFLAGS:Q} LDFLAGS=${LDFLAGS:Q}\ ${LD_DRIVER_FLAGS:Q} \
 	PKG_CONFIG_SYSROOT_DIR=${DESTDIR:Q} \
 	PKG_CONFIG_LIBDIR=${DESTDIR:Q}/usr/lib/pkgconfig:${DESTDIR:Q}/usr/share/pkgconfig
 _WAF_HOST_ENV= WAFLOCK=${WAF_OBJDIR:Q}/.lock-wscript PYTHONHASHSEED=1 \
@@ -62,10 +70,12 @@ waf-target-configure:
 	            cp ${WAF_ANSWERS_SOURCE:U:Q} ${WAF_OBJDIR:Q}/answers && \
 	                cp ${WAF_ANSWERS_SOURCE:U:Q} ${WAF_OBJDIR:Q}/.answers-source || exit 1; \
 	        fi; \
-	        (cd ${WAF_SOURCE:Q} && env ${_WAF_HOST_ENV} ${_WAF_TARGET_ENV} ${WAF_CONFIGURE_ENV} \
+	        : > ${WAF_OBJDIR:Q}/.configured.tmp.$$$$ || exit 1; \
+	        (cd ${WAF_SOURCE:Q} && env ${_WAF_HOST_ENV} ${_WAF_TARGET_ENV} ${WAF_CONFIGURE_ENV} ${_WAF_TRACE} \
 	            ${HOST_PYTHON:Q} -B -S ${WAF_SOURCE:Q}/buildtools/bin/waf configure \
 	            --top=${WAF_SOURCE:Q} --out=${WAF_OBJDIR:Q} ${WAF_CONFIGURE_ARGS}) || exit 1; \
-	        : > ${WAF_OBJDIR:Q}/.configured.tmp.$$$$ && \
+	        LC_ALL=C sort -u -o ${WAF_OBJDIR:Q}/.configured.tmp.$$$$ \
+	            ${WAF_OBJDIR:Q}/.configured.tmp.$$$$ && \
 	            mv ${WAF_OBJDIR:Q}/.configured.tmp.$$$$ ${WAF_OBJDIR:Q}/.configured || exit 1; \
 	    fi
 

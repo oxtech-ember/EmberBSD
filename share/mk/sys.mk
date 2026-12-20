@@ -65,8 +65,10 @@ LDFLAGS?=
 # selected compiler for configuration, header traces, links and host tools.
 .if defined(EMBER_CCACHE) && !empty(EMBER_CCACHE) && \
     !defined(CC_PRINT_HEADERS) && !defined(CC_PRINT_HEADERS_FILE)
-_EMBER_COMPILE_C=	${EMBER_CCACHE:Q} ${CC}
-_EMBER_COMPILE_CXX=	${EMBER_CCACHE:Q} ${CXX}
+# Only shorten names when bsd.sys.mk supplies the corresponding maps.
+_EMBER_LAUNCHER=	${EMBER_CCACHE:Q} ${_EMBER_CACHE_OPTIONS:Ubase_dir=}
+_EMBER_COMPILE_C=	${_EMBER_LAUNCHER} ${CC} ${_EMBER_CCACHE_MAPS}
+_EMBER_COMPILE_CXX=	${_EMBER_LAUNCHER} ${CXX} ${_EMBER_CCACHE_MAPS}
 .endif
 COMPILE.c?=	${_EMBER_COMPILE_C:U${CC}} ${CFLAGS} ${DTRACE_OPTS} ${CPPFLAGS} -c
 LINK.c?=	${CC} ${CFLAGS} ${LDSTATIC} ${LDFLAGS} ${LD_DRIVER_FLAGS}

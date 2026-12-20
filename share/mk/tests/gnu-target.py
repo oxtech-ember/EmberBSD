@@ -136,6 +136,22 @@ all: gnu-target-build
                             env=env, capture_output=True, text=True)
     if result.returncode or 'AArch64' not in result.stdout:
         raise SystemExit('GNU producer did not compile an AArch64 target object')
+    launcher = host / 'bin/ccache'
+    if launcher.is_file():
+        # Exercise the recursive CC override with real target flags.
+        cached = dict(env, EMBER_CCACHE=str(launcher), CCACHE_DIR=str(work / 'cache'),
+                      CCACHE_COMPILERTYPE='clang')
+        obj = build / 'fixture.o'
+        reference = obj.read_bytes()
+        os.utime(source / 'fixture.c', (100, 100))
+        for _ in range(2):
+            obj.unlink()
+            subprocess.run(command, cwd=work, env=cached, check=True, capture_output=True)
+            if obj.read_bytes() != reference or (build / 'Makefile').stat().st_mtime_ns != previous[0]:
+                raise SystemExit('GNU cache changed the target object or ran configure')
+        counters = subprocess.check_output([launcher, '--print-stats'], env=cached, text=True)
+        if dict(line.split() for line in counters.splitlines())['direct_cache_hit'] != '1':
+            raise SystemExit('GNU target did not reuse the cached compiler output')
     (build / 'fixture.o').unlink()
     (source / 'fixture.c').write_text('int target_value() { return 7; }\n')
     warning = subprocess.run(parallel, cwd=work, env=env, capture_output=True, text=True)
@@ -225,6 +241,26 @@ all: gnu-target-build
                             cwd=work, env=env, capture_output=True, text=True)
     if result.returncode == 0 or (work / 'failed-build/Makefile').exists():
         raise SystemExit('failed configure left a reusable partial Makefile')
+
+    if launcher.is_file():
+        # A failed first compile must leave header collection pending.
+        probe = work / 'headers.trace'
+        traced = command + ['GNU_HEADER_TRACE=' + str(probe),
+                            'GNU_TARGET_LIBTOOL=' + str(host / 'bin/clang')]
+        (source / 'fixture.c').write_text('#include "tracked.h"\nint target_value(void) { return VALUE; }\n')
+        failed = subprocess.run(traced, cwd=work, env=cached, capture_output=True)
+        pending = build / '.trace-pending'
+        if not failed.returncode or not pending.is_file():
+            raise SystemExit('a failed GNU compile lost the pending trace')
+        (source / 'tracked.h').write_text('/* observed by the preprocessor */\n')
+        subprocess.run(traced, cwd=work, env=cached, check=True, capture_output=True)
+        if pending.exists() or b'tracked.h' not in probe.read_bytes():
+            raise SystemExit('the first successful cached build missed a header')
+        previous_trace = probe.read_bytes()
+        (build / 'fixture.o').unlink()
+        subprocess.run(traced, cwd=work, env=cached, check=True, capture_output=True)
+        if probe.read_bytes() != previous_trace:
+            raise SystemExit('ordinary GNU compilation repeated the header trace')
 
 # Exercise the actual OpenSSH source import and the regular GNU configure
 # adapter. Prepared WPA and mDNS trees are present in the build environment,

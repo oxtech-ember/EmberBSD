@@ -61,11 +61,19 @@ _GNU_TARGET_ENV= MAKE=${HOST_GMAKE:Q} CC=${CC:Q}\ ${_GNU_DRIVER_SYSROOT:Q} \
 	CPPFLAGS=${CPPFLAGS:Q} \
 	CFLAGS=${GNU_CONFIGURE_CFLAGS:Q} CXXFLAGS=${CXXFLAGS:Q} \
 	LDFLAGS=${LDFLAGS:Q}\ ${LD_DRIVER_FLAGS:Q}
-# Include failed configure probes and target builds in the selected libtool
-# context. Clang appends to this file. Keep the host generator flags separate.
+# Trace the probes and the first target build for each configuration.
+# A cache hit must still run the preprocessor during that measurement.
+_GNU_CONFIGURE_ENV= ${_GNU_TARGET_ENV}
+_GNU_CACHE_ARGS=
+.if defined(EMBER_CCACHE) && !empty(EMBER_CCACHE) && \
+    !defined(CC_PRINT_HEADERS) && !defined(CC_PRINT_HEADERS_FILE)
+_GNU_CACHE_ARGS= CC=${EMBER_CCACHE:Q}\ ${CC:Q}\ ${_GNU_DRIVER_SYSROOT:Q} \
+    CXX=${EMBER_CCACHE:Q}\ ${CXX:Q}\ ${_GNU_DRIVER_SYSROOT:Q}
+.endif
 .if defined(GNU_HEADER_TRACE) && defined(GNU_TARGET_LIBTOOL) && \
     ${GNU_USE_TARGET_LIBTOOL} == "yes"
-_GNU_TARGET_ENV+= CC_PRINT_HEADERS=1 CC_PRINT_HEADERS_FILE=${GNU_HEADER_TRACE:Q}
+_GNU_TRACE_ENV= CC_PRINT_HEADERS=1 CC_PRINT_HEADERS_FILE=${GNU_HEADER_TRACE:Q}
+_GNU_CONFIGURE_ENV+= ${_GNU_TRACE_ENV}
 .endif
 .if !empty(GNU_HOST_MAKE_DIRS)
 _GNU_HOST_CONTEXT= ${GNU_HOST_MAKE_DIRS:Q} ${GNU_HOST_MAKE_ENV:Q} \
@@ -92,7 +100,7 @@ gnu-target-config-inputs:
 	            --output "$$tmp.dependency" ${GNU_CONFIGURE_DEPENDENCY:U:@_D@${_D:Q}@} || exit 1; \
 	    fi; \
 	    printf '%s\n' ${GNU_SOURCE:Q} ${GNU_BUILD_TRIPLE:Q} ${GNU_HOST_TRIPLE:Q} \
-	    ${HOST_SH:Q} ${HOST_GMAKE:Q} ${_GNU_TARGET_ENV:Q} \
+	    ${HOST_SH:Q} ${HOST_GMAKE:Q} ${_GNU_CONFIGURE_ENV:Q} \
 	    ${CFLAGS:Q} ${CXXFLAGS:Q} ${GNU_MAKE_ENV:Q} \
 	    ${_GNU_HOST_CONTEXT} \
 	    ${GNU_CONFIGURE_ARGS:Q} ${GNU_CONFIGURE_ENV:Q} \
@@ -150,9 +158,12 @@ ${GNU_OBJDIR}/.configure-inputs: gnu-target-config-inputs
 	@${HOST_SH:Q} -c 'test -f "$$1"' sh ${.TARGET:Q}
 
 ${GNU_OBJDIR}/Makefile: ${GNU_SOURCE}/configure ${GNU_OBJDIR}/.configure-inputs
+.if defined(_GNU_TRACE_ENV)
+	@: > ${GNU_OBJDIR:Q}/.trace-pending
+.endif
 	(cd ${GNU_OBJDIR:Q} && \
 	    env MAKEFLAGS= MAKEOVERRIDES= CONFIG_SHELL=${HOST_SH:Q} SHELL=${HOST_SH:Q} \
-	    ${_GNU_TARGET_ENV} ${GNU_CONFIGURE_ENV} \
+	    ${_GNU_CONFIGURE_ENV} ${GNU_CONFIGURE_ENV} \
 	    ${HOST_SH:Q} ${GNU_SOURCE:Q}/configure \
 	    --build=${GNU_BUILD_TRIPLE:Q} --host=${GNU_HOST_TRIPLE:Q} \
 	    ${GNU_CONFIGURE_ARGS}) || \
@@ -180,11 +191,17 @@ gnu-target-build: ${GNU_OBJDIR}/Makefile
 	    ${GNU_HOST_MAKE_TARGETS.${_GNU_DIR}:Uall}
 .endfor
 .for _GNU_DIR in ${GNU_MAKE_DIRS}
+	if test -f ${GNU_OBJDIR:Q}/.trace-pending; then \
+	    export ${_GNU_TRACE_ENV:U} CCACHE_NODIRECT=1; \
+	fi; \
 	cd ${GNU_OBJDIR:Q}/${_GNU_DIR:Q} && env -u MAKEOVERRIDES SHELL=${HOST_SH:Q} \
 	    ${_GNU_TARGET_ENV} ${GNU_MAKE_ENV} ${_GNU_MAKE_CMD} \
 	    SHELL=${HOST_SH:Q} CFLAGS=${CFLAGS:Q} CXXFLAGS=${CXXFLAGS:Q} \
-	    ${_GNU_LIBTOOL_MAKE_ARG} ${GNU_MAKE_TARGETS.${_GNU_DIR}:U${GNU_MAKE_TARGETS}}
+	    ${_GNU_CACHE_ARGS} ${_GNU_LIBTOOL_MAKE_ARG} ${GNU_MAKE_TARGETS.${_GNU_DIR}:U${GNU_MAKE_TARGETS}}
 .endfor
+.if defined(_GNU_TRACE_ENV)
+	@if test -f ${GNU_OBJDIR:Q}/.trace-pending; then rm ${GNU_OBJDIR:Q}/.trace-pending; fi
+.endif
 
 _GNU_CLEAN_HELPER:= ${.PARSEDIR}/waf-clean.py
 .if make(cleandir) && !defined(HOST_PYTHON)
