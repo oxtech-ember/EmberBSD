@@ -23,8 +23,7 @@ SRCS=		BootImageGenerator.cpp \
 		elftosb_parser.tab.cpp
 
 .ifdef HOSTPROG
-SRCS.lib!=cd ${.PARSEDIR}/../../lib && ${MAKE} -v SRCS
-SRCS+=${SRCS.lib}
+.include "../../lib/sources.mk"
 .endif
 
 .endif

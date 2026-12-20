@@ -6,9 +6,8 @@ DIST=		${NETBSDSRCDIR}/external/bsd/elftosb/dist
 
 .PATH:		${DIST}/common
 
-LIBELFTOSBOBJDIR!=	cd ${DIST}/../lib && ${PRINTOBJDIR}
-
 .ifndef HOSTPROG
+LIBELFTOSBOBJDIR!=	cd ${DIST}/../lib && ${PRINTOBJDIR}
 DPADD+=		${LIBELFTOSBOBJDIR}/libelftosb.a
 LDADD+=		-L${LIBELFTOSBOBJDIR} -lelftosb
 .endif
