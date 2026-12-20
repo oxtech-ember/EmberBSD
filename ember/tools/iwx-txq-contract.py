@@ -178,6 +178,8 @@ static void start_model(struct ifnet *i)
 /* Contiguous DMA memory: none after hours of uptime. */
 static bool fragmented;
 static int allocations;
+static uint8_t dma_memory[4096];
+static size_t dma_used;
 static int iwx_dma_contig_alloc(void *tag, struct iwx_dma_info *dma,
     size_t size, size_t align)
 {
@@ -185,13 +187,17 @@ static int iwx_dma_contig_alloc(void *tag, struct iwx_dma_info *dma,
     dma->size = size;
     if (fragmented)
         return ENOMEM;
-    dma->vaddr = calloc(1, size ? size : 1);
+    /* Bus memory is not heap memory. */
+    if (size > sizeof(dma_memory) - dma_used)
+        return ENOMEM;
+    dma->vaddr = dma_memory + dma_used;
+    dma_used += size;
     dma->paddr = (uintptr_t)dma->vaddr;
     allocations++;
     return 0;
 }
 static void iwx_dma_contig_free(struct iwx_dma_info *dma)
-{ free(dma->vaddr); dma->vaddr = NULL; }
+{ dma->vaddr = NULL; }
 static void *mallocarray(size_t n, size_t s, int t, int f)
 { (void)t; (void)f; return calloc(n ? n : 1, s); }
 static void iwx_free(void *p, int t, size_t s)
@@ -217,14 +223,18 @@ TESTS = r'''
 static struct iwx_tx_ring *
 fill(int qid, int queued)
 {
+    static struct iwx_tfh_tfd desc[IWX_NUM_TX_QUEUES][IWX_TX_RING_COUNT];
+    static uint8_t bc_tbl[IWX_NUM_TX_QUEUES][16];
     struct iwx_tx_ring *ring = &sc.txq[qid];
 
     memset(ring, 0, sizeof(*ring));
+    memset(desc[qid], 0, sizeof(desc[qid]));
+    memset(bc_tbl[qid], 0, sizeof(bc_tbl[qid]));
     ring->qid = qid;
-    ring->desc = calloc(IWX_TX_RING_COUNT, sizeof(*ring->desc));
+    ring->desc = desc[qid];
     ring->desc_dma.size = 16;
     ring->bc_tbl.size = 16;
-    ring->bc_tbl.vaddr = calloc(1, 16);
+    ring->bc_tbl.vaddr = bc_tbl[qid];
     for (int i = 0; i < IWX_TX_RING_COUNT; i++)
         ring->data[i].map = &map;
     for (int i = 0; i < queued; i++)
@@ -406,6 +416,10 @@ test_memory(void)
     CHECK(sc.init_dram.paging != NULL &&
         sc.init_dram.paging[0].vaddr != NULL &&
         !strcmp(sc.init_dram.paging[0].vaddr, "page"));
+
+    /* The driver keeps these arrays for the life of the device. */
+    iwx_free(sc.init_dram.fw, M_DEVBUF, 0);
+    iwx_free(sc.init_dram.paging, M_DEVBUF, 0);
 }
 
 int
