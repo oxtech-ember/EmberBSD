@@ -35,6 +35,7 @@
 #include <sys/param.h>
 #include <sys/types.h>
 #include <sys/event.h>
+#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/statvfs.h>
 #include <sys/socket.h>
@@ -56,6 +57,7 @@
 
 static int getfh_main(int, char **);
 static int kqueue_main(int, char **);
+static int mmapwrite_main(int, char **);
 static int rename_main(int, char **);
 static int sockets_main(int, char **);
 static int statvfs_main(int, char **);
@@ -274,6 +276,28 @@ statvfs_main(int argc, char **argv)
 
 /* --------------------------------------------------------------------- */
 
+/* Change a file through a shared mapping and sync the write. */
+static int
+mmapwrite_main(int argc, char **argv)
+{
+	char *p;
+	int fd;
+
+	if (argc != 2)
+		return EXIT_FAILURE;
+	if ((fd = open(argv[1], O_RDWR)) == -1)
+		err(EXIT_FAILURE, "open");
+	p = mmap(NULL, 1, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (p == MAP_FAILED)
+		err(EXIT_FAILURE, "mmap");
+	p[0] ^= 1;
+	if (msync(p, 1, MS_SYNC) == -1)
+		err(EXIT_FAILURE, "msync");
+	munmap(p, 1);
+	close(fd);
+	return EXIT_SUCCESS;
+}
+
 static int
 smallbuf(void)
 {
@@ -308,6 +332,8 @@ main(int argc, char **argv)
 		error = getfh_main(argc, argv);
 	else if (strcmp(argv[0], "kqueue") == 0)
 		error = kqueue_main(argc, argv);
+	else if (strcmp(argv[0], "mmapwrite") == 0)
+		error = mmapwrite_main(argc, argv);
 	else if (strcmp(argv[0], "rename") == 0)
 		error = rename_main(argc, argv);
 	else if (strcmp(argv[0], "smallbuf") == 0)

@@ -149,6 +149,28 @@ rename_body() {
 	test_unmount
 }
 
+atf_test_case mmap_write
+mmap_write_head() {
+	atf_set "descr" "A shared mapping write updates st_ctime and st_mtime"
+	atf_set "require.user" "root"
+}
+mmap_write_body() {
+	test_mount
+
+	echo foo >a || atf_fail "Write failed"
+	eval $(stat -s a | sed -e 's|st_|ost_|g') || atf_fail "stat failed"
+	sleep 1
+	atf_check -s exit:0 -o empty -e empty \
+	    $(atf_get_srcdir)/h_tools mmapwrite a
+	eval $(stat -s a) || atf_fail "stat failed"
+	[ ${st_ctime} -gt ${ost_ctime} ] || \
+	    atf_fail "Incorrect ctime: ${st_ctime} <= ${ost_ctime}"
+	[ ${st_mtime} -gt ${ost_mtime} ] || \
+	    atf_fail "Incorrect mtime: ${st_mtime} <= ${ost_mtime}"
+
+	test_unmount
+}
+
 atf_init_test_cases() {
 	. $(atf_get_srcdir)/../h_funcs.subr
 	. $(atf_get_srcdir)/h_funcs.subr
@@ -157,4 +179,5 @@ atf_init_test_cases() {
 	atf_add_test_case non_empty
 	atf_add_test_case link
 	atf_add_test_case rename
+	atf_add_test_case mmap_write
 }

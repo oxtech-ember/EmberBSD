@@ -1299,7 +1299,7 @@ tmpfs_getpages(void *v)
 			tflags |= TMPFS_UPDATE_ATIME;
 
 		if ((access_type & VM_PROT_WRITE) != 0) {
-			tflags |= TMPFS_UPDATE_MTIME;
+			tflags |= TMPFS_UPDATE_MTIME | TMPFS_UPDATE_CTIME;
 			if (vp->v_mount->mnt_flag & MNT_RELATIME)
 				tflags |= TMPFS_UPDATE_ATIME;
 		}
