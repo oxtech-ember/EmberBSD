@@ -76,3 +76,17 @@ the sets are as follows:
 
 Each set must contain "./etc/mtree/set.<set name>" within the mi
 list.  Failure to add this will break unprivileged builds.
+
+Development archives
+--------------------
+
+The SDK development profile sets EMBER_PREVIOUS_SETS to the directory
+of the previous set archives. For tar.xz output, maketars uses a fixed
+member time and compares the uncompressed pax bytes and the compressor
+inputs for each set. It checks the previous archive digest before it
+links that file into the new stage. Keep the previous directory intact
+until the complete replacement succeeds. The key files stay outside
+the directory that contains the published archives.
+
+Leave this variable unset for releases. The normal path uses the
+requested timestamp and compression command.

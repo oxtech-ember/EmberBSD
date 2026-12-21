@@ -218,6 +218,36 @@ runpax() {
 	    ${PAX} -dOw ${timestamp} -N"${etcdir}" -M "$@" < "${setlistdir}/set.${s}")
 }
 
+# The SDK selects this path only for development sets. Use one member
+# time across revisions. The release path keeps the OS commit time.
+# Hash the real pax stream so the key includes hard links, permissions
+# and the bytes of files that have no METALOG digest.
+development_set() {
+	local old="${EMBER_PREVIOUS_SETS}/${out}" raw="${SDIR}/set.tar"
+	local record="${EMBER_PREVIOUS_SETS}/../.ember-${out}.key"
+	local input tool key packed saved actual
+
+	timestamp="--timestamp 0"
+	runpax "${setname}" --gnu > "${raw}" || return 1
+	input=$(${CKSUM} -a sha256 < "${raw}") || return 1
+	tool=$(${CKSUM} -a sha256 < "${COMPRESS_PROGRAM}") || return 1
+	key=$(printf '%s\n' "${input}" "${tool}" "${XZ_OPT}" "${XZ_DEFAULTS-}" |
+	    ${CKSUM} -a sha256) || return 1
+	if [ -f "${old}" ] && [ ! -L "${old}" ] &&
+	    [ -f "${record}" ] && [ ! -L "${record}" ] &&
+	    read -r saved packed < "${record}" && [ "${key}" = "${saved}" ] &&
+	    actual=$(${CKSUM} -a sha256 < "${old}") && [ "${packed}" = "${actual}" ]; then
+		msg "Reusing ${out}"
+		ln "${old}" "${tars}/${out}.tmp" || return 1
+	else
+		msg "Creating ${out}"
+		"${COMPRESS_PROGRAM}" -c < "${raw}" > "${tars}/${out}.tmp" || return 1
+		packed=$(${CKSUM} -a sha256 < "${tars}/${out}.tmp") || return 1
+	fi
+	printf '%s %s\n' "${key}" "${packed}" > "${tars}/../.ember-${out}.key" || return 1
+	mv "${tars}/${out}.tmp" "${tars}/${out}"
+}
+
 #
 # now build the tarfiles
 #
@@ -231,6 +261,9 @@ for setname in ${lists:-${nlists}}; do
 	if [ -n "${installdir}" ]; then
 		msg "Copying set ${setname}"
 		runpax "${setname}" -r ${preserve} "${installdir}"
+	elif [ -n "${EMBER_PREVIOUS_SETS-}" ] && [ "${TAR_SUFF}" = tar.xz ]; then
+		TMPFILES="${TMPFILES} ${tars}/${out}.tmp"
+		development_set || exit 1
 	else
 		if [ -n "${metalog}" -a "${tars}/${out}" -nt "${metalog}" ]
 		then

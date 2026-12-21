@@ -122,6 +122,46 @@ class LLVMBaseSetsTests(unittest.TestCase):
         result = self.check(["-Q"])
         self.assertNotEqual(result.returncode, 0)
 
+    def test_development_archives_reuse_only_identical_pax_streams(self):
+        if NATIVE_TOOLS is None:
+            self.skipTest('provide built native OS tools for archive execution')
+        lists = self.work / 'setfiles'
+        lists.mkdir()
+
+        def package(name, previous=None, stamp=100):
+            output = self.work / name / 'sets'
+            output.mkdir(parents=True)
+            env = dict(self.environment, MTREE=str(NATIVE_TOOLS / 'nbmtree'),
+                       PAX=str(NATIVE_TOOLS / 'nbpax'), CKSUM=str(NATIVE_TOOLS / 'nbcksum'),
+                       COMPRESS_PROGRAM=str(NATIVE_TOOLS / 'nbxz'), XZ_OPT='-1',
+                       TAR_SUFF='tar.xz', EMBER_SETS_SOURCE=str(self.overlay))
+            if previous is not None:
+                env['EMBER_PREVIOUS_SETS'] = str(previous)
+            result = subprocess.run([str(TOOLS / 'sh'), str(SOURCE / 'distrib/sets/maketars'),
+                '-d', str(self.destination), '-t', str(output), '-F', str(lists),
+                '-T', str(stamp), '-N', str(SOURCE / 'etc'), 'base', 'comp'],
+                env=env, cwd=self.work, text=True, capture_output=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return output
+
+        first = package('first', self.work / 'absent')
+        second = package('second', first, 200)
+        for entry in ('base.tar.xz', 'comp.tar.xz'):
+            self.assertTrue((first / entry).samefile(second / entry))
+        header = self.destination / 'usr/pkg/llvm/include/c++/v1/vector'
+        header.write_bytes(b'// header changed\n')
+        third = package('third', second)
+        self.assertTrue((third / 'base.tar.xz').samefile(second / 'base.tar.xz'))
+        self.assertFalse((third / 'comp.tar.xz').samefile(second / 'comp.tar.xz'))
+        (third / 'base.tar.xz').write_bytes(b'damaged')
+        repaired = package('repaired', third)
+        self.assertFalse((repaired / 'base.tar.xz').samefile(third / 'base.tar.xz'))
+        with tarfile.open(repaired / 'base.tar.xz') as archive:
+            self.assertEqual(archive.next().mtime, 0)
+        release = package('release', stamp=300)
+        with tarfile.open(release / 'base.tar.xz') as archive:
+            self.assertEqual(archive.next().mtime, 300)
+
     def test_real_archives_use_overlay_lists_and_owned_temporary_directory(self):
         if NATIVE_TOOLS is None or GZIP is None:
             self.skipTest('provide built native OS tools and selected gzip for archive execution')

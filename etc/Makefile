@@ -168,7 +168,11 @@ distribution: .PHONY .MAKE check_DESTDIR distrib-dirs
 . if ${MKX11} != "no"
 	${MAKEDIRTARGET} ${NETBSDSRCDIR}/external/mit/xorg distribution
 . endif
+# The profile builds the selected lists after the LLVM installation.
+# checkflist constructs its own list and ignores ./etc/mtree/set.*.
+. if !defined(EMBER_RELEASE_CONTINUE_DESTDIR) || empty(EMBER_PREVIOUS_SETS)
 	${MAKEDIRTARGET} ${NETBSDSRCDIR}/distrib/sets makesetfiles
+. endif
 .endif	# !DISTRIBUTION_DONE
 
 
