@@ -668,6 +668,18 @@
 		#size-cells = <1>;
 		ranges = <0x0 0x0 0x0 0x40000000>;
 
+		/*
+		 * Vendor U-Boot stores its active display state in these nodes.
+		 * If they are absent, it passes a negative offset to libfdt and
+		 * corrupts the tree when HDMI is connected. Keep this order: the
+		 * loader finds sunxi-drm, then grows de before it uses the offset.
+		 */
+		sunxi-drm {
+		};
+
+		de {
+		};
+
 		timer0: timer@3009000 {
 			compatible = "allwinner,sun60i-a733-timer";
 			reg = <0x03009000 0x400>;

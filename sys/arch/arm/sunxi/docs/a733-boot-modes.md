@@ -143,6 +143,13 @@ A script variable alone does not create an accessible or persistent entry.
 A failed normal boot does not automatically select diagnostics.
 Verify the independent entry through the actual loader before relying on it.
 
+Each A733 tree has empty `/soc/sunxi-drm` and `/soc/de` nodes, in this order.
+With HDMI connected, vendor U-Boot stores its display state in them.
+Without them, the [loader][uboot-para] passes a negative offset to libfdt and
+corrupts the tree. The kernel then stops before the first console message.
+
+[uboot-para]: https://github.com/orangepi-xunlong/u-boot-orangepi/blob/b791be842935b27268ae3d00e943a9075495f30a/drivers/video/drm/sunxi_drm_drv.c#L77
+
 ## Checks and limits
 
 The contract reads the five compiled DTBs. It requires the complete diagnostic

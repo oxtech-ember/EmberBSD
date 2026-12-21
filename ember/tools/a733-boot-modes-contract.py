@@ -18,8 +18,8 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def properties(path):
-    """Read the property map from a trusted compiler-produced FDT."""
+def properties(path, nodes=None):
+    """Read the property map and node order from a trusted compiler-produced FDT."""
     data = path.read_bytes()
     magic, size, offset, strings, _, _, _, _, stringsize, blocksize = struct.unpack_from(
         ">10I", data
@@ -35,6 +35,8 @@ def properties(path):
         if token == 1:
             nameend = data.index(b"\0", offset, end)
             stack.append(data[offset:nameend].decode("ascii"))
+            if nodes is not None:
+                nodes.append("/".join(stack) or "/")
             offset = (nameend + 4) & ~3
         elif token == 2:
             stack.pop()
@@ -237,8 +239,13 @@ def main():
     parser.add_argument("dtb_directory", type=Path)
     parser.add_argument("--source-root", type=Path, default=Path(__file__).resolve().parents[2])
     args = parser.parse_args()
-    trees = {name: properties(args.dtb_directory / f"sun60i-a733-orangepi-{name}.dtb")
-             for name in ("zero3w", "zero3w-diagnostic", "zero4", "zero4-graphics", "zero4-npu-observe")}
+    trees = {}
+    for name in ("zero3w", "zero3w-diagnostic", "zero4", "zero4-graphics", "zero4-npu-observe"):
+        nodes = []
+        trees[name] = properties(args.dtb_directory / f"sun60i-a733-orangepi-{name}.dtb", nodes)
+        # Vendor U-Boot corrupts the tree without these nodes when HDMI is connected.
+        loader = [node for node in nodes if node in ("/soc/sunxi-drm", "/soc/de")]
+        require(loader == ["/soc/sunxi-drm", "/soc/de"], f"{name}: U-Boot display nodes")
     for mode, tree in trees.items():
         if mode != "zero4-graphics":
             require(all(name != "netbsd,init-on-demand" for _, name in tree),
