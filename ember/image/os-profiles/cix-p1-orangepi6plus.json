@@ -3,7 +3,7 @@
   "slots": {
     "profile": "cix-p1-orangepi6plus",
     "model": [
-      "Cix Technology Group Co., Ltd. CIX Phecda Board"
+      "netbsd,generic-acpi"
     ],
     "kernel": "(EMBER64)",
     "module_directory": "stand/evbarm/11.2/modules",
@@ -29,7 +29,11 @@
       "B": "ember-cix-main-b"
     },
     "esp": "EFI",
-    "reset_provider": "none"
+    "reset_provider": "none",
+    "dmi": {
+      "vendor": "Cix Technology Group Co., Ltd.",
+      "product": "CIX Phecda Board"
+    }
   },
   "efi_loader": "bootaa64.efi"
 }
