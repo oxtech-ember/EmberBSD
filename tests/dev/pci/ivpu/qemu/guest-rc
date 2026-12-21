@@ -32,6 +32,18 @@ modload ./ivpu.kmod || fail "modload"
 # Attach must not touch the device.
 [ "$(sysctl -n hw.ivpu0.stage)" = 0 ] || fail "stage after load"
 
+if [ "$mode" = all ] && [ -f /test/MAKEDEV ]; then
+	# MAKEDEV finds the dynamic major number of the module by its name.
+	rm -f /dev/ivpu0
+	(cd /dev && sh /test/MAKEDEV ivpu0) || fail "MAKEDEV ivpu0"
+	[ -c /dev/ivpu0 ] || fail "MAKEDEV made no device"
+	[ "$(stat -f '%Sp %Su %Sg' /dev/ivpu0)" = "crw------- root wheel" ] ||
+	    fail "MAKEDEV mode: $(stat -f '%Sp %Su %Sg' /dev/ivpu0)"
+	(cd /dev && sh /test/MAKEDEV -u ivpu0) || fail "MAKEDEV update"
+	(cd /dev && sh /test/MAKEDEV ivpu) || fail "MAKEDEV ivpu"
+	echo "IVPU-TEST: MAKEDEV ok"
+fi
+
 if [ "$mode" = extra ]; then
 	# Programs of the caller of run.sh, on the started NPU.
 	# The driver has a dynamic major number.

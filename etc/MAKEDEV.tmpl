@@ -247,6 +247,7 @@
 #	ipmi*	OpenIPMI compatible interface
 #	ipl	IP Filter
 #	irframe* IrDA physical frame
+#	ivpu*	Intel NPU (kernel module, dynamic major number)
 #	ite*	terminal emulator interface to HP300 graphics devices
 #	joy*	joystick device
 #	kttcp	kernel ttcp helper device
@@ -1785,6 +1786,21 @@ cir[0-9]*)
 	mkdev cir$unit c %cir_chr% $unit 666
 	;;
 
+ivpu[0-9]*)
+	# ivpu is a kernel module with a dynamic major number.  Ask the
+	# kernel for it.  Without the module, make no node.
+	unit=${i#ivpu}
+	ivpu_major=$(LC_ALL=C ${TOOL_MKNOD:-mknod} -l ivpu 2>/dev/null |
+	    awk '$1 == "ivpu" && $2 == "character" && $3 == "major" { print $4 }')
+	case $ivpu_major in
+	''|*[!0-9]*)
+		;;
+	*)
+		mkdev ivpu$unit c $ivpu_major $unit 600
+		;;
+	esac
+	;;
+
 irframe[0-9]*)
 	unit=${i#irframe}
 	mkdev irframe$unit c %irframe_chr% $unit
@@ -1955,6 +1971,10 @@ panel)
 
 tslcd)
 	mkdev tslcd0 c %tslcd_chr% 0 660
+	;;
+
+ivpu)
+	makedev ivpu0
 	;;
 
 ipty)

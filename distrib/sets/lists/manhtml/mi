@@ -1533,6 +1533,7 @@
 ./usr/share/man/html4/isv.html			man-sys-htmlman		html
 ./usr/share/man/html4/iteide.html		man-sys-htmlman		html
 ./usr/share/man/html4/itesio.html		man-sys-htmlman		html
+./usr/share/man/html4/ivpu.html			man-sys-htmlman		html
 ./usr/share/man/html4/iwi.html			man-sys-htmlman		html
 ./usr/share/man/html4/iwic.html			man-obsolete		obsolete
 ./usr/share/man/html4/iwm.html			man-sys-htmlman		html

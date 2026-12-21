@@ -15,7 +15,8 @@
 #
 # Optional: CC (clang), MAKEFS (nbmakefs), GPT (nbgpt), PYTHON (python3),
 # OVMF (UEFI firmware code file), JOBS (8), ACCEL (nvmm), EXTRA (a
-# directory with run.sh and its files, for one more guest with a started NPU).
+# directory with run.sh and its files, for one more guest with a started NPU),
+# MAKEDEV_FILE (a MAKEDEV script that the guest must use for ivpu0).
 # On a host with PaX MPROTECT, use ACCEL=tcg,split-wx=on.
 set -eu
 
@@ -66,6 +67,16 @@ mkdir -p "$WORK/root/libdata/firmware/intel/vpu" "$WORK/root/test"
 cp "$WORK/fake-firmware.bin" \
     "$WORK/root/libdata/firmware/intel/vpu/vpu_37xx_v1.bin"
 cp "$WORK/ivputest" "$MODULE" "$WORK/root/test/"
+# The /dev/MAKEDEV of the guest sets does not know ivpu: test the MAKEDEV
+# script of this source tree (a prepared one in MAKEDEV_FILE, or one that
+# the generator of the tree makes).
+if [ -n "${MAKEDEV_FILE:-}" ]; then
+	cp "$MAKEDEV_FILE" "$WORK/root/test/MAKEDEV"
+elif [ -f "$top/etc/MAKEDEV.awk" ]; then
+	NETBSDSRCDIR="$top" MACHINE=amd64 MACHINE_ARCH=x86_64 \
+	    awk -f "$top/etc/MAKEDEV.awk" "$top/etc/MAKEDEV.tmpl" \
+	    > "$WORK/root/test/MAKEDEV"
+fi
 if [ -n "${EXTRA:-}" ]; then
 	cp -R "$EXTRA" "$WORK/root/test/extra"
 fi

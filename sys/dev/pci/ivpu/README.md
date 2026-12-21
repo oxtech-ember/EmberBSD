@@ -214,11 +214,14 @@ It ran two networks on the real NPU on 2026-12-20.
 
 ```sh
 modload ivpu
-sysctl kern.drivers                       # find the major number of ivpu
-mknod /dev/ivpu0 c <major> 0 && chmod 600 /dev/ivpu0
+(cd /dev && sh MAKEDEV ivpu0)             # /dev/ivpu0, mode 0600
 sysctl -w hw.ivpu0.stage=4
 sysctl hw.ivpu0
 ```
+
+`MAKEDEV` asks the kernel for the dynamic major number of the module, so it
+makes the node only while the module is loaded. With `devpubd` running, the
+node appears when the driver attaches. The manual page is `ivpu(4)`.
 
 Other sysctl values: `auto`, `idle`, `heartbeat`, `firmware`, `last_error`,
 `jobs`, `restarts`, and the raw firmware logs `fwlog` and `fwlog_crit` (root
@@ -253,7 +256,6 @@ descriptor. It computes nothing.
   the sleep of the MSI.
 - A run of one hour on hardware with two cameras.
 - Hardware tests of a hung job and of an MMU fault.
-- Firmware package and runtime package in Ports.
-- A `man` page and `MAKEDEV` entry.
+- Runtime package in Ports (the firmware package is `sysutils/ivpu-firmware`).
 - Power management while idle (d0i3), frequency and temperature reporting.
 - Level Zero and OpenVINO.

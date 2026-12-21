@@ -1,0 +1,266 @@
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.\" Copyright (c) 2026 EmberBSD contributors.
+.\"
+.\" Redistribution and use in source and binary forms, with or without
+.\" modification, are permitted provided that the following conditions
+.\" are met:
+.\" 1. Redistributions of source code must retain the above copyright
+.\"    notice, this list of conditions and the following disclaimer.
+.\" 2. Redistributions in binary form must reproduce the above copyright
+.\"    notice, this list of conditions and the following disclaimer in the
+.\"    documentation and/or other materials provided with the distribution.
+.\"
+.\" THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+.\" ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+.\" IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+.\" PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE
+.\" LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+.\" CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+.\" SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+.\" INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+.\" CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+.\" ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+.\" POSSIBILITY OF SUCH DAMAGE.
+.\"
+.Dd December 21, 2026
+.Dt IVPU 4 amd64
+.Os
+.Sh NAME
+.Nm ivpu
+.Nd Intel neural processing unit (NPU) 3720 driver
+.Sh SYNOPSIS
+.Ic modload
+.Pa ivpu
+.Pp
+.Ic sysctl
+.Fl w
+.Cm hw.ivpu0.auto Ns = Ns Ar 1
+.Sh DESCRIPTION
+The
+.Nm
+driver runs the neural processing unit of Intel Arrow Lake processors
+(PCI device 8086:ad1d).
+It loads the NPU firmware, gives each process its own NPU address space,
+and sends jobs to the firmware.
+The driver does not read or compile neural networks.
+A program in user space builds the command buffers and submits them.
+.Pp
+The driver is a kernel module for amd64.
+It is not in the kernel configuration.
+The
+.Xr modload 8
+command attaches the driver to the NPU, but does not touch the device.
+The NPU stays off until a program opens
+.Pa /dev/ivpu0
+and the automatic mode is on, or until the operator raises the
+activation stage.
+.Pp
+The NPU has its own memory management unit.
+The driver does not need an IOMMU and does not change the setup of
+other PCI devices.
+.Ss Device node
+The module has a dynamic major number.
+.Xr MAKEDEV 8
+makes the node
+.Pa /dev/ivpu0
+with the mode 0600 for
+.Ic root
+by the driver name:
+.Bd -literal -offset indent
+cd /dev && sh MAKEDEV ivpu0
+.Ed
+.Pp
+When
+.Xr devpubd 8
+runs, it makes the node when the driver attaches.
+.Ss Activation stages
+.Va hw.ivpu0.stage
+sets the state of the device.
+A lower value switches the device off first, then it climbs to the value.
+A stage that fails switches the device off and returns the error.
+.Bl -tag -width indent -offset indent
+.It 0
+Off.
+.It 1
+Power state D0, memory access on, read the clock fuses.
+.It 2
+Power the NPU.
+No DMA.
+.It 3
+Interrupt, bus mastering, NPU memory management unit.
+.It 4
+Load the firmware and start the scheduler.
+Jobs are possible.
+.El
+.Ss Automatic mode
+With
+.Va hw.ivpu0.auto
+set to 1, the first
+.Xr open 2
+of the device starts it at stage 4.
+When the last descriptor is closed and the device stays unused for
+.Va hw.ivpu0.idle
+milliseconds, the driver stops it at stage 0.
+A failed start is the error of
+.Xr open 2 .
+After three failed starts or restarts without a good job in between,
+.Xr open 2
+returns
+.Er EIO
+and does not touch the device.
+A write to
+.Va hw.ivpu0.stage
+clears the count.
+The default value of
+.Va hw.ivpu0.auto
+is 0.
+.Ss Interface
+Each
+.Xr open 2
+of
+.Pa /dev/ivpu0
+creates one context with its own NPU address space.
+At most 64 contexts exist at the same time.
+The
+.Xr ioctl 2
+requests and their structures are in
+.In dev/pci/ivpu/ivpuio.h .
+The numbers and the layouts are the ones of the Linux
+.Dq intel_vpu
+interface with the BSD request encoding.
+.Bl -tag -width IVPU_IOCTL_BO_CREATE
+.It Dv IVPU_IOCTL_VERSION
+Return the driver name, description and version.
+.It Dv IVPU_IOCTL_GET_PARAM
+Read a property of the device, such as the device identifier, the core
+clock rate, the context identifier, the firmware API version, the engine
+heartbeat and the capabilities.
+.It Dv IVPU_IOCTL_BO_CREATE
+Create a buffer of the given size and flags.
+The driver wires its pages and returns a handle and the NPU address.
+.It Dv IVPU_IOCTL_BO_INFO
+Return the flags, the NPU address, the size and the offset for
+.Xr mmap 2
+of a buffer.
+.It Dv IVPU_IOCTL_GEM_CLOSE
+Free the handle of a buffer.
+The buffer stays until all jobs and waits that name it are gone.
+.It Dv IVPU_IOCTL_SUBMIT
+Send a job: a list of buffer handles, the command offset in the first
+buffer, the engine and a priority from 0 to 4.
+.It Dv IVPU_IOCTL_BO_WAIT
+Wait for the job of a buffer until an absolute
+.Dv CLOCK_MONOTONIC
+time in nanoseconds.
+Return the job status.
+0 is success.
+256 means that the driver aborted the job.
+.El
+.Pp
+There is no cancel for one job.
+To cancel, close the descriptor.
+The driver waits two seconds for the jobs and then restarts the device.
+.Sh SYSCTL VARIABLES
+These variables are in the node
+.Va hw.ivpu0 .
+.Bl -tag -width last_error
+.It Va stage
+Activation stage, 0 to 4.
+Read and write.
+.It Va auto
+1 starts the device at open and stops it when idle.
+Read and write.
+.It Va idle
+Idle time in milliseconds before the automatic stop.
+-1 means never.
+The default is 10000.
+Read and write.
+.It Va heartbeat
+Heartbeat counter of the firmware engine.
+Reading it asks the firmware.
+.It Va firmware
+Version string of the loaded firmware.
+.It Va last_error
+Text of the last device error.
+.It Va jobs
+Number of finished jobs.
+.It Va restarts
+Number of restarts after a failure.
+.El
+.Sh FILES
+.Bl -tag -width "/libdata/firmware/intel/vpu/vpu_37xx_v1.bin"
+.It Pa /dev/ivpu0
+Device node.
+.It Pa /libdata/firmware/intel/vpu/vpu_37xx_v1.bin
+Firmware file.
+Intel distributes it under its own license.
+The package
+.Dq ivpu-firmware
+installs it.
+.El
+.Sh DIAGNOSTICS
+.Bl -diag
+.It "ivpu0: passive, raise hw.ivpu0.stage to start"
+The driver attached.
+The device is off.
+.It "ivpu0: idle, stopped"
+The automatic mode stopped the device after the idle time.
+.It "ivpu0: stage Ar n"
+The device reached the stage
+.Ar n .
+.El
+.Pp
+.Xr open 2
+and the
+.Xr ioctl 2
+requests can fail with these errors:
+.Bl -tag -width ETIMEDOUT
+.It Er ENODEV
+The firmware is not running.
+.It Er EIO
+The context had a fault, a firmware command failed, or the device is dead.
+.It Er ETIMEDOUT
+A device step or a wait reached its limit.
+.It Er EINVAL
+Bad argument, flag or priority.
+.It Er ENOENT
+Unknown buffer handle, or the firmware file is missing.
+.It Er ENOMEM
+No NPU address space or no usable memory.
+.It Er EBUSY
+All contexts or all queue slots are in use, or the module is in use.
+.It Er ENOSPC
+Too many buffers in one context.
+.El
+.Pp
+The driver restarts the device when the engine heartbeat does not advance,
+when a job runs longer than 60 seconds, or after an MMU fault or a firmware
+watchdog.
+All jobs then end with status 256.
+After three restarts without a good job, the device stays off.
+.Sh SEE ALSO
+.Xr ioctl 2 ,
+.Xr mmap 2 ,
+.Xr open 2 ,
+.Xr devpubd 8 ,
+.Xr MAKEDEV 8 ,
+.Xr modload 8 ,
+.Xr modunload 8 ,
+.Xr sysctl 8 ,
+.Xr firmload 9
+.Sh HISTORY
+The
+.Nm
+driver was written for
+.Em EmberBSD .
+.Sh CAVEATS
+Do not unload the module while a descriptor is open: the request is
+refused.
+If the device reset fails, the driver keeps its memory and the module
+cannot be unloaded.
+Restart the computer.
+.Pp
+System sleep stops the device like stage 0.
+After the wake, the driver starts it again only when a descriptor is open,
+or when the automatic mode is off and the device ran before.

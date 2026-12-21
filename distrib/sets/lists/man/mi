@@ -1516,6 +1516,7 @@
 ./usr/share/man/cat4/it.0			man-obsolete		obsolete
 ./usr/share/man/cat4/iteide.0			man-sys-catman		.cat
 ./usr/share/man/cat4/itesio.0			man-sys-catman		.cat
+./usr/share/man/cat4/ivpu.0			man-sys-catman		.cat
 ./usr/share/man/cat4/iwi.0			man-sys-catman		.cat
 ./usr/share/man/cat4/iwic.0			man-obsolete		obsolete
 ./usr/share/man/cat4/iwm.0			man-sys-catman		.cat
@@ -5309,6 +5310,7 @@
 ./usr/share/man/man4/it.4			man-obsolete		obsolete
 ./usr/share/man/man4/iteide.4			man-sys-man		.man
 ./usr/share/man/man4/itesio.4			man-sys-man		.man
+./usr/share/man/man4/ivpu.4			man-sys-man		.man
 ./usr/share/man/man4/iwi.4			man-sys-man		.man
 ./usr/share/man/man4/iwic.4			man-obsolete		obsolete
 ./usr/share/man/man4/iwm.4			man-sys-man		.man
