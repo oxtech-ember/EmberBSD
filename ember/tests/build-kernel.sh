@@ -340,6 +340,7 @@ cat > "$work/bin/nbmake-evbarm" <<'SH'
 set -eu
 echo "nbmake $*" >> "$TEST_LOG"
 dir=$PWD
+query=no
 while [ $# -gt 0 ]; do
     case $1 in
     -C) dir=$2; shift;;
@@ -364,10 +365,12 @@ while [ $# -gt 0 ]; do
         '${TOOL_DTC}') echo "${TEST_SETS_TOOLS:-$TEST_OUT/tools}/bin/nbdtc";;
         .OBJDIR) echo "$TEST_OUT/obj/modules/${dir##*/}";;
         esac
-        exit;;
+        query=yes
+        shift;;
     esac
     shift
 done
+[ "$query" = no ] || exit 0
 case "$dir" in */sys/modules/*)
     [ "${FAIL_AT:-}" != module ]
     mkdir -p "$TEST_OUT/obj/modules/${dir##*/}"

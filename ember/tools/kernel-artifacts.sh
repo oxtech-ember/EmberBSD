@@ -27,9 +27,13 @@ run_cpp() (
         run_tool $cpp "$@"
     fi
 )
+newline='
+'
 if [ "$target" = aarch64 ] || [ "$target" = earmv7hf ]; then
-    cpp=$(run_make -C "$src" -V '${CPP}')
-    dtc=$(run_make -C "$src" -V '${TOOL_DTC}')
+    tool_values=$(run_make -C "$src" -V '${CPP}' -V '${TOOL_DTC}')
+    case $tool_values in *"$newline"*) ;; *) fail "missing CPP or TOOL_DTC";; esac
+    cpp=${tool_values%%"$newline"*}
+    dtc=${tool_values#*"$newline"}
 fi
 if [ "$target" = aarch64 ]; then
     cd "$src/sys/external/gpl2/dts/dist"
@@ -55,12 +59,20 @@ elif [ "$target" = earmv7hf ]; then
         -o "$stage/$lyra_dtb" "$out/${lyra_dtb%.dtb}.dts" 2> "$out/lyra-dtb.log"
 fi
 set -f
+# Check the kernel and module source registrations against shared-sources.json.
+# Use the same prepared sources as the build. Their paths have no spaces.
+registered=$(cd "$kernel_obj" && run_make -V REPRO_EXTERNAL_SOURCE_VARS $selected)
 for module in $modules; do
     cd "$src/sys/modules/$module"
     run_make obj
     run_make -j"$jobs" EMBER_KERNEL_CONFIG="$config" \
         EMBER_KERNEL_OBJDIR="$kernel_obj" dependall
-    module_obj=$(run_make -V .OBJDIR)
+    module_values=$(run_make -V REPRO_EXTERNAL_SOURCE_VARS -V .OBJDIR \
+        EMBER_KERNEL_CONFIG="$config" EMBER_KERNEL_OBJDIR="$kernel_obj" $selected)
+    # Ask for the directory last so the shell retains an empty first line.
+    case $module_values in *"$newline"*) ;; *) fail "missing $module object directory";; esac
+    registered="$registered ${module_values%%"$newline"*}"
+    module_obj=${module_values#*"$newline"}
     if [ -n "$boot_set" ]; then
         module_obj=$(CDPATH= cd -- "$module_obj" && pwd -P) ||
             fail "cannot identify $module object directory"
@@ -72,14 +84,5 @@ for module in $modules; do
             fail "$module must be a regular build output"
     fi
     cp "$module_obj/$module.kmod" "$stage/"
-done
-# The SDK build plan reads the prepared sources of a kernel from
-# ember/shared-sources.json. Stop if this kernel and its modules register
-# other sources (REPRO_EXTERNAL_SOURCE_VARS) than that file declares.
-# Query with the sources that the build had. The paths have no spaces.
-registered=$(cd "$kernel_obj" && run_make -V REPRO_EXTERNAL_SOURCE_VARS $selected)
-for module in $modules; do
-    registered="$registered $(cd "$src/sys/modules/$module" && run_make -V REPRO_EXTERNAL_SOURCE_VARS \
-        EMBER_KERNEL_CONFIG="$config" EMBER_KERNEL_OBJDIR="$kernel_obj" $selected)"
 done
 printf '%s\n' "$registered" > "$stage/.registered"
