@@ -59,7 +59,7 @@ struct adopt {
 
 static struct adopt *cleanup_state;
 
-static void
+static __dead void
 usage(void)
 {
 	errx(1, "usage: ember-install-slot adopt [-fn] [-s SIZE] [-b ARG] [-c CARRY] "
