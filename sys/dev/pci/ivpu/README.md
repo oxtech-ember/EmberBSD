@@ -11,9 +11,15 @@ answered the heartbeat. Two compiled networks (YOLO26n-seg, 640x640 input)
 ran 40 jobs. The outputs matched the CPU reference. The device did not
 restart, and the module unloaded cleanly.
 
-The hardware run did not test these parts: a hung job, an MMU fault, system
-sleep with open contexts, long runs, and the idle power state. Only the QEMU
-model tests them.
+A second run on 2026-12-21 (kernel b552edbab041) repeated all stages and
+both networks. Then it tested the automatic mode on the NPU: three cycles
+of open, two networks and idle stop, and two processes with two contexts at
+the same time. Last, the two networks ran together for 10 minutes: 66480
+jobs, outputs equal to the CPU reference, no restart and no driver error.
+
+The hardware runs did not test these parts: a hung job, an MMU fault, system
+sleep with open contexts, a run of one hour, and the idle power state (d0i3).
+Only the QEMU model tests the first three.
 
 ## Scope
 
@@ -243,8 +249,8 @@ descriptor. It computes nothing.
 
 ## Open items
 
-- A hardware run of the automatic mode and of system sleep. The QEMU tests
-  cover the stage logic, not the sleep of the MSI.
+- A hardware run of system sleep. The QEMU tests cover the stage logic, not
+  the sleep of the MSI.
 - A run of one hour on hardware with two cameras.
 - Hardware tests of a hung job and of an MMU fault.
 - Firmware package and runtime package in Ports.
