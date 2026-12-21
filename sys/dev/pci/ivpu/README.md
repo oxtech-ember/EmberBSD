@@ -130,6 +130,24 @@ the device off and then climbs to that value.
 
 A failed stage switches the device off and returns the error.
 
+### Automatic mode
+
+`sysctl -w hw.ivpu0.auto=1` lets the programs manage the stage. The default
+is 0, so a loaded module never starts the device on its own.
+
+- `open` starts the device (stage 4) when it is not running. A failed start
+  is the error of `open`: the error of the stage, for example `ENOENT` for a
+  missing firmware file. The failure counts like a restart. After 3 failed
+  starts or restarts without a good job in between, `open` returns `EIO` and
+  does not touch the device. A write to `hw.ivpu0.stage` clears the count.
+- After the last `close`, the driver stops the device when it stays unused
+  for `hw.ivpu0.idle` milliseconds (default 10000, -1 never). A new `open`
+  starts it again with a cold start.
+- System sleep stops the device like stage 0. After the wake the driver
+  starts it again only when a descriptor is open, or when `auto` is 0 and the
+  device ran before. The open contexts keep their buffers and register their
+  queues again at the next job, as after a restart.
+
 ## DMA and VT-d
 
 The NPU has its own MMU (SMMUv3 type) between the NPU cores and the system
@@ -196,8 +214,9 @@ sysctl -w hw.ivpu0.stage=4
 sysctl hw.ivpu0
 ```
 
-Other sysctl values: `heartbeat`, `firmware`, `last_error`, `jobs`,
-`restarts`, and the raw firmware logs `fwlog` and `fwlog_crit` (root only).
+Other sysctl values: `auto`, `idle`, `heartbeat`, `firmware`, `last_error`,
+`jobs`, `restarts`, and the raw firmware logs `fwlog` and `fwlog_crit` (root
+only).
 
 The module is not loaded automatically.
 
@@ -224,9 +243,8 @@ descriptor. It computes nothing.
 
 ## Open items
 
-- Start the NPU at the first open and stop it after the last close. Today
-  the operator sets `hw.ivpu0.stage`.
-- Restore the open contexts after system sleep.
+- A hardware run of the automatic mode and of system sleep. The QEMU tests
+  cover the stage logic, not the sleep of the MSI.
 - A run of one hour on hardware with two cameras.
 - Hardware tests of a hung job and of an MMU fault.
 - Firmware package and runtime package in Ports.

@@ -125,12 +125,14 @@ run all & p1=$!
 run nofirmware & p2=$!
 run bootfail boot-fail=on & p3=$!
 run noreset no-reset=on & p4=$!
+run auto & p6=$!
+run autofail & p7=$!
 p5=
 if [ -n "${EXTRA:-}" ]; then
 	run extra & p5=$!
 fi
 failed=0
-for p in $p1 $p2 $p3 $p4 $p5; do
+for p in $p1 $p2 $p3 $p4 $p6 $p7 $p5; do
 	wait "$p" || failed=1
 done
 exit $failed

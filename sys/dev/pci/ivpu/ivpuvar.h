@@ -255,6 +255,9 @@ struct ivpu_softc {
 	uint32_t		sc_recoveries;
 	uint32_t		sc_failures;	/* since the last good job */
 	int			sc_resume_stage;
+	int			sc_auto;	/* start at open, stop when idle */
+	int			sc_idle_ms;	/* idle time before the stop */
+	time_t			sc_idle_since_ms;
 
 	struct sysctllog	*sc_sysctllog;
 };

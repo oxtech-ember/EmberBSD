@@ -26,7 +26,7 @@ fail() {
 	rc=1
 }
 
-[ "$mode" != nofirmware ] ||
+[ "$mode" != nofirmware ] && [ "$mode" != autofail ] ||
     rm /libdata/firmware/intel/vpu/vpu_37xx_v1.bin
 modload ./ivpu.kmod || fail "modload"
 # Attach must not touch the device.

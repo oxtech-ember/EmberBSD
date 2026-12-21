@@ -92,6 +92,15 @@ set_stage(int stage)
 	return 0;
 }
 
+static int
+set_int(const char *name, int val)
+{
+
+	if (sysctlbyname(name, NULL, NULL, &val, sizeof(val)) == -1)
+		return errno;
+	return 0;
+}
+
 /* Create /dev/ivpu0 from the major number that the kernel assigned. */
 static void
 make_node(void)
@@ -504,6 +513,82 @@ test_noreset(void)
 	CHECK(set_stage(4) == EIO, "no restart of a dead device");
 }
 
+/* Automatic mode: start at open, stop after the idle time. */
+static void
+test_auto(void)
+{
+	int fd, fd2;
+
+	STEP(__func__);
+
+	CHECK(get_int("hw.ivpu0.auto") == 0, "auto is off at load");
+	CHECK(set_int("hw.ivpu0.auto", 2) == EINVAL, "bad auto value");
+	CHECK(set_int("hw.ivpu0.idle", 1000) == 0, "idle time");
+	CHECK(set_int("hw.ivpu0.auto", 1) == 0, "auto on");
+	sleep(2);
+	CHECK(get_int("hw.ivpu0.stage") == 0, "no start without open");
+
+	fd = dev_open();
+	CHECK(get_int("hw.ivpu0.stage") == 4, "open starts: stage %d",
+	    get_int("hw.ivpu0.stage"));
+	copy_job(fd, 0, 4096, 0, "auto first open");
+	sleep(3);
+	CHECK(get_int("hw.ivpu0.stage") == 4, "no stop while open");
+	fd2 = dev_open();
+	(void)close(fd);
+	sleep(3);
+	CHECK(get_int("hw.ivpu0.stage") == 4, "no stop with one open left");
+	copy_job(fd2, 0, 4096, 0, "second descriptor");
+	(void)close(fd2);
+	sleep(3);
+	CHECK(get_int("hw.ivpu0.stage") == 0, "idle stop: stage %d",
+	    get_int("hw.ivpu0.stage"));
+
+	fd = dev_open();
+	CHECK(get_int("hw.ivpu0.stage") == 4, "second start");
+	copy_job(fd, 0, 8192, 0, "auto second open");
+	(void)close(fd);
+
+	/* Automatic mode off: the stage stays as the operator set it. */
+	CHECK(set_int("hw.ivpu0.auto", 0) == 0, "auto off");
+	CHECK(set_stage(4) == 0, "manual start");
+	sleep(3);
+	CHECK(get_int("hw.ivpu0.stage") == 4, "no stop without auto");
+	CHECK(set_stage(0) == 0, "manual stop");
+}
+
+/* Automatic mode: a start that fails reaches the program and is counted. */
+static void
+test_autofail(void)
+{
+	int i, fd;
+
+	STEP(__func__);
+
+	CHECK(set_int("hw.ivpu0.auto", 1) == 0, "auto on");
+	for (i = 0; i < 4; i++) {
+		fd = open("/dev/ivpu0", O_RDWR | O_CLOEXEC);
+		CHECK(fd == -1 && errno == ENOENT, "open %d: errno %d", i,
+		    fd == -1 ? errno : 0);
+		if (fd != -1)
+			(void)close(fd);
+		CHECK(get_int("hw.ivpu0.stage") == 0, "stage %d",
+		    get_int("hw.ivpu0.stage"));
+	}
+	fd = open("/dev/ivpu0", O_RDWR | O_CLOEXEC);
+	CHECK(fd == -1 && errno == EIO, "no more starts: errno %d",
+	    fd == -1 ? errno : 0);
+	if (fd != -1)
+		(void)close(fd);
+	CHECK(set_stage(0) == 0, "an explicit request clears the count");
+	fd = open("/dev/ivpu0", O_RDWR | O_CLOEXEC);
+	CHECK(fd == -1 && errno == ENOENT, "start tried again: errno %d",
+	    fd == -1 ? errno : 0);
+	if (fd != -1)
+		(void)close(fd);
+	CHECK(set_int("hw.ivpu0.auto", 0) == 0, "auto off");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -524,6 +609,12 @@ main(int argc, char **argv)
 		test_passive();
 		CHECK(set_stage(4) == ENOENT, "start without firmware");
 		CHECK(get_int("hw.ivpu0.stage") == 0, "stage");
+	} else if (strcmp(mode, "auto") == 0) {
+		test_passive();
+		test_auto();
+	} else if (strcmp(mode, "autofail") == 0) {
+		test_passive();
+		test_autofail();
 	} else if (strcmp(mode, "bootfail") == 0) {
 		test_bootfail();
 	} else if (strcmp(mode, "noreset") == 0) {

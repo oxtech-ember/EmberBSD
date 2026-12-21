@@ -38,6 +38,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #define IVPU_SPURIOUS_MAX	1000
 /* Restarts without a finished job after which the device stays off. */
 #define IVPU_RECOVERY_MAX	3
+#define IVPU_IDLE_MS		10000
 
 extern struct cfdriver ivpu_cd;
 
@@ -311,6 +312,44 @@ ivpu_set_stage(struct ivpu_softc *sc, int target)
 	return 0;
 }
 
+/*
+ * Automatic mode: the first open starts the device.  A failed start counts
+ * like a failed restart, so a program that opens the device in a loop cannot
+ * switch the NPU on and off without end.
+ */
+static int
+ivpu_auto_start(struct ivpu_softc *sc)
+{
+	int error;
+
+	KASSERT(mutex_owned(&sc->sc_lock));
+
+	if (sc->sc_stage == IVPU_STAGE_RUN)
+		return 0;
+	if (sc->sc_dead || sc->sc_failures > IVPU_RECOVERY_MAX)
+		return EIO;
+	error = ivpu_set_stage(sc, IVPU_STAGE_RUN);
+	if (error)
+		sc->sc_failures++;
+	return error;
+}
+
+/* Automatic mode: stop a device that nobody has used for a while. */
+static void
+ivpu_auto_idle(struct ivpu_softc *sc)
+{
+
+	KASSERT(mutex_owned(&sc->sc_lock));
+
+	if (!sc->sc_auto || sc->sc_nopen != 0 || sc->sc_stage == IVPU_STAGE_OFF)
+		return;
+	if (sc->sc_idle_ms < 0 ||
+	    ivpu_uptime_ms() - sc->sc_idle_since_ms < sc->sc_idle_ms)
+		return;
+	aprint_normal_dev(sc->sc_dev, "idle, stopped\n");
+	(void)ivpu_set_stage(sc, IVPU_STAGE_OFF);
+}
+
 /* Restart the device after a fault or a timeout. */
 void
 ivpu_recover(struct ivpu_softc *sc, const char *reason)
@@ -390,6 +429,7 @@ ivpu_work(void *arg)
 			reason = "job timeout";
 		if (reason != NULL)
 			ivpu_recover(sc, reason);
+		ivpu_auto_idle(sc);
 		mutex_exit(&sc->sc_lock);
 	}
 	kmem_free(done, donesz);
@@ -661,6 +701,7 @@ ivpu_close(struct file *fp)
 	if (!sc->sc_dead)
 		ivpu_ctx_destroy(sc, ctx);
 	sc->sc_nopen--;
+	sc->sc_idle_since_ms = ivpu_uptime_ms();
 	mutex_exit(&sc->sc_lock);
 	fp->f_data = NULL;
 	return 0;
@@ -701,7 +742,9 @@ ivpu_open(dev_t dev, int flags, int type, struct lwp *l)
 	if (!sc->sc_config_done || sc->sc_detaching) {
 		error = ENXIO;
 	} else {
-		error = ivpu_ctx_create(sc, &ctx);
+		error = sc->sc_auto ? ivpu_auto_start(sc) : 0;
+		if (error == 0)
+			error = ivpu_ctx_create(sc, &ctx);
 		if (error == 0)
 			sc->sc_nopen++;
 	}
@@ -753,9 +796,33 @@ ivpu_sysctl_stage(SYSCTLFN_ARGS)
 		/* An explicit request starts a new restart budget. */
 		sc->sc_failures = 0;
 		error = ivpu_set_stage(sc, stage);
+		sc->sc_idle_since_ms = ivpu_uptime_ms();
 	}
 	mutex_exit(&sc->sc_lock);
 	return error;
+}
+
+static int
+ivpu_sysctl_auto(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	struct ivpu_softc *sc = node.sysctl_data;
+	int error, val;
+
+	val = atomic_load_relaxed(&sc->sc_auto);
+	node.sysctl_data = &val;
+	error = sysctl_lookup(SYSCTLFN_CALL(&node));
+	if (error != 0 || newp == NULL)
+		return error;
+	if (val != 0 && val != 1)
+		return EINVAL;
+
+	mutex_enter(&sc->sc_lock);
+	sc->sc_auto = val;
+	/* The idle time counts from now. */
+	sc->sc_idle_since_ms = ivpu_uptime_ms();
+	mutex_exit(&sc->sc_lock);
+	return 0;
 }
 
 static int
@@ -810,6 +877,14 @@ ivpu_sysctl_attach(struct ivpu_softc *sc)
 	    CTLFLAG_READWRITE, CTLTYPE_INT, "stage",
 	    SYSCTL_DESCR("0 off, 1 probe, 2 power, 3 MMU, 4 firmware"),
 	    ivpu_sysctl_stage, 0, (void *)sc, 0, CTL_CREATE, CTL_EOL);
+	(void)sysctl_createv(&sc->sc_sysctllog, 0, &node, NULL,
+	    CTLFLAG_READWRITE, CTLTYPE_INT, "auto",
+	    SYSCTL_DESCR("1: start at open, stop after the idle time"),
+	    ivpu_sysctl_auto, 0, (void *)sc, 0, CTL_CREATE, CTL_EOL);
+	(void)sysctl_createv(&sc->sc_sysctllog, 0, &node, NULL,
+	    CTLFLAG_READWRITE, CTLTYPE_INT, "idle",
+	    SYSCTL_DESCR("Idle time in ms before an automatic stop, -1: never"),
+	    NULL, 0, &sc->sc_idle_ms, 0, CTL_CREATE, CTL_EOL);
 	(void)sysctl_createv(&sc->sc_sysctllog, 0, &node, NULL, 0,
 	    CTLTYPE_QUAD, "heartbeat",
 	    SYSCTL_DESCR("Ask the firmware for the engine heartbeat"),
@@ -855,7 +930,9 @@ ivpu_suspend(device_t self, const pmf_qual_t *qual)
 	bool ok;
 
 	mutex_enter(&sc->sc_lock);
-	sc->sc_resume_stage = sc->sc_stage;
+	/* An automatic device that is not in use stays off after the sleep. */
+	sc->sc_resume_stage = sc->sc_auto && sc->sc_nopen == 0 ?
+	    IVPU_STAGE_OFF : sc->sc_stage;
 	ivpu_power_off(sc);
 	ok = !sc->sc_dead;
 	mutex_exit(&sc->sc_lock);
@@ -909,6 +986,7 @@ ivpu_attach(device_t parent, device_t self, void *aux)
 	cv_init(&sc->sc_work_cv, "ivpuwork");
 	LIST_INIT(&sc->sc_ctxs);
 	LIST_INIT(&sc->sc_retained_bos);
+	sc->sc_idle_ms = IVPU_IDLE_MS;
 	TAILQ_INIT(&sc->sc_jobs);
 
 	if (ivpu_map_bar(sc, IVPU_BAR_V, IVPU_BARV_MIN_SIZE, &sc->sc_vt,
