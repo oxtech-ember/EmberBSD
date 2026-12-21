@@ -48,3 +48,38 @@ reject "EMBER_RELEASE_CONTINUE_DESTDIR=$work/other"
 rm "$dest/usr/lib/libc.a"
 reject "$gate"
 echo 'PASS: the distribution uses the complete foundation and retains the remaining targets'
+
+# Use real libc prerequisites with small recipes for all four object variants.
+# Two development revisions must share objects. Check both mode changes.
+work=$(cd "$work" && pwd -P)
+cat > "$work/libc.mk" <<'MK'
+.OBJDIR: ${TESTDIR}
+.if ${.OBJDIR} != ${TESTDIR}
+.error Invalid object directory
+.endif
+MKREPRO_TIMESTAMP= 946684800
+.export MKREPRO_TIMESTAMP
+LIBCDIR= ${NETBSDSRCDIR}/lib/libc
+.include "${NETBSDSRCDIR}/lib/libc/Makefile.inc"
+.include "${LIBCDIR}/gen/Makefile.inc"
+variants= sysctl.o sysctl.pico sysctl.po sysctl.go
+all: ${variants}
+${variants}:
+	@printf '%s\n' ${USER_VERSIONS:Q} > ${.TARGET:T}
+	@echo ${.TARGET} >> compiled
+MK
+check_versions() {
+    : > "$work/compiled"
+    "$NBMAKE" -C "$work" -f "$work/libc.mk" -j4 \
+        TESTDIR="$work" EMBER_PREVIOUS_SETS="$1" all
+    for file in sysctl.o sysctl.pico sysctl.po sysctl.go; do
+        cmp "$work/sysctl-versions" "$work/$file"
+    done
+    test "$(wc -l < "$work/compiled")" -eq "$2"
+}
+check_versions "$work/first" 4
+check_versions "$work/second" 0
+check_versions "" 4
+grep -q "2000-01-01 00:00:00" "$work/sysctl-versions"
+check_versions "$work/first" 4
+echo 'PASS: libc variants share the development clock and follow release changes'

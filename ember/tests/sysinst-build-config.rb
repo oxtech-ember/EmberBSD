@@ -46,13 +46,14 @@ identity_with_url << 'main.o' if uses_id_in_url
 runtime_objects = %w[wizard.o util.o]
 results = []
 previous = nil
-run = lambda do |name, version, id, external, rebuild, download_dir = nil|
+run = lambda do |name, version, id, external, rebuild, download_dir = nil, profile: false|
   # BSD make compares timestamps. Separate independent invocations across
   # one timestamp tick, including the repeat case whose mtimes must not move.
   sleep 1.1 if previous
   args = [make, '-C', dir, '-j2', 'EMBER_VERSION=' + version, 'EMBER_BUILD_ID=' + id]
   args << 'EMBER_EXTERNAL_GCC_RUNTIME=' + runtime if external
   args << 'SYSINST_FTP_DIR=' + download_dir if download_dir
+  args << 'EMBER_PREVIOUS_SETS=' + out + '/prior' if profile
   args += targets
   stdout, stderr, status = Open3.capture3(*args)
   File.write(out + '/' + name + '.log', stdout + stderr)
@@ -73,14 +74,23 @@ run = lambda do |name, version, id, external, rebuild, download_dir = nil|
     end
   end
   wizard = File.binread(obj + '/wizard.o')
-  abort name + ': object has stale build ID' unless wizard.include?('Build        ' + id) || wizard.include?('Build: ' + id)
+  if profile
+    main = File.binread(obj + '/main.o')
+    abort name + ': no kernel identity lookup' unless main.include?('kern.buildinfo')
+    files.each do |file|
+      abort name + ': embedded a development revision in ' + file if File.binread(obj + '/' + file).include?(id)
+    end
+  else
+    abort name + ': object has stale build ID' unless wizard.include?(id)
+  end
   abort name + ': object has stale runtime mode' unless wizard.include?('runtime-gcc16.tar.xz') == external
   expected_dir = download_dir || ('releases/' + id if uses_id_in_url)
-  if expected_dir && !File.binread(obj + '/main.o').include?(expected_dir)
+  if !profile && expected_dir && !File.binread(obj + '/main.o').include?(expected_dir)
     abort name + ': object has stale download directory'
   end
   message = File.read(obj + '/msg.def')
-  abort name + ': message has stale build/version' unless message.include?(id) && message.include?(version)
+  label = profile ? 'development' : id
+  abort name + ': message has stale build/version' unless message.include?(label) && message.include?(version)
   previous = current
 end
 a = 'a' * 40
@@ -95,6 +105,11 @@ run.call('build-id-repeat', '1.0', b, false, [])
 run.call('version', '2.0', b, false, identity)
 run.call('custom-download', '2.0', b, false, %w[main.o wizard.o], 'test-distribution/releases')
 run.call('restore-download', '2.0', b, false, %w[main.o wizard.o])
+if machine == 'evbarm'
+  run.call('profile', '2.0', a, false, identity | ['main.o'], profile: true)
+  run.call('profile-revision', '2.0', b, false, [], profile: true)
+  run.call('release-again', '2.0', b, false, identity | ['main.o'])
+end
 if runtime
   run.call('runtime-on', '2.0', b, true, runtime_objects)
   run.call('runtime-repeat', '2.0', b, true, [])

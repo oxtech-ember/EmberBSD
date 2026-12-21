@@ -36,6 +36,9 @@
 
 #include <sys/types.h>
 #include <sys/stat.h>
+#ifdef EMBER_PROFILE_SETS
+#include <sys/sysctl.h>
+#endif
 #include <sys/syslimits.h>
 #include <sys/uio.h>
 #include <stdio.h>
@@ -55,6 +58,27 @@
 #include "txtwalk.h"
 #include "wizard.h"
 #include "wizard_console.h"
+
+#ifdef EMBER_PROFILE_SETS
+#include "build_identity.h"
+
+char ember_build_id[41];
+char ember_download_dir[sizeof("releases/") + 40];
+
+static void
+profile_identity(void)
+{
+	char info[128];
+	size_t size = sizeof(info);
+
+	if (sysctlbyname("kern.buildinfo", info, &size, NULL, 0) == -1)
+		err(EXIT_FAILURE, "kern.buildinfo");
+	if (!profile_build_id(info, size, ember_build_id))
+		errx(EXIT_FAILURE, "invalid EmberBSD revision in kern.buildinfo");
+	snprintf(ember_download_dir, sizeof(ember_download_dir),
+	    "releases/%s", ember_build_id);
+}
+#endif
 
 int debug;
 char machine[SSTRSIZE];
@@ -231,6 +255,9 @@ main(int argc, char **argv)
 	int ch;
 	const char *msg_cat_dir = NULL;
 
+#ifdef EMBER_PROFILE_SETS
+	profile_identity();
+#endif
 	init();
 
 #ifdef DEBUG

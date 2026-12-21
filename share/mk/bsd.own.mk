@@ -14,6 +14,13 @@ MAKECONF?=	/etc/mk.conf
 # Product version is independent of the NetBSD compatibility version.
 EMBER_VERSION?=	1.0
 
+# Reproducible userland clock for development sets. Use the 11.2 base
+# version change (sys/sys/param.h), independent of later kernel revisions.
+# Kernels, set BUILDID files and standalone releases keep the source identity.
+.if !empty(EMBER_PREVIOUS_SETS)
+_EMBER_USERLAND_EPOCH=	1797747155
+.endif
+
 # Compiler families are explicit and independent for host and target code.
 # Do not select another family when a platform or language is unsupported.
 EMBER_COMPILER_FAMILY?=		clang

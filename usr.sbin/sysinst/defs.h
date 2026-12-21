@@ -524,7 +524,11 @@ extern int  clean_xfer_dir;
 
 /* OS sets come from EmberBSD. Package defaults below retain pkgsrc provenance. */
 /* Origin: EmberBSD pins the accepted amd64 download kit. */
-#ifndef EMBER_BUILD_ID
+#ifdef EMBER_PROFILE_SETS
+extern char ember_build_id[41];
+extern char ember_download_dir[];
+#define EMBER_BUILD_ID ember_build_id
+#elif !defined(EMBER_BUILD_ID)
 #define EMBER_BUILD_ID "development"
 #endif
 #if defined(MACH_amd64)
@@ -533,7 +537,11 @@ extern int  clean_xfer_dir;
     "build-a0674c0d2c1b067339b9436cf6148426546649ef-amd64-no-x11"
 #else
 #define EMBER_SYSINST_HOST "cdn.emberbsd.oxteam.me"
+#ifdef EMBER_PROFILE_SETS
+#define EMBER_SYSINST_DIR ember_download_dir
+#else
 #define EMBER_SYSINST_DIR "releases/" EMBER_BUILD_ID
+#endif
 #endif
 #if !defined(SYSINST_FTP_HOST)
 #define SYSINST_FTP_HOST EMBER_SYSINST_HOST

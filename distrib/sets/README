@@ -90,3 +90,11 @@ the directory that contains the published archives.
 
 Leave this variable unset for releases. The normal path uses the
 requested timestamp and compression command.
+
+The SDK also sets this variable when it installs development libraries.
+The 11.2 userland epoch in share/mk/bsd.own.mk supplies the reproducible
+clock for user.built, etc/release and the installer clock check. Read the
+revision from BUILDID next to the archives or from kern.buildinfo on the
+matching kernel. The development installer uses that kernel revision for
+the download path and the check against the source BUILDID. The release
+installer keeps its compiled revision.

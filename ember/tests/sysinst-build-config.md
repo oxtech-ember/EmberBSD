@@ -1,9 +1,16 @@
 # Incremental sysinst identity
 
-The installer embeds the release identity and the selected base runtime mode.
+The release installer embeds the release identity and the selected base runtime mode.
 The guided preflight compares the build ID with the installation media before
 writing. A retained object directory must track these inputs even when no C
 source changed.
+
+For SDK development sets the installer reads `kern.buildinfo` before
+it selects the default download directory. It requires the EmberBSD prefix
+and the full source revision. It compares this revision with the source
+`BUILDID` before installation. Keep the matching kernel with the sets.
+The test switches between release and development in one object directory
+and checks that a new development revision leaves the installer unchanged.
 
 The sysinst Makefile records the build ID, version, runtime mode and download-directory selection in
 separate files in the object directory. Each stamp keeps its timestamp while

@@ -219,11 +219,22 @@ errlist.c: errlist.awk ${NETBSDSRCDIR}/sys/sys/errno.h
 
 .if empty(${.TARGET:M*clean*})
 USER_VERSIONS!= DATE=${TOOL_DATE} SED=${TOOL_SED}			\
+	${_EMBER_USERLAND_EPOCH:DMKREPRO_TIMESTAMP=${_EMBER_USERLAND_EPOCH}} \
 	$${HOST_SH:-sh} ${LIBCDIR}/gen/grab-version.sh "${NETBSDSRCDIR}"
 .endif
 
 CPPFLAGS.sysctl.c+=${USER_VERSIONS}
-sysctl.o: /dev/null
+# Compare the flags before make checks timestamps. Two mode changes can
+# occur in the same second. Recompile all requested variants on a change.
+sysctl.o sysctl.pico sysctl.po sysctl.go: .NOTMAIN sysctl-versions
+_SYSCTL_SAVED!= if [ -f sysctl-versions ]; then \
+	IFS= read -r saved < sysctl-versions; printf '%s' "$$saved"; fi
+.if "${USER_VERSIONS:Q}" != "${_SYSCTL_SAVED:Q}"
+sysctl-versions: .PHONY .NOTMAIN
+	@printf '%s\n' ${USER_VERSIONS:Q} > ${.TARGET}.tmp
+	@mv -f ${.TARGET}.tmp ${.TARGET}
+.endif
+CLEANFILES+=	sysctl-versions sysctl-versions.tmp
 
 LINTFLAGS.rb.c += -X 231	# XXX: marked as unused already why?
 LINTFLAGS.siglist.c += -X 351	# XXX: renames

@@ -5,7 +5,29 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include "build_identity.h"
 #include "wizard_ui.h"
+
+static void
+test_profile_build_id(void)
+{
+	static const char revision[] = "0123456789abcdef0123456789abcdef01234567";
+	char info[] = "EmberBSD:0123456789abcdef0123456789abcdef01234567\n";
+	char id[41];
+
+	assert(profile_build_id(info, sizeof(info), id));
+	assert(strcmp(id, revision) == 0);
+	assert(!profile_build_id(info, 0, id));
+	assert(!profile_build_id(info, sizeof(info) - 1, id));
+	info[0] = 'X';
+	assert(!profile_build_id(info, sizeof(info), id));
+	info[0] = 'E';
+	info[9] = 'G';
+	assert(!profile_build_id(info, sizeof(info), id));
+	info[9] = '0';
+	info[sizeof(info) - 2] = 'a';
+	assert(!profile_build_id(info, sizeof(info), id));
+}
 
 int
 main(void)
@@ -15,6 +37,7 @@ main(void)
 	int https;
 	char sum[129];
 	FILE *manifest = tmpfile();
+	test_profile_build_id();
 	assert(manifest != NULL);
 	fprintf(manifest, "SHA512 (base.tar.xz) = %0128d\n", 0);
 	fprintf(manifest, "SHA512 (bad.tar.xz) = short\n");
@@ -84,8 +107,9 @@ main(void)
 	}
 	assert(wizard_parse_url("https://cdn.emberbsd.oxteam.me/releases/abc/amd64/binary/sets",
 	    host, sizeof(host), path, sizeof(path), &https));
-	if (setlocale(LC_CTYPE, "C.UTF-8") == NULL)
-		assert(setlocale(LC_CTYPE, "en_US.UTF-8") != NULL);
+	if (setlocale(LC_CTYPE, "C.UTF-8") == NULL &&
+	    setlocale(LC_CTYPE, "en_US.UTF-8") == NULL)
+		return 1;
 	wizard_frame_text(&f, 7, 75, "Установка", WIZARD_TEXT);
 	assert(wcscmp(f.text[7] + 75, L"Уста ") == 0);
 

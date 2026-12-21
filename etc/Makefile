@@ -82,6 +82,12 @@ BUILD_DATE_CMD=	${TOOL_DATE} -u -r "${MKREPRO_TIMESTAMP}"
 MKISOFS_FLAGS+=	-timestamp "${MKREPRO_TIMESTAMP}"
 .endif
 .endif
+.if defined(_EMBER_USERLAND_EPOCH)
+BUILD_DATE_CMD=	${TOOL_DATE} -u -r "${_EMBER_USERLAND_EPOCH}"
+_RELEASE_INFO=	Development sets. See kern.buildinfo and the set directory BUILDID.
+.else
+_RELEASE_INFO=	${BUILDINFO}
+.endif
 BUILD_DATE=	${BUILD_DATE_CMD:sh}
 
 # MD Makefile.inc may append MD targets to BIN[123].  Make sure all
@@ -209,9 +215,9 @@ etc-release: .EXEC .MAKE
 		if [ -n "${BUILDID}" ]; then \
 		    printf "%20s   %s\n"  "Build ID" "${BUILDID}" ; \
 		fi ; \
-		if [ -n "${BUILDINFO}" ]; then \
+		if [ -n "${_RELEASE_INFO}" ]; then \
 		    echo ; \
-		    info="$$(printf "%b" ${BUILDINFO:Q})" ; \
+		    info="$$(printf "%b" ${_RELEASE_INFO:Q})" ; \
 		    printf "%s\n" "$${info}" \
 		    | ${TOOL_SED} -e 's/^/        /' ; \
 		fi ; \

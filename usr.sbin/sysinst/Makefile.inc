@@ -39,14 +39,6 @@ CATALOG_LANGUAGES=	${LANGUAGES:N${SYSINST_BUILTIN_LANG}}
 MENUS_MI=	menus.mi
 MENUS_MI+=	${NOPARTMAN:D:Umenus.pm}
 
-# Provide a timestamp when this binary was build for TODR sanity checking
-.if ${MKREPRO_TIMESTAMP:Uno} != "no"
-CPPFLAGS+=	-DBUILD_TIMESTAMP=${MKREPRO_TIMESTAMP}
-.else
-BUILD_TS!=	${TOOL_DATE} -u '+%s'
-CPPFLAGS+=	-DBUILD_TIMESTAMP=${BUILD_TS}
-.endif
-
 .if ${NO_GPT:Uno} != "yes"
 CPPFLAGS+=	-DHAVE_GPT
 MD_OPTIONS+=	HAVE_GPT
@@ -84,6 +76,16 @@ MSG_MD?=	msg.md.${SYSINST_BUILTIN_LANG}
 MENUS_MD?=	menus.md.${SYSINSTLANG}
 
 .include <bsd.own.mk>		# for mk.conf
+
+# Use the userland clock for the time-of-day check in development sets.
+.if defined(_EMBER_USERLAND_EPOCH)
+CPPFLAGS+=	-DBUILD_TIMESTAMP=${_EMBER_USERLAND_EPOCH}
+.elif ${MKREPRO_TIMESTAMP:Uno} != "no"
+CPPFLAGS+=	-DBUILD_TIMESTAMP=${MKREPRO_TIMESTAMP}
+.else
+BUILD_TS!=	${TOOL_DATE} -u '+%s'
+CPPFLAGS+=	-DBUILD_TIMESTAMP=${BUILD_TS}
+.endif
 
 .if !empty(LANGUAGES:Mru)
 .if !empty(EMBER_HOST_PREFIX:U)
@@ -141,6 +143,13 @@ CPPFLAGS+=	-DHAVE_MODULES
 
 EMBER_BUILD_ID?=development
 # Only these translation units use the release identity or runtime mode.
+.if defined(_EMBER_USERLAND_EPOCH)
+_EMBER_BUILD_LABEL= development
+CPPFLAGS.main.c+= -DEMBER_PROFILE_SETS
+CPPFLAGS.wizard.c+= -DEMBER_PROFILE_SETS
+_EMBER_INPUTS.ember-download-dir= kernel ${_EMBER_USERLAND_EPOCH} ${SYSINST_FTP_DIR:U:Q}
+.else
+_EMBER_BUILD_LABEL= ${EMBER_BUILD_ID}
 .if defined(SYSINST_FTP_DIR)
 _EMBER_INPUTS.ember-download-dir= override ${SYSINST_FTP_DIR:Q}
 .elif ${MACHINE} == "amd64"
@@ -149,8 +158,9 @@ _EMBER_INPUTS.ember-download-dir= pinned
 _EMBER_INPUTS.ember-download-dir= release ${EMBER_BUILD_ID:Q}
 CPPFLAGS.main.c+= -DEMBER_BUILD_ID=\"${EMBER_BUILD_ID}\"
 .endif
-CPPFLAGS.wizard.c+= -DEMBER_VERSION=\"${EMBER_VERSION}\" \
-    -DEMBER_BUILD_ID=\"${EMBER_BUILD_ID}\"
+CPPFLAGS.wizard.c+= -DEMBER_BUILD_ID=\"${EMBER_BUILD_ID}\"
+.endif
+CPPFLAGS.wizard.c+= -DEMBER_VERSION=\"${EMBER_VERSION}\"
 .if defined(EMBER_EXTERNAL_GCC_RUNTIME)
 CPPFLAGS.util.c+= -DEMBER_BASE_RUNTIME_GCC16
 CPPFLAGS.wizard.c+= -DEMBER_BASE_RUNTIME_GCC16
@@ -163,7 +173,7 @@ main.o wizard.o: .NOTMAIN ember-download-dir
 wizard.o: .NOTMAIN ember-build-version ember-build-id
 util.o wizard.o: .NOTMAIN ember-runtime-config
 _EMBER_INPUTS.ember-build-version= ${EMBER_VERSION:Q}
-_EMBER_INPUTS.ember-build-id= ${EMBER_BUILD_ID:Q}
+_EMBER_INPUTS.ember-build-id= ${_EMBER_BUILD_LABEL:Q}
 _EMBER_INPUTS.ember-runtime-config= ${_EMBER_SYSINST_RUNTIME:Q}
 ember-build-config-force: .PHONY .NOTMAIN
 _EMBER_SYSINST_STAMPS= ember-build-version ember-build-id ember-runtime-config ember-download-dir
@@ -320,7 +330,7 @@ MSG_MD+=	msg.entropy.${SYSINST_BUILTIN_LANG}
 msg.def: msg.mi.${SYSINST_BUILTIN_LANG} ${MSG_MD} msg.wizard.en msgtouch
 	${_MKTARGET_CREATE}
 	${TOOL_SED} "s/@@VERSION@@/${DISTRIBVER}/" ${.ALLSRC} | \
-	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${EMBER_BUILD_ID}/" | \
+	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${_EMBER_BUILD_LABEL}/" | \
 	${TOOL_AWK} -f ${UNIF_AWK} -v defines="${MD_OPTIONS}" > ${.TARGET}
 
 # Current menus have no release placeholders. Keep their timestamp stable
@@ -333,14 +343,14 @@ menus.def: menus.def.rendered
 menus.def.rendered: ${MENUS_MI} ${MENUS_MD} msgtouch
 	${_MKTARGET_CREATE}
 	${TOOL_SED} "s/@@VERSION@@/${DISTRIBVER}/" ${.ALLSRC} | \
-	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${EMBER_BUILD_ID}/" | \
+	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${_EMBER_BUILD_LABEL}/" | \
 	${TOOL_AWK} -f ${UNIF_AWK} -v defines="${MD_OPTIONS}" > ${.TARGET}
 
 sysinstmsgs.fmtcnt: msg.mi.${SYSINST_BUILTIN_LANG} ${MSG_MD} msg.wizard.en msgtouch msg_defs.h
 	${_MKTARGET_CREATE}
 	${TOOL_SED} "s/@@VERSION@@/${DISTRIBVER}/" \
 		${.ALLSRC:Nmsgtouch:Nmsg_defs.h} | \
-	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${EMBER_BUILD_ID}/" | \
+	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${_EMBER_BUILD_LABEL}/" | \
 	${TOOL_AWK} -f ${UNIF_AWK} -v defines="${MD_OPTIONS}" | \
 	LC_ALL=C ${HOST_SH} ${MSG_XLAT_SH} -c > ${.TARGET}
 
@@ -354,7 +364,7 @@ _WIZARD_MSG.${LANG}=msg.wizard.en
 catalog.${LANG}.src: msg.mi.${LANG} ${MSG_MD:S/.${SYSINST_BUILTIN_LANG}$/.${LANG}/} ${_WIZARD_MSG.${LANG}} msgtouch
 	${_MKTARGET_CREATE}
 	${TOOL_SED} "s/@@VERSION@@/${DISTRIBVER}/" ${.ALLSRC:Nmsgtouch} | \
-	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${EMBER_BUILD_ID}/" | \
+	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${_EMBER_BUILD_LABEL}/" | \
 	${TOOL_AWK} -f ${UNIF_AWK} -v defines="${MD_OPTIONS}" > ${.TARGET}
 .endfor
 
@@ -391,7 +401,7 @@ check-lang: sysinstmsgs.${LANG}
 check-lang:
 	${_MKTARGET_CREATE}
 	${TOOL_SED} "s/@@VERSION@@/${DISTRIBVER}/" msg.def | \
-	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${EMBER_BUILD_ID}/" | \
+	${TOOL_SED} -e "s/@@EMBER_VERSION@@/${EMBER_VERSION}/" -e "s/@@MACHINE@@/${MACHINE}/" -e "s/@@BUILD@@/${_EMBER_BUILD_LABEL}/" | \
 	${TOOL_AWK} -f ${UNIF_AWK} -v defines="${MD_OPTIONS}" | \
 	LC_ALL=C ${HOST_SH} ${MSG_XLAT_SH} -i > sysinstmsgs.base.tmp
 	${HOST_SH} ${MSG_CMP_SH} msg_defs.h sysinstmsgs.base.tmp sysinstmsgs.${LANG}
