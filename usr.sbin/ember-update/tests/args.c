@@ -79,6 +79,7 @@ mock_daemon(int nochdir, int noclose)
 struct seen {
 	int releases, reconciles, prepares, policies, kernel_modes, adopts, adopt_options;
 	bool apply, release_reboot, reconcile_reboot, prepare_reboot, immediate, adopt_absolute;
+	bool installer_check, prepared_b, ready, available, reboot_required;
 };
 static struct seen *seen;
 struct eu_json *ui;
@@ -99,21 +100,59 @@ int_field(const struct eu_json *j, const char *key)
 struct eu_json *
 read_record(const char *path, bool optional)
 {
-	(void)path;
 	(void)optional;
+	if (adoption) {
+		const char *s = "{\"profile\":\"test\",\"adapter\":\"efiboot\"}";
+		seen->adopt_absolute = path[0] == '/';
+		return eu_json_parse(s, strlen(s));
+	}
 	return NULL;
 }
 struct eu_json *
 load_ui(void)
 {
-	const char *s = "{\"status\":\"idle\"}";
+	/* A check must clear a stale restart request. */
+	const char *s = adoption ? "{\"status\":\"ready\",\"reboot_required\":true}" :
+				   "{\"status\":\"idle\",\"reboot_required\":false}";
 	return eu_json_parse(s, strlen(s));
 }
 void
 report(const char *s, const char *e)
 {
-	(void)s;
 	(void)e;
+	eu_put(ui, "status", eu_text(s));
+	seen->ready = eu_equal(s, "ready");
+	seen->available = eu_equal(s, "available");
+	seen->reboot_required = eu_get(ui, "reboot_required")->integer != 0;
+}
+void
+history(const char *event, const char *detail)
+{
+	assert(eu_equal(event, "prepared") && eu_equal(detail, "B"));
+	seen->prepared_b = true;
+}
+void
+checkpoint(void)
+{
+}
+int
+mock_save(const char *path, const struct eu_json *profile, unsigned mode)
+{
+	assert(eu_equal(path, INCOMING "/profile.json") && mode == 0644);
+	assert(eu_equal(text_field(profile, "profile"), "test"));
+	return 0;
+}
+int
+mock_run(const char *const args[], char **output, size_t limit)
+{
+	assert(eu_equal(args[0], INSTALL) && eu_equal(args[1], "adopt"));
+	assert(!output && limit == 0);
+	seen->adopts++;
+	seen->adopt_options = (int)adoption->count;
+	for (size_t i = 0; i < adoption->count; i++)
+		assert(eu_equal(args[i + 2], adoption->options[i]));
+	seen->installer_check = eu_equal(args[2], "-n");
+	return eu_equal(args[adoption->count + 1], "/bad-health") ? -1 : 0;
 }
 void
 fail(const char *s)
@@ -170,10 +209,15 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	      const struct request *request)
 {
 	(void)s;
-	(void)h;
 	(void)policy;
 	(void)automatic;
 	(void)request;
+	if (h->adopt) {
+		assert(apply && !reboot && !automatic && !request);
+		report("preparing", NULL);
+		adopt_install(h);
+		return;
+	}
 	seen->releases++;
 	seen->apply = apply;
 	seen->release_reboot = reboot;
@@ -201,20 +245,12 @@ void
 slot_healthy(void)
 {
 }
-void
-adopt_cycle(const struct policy *policy, const struct adoption *a)
-{
-	(void)policy;
-	seen->adopts++;
-	seen->adopt_options = (int)a->count;
-	seen->adopt_absolute = a->profile[0] == '/';
-}
 const char *
 kernel_mode(const struct eu_json *profile)
 {
 	(void)profile;
 	seen->kernel_modes++;
-	return "none";
+	return adoption ? "slots" : "none";
 }
 bool
 eu_pkgname(const char *s)
@@ -244,16 +280,28 @@ run(int uid, int argc, ...)
 	va_end(ap);
 	memset(seen, 0, sizeof(*seen));
 	fflush(NULL);
+	bool capture = argc > 1 && eu_equal(argv[1], "adopt");
+	FILE *out = capture ? tmpfile() : fopen("/dev/null", "w");
+	assert(out != NULL);
 	pid_t pid = fork();
 	assert(pid >= 0);
 	if (pid == 0) {
 		fake_uid = uid;
-		if (!freopen("/dev/null", "w", stdout) || !freopen("/dev/null", "w", stderr))
+		if (dup2(fileno(out), STDOUT_FILENO) < 0 || !freopen("/dev/null", "w", stderr))
 			_exit(99);
 		_exit(client_main(argc, argv));
 	}
 	int status;
 	assert(waitpid(pid, &status, 0) == pid && WIFEXITED(status));
+	if (capture) {
+		char line[32];
+		const char *expected = WEXITSTATUS(status) ? "" :
+		    (seen->available ? "available\n" : "ready\n");
+		ssize_t n = pread(fileno(out), line, sizeof(line), 0);
+		assert(n == (ssize_t)strlen(expected));
+		assert(memcmp(line, expected, (size_t)n) == 0);
+	}
+	fclose(out);
 	return WEXITSTATUS(status);
 }
 
@@ -294,10 +342,20 @@ main(void)
 	/* Adoption passes installer options through and names the profile last. */
 	assert(run(0, 5, "adopt", "-H", "/h", "/p.json") == 0);
 	assert(seen->adopts == 1 && seen->adopt_options == 2 && seen->adopt_absolute);
+	assert(seen->prepared_b && seen->ready && seen->reboot_required);
 	assert(seen->releases == 0 && seen->reconciles == 0 && seen->prepares == 0);
 	assert(run(0, 11, "adopt", "-n", "-f", "-b", "-v", "-s", "64g", "-H", "/h",
 	    "/p.json") == 0);
 	assert(seen->adopts == 1 && seen->adopt_options == 8);
+	assert(seen->installer_check && seen->available && !seen->ready);
+	assert(!seen->prepared_b && !seen->reboot_required);
+	assert(run(0, 6, "adopt", "-H", "/h", "-n", "/p.json") == 0);
+	assert(seen->available && !seen->prepared_b && !seen->reboot_required);
+	assert(run(0, 6, "adopt", "-n", "-H", "/bad-health", "/p.json") == 1);
+	assert(seen->adopts == 1 && !seen->prepared_b && !seen->ready);
+	/* A loader argument is data, even when it looks like an option. */
+	assert(run(0, 7, "adopt", "-b", "-n", "-H", "/h", "/p.json") == 0);
+	assert(seen->prepared_b && seen->ready && seen->reboot_required);
 	assert(run(0, 4, "adopt", "-H", "/h") == 2 && seen->adopts == 0);
 	assert(run(0, 5, "adopt", "-x", "/h", "/p.json") == 2 && seen->adopts == 0);
 	assert(run(0, 5, "adopt", "-H", "/h", "p.json") == 2 && seen->adopts == 0);

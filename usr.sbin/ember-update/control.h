@@ -40,8 +40,9 @@ struct checks {
 };
 struct adoption {
 	const char *profile;
-	const char *const *options;
+	char *const *options;
 	size_t count;
+	bool check_only;
 };
 struct hardware {
 	const struct adoption *adopt;

@@ -41,6 +41,11 @@ adopt_install(const struct hardware *h)
 	args[n] = NULL;
 	if (eu_run(args, NULL, 0) < 0)
 		fail("installation into the new slot failed");
+	/* The installer also returns success after validation alone. */
+	if (a->check_only) {
+		report("available", NULL);
+		return;
+	}
 	eu_put(ui, "reboot_required", eu_bool(true));
 	history("prepared", "B");
 	report("ready", NULL);
@@ -70,6 +75,7 @@ adopt_cycle(const struct policy *policy, const struct adoption *a)
 	eu_put(ui, "attempt", eu_new(EU_NULL));
 	eu_put(ui, "os_hold", eu_new(EU_NULL));
 	/* No trial exists yet: the loader has no record of this system. */
+	eu_put(ui, "reboot_required", eu_bool(false));
 	release_cycle(&s, &h, policy, true, false, false, NULL);
 	eu_json_free(outer);
 }

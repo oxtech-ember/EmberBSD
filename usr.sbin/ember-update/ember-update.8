@@ -139,7 +139,15 @@ is the installed profile file and
 .Ar health
 is the script for slot B.
 .Fl n
-checks and writes nothing.
+checks the move without changing partitions or EFI boot settings.
+The controller still stages the signed update and records the check result.
+On success it prints
+.Cm available ,
+leaves
+.Va reboot_required
+false and adds no
+.Cm prepared
+event to the history.
 .Fl f
 reuses an unused slot B partition.
 .Fl b

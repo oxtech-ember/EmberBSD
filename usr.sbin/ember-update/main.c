@@ -87,13 +87,15 @@ cycle(const char *op, const char *directory, bool immediate,
 	read_policy(&policy);
 	if (adoption) {
 		adopt_cycle(&policy, adoption);
-		int done = eu_equal(text_field(ui, "status"), "ready") ? 4 : 0;
+		close(lock);
+		/* Use this cycle's result. Another writer can now change the file. */
+		if (puts(text_field(ui, "status")) == EOF || fflush(stdout) < 0)
+			err(1, "output");
 		free(policy.channel);
 		free(policy.window);
 		eu_json_free(ui);
 		ui = NULL;
-		close(lock);
-		return done;
+		return 0;
 	}
 	load_hardware(&hw);
 	if (!hw.single)
@@ -256,13 +258,8 @@ main(int argc, char **argv)
 	if (eu_equal(op, "adopt")) {
 		/* Installer options pass through; the last argument is the profile. */
 		static struct adoption chosen;
-		const char **options = calloc((size_t)argc, sizeof(*options));
-		size_t count = 0;
-		int i = 2;
 
-		if (options == NULL)
-			err(1, "options");
-		for (; i < argc - 1; i++) {
+		for (int i = 2; i < argc - 1; i++) {
 			const char *o = argv[i];
 			bool dash = o[0] == '-' && o[1] != '\0' && o[2] == '\0';
 			bool value = dash && strchr("bckHs", o[1]) != NULL;
@@ -272,13 +269,11 @@ main(int argc, char **argv)
 				usage(stderr);
 				return 2;
 			}
-			options[count++] = o;
-			if (value) {
-				if (++i >= argc - 1) {
-					usage(stderr);
-					return 2;
-				}
-				options[count++] = argv[i];
+			if (flag && o[1] == 'n')
+				chosen.check_only = true;
+			if (value && ++i >= argc - 1) {
+				usage(stderr);
+				return 2;
 			}
 		}
 		if (argc < 5 || argv[argc - 1][0] != '/') {
@@ -286,14 +281,10 @@ main(int argc, char **argv)
 			return 2;
 		}
 		chosen.profile = argv[argc - 1];
-		chosen.options = options;
-		chosen.count = count;
+		chosen.options = argv + 2;
+		chosen.count = (size_t)(argc - 3);
 		adoption = &chosen;
-		int result = cycle(op, NULL, false, NULL);
-		struct eu_json *j = load_ui();
-		printf("%s\n", text_field(j, "status"));
-		eu_json_free(j);
-		return result == 4 ? 0 : result;
+		return cycle(op, NULL, false, NULL);
 	}
 	if (argc == 2 && eu_equal(op, "handoff"))
 		return cycle(op, NULL, false, NULL);

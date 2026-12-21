@@ -349,12 +349,17 @@ Options:
 
 | Option | Meaning |
 |---|---|
-| `-n` | Check only. Write nothing. |
+| `-n` | Check the move without changing partitions or EFI boot settings. |
 | `-f` | Reuse an existing unused partition with the slot B label. |
 | `-b ARG` | Add a loader argument. Repeat for more, at most 8. |
 | `-c CARRY` | Use this list of paths to carry from slot A. The default list holds network, Wi-Fi, account, host key and root key files. |
 | `-k KERNEL` | Copy this kernel to `/netbsd` of slot A, when A has none. |
 | `-s SIZE` | Slot B size in sectors, or with `m` or `g`. The default is the size of slot A. |
+
+With `-n`, the controller still downloads and verifies the signed update.
+It uses temporary staging files and saves the check result.
+On success it prints `available`, leaves `reboot_required` false and adds
+no `prepared` event. Only a successful move reports `ready` for slot B.
 
 The command writes in this order:
 
