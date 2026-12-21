@@ -457,6 +457,13 @@ def define(source, name):
 
 def check_callers(source):
     """The parts that this fixture does not run."""
+    # The driver has no lock for its rings.  if_start, the watchdog, the
+    # tasks and the callouts hold the kernel lock; so must the interrupt.
+    found = re.search(r"softint_establish\(([^,]*),\s*iwx_softintr", source)
+    if found is None:
+        raise SystemExit("not found: the iwx softint")
+    if "SOFTINT_MPSAFE" in found[1]:
+        raise SystemExit("TX completion runs without the kernel lock")
     stop = function(source, "void", "iwx_stop")
     if "IFQ_PURGE(&ifp->if_snd)" not in stop:
         raise SystemExit("a restart keeps a full send queue")

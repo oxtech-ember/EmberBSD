@@ -15239,8 +15239,12 @@ iwx_attach(struct device *parent, struct device *self, void *aux)
 	    sizeof(intrbuf));
 	sc->sc_msix = (pci_intr_type(sc->sc_pct, sc->sc_pihp[0]) ==
 	    PCI_INTR_TYPE_MSIX);
-	sc->sc_soft_ih = softint_establish(SOFTINT_NET | SOFTINT_MPSAFE,
-	    iwx_softintr, sc);
+	/*
+	 * No SOFTINT_MPSAFE: as in OpenBSD, the driver has no lock of its
+	 * own.  The kernel lock keeps the TX completion away from
+	 * iwx_start(), the tasks and the callouts on other CPUs.
+	 */
+	sc->sc_soft_ih = softint_establish(SOFTINT_NET, iwx_softintr, sc);
 	if (sc->sc_soft_ih == NULL) {
 		printf("%s: can't establish soft interrupt\n",
 		    device_xname(sc->sc_dev));
