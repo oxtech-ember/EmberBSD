@@ -31,6 +31,15 @@ Do not retry with the consumed cookie. A null cookie succeeds without work.
 Registration and removal must run outside the host interrupt callback.
 The registry holds `sc_mtx` while invoking handlers; those callbacks should defer work.
 
+## Card service and transfer completion
+
+A host can mask the card signal while the SD/MMC task runs the function handlers.
+Commands from those handlers must preserve that mask until the task acknowledges the card.
+The [Allwinner host](../../../arch/arm/sunxi/sunxi_mmc.c) also collects CMD53 completion with the data interrupt.
+It still waits for a late command and for receive DMA. A response timeout ends the data wait.
+
+## Checks
+
 `ember/tools/sdmmc-irq-contract.py SOURCE OUTPUT` tests the production functions.
 Select the SDK Python and `HOST_CC` explicitly.
 The test covers R5 errors, unchanged outputs, IEN ownership, allocation failures,

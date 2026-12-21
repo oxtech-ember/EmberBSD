@@ -673,11 +673,42 @@ sunxi_mmc_attach_i(device_t self)
 	sc->sc_sdmmc_dev = config_found(self, &saa, NULL, CFARGS_NONE);
 }
 
+/* Commands must not re-enable a card interrupt pending in sdmmc. */
+static void
+sunxi_mmc_set_cmd_mask(struct sunxi_mmc_softc *sc, uint32_t mask)
+{
+
+	if (sc->sc_intr_card != 0)
+		mask |= MMC_READ(sc, SUNXI_MMC_IMASK) & SUNXI_MMC_INT_SDIO_INT;
+	MMC_WRITE(sc, SUNXI_MMC_IMASK, mask);
+}
+
+/*
+ * CMD53 normally completes before its data.  Collect the latched status
+ * with the data interrupt.  If the command is late, enable its interrupt
+ * without clearing the latch.  A response timeout also needs this path
+ * because it ends the data wait.
+ */
+static uint32_t
+sunxi_mmc_cmd53_done(struct sunxi_mmc_softc *sc)
+{
+	uint32_t mask;
+
+	if (MMC_READ(sc, SUNXI_MMC_RINT) & SUNXI_MMC_INT_CMD_DONE)
+		return SUNXI_MMC_INT_CMD_DONE;
+
+	mask = MMC_READ(sc, SUNXI_MMC_IMASK);
+	MMC_WRITE(sc, SUNXI_MMC_IMASK, mask | SUNXI_MMC_INT_CMD_DONE);
+	return 0;
+}
+
 static int
 sunxi_mmc_intr(void *priv)
 {
 	struct sunxi_mmc_softc *sc = priv;
 	struct sdmmc_command *cmd;
+	const uint32_t dmadone_mask =
+	    SUNXI_MMC_INT_AUTO_CMD_DONE | SUNXI_MMC_INT_DATA_OVER;
 	uint32_t idst, mint, imask;
 
 	mutex_enter(&sc->sc_intr_lock);
@@ -687,10 +718,14 @@ sunxi_mmc_intr(void *priv)
 		mutex_exit(&sc->sc_intr_lock);
 		return 0;
 	}
+	cmd = sc->sc_curcmd;
+	if (cmd != NULL && cmd->c_opcode == SD_IO_RW_EXTENDED &&
+	    sc->sc_wait_cmd &&
+	    (mint & (dmadone_mask | SUNXI_MMC_INT_RESP_TIMEOUT)) != 0)
+		mint |= sunxi_mmc_cmd53_done(sc);
+
 	MMC_WRITE(sc, SUNXI_MMC_IDST, idst);
 	MMC_WRITE(sc, SUNXI_MMC_RINT, mint);
-
-	cmd = sc->sc_curcmd;
 
 	DPRINTF(sc->sc_dev, "mmc intr idst=%08X mint=%08X\n",
 	    idst, mint);
@@ -737,7 +772,6 @@ sunxi_mmc_intr(void *priv)
 		sc->sc_wait_cmd = false;
 	}
 
-	const uint32_t dmadone_mask = SUNXI_MMC_INT_AUTO_CMD_DONE|SUNXI_MMC_INT_DATA_OVER;
 	if (cmd != NULL && (mint & dmadone_mask) != 0) {
 		imask = MMC_READ(sc, SUNXI_MMC_IMASK);
 		MMC_WRITE(sc, SUNXI_MMC_IMASK, imask & ~dmadone_mask);
@@ -1238,11 +1272,14 @@ sunxi_mmc_exec_command(sdmmc_chipset_handle_t sch, struct sdmmc_command *cmd)
 			imask |= SUNXI_MMC_INT_DATA_OVER;
 		}
 
+		if (cmd->c_opcode == SD_IO_RW_EXTENDED)
+			imask &= ~SUNXI_MMC_INT_CMD_DONE;
+
 		MMC_WRITE(sc, SUNXI_MMC_BLKSZ, cmd->c_blklen);
 		MMC_WRITE(sc, SUNXI_MMC_BYTECNT, nblks * cmd->c_blklen);
 	}
 
-	MMC_WRITE(sc, SUNXI_MMC_IMASK, imask | sc->sc_intr_card);
+	sunxi_mmc_set_cmd_mask(sc, imask);
 	MMC_WRITE(sc, SUNXI_MMC_RINT, 0x7fff);
 
 	MMC_WRITE(sc, SUNXI_MMC_A12A,
@@ -1306,7 +1343,7 @@ sunxi_mmc_exec_command(sdmmc_chipset_handle_t sch, struct sdmmc_command *cmd)
 
 done:
 	KASSERT(ISSET(cmd->c_flags, SCF_ITSDONE));
-	MMC_WRITE(sc, SUNXI_MMC_IMASK, sc->sc_intr_card);
+	sunxi_mmc_set_cmd_mask(sc, 0);
 	MMC_WRITE(sc, SUNXI_MMC_RINT, 0x7fff);
 	MMC_WRITE(sc, SUNXI_MMC_IDST, 0x337);
 	sc->sc_curcmd = NULL;

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 EmberBSD contributors.
 # Origin: EmberBSD, AI-assisted actual-source SD/MMC DMA regression.
-"""Exercise real DMA preparation; no device or physical DMA access occurs."""
+"""Test DMA preparation and SDIO interrupt masks with simulated registers."""
 import argparse
 import os
 from pathlib import Path
@@ -29,7 +29,9 @@ def assemble(source):
         "\nstatic void\nsunxi_mmc_dma_complete(")
     if dma.count("sunxi_mmc_dma_prepare") != 1:
         raise SystemExit("expected exactly one complete DMA prepare function")
-    return timing, config_type, configs, compatible, dma
+    irqs = span(source, "static void\nsunxi_mmc_set_cmd_mask(",
+                "\nstatic int\nsunxi_mmc_intr(")
+    return timing, config_type, configs, compatible, dma, irqs
 
 def preamble():
     return r'''#include <assert.h>
@@ -136,6 +138,7 @@ aprint_error_dev(void *device, const char *format, ...)
 struct sunxi_mmc_softc {
 	void *sc_dev;
 	bus_space_tag_t sc_bst;
+	uint32_t sc_intr_card;
 	bus_space_handle_t sc_bsh;
 	bus_dma_tag_t sc_dmat;
 	const struct sunxi_mmc_config *sc_config;

@@ -92,6 +92,32 @@ check_dma(const char *label, const char *compatible,
 	(void)label;
 }
 
+static void
+check_sdio_interrupts(void)
+{
+	struct fake_registers regs = { 0 };
+	struct sunxi_mmc_softc sc = {
+		.sc_bst = &regs,
+		.sc_intr_card = SUNXI_MMC_INT_SDIO_INT,
+	};
+
+	sunxi_mmc_set_cmd_mask(&sc, SUNXI_MMC_INT_DATA_OVER);
+	CHECK("card stays masked during service",
+	    MMC_READ(&sc, SUNXI_MMC_IMASK) == SUNXI_MMC_INT_DATA_OVER);
+	CHECK("late completion stays armed", sunxi_mmc_cmd53_done(&sc) == 0 &&
+	    MMC_READ(&sc, SUNXI_MMC_IMASK) ==
+	    (SUNXI_MMC_INT_DATA_OVER | SUNXI_MMC_INT_CMD_DONE));
+
+	MMC_WRITE(&sc, SUNXI_MMC_IMASK, SUNXI_MMC_INT_SDIO_INT);
+	regs.words[SUNXI_MMC_RINT / 4] =
+	    SUNXI_MMC_INT_CMD_DONE | SUNXI_MMC_INT_SDIO_INT;
+	CHECK("collect only command completion",
+	    sunxi_mmc_cmd53_done(&sc) == SUNXI_MMC_INT_CMD_DONE);
+	sunxi_mmc_set_cmd_mask(&sc, 0);
+	CHECK("card stays armed between commands",
+	    MMC_READ(&sc, SUNXI_MMC_IMASK) == SUNXI_MMC_INT_SDIO_INT);
+}
+
 int
 main(void)
 {
@@ -100,6 +126,7 @@ main(void)
 	const struct sunxi_mmc_config *a100_emmc =
 	    lookup_config("allwinner,sun50i-a100-emmc");
 
+	check_sdio_interrupts();
 	CHECK("A100 MMC maps to D1 configuration", a100 == &sun20i_d1_mmc_config);
 	CHECK("A100 DMA limit is 8192", a100 != NULL && a100->idma_xferlen == 8192);
 	CHECK("A100 uses word addresses", a100 != NULL && a100->idma_shift == 2);
@@ -116,7 +143,7 @@ main(void)
 	CHECK("A100 eMMC remains word-addressed",
 	    a100_emmc != NULL && a100_emmc->idma_shift == 2);
 	if (test_failures == 0)
-		puts("PASS: A100 MMC DMA format, H6 stability, A100 eMMC stability");
+		puts("PASS: A100 MMC DMA, H6 and eMMC stability, SDIO interrupts");
 	else
 		fprintf(stderr, "%u fixture checks failed\n", test_failures);
 	return test_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
