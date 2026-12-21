@@ -1154,7 +1154,7 @@ itimer_gettime(const struct itimer *it, struct itimerspec *aits)
 			} else { /* CLOCK_MONOTONIC */
 				nanouptime(&now);
 			}
-			if (timespeccmp(&aits->it_value, &now, <)) {
+			if (timespeccmp(&aits->it_value, &now, <=)) {
 				/*
 				 * Expired, and the callout has not run
 				 * yet.  The timer is still armed: a
