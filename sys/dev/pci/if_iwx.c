@@ -13047,13 +13047,21 @@ iwx_watchdog(struct ifnet *ifp)
 		if (sc->sc_tx_timer[i] > 0) {
 			if (--sc->sc_tx_timer[i] == 0) {
 				struct iwx_tx_ring *ring = &sc->txq[i];
+				int j, held = 0;
 
+				/*
+				 * Slots that still hold a frame.  Fewer than
+				 * the count: the count itself is wrong.
+				 */
+				for (j = 0; j < IWX_TX_RING_COUNT; j++)
+					held += ring->data[j].m != NULL;
 				printf("%s: device timeout: TX queue %d keeps "
-				    "%d frames (read %d, write %d), full mask "
-				    "0x%x, send queue %d; restarting\n",
+				    "%d frames in %d slots (read %d, write "
+				    "%d), full mask 0x%x, send queue %d; "
+				    "restarting\n",
 				    device_xname(sc->sc_dev), i, ring->queued,
-				    ring->tail_hw, ring->cur_hw, sc->qfullmsk,
-				    ifp->if_snd.ifq_len);
+				    held, ring->tail_hw, ring->cur_hw,
+				    sc->qfullmsk, ifp->if_snd.ifq_len);
 				if (ifp->if_flags & IFF_DEBUG) {
 					iwx_nic_error(sc);
 					iwx_dump_driver_status(sc);

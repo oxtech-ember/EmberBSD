@@ -128,6 +128,9 @@ struct iwx_softc {
 
 SUPPORT = r'''
 static unsigned checks, failures;
+static char message[256];
+#define report(...) (snprintf(message, sizeof(message), __VA_ARGS__), \
+    fputs(message, stdout))
 #define CHECK(x) do { checks++; if (!(x)) { failures++; \
     fprintf(stderr, "%d: %s\n", __LINE__, #x); } } while (0)
 static struct iwx_softc sc;
@@ -356,6 +359,16 @@ test_stall(void)
 }
 
 static void
+test_report(void)
+{
+    /* The count says 7 frames, three slots hold one. */
+    reset();
+    fill(2, 3)->queued = 7;
+    CHECK(seconds_to_restart() == 15);
+    CHECK(strstr(message, "keeps 7 frames in 3 slots") != NULL);
+}
+
+static void
 test_flush(void)
 {
     struct iwx_tx_path_flush_cmd_rsp *r = (void *)flush_answer.data;
@@ -426,6 +439,7 @@ int
 main(void)
 {
     test_stall();
+    test_report();
     test_flush();
     test_memory();
     printf("iwx txq: %u checks, %u failures\n", checks, failures);
@@ -510,6 +524,8 @@ def main():
         text += struct(reg, name)
     text += "struct iwx_cmd_header" + rest + SUPPORT
     bodies = [function(source, kind, name) for kind, name in NAMES]
+    bodies = [b.replace("printf(", "report(") if "\niwx_watchdog(" in b
+              else b for b in bodies]
     protos = "".join(
         re.match(r"(?s)^.*?\)\n\{", body)[0][:-2].replace("\n", " ", 1) + ";\n"
         for body in bodies)
