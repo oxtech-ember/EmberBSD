@@ -548,6 +548,9 @@ sys___msync13(struct lwp *l, const struct sys___msync13_args *uap,
 		uvmflags |= PGO_SYNCIO;
 
 	error = uvm_map_clean(map, addr, addr+size, uvmflags);
+	/* POSIX msync(): pages in the range that are not mapped: ENOMEM. */
+	if (error == EFAULT)
+		error = ENOMEM;
 	return error;
 }
 

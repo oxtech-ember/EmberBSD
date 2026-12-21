@@ -171,8 +171,9 @@ ATF_TC_BODY(msync_err, tc)
 
 	(void)munmap(map, page);
 
+	/* POSIX msync(): "[ENOMEM] ... one or more pages that are not mapped". */
 	ATF_REQUIRE(msync(map, page, MS_SYNC) != 0);
-	ATF_REQUIRE(errno == EFAULT);
+	ATF_REQUIRE(errno == ENOMEM);
 }
 
 ATF_TC(msync_invalidate);
@@ -207,6 +208,42 @@ ATF_TC_BODY(msync_sync, tc)
 		atf_tc_fail("%s", str);
 }
 
+/*
+ * POSIX msync(): "[EBUSY] Some or all of the addresses in the range
+ * starting at addr and continuing for len bytes are locked, and
+ * MS_INVALIDATE is specified."  The locked part need not be the first.
+ */
+ATF_TC(msync_invalidate_locked);
+ATF_TC_HEAD(msync_invalidate_locked, tc)
+{
+	atf_tc_set_md_var(tc, "descr",
+	    "msync MS_INVALIDATE over a range locked past its start is EBUSY");
+	atf_tc_set_md_var(tc, "require.user", "root");
+}
+
+ATF_TC_BODY(msync_invalidate_locked, tc)
+{
+	char *map;
+	int fd;
+
+	fd = open("f", O_RDWR | O_CREAT, 0600);
+	ATF_REQUIRE(fd != -1);
+	ATF_REQUIRE(ftruncate(fd, 2 * page) == 0);
+	map = mmap(NULL, 2 * page, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	ATF_REQUIRE(map != MAP_FAILED);
+	ATF_REQUIRE(mlock(map + page, page) == 0);
+
+	errno = 0;
+	ATF_CHECK_EQ(msync(map, 2 * page, MS_SYNC | MS_INVALIDATE), -1);
+	ATF_CHECK_EQ(errno, EBUSY);
+	ATF_CHECK_EQ(msync(map, page, MS_SYNC | MS_INVALIDATE), 0);
+
+	ATF_REQUIRE(munlock(map + page, page) == 0);
+	ATF_CHECK_EQ(msync(map, 2 * page, MS_SYNC | MS_INVALIDATE), 0);
+	ATF_REQUIRE(munmap(map, 2 * page) == 0);
+	(void)close(fd);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 
@@ -219,6 +256,7 @@ ATF_TP_ADD_TCS(tp)
 	ATF_TP_ADD_TC(tp, msync_err);
 	ATF_TP_ADD_TC(tp, msync_invalidate);
 	ATF_TP_ADD_TC(tp, msync_sync);
+	ATF_TP_ADD_TC(tp, msync_invalidate_locked);
 
 	return atf_no_error();
 }

@@ -3995,7 +3995,7 @@ uvm_map_clean(struct vm_map *map, vaddr_t start, vaddr_t end, int flags)
 			vm_map_unlock(map);
 			return EINVAL;
 		}
-		if ((flags & PGO_FREE) != 0 && VM_MAPENT_ISWIRED(entry)) {
+		if ((flags & PGO_FREE) != 0 && VM_MAPENT_ISWIRED(current)) {
 			vm_map_unlock(map);
 			return EBUSY;
 		}
