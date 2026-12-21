@@ -78,7 +78,6 @@ static void clockintr_kick(void *);
 static void clockintr_wake(struct clockrequest *, void *, void *);
 #endif
 static void clockintr_schedule_locked(struct clockintr *, uint64_t);
-static void clockqueue_intrclock_reprogram(struct clockqueue *);
 static void clockqueue_pend_delete(struct clockqueue *, struct clockintr *);
 static void clockqueue_pend_insert(struct clockqueue *, struct clockintr *,
     uint64_t);
@@ -561,6 +560,17 @@ clockintr_schedule(struct clockintr *cl, uint64_t expiration)
 	mutex_spin_exit(&cq->cq_mtx);
 }
 
+/* A dispatch in progress will cover the new head before it returns. */
+static bool
+clockqueue_needs_rearm(struct clockqueue *cq, uint64_t expiration)
+{
+
+	KASSERT(mutex_owned(&cq->cq_mtx));
+	if ((cq->cq_flags & (CQ_INTRCLOCK | CQ_DISPATCHING)) != CQ_INTRCLOCK)
+		return false;
+	return cq->cq_armed == 0 || expiration < cq->cq_armed;
+}
+
 static void
 clockintr_schedule_locked(struct clockintr *cl, uint64_t expiration)
 {
@@ -574,21 +584,15 @@ clockintr_schedule_locked(struct clockintr *cl, uint64_t expiration)
 	if (cl == cq->cq_running)
 		cq->cq_flags |= CQ_IGNORE_REQUEST;
 
-	/*
-	 * A new earliest event must be covered by the timer.  A
-	 * dispatching queue rearms for its head at the end; otherwise the
-	 * owner reprograms, and anyone else kicks the owner if the timer
-	 * is not already set early enough.
-	 */
-	if ((cq->cq_flags & (CQ_INTRCLOCK | CQ_DISPATCHING)) != CQ_INTRCLOCK)
-		return;
-	if (cl != TAILQ_FIRST(&cq->cq_pend))
+	/* Only the owner can program its timer for a new head. */
+	if (cl != TAILQ_FIRST(&cq->cq_pend) ||
+	    !clockqueue_needs_rearm(cq, expiration))
 		return;
 	if (cq->cq_cpu == curcpu()) {
-		clockqueue_intrclock_reprogram(cq);
+		clockqueue_rearm(cq, clockintr_nsecuptime());
 	}
 #ifdef MULTIPROCESSOR
-	else if (cq->cq_armed == 0 || expiration < cq->cq_armed) {
+	else {
 		/* Taken as armed: the kick makes the owner dispatch soon. */
 		cq->cq_armed = expiration;
 		cq->cq_stat.cs_kicks++;
@@ -664,6 +668,35 @@ clockintr_wakeup_available(void)
 	return atomic_load_acquire(&wakeclock) != NULL;
 }
 
+/* Choose a wake time without changing the secondary's own queue. */
+static uint64_t
+clockintr_wake_deadline(struct clockqueue *cq, uint64_t now, uint64_t deadline,
+    uint64_t min_ns)
+{
+	const struct clockintr *cl;
+
+	KASSERT(mutex_owned(&cq->cq_mtx));
+
+	/* Keep the local timer if delegation would wake the primary. */
+	if ((cq->cq_flags & CQ_TICKLESS) != 0 &&
+	    clockqueue_needs_rearm(cq, deadline))
+		return 0;
+
+	/*
+	 * Share an earlier wakeup if there is still time to power down
+	 * and the remaining wait is too short for another power-down.
+	 */
+	TAILQ_FOREACH(cl, &cq->cq_pend, cl_plink) {
+		if (cl->cl_expiration >= deadline)
+			break;
+		if (cl->cl_func == clockintr_wake &&
+		    cl->cl_expiration >= now + min_ns &&
+		    deadline - cl->cl_expiration < min_ns)
+			return cl->cl_expiration;
+	}
+	return deadline;
+}
+
 /*
  * Keep the queue on its owner. An earlier remote insertion sends a kick.
  * The primary covers secondary timers and can itself use a wake timer.
@@ -704,9 +737,19 @@ clockintr_idle_delegate(struct clockintr *wake, uint64_t min_ns)
 	if (local) {
 		wc->cw_program(wc->cw_cookie, deadline - now);
 	} else {
+		struct clockqueue *pc;
+
 		if (wake->cl_queue == NULL)
 			clockintr_bind(wake, primary, clockintr_wake, curcpu());
-		clockintr_schedule(wake, deadline);
+		pc = wake->cl_queue;
+		mutex_spin_enter(&pc->cq_mtx);
+		deadline = clockintr_wake_deadline(pc, now, deadline, min_ns);
+		if (deadline == 0) {
+			mutex_spin_exit(&pc->cq_mtx);
+			return 0;
+		}
+		clockintr_schedule_locked(wake, deadline);
+		mutex_spin_exit(&pc->cq_mtx);
 	}
 	return deadline - now;
 }
@@ -973,17 +1016,6 @@ clockqueue_rearm(struct clockqueue *cq, uint64_t now)
 		cq->cq_timer = now;
 		cq->cq_intrclock.ic_trigger(cq->cq_intrclock.ic_cookie);
 	}
-}
-
-static void
-clockqueue_intrclock_reprogram(struct clockqueue *cq)
-{
-
-	KASSERT(cq->cq_flags & CQ_INTRCLOCK);
-	if (cq->cq_armed != 0 &&
-	    cq->cq_armed <= TAILQ_FIRST(&cq->cq_pend)->cl_expiration)
-		return;		/* already set early enough */
-	clockqueue_rearm(cq, clockintr_nsecuptime());
 }
 
 /*
