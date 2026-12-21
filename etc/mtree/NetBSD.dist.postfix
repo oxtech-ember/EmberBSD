@@ -1,4 +1,3 @@
-./etc/postfix
 ./etc/saslc.d/postfix
 ./etc/saslc.d/postfix/mech
 ./usr/lib/postfix

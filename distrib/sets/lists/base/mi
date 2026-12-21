@@ -106,7 +106,6 @@
 ./etc/kerberosIV				base-obsolete		obsolete
 ./etc/kerberosV					base-krb5-root
 ./etc/kyua					base-kyua-root
-./etc/mail					base-mailwrapper-bin
 ./etc/mtree					base-sys-root
 ./etc/mtree/set.base				base-sys-root
 ./etc/namedb					base-bind-root
@@ -121,7 +120,6 @@
 ./etc/openssl/misc				base-crypto-root
 ./etc/openssl/private				base-crypto-root
 ./etc/pam.d					base-sys-root
-./etc/postfix					base-postfix-bin	postfix
 ./etc/powerd					base-sysutil-bin
 ./etc/powerd/scripts				base-sysutil-bin
 ./etc/racoon					base-netutil-bin

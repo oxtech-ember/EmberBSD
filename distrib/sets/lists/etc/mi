@@ -90,6 +90,7 @@
 ./etc/localtime					etc-sys-etc
 ./etc/locate.conf				etc-sys-etc
 ./etc/login.conf				etc-sys-etc
+./etc/mail					etc-mailwrapper-etc
 ./etc/mail.rc					etc-mail-etc
 ./etc/mail/aliases				etc-postfix-etc		postfix
 ./etc/mailer.conf				etc-mailwrapper-etc	postfix
@@ -150,6 +151,7 @@
 ./etc/pf.os					etc-pf-etc		pf
 ./etc/phones					etc-sys-etc
 ./etc/pkgpath.conf				etc-sys-etc
+./etc/postfix					etc-postfix-etc
 ./etc/postfix/README				etc-postfix-etc		postfix
 ./etc/postfix/main.cf				etc-postfix-etc		postfix
 ./etc/postfix/master.cf				etc-postfix-etc		postfix
