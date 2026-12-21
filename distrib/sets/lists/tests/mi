@@ -3390,6 +3390,7 @@
 ./usr/tests/lib/libc/net/getaddrinfo/data/unsup_fam.exp		tests-lib-tests		compattestfile,atf
 ./usr/tests/lib/libc/net/getaddrinfo/h_gai		tests-lib-tests		compattestfile,atf
 ./usr/tests/lib/libc/net/getaddrinfo/t_getaddrinfo	tests-lib-tests		compattestfile,atf
+./usr/tests/lib/libc/net/getaddrinfo/t_numeric		tests-lib-tests		compattestfile,atf
 ./usr/tests/lib/libc/net/h_dns_server			tests-lib-tests		compattestfile,atf
 ./usr/tests/lib/libc/net/h_hostent			tests-lib-tests		compattestfile,atf
 ./usr/tests/lib/libc/net/h_nsd_recurse			tests-lib-tests		compattestfile,atf

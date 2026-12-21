@@ -44,6 +44,7 @@ __RCSID("$NetBSD: t_rfc6056.c,v 1.3 2012/06/22 14:54:35 christos Exp $");
 #include <stdlib.h>
 #include <netdb.h>
 #include <err.h>
+#include <stdbool.h>
 
 #include <atf-c.h>
 
@@ -143,10 +144,80 @@ ATF_TC_BODY(inet6, tc)
 		test("localhost", "http", AF_INET6, i);
 }
 
+/* A port picked for one family is not one that a dual-stack socket holds. */
+static int
+auto_bind(int family, int type, in_port_t *port)
+{
+	struct sockaddr_storage ss;
+	socklen_t len;
+	int s, off = 0;
+
+	memset(&ss, 0, sizeof(ss));
+	ss.ss_family = family;
+	ss.ss_len = len = family == AF_INET ? sizeof(struct sockaddr_in) :
+	    sizeof(struct sockaddr_in6);
+	ATF_REQUIRE((s = socket(family, type, 0)) != -1);
+	if (family == AF_INET6)
+		ATF_REQUIRE(setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, &off,
+		    sizeof(off)) == 0);
+	ATF_REQUIRE(bind(s, (struct sockaddr *)&ss, len) == 0);
+	ATF_REQUIRE(getsockname(s, (struct sockaddr *)&ss, &len) == 0);
+	*port = ntohs(family == AF_INET ?
+	    ((struct sockaddr_in *)&ss)->sin_port :
+	    ((struct sockaddr_in6 *)&ss)->sin6_port);
+	return s;
+}
+
+static void
+dual_stack(int family, int type)
+{
+	enum { HELD = 20, TRIES = IPPORT_ANONMAX - IPPORT_ANONMIN + 100 };
+	static bool held[65536];
+	int s[HELD], t, taken = 0;
+	in_port_t port;
+
+	memset(held, 0, sizeof(held));
+	for (int i = 0; i < HELD; i++) {
+		s[i] = auto_bind(family, type, &port);
+		if (type == SOCK_STREAM)
+			ATF_REQUIRE(listen(s[i], 1) == 0);
+		held[port] = true;
+	}
+	for (int i = 0; i < TRIES; i++) {
+		t = auto_bind(family == AF_INET ? AF_INET6 : AF_INET, type,
+		    &port);
+		taken += held[port];
+		ATF_REQUIRE(close(t) == 0);
+	}
+	ATF_CHECK_EQ_MSG(taken, 0, "got a held port %d times", taken);
+	for (int i = 0; i < HELD; i++)
+		ATF_REQUIRE(close(s[i]) == 0);
+}
+
+#define DUAL_STACK(name, family, type, what) \
+ATF_TC(name); \
+ATF_TC_HEAD(name, tc) \
+{ \
+	atf_tc_set_md_var(tc, "descr", "Automatic ports avoid those of " what); \
+} \
+ATF_TC_BODY(name, tc) \
+{ \
+	dual_stack(family, type); \
+}
+
+DUAL_STACK(dual_stack_tcp4, AF_INET, SOCK_STREAM, "IPv4 TCP listeners")
+DUAL_STACK(dual_stack_tcp6, AF_INET6, SOCK_STREAM, "dual-stack TCP listeners")
+DUAL_STACK(dual_stack_udp4, AF_INET, SOCK_DGRAM, "IPv4 UDP sockets")
+DUAL_STACK(dual_stack_udp6, AF_INET6, SOCK_DGRAM, "dual-stack UDP sockets")
+
 ATF_TP_ADD_TCS(tp)
 {
         ATF_TP_ADD_TC(tp, inet4);
         ATF_TP_ADD_TC(tp, inet6);
+        ATF_TP_ADD_TC(tp, dual_stack_tcp4);
+        ATF_TP_ADD_TC(tp, dual_stack_tcp6);
+        ATF_TP_ADD_TC(tp, dual_stack_udp4);
+        ATF_TP_ADD_TC(tp, dual_stack_udp6);
 
 	return atf_no_error();
 }

@@ -268,6 +268,17 @@ check_suitable_port(uint16_t port, struct inpcb *inp, kauth_cred_t cred)
 		    "vestigial.valid %d\n",
 		    __func__, pcb, vestigial.valid);
 
+#ifdef INET6
+		/* An IPv6 socket that takes IPv4 too may hold the port. */
+		if (pcb == NULL && !vestigial.valid) {
+			struct in6_addr mapped;
+
+			in6_in_2_v4mapin6(&sin.sin_addr, &mapped);
+			pcb = in6pcb_lookup_local(table, &mapped, htons(port),
+			    1, &vestigial);
+		}
+#endif
+
 		if ((!pcb) && (!vestigial.valid)) {
 			enum kauth_network_req req;
 
@@ -334,6 +345,18 @@ check_suitable_port(uint16_t port, struct inpcb *inp, kauth_cred_t cred)
 				return false;
 			}
 		}
+#ifdef INET
+		/* A socket that takes IPv4 too needs the port there as well. */
+		if (t == NULL && (inp->inp_flags & IN6P_IPV6_V6ONLY) == 0 &&
+		    IN6_IS_ADDR_UNSPECIFIED(&sin6.sin6_addr)) {
+			struct in_addr any4 = { .s_addr = INADDR_ANY };
+
+			t = inpcb_lookup_local(table, any4, htons(port), 1,
+			    &vestigial);
+			if (t == NULL && vestigial.valid)
+				return false;
+		}
+#endif
 		if (t == NULL) {
 			enum kauth_network_req req;
 
