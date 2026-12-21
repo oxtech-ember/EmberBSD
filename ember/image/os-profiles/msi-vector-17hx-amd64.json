@@ -10,7 +10,8 @@
     "modules": [
       "efidrm",
       "if_iwx",
-      "usbverbose"
+      "usbverbose",
+      "ivpu"
     ],
     "tree_directory": "",
     "trees": [],

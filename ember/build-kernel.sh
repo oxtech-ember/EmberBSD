@@ -174,7 +174,7 @@ clear_outputs() {
         rm -f "$out/netbsd-$config.ub" "$out/$lyra_dtb"
     fi
     case "$target" in
-    amd64) outputs="efidrm $drm618_modules usbverbose ${boot_set:+if_iwx}" ;;
+    amd64) outputs="efidrm $drm618_modules usbverbose ${boot_set:+if_iwx ivpu}" ;;
     *) outputs=$modules ;;
     esac
     for module in $outputs; do

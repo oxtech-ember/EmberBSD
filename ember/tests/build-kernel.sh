@@ -235,7 +235,7 @@ SCRIPT
 : > "$work/src/tools/Makefile"
 : > "$work/src/share/mk/bsd.own.mk"
 cp "$repo/share/mk/bsd.sys.mk" "$work/src/share/mk/"
-for module in bcm2712btcom bcmexpgpio rp1wmcodec rpi5button efidrm if_iwx usbverbose drmkms618 drmkms618_sched drmkms618_ttm efidrm618 nouveau618; do
+for module in bcm2712btcom bcmexpgpio rp1wmcodec rpi5button efidrm if_iwx ivpu usbverbose drmkms618 drmkms618_sched drmkms618_ttm efidrm618 nouveau618; do
     mkdir -p "$work/src/sys/modules/$module"
 done
 cat > "$work/bin/uname" <<'SH'
@@ -1146,10 +1146,11 @@ tar -tJf "$bundle/boot.tar.xz" > "$work/members"
 test "$(cat "$work/members")" = 'netbsd
 modules/efidrm.kmod
 modules/if_iwx.kmod
-modules/usbverbose.kmod'
+modules/usbverbose.kmod
+modules/ivpu.kmod'
 mkdir "$work/boot-extract"
 tar -xpf "$bundle/boot.tar.xz" -C "$work/boot-extract"
-for module in efidrm if_iwx usbverbose; do
+for module in efidrm if_iwx usbverbose ivpu; do
     cmp "$work/boot-extract/modules/$module.kmod" "$work/amd64-release/$module.kmod"
 done
 cmp "$work/boot-extract/netbsd" "$work/amd64-release/netbsd-MSI_VECTOR_17HX_HZ1000"
