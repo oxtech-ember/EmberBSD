@@ -81,7 +81,7 @@ int	printsize2;
 int
 main(int argc, char **argv)
 {
-	int ch, kfd;
+	int ch, kfd, readonly;
 	struct stat ksb;
 	size_t symtab_offset;
 	u_int32_t symtab_space, symtabsize;
@@ -117,7 +117,8 @@ main(int argc, char **argv)
 		usage();
 	kfile = argv[0];
 
-	if ((kfd = open(kfile, O_RDWR, 0))  == -1)
+	readonly = printsize || printsize2;
+	if ((kfd = open(kfile, readonly ? O_RDONLY : O_RDWR)) == -1)
 		err(1, "open %s", kfile);
 
 	bfd_init();
@@ -148,7 +149,8 @@ main(int argc, char **argv)
 	if (ksb.st_size != (size_t)ksb.st_size)
 		errx(1, "%s too big to map", kfile);
 
-	if ((mappedkfile = mmap(NULL, ksb.st_size, PROT_READ | PROT_WRITE,
+	if ((mappedkfile = mmap(NULL, ksb.st_size,
+	    readonly ? PROT_READ : PROT_READ | PROT_WRITE,
 	    MAP_FILE | MAP_SHARED, kfd, 0)) == (caddr_t)-1)
 		err(1, "mmap %s", kfile);
 	if (verbose)
@@ -400,7 +402,7 @@ load_symtab(bfd *abfd, int fd, char **symtab, u_int32_t *symtabsize)
 	 * Section headers.  Allocate a temporary copy that will
 	 * be copied into place at the end.
 	 */
-	sh_offset = osymtabsize = *symtabsize;
+	sh_offset = *symtabsize;
 	e_shnum = (ISELF64
 	    ? bfd_get_16(abfd, e64_hdr.e_shnum)
 	    : bfd_get_16(abfd, e32_hdr.e_shnum));

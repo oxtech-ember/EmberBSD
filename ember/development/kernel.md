@@ -22,6 +22,12 @@ The patches in `ember/patches` are already applied to this tree.
 Firmware series are separate inputs applied by their pinned builder.
 Do not apply either series to arbitrary sources.
 
+For `COPY_SYMTAB`, the previous kernel supplies a size estimate. The linker
+uses the unstripped kernel with CTF to check the new size. A missing estimate
+or a changed size requires a second link. Only the final image produces
+debug files and the boot image. Use `dbsym -p` to inspect the required and
+available bytes without writing the kernel.
+
 ## Kernel configurations
 
 The OS keeps general-purpose configurations, one for each functional task,

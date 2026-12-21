@@ -315,8 +315,9 @@ OBJCOPY_STRIPFLAGS+=	-w ${ARCH_STRIP_SYMBOLS}
 
 SYSTEM_LD_TAIL+= && ${TOOL_SED} \
 	'/const char sccs/!d;s/.*@(.)//;s/" "//;s/\\.*//' vers.c && \
-	${SIZE} $@ && ${SYSTEM_CTFMERGE} && chmod 755 $@ && \
-	runit() { echo $$@; $$@; }
+	${SIZE} $@ && ${SYSTEM_CTFMERGE} && chmod 755 $@
+
+SYSTEM_LD_FINISH=	@runit() { echo "$$@"; "$$@"; }
 
 SYSTEM_LD_TAIL_DEBUG?=&& \
 	runit mv -f $@ $@.gdb && \
@@ -330,7 +331,7 @@ LINKFLAGS_NORMAL?=	-S
 STRIPFLAGS?=	-g
 
 .if !empty(DEBUG:M-g*)
-SYSTEM_LD_TAIL+=${SYSTEM_LD_TAIL_DEBUG}
+SYSTEM_LD_FINISH+=	${SYSTEM_LD_TAIL_DEBUG}
 LINKFLAGS+=	${LINKFLAGS_DEBUG}
 EXTRA_KERNELS+= ${KERNELS:@.KERNEL.@${.KERNEL.}.gdb@}
 CTFFLAGS+=	-g
@@ -355,15 +356,13 @@ debuginstall:
 .endif
 
 SYSTEM_LD_HEAD+=	${SYSTEM_LD_HEAD_EXTRA}
-SYSTEM_LD_TAIL_STAGE1=	${SYSTEM_LD_TAIL}
-SYSTEM_LD_TAIL_STAGE2=	${SYSTEM_LD_TAIL}
 .if defined(COPY_SYMTAB)
-SYSTEM_LD_TAIL_STAGE2+=	&& runit ${DBSYM} $@
+SYSTEM_LD_FINISH+=	&& runit ${DBSYM} $@
 .if !empty(DEBUG:M-g)
-SYSTEM_LD_TAIL_STAGE2+=	&& runit ${DBSYM} $@.gdb
+SYSTEM_LD_FINISH+=	&& runit ${DBSYM} $@.gdb
 .endif
 .endif
-SYSTEM_LD_TAIL_STAGE2+=	${SYSTEM_LD_TAIL_EXTRA}
+SYSTEM_LD_FINISH+=	|| exit 1 ${SYSTEM_LD_TAIL_EXTRA}
 
 ##
 ## (6) port independent targets and dependencies: assym.h, vers.o
@@ -555,23 +554,35 @@ ${k}: ${SYSTEM_DEP:O} swap${k}.o vers.o build_kernel #${MKLINT:Myes:%=lint}
 build_kernel: .USE
 	${SYSTEM_LD_HEAD}
 	${SYSTEM_LD}
-	${SYSTEM_LD_TAIL_STAGE2}
+	${SYSTEM_LD_TAIL}
+	${SYSTEM_LD_FINISH}
 .else
 .for k in ${KERNELS}
 ${k}: $S/kern/kern_ksyms_buf.c
 .endfor
+# The previous size is only a hint. Measure the new, unstripped image
+# after CTF merge. If the size changed, link again with the measured size.
+# Produce the debug file and the boot image only for the final link.
 build_kernel: .USE
-	${CC} ${CFLAGS} ${CPPFLAGS} \
-	    -c $S/kern/kern_ksyms_buf.c -o kern_ksyms_buf.o
-	${SYSTEM_LD_HEAD}
-	${SYSTEM_LD} kern_ksyms_buf.o
-	${SYSTEM_LD_TAIL_STAGE1}
-	${CC} ${CFLAGS} ${CPPFLAGS} \
-	    -DSYMTAB_SPACE=$$(${DBSYM} -P ${.TARGET}${TARGETSFX}) \
-	    -c $S/kern/kern_ksyms_buf.c -o kern_ksyms_buf_real.o
-	${SYSTEM_LD_HEAD}
-	${SYSTEM_LD} kern_ksyms_buf_real.o
-	${SYSTEM_LD_TAIL_STAGE2}
+	@link_kernel() { \
+		${CC} ${CFLAGS} ${CPPFLAGS} "$$@" \
+		    -c $S/kern/kern_ksyms_buf.c -o kern_ksyms_buf_real.o || exit 1; \
+		${SYSTEM_LD_HEAD:S/^@//W} || exit 1; \
+		${SYSTEM_LD:S/^@//W} kern_ksyms_buf_real.o || exit 1; \
+		${SYSTEM_LD_TAIL:S/^@//W} || exit 1; \
+	}; \
+	if [ -f $@${TARGETSFX} ] && \
+	    space=$$(${DBSYM} -P $@${TARGETSFX} 2>/dev/null); then \
+		link_kernel "-DSYMTAB_SPACE=$$space"; \
+	else \
+		link_kernel; \
+	fi; \
+	sizes=$$(${DBSYM} -p $@) || exit 1; \
+	set -- $$sizes; \
+	if [ "$$1" != "$$2" ]; then \
+		link_kernel "-DSYMTAB_SPACE=$$1"; \
+	fi
+	${SYSTEM_LD_FINISH}
 .endif
 
 .include <bsd.files.mk>
