@@ -123,6 +123,8 @@ ivpu_gbuf_alloc(struct ivpu_softc *sc, size_t size, struct ivpu_gbuf *buf)
 
 unmap:
 	ivpu_mmu_unmap(sc, sc->sc_mmu.global_pgd, va, size);
+	if (sc->sc_dead)
+		return error;	/* keep the pages */
 free_va:
 	vmem_free(sc->sc_va_global, va, size);
 free_mem:
@@ -138,6 +140,8 @@ ivpu_gbuf_free(struct ivpu_softc *sc, struct ivpu_gbuf *buf)
 		return;
 	ivpu_mmu_unmap(sc, sc->sc_mmu.global_pgd, buf->vaddr, buf->mem.size);
 	(void)ivpu_mmu_flush(sc, IVPU_SSID_GLOBAL);
+	if (sc->sc_dead)
+		return;		/* keep the pages */
 	vmem_free(sc->sc_va_global, buf->vaddr, buf->mem.size);
 	ivpu_dmamem_free(sc, &buf->mem);
 }
@@ -286,6 +290,10 @@ ivpu_bo_create(struct ivpu_softc *sc, struct ivpu_ctx *ctx, size_t size,
 unmap:
 	ivpu_mmu_unmap(sc, ctx->pgd, va, done);
 	(void)ivpu_mmu_flush(sc, ctx->ssid);
+	if (sc->sc_dead) {
+		LIST_INSERT_HEAD(&sc->sc_retained_bos, bo, link);
+		return error;
+	}
 	uvm_obj_unwirepages(bo->uobj, 0, size);
 detach:
 	uao_detach(bo->uobj);
@@ -324,6 +332,11 @@ ivpu_bo_rele(struct ivpu_softc *sc, struct ivpu_ctx *ctx, struct ivpu_bo *bo)
 
 	ivpu_mmu_unmap(sc, ctx->pgd, bo->vaddr, bo->size);
 	(void)ivpu_mmu_flush(sc, ctx->ssid);
+	if (sc->sc_dead) {
+		/* The reset after a failed invalidation failed too. */
+		LIST_INSERT_HEAD(&sc->sc_retained_bos, bo, link);
+		return;
+	}
 	uvm_obj_unwirepages(bo->uobj, 0, bo->size);
 	uao_detach(bo->uobj);
 	vmem_free(bo->arena, bo->vaddr, bo->size);

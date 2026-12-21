@@ -380,6 +380,10 @@ ivpu_job_complete(struct ivpu_softc *sc, uint32_t job_id, uint32_t status)
 
 	TAILQ_FOREACH(job, &sc->sc_jobs, link) {
 		if (job->id == job_id) {
+			/* Its context cannot submit again. */
+			if (status ==
+			    VPU_JSM_STATUS_MVNCI_CONTEXT_VIOLATION_HW)
+				job->ctx->faulty = true;
 			ivpu_job_finish(sc, job, status);
 			return;
 		}

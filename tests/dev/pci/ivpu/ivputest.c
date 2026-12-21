@@ -432,6 +432,17 @@ test_failures(void)
 	CHECK(error == EIO, "submit after fault: %s", strerror(error));
 	(void)close(fd);
 
+	/* Neither can the context that the device reports for a violation. */
+	fd = dev_open();
+	CHECK(bo_create(fd, 4096, 0, &cmd) == 0, "cmd");
+	CHECK(submit(fd, &cmd, NULL, NULL, FJOB_VIOLATION, 0, 0) == 0,
+	    "submit");
+	CHECK(bo_wait(fd, &cmd, 20000, &status) == 0 && status != 0,
+	    "status %u", status);
+	error = submit(fd, &cmd, NULL, NULL, FJOB_COPY, 0, 0);
+	CHECK(error == EIO, "submit after violation: %s", strerror(error));
+	(void)close(fd);
+
 	/* A wait ends at its deadline, a close ends the job. */
 	fd = dev_open();
 	restarts = get_int("hw.ivpu0.restarts");

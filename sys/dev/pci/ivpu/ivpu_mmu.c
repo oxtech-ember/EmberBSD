@@ -205,7 +205,21 @@ ivpu_mmu_sync(struct ivpu_softc *sc)
 	return error;
 }
 
-/* Invalidate the translations of one context.  No-op while the MMU is off. */
+/* A command that the MMU does not confirm makes the device unsafe. */
+static int
+ivpu_mmu_confirm(struct ivpu_softc *sc)
+{
+	int error = ivpu_mmu_sync(sc);
+
+	if (error)
+		ivpu_mmu_broken(sc);
+	return error;
+}
+
+/*
+ * Invalidate the translations of one context.  No-op while the MMU is off.
+ * After an error the device is stopped, or dead if the reset failed too.
+ */
 int
 ivpu_mmu_flush(struct ivpu_softc *sc, uint32_t ssid)
 {
@@ -214,7 +228,7 @@ ivpu_mmu_flush(struct ivpu_softc *sc, uint32_t ssid)
 	if (!sc->sc_mmu.on)
 		return 0;
 	ivpu_mmu_cmd(sc, MMU_CMD_TLBI_NH_ASID | ((uint64_t)ssid << 48), 0);
-	return ivpu_mmu_sync(sc);
+	return ivpu_mmu_confirm(sc);
 }
 
 static int
@@ -225,7 +239,7 @@ ivpu_mmu_config_flush(struct ivpu_softc *sc)
 	if (!sc->sc_mmu.on)
 		return 0;
 	ivpu_mmu_cmd(sc, MMU_CMD_CFGI_ALL, 0x1f);
-	return ivpu_mmu_sync(sc);
+	return ivpu_mmu_confirm(sc);
 }
 
 /* Context descriptors. */
@@ -277,7 +291,8 @@ ivpu_mmu_ctx_alloc(struct ivpu_softc *sc, uint32_t ssid,
 	error = ivpu_mmu_config_flush(sc);
 	if (error) {
 		ivpu_mmu_cd_write(sc, ssid, NULL);
-		ivpu_pt_free(sc, pgd);
+		if (!sc->sc_dead)
+			ivpu_pt_free(sc, pgd);
 		return error;
 	}
 	*pgdp = pgd;
@@ -291,7 +306,9 @@ ivpu_mmu_ctx_free(struct ivpu_softc *sc, uint32_t ssid, struct ivpu_pt *pgd)
 	ivpu_mmu_cd_write(sc, ssid, NULL);
 	(void)ivpu_mmu_config_flush(sc);
 	(void)ivpu_mmu_flush(sc, ssid);
-	ivpu_pt_free(sc, pgd);
+	/* A dead device can still walk the tables: keep them. */
+	if (!sc->sc_dead)
+		ivpu_pt_free(sc, pgd);
 }
 
 /* The stream table entry points both NPU streams to the CD table. */

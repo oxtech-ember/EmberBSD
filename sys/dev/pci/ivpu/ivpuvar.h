@@ -213,6 +213,7 @@ struct ivpu_softc {
 	int			sc_stage;
 	bool			sc_dead;	/* reset failed: keep memory */
 	bool			sc_detaching;
+	bool			sc_restart;	/* stopped by a fault: start */
 	unsigned		sc_nopen;
 	char			sc_error[64];
 
@@ -358,5 +359,6 @@ void	ivpu_job_ctx_release(struct ivpu_softc *, struct ivpu_ctx *);
 /* ivpu.c */
 int	ivpu_set_stage(struct ivpu_softc *, int);
 void	ivpu_recover(struct ivpu_softc *, const char *);
+void	ivpu_mmu_broken(struct ivpu_softc *);
 
 #endif /* !_DEV_PCI_IVPU_IVPUVAR_H_ */

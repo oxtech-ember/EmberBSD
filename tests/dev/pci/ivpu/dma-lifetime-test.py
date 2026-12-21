@@ -38,6 +38,13 @@ enum { IVPU_STAGE_OFF = 0, IVPU_STAGE_POWER = 2, IVPU_STAGE_MMU = 3,
        IVPU_STAGE_RUN = 4, IVPU_NUM_PRIORITIES = 4, IVPU_RECOVERY_MAX = 3,
        IVPU_SSID_FIRST_USER = 2, IVPU_TIMEOUT_TDR = 2000,
        IVPU_JOB_STATUS_ABORTED = 256 };
+enum { VPU_JSM_STATUS_SUCCESS = 0,
+       VPU_JSM_STATUS_MVNCI_CONTEXT_VIOLATION_HW = 14 };
+#define MMU_CMD_TLBI_NH_ASID 0x11
+#define membar_sync() ((void)0)
+#define mutex_spin_enter(x) ((void)(x))
+#define mutex_spin_exit(x) ((void)(x))
+#define cv_signal(x) ((void)(x))
 
 #define KASSERT(e) assert(e)
 #ifndef __BIT
@@ -68,6 +75,11 @@ struct ivpu_softc {
     bool sc_dead;
     bool reset_fails;
     bool bus_master_enabled;
+    struct { bool on; } sc_mmu;
+    bool sc_restart, sc_work_pending;
+    long sc_idle_since_ms;
+    kmutex_t sc_intr_lock;
+    kcondvar_t sc_work_cv;
 };
 
 enum { VPU_IPC_MSG_UNREGISTER_DB, VPU_IPC_MSG_UNREGISTER_DB_DONE,
@@ -88,7 +100,13 @@ static void ivpu_irq_off(struct ivpu_softc *sc) { (void)sc; }
 static int ivpu_hw_power_down(struct ivpu_softc *sc) { return sc->reset_fails; }
 static int ivpu_mmu_event(struct ivpu_softc *sc, bool *global)
 { (void)sc; *global = false; return 0; }
-static void ivpu_mmu_disable(struct ivpu_softc *sc) { (void)sc; }
+static void ivpu_mmu_disable(struct ivpu_softc *sc) { sc->sc_mmu.on = false; }
+static bool sync_fails;
+static void ivpu_mmu_cmd(struct ivpu_softc *sc, uint64_t d0, uint64_t d1)
+{ (void)sc; (void)d0; (void)d1; }
+static int ivpu_mmu_sync(struct ivpu_softc *sc)
+{ (void)sc; return sync_fails ? 5 : 0; }
+void ivpu_mmu_broken(struct ivpu_softc *);
 static void ivpu_bus_master(struct ivpu_softc *sc, bool enabled)
 { sc->bus_master_enabled = enabled; }
 static int ivpu_set_stage(struct ivpu_softc *sc, int stage)
@@ -100,8 +118,6 @@ static int ivpu_ipc_call(struct ivpu_softc *sc, struct vpu_ipc_msg *req,
 static void ivpu_mmu_unmap(struct ivpu_softc *sc, struct ivpu_pt *pgd,
     uint64_t addr, size_t size)
 { (void)sc; (void)addr; (void)size; pgd->unmaps++; }
-static int ivpu_mmu_flush(struct ivpu_softc *sc, uint32_t ssid)
-{ (void)sc; (void)ssid; return 0; }
 static void uvm_obj_unwirepages(struct uvm_object *obj, size_t start, size_t size)
 { (void)start; (void)size; obj->unwired = true; }
 static void uao_detach(struct uvm_object *obj) { (void)obj; }
@@ -122,6 +138,64 @@ TESTS = r"""
 } while (0)
 
 static unsigned failures;
+
+/* The MMU does not confirm the invalidation when a finished job frees pages. */
+static void
+exercise_invalidation(bool reset_fails)
+{
+    struct ivpu_softc sc = {
+        .sc_stage = IVPU_STAGE_RUN, .sc_nopen = 1,
+        .reset_fails = reset_fails, .bus_master_enabled = true,
+        .sc_mmu = { .on = true },
+    };
+    struct ivpu_pt pgd = { 0 };
+    struct ivpu_ctx ctx = { .sc = &sc, .ssid = 2, .pgd = &pgd,
+        .njobs = 1, .nbos = 1 };
+    struct uvm_object object = { 0 };
+    struct ivpu_bo data = { .uobj = &object, .refs = 2, .busy = 1 };
+    struct ivpu_bo *buffers[] = { &data };
+    struct ivpu_job job = { .ctx = &ctx, .id = 7, .nbos = 1, .bos = buffers };
+
+    LIST_INIT(&sc.sc_ctxs);
+    LIST_INIT(&sc.sc_retained_bos);
+    LIST_INIT(&ctx.bos);
+    LIST_INSERT_HEAD(&sc.sc_ctxs, &ctx, link);
+    LIST_INSERT_HEAD(&ctx.bos, &data, link);
+    TAILQ_INIT(&sc.sc_jobs);
+    TAILQ_INSERT_HEAD(&sc.sc_jobs, &job, link);
+    ivpu_bo_close(&sc, &ctx, &data);
+
+    sync_fails = true;
+    ivpu_job_complete(&sc, 7, VPU_JSM_STATUS_SUCCESS);
+    sync_fails = false;
+
+    CHECK(sc.sc_stage == IVPU_STAGE_OFF && !sc.sc_mmu.on &&
+        !sc.bus_master_enabled, "a failed invalidation stops the device");
+    CHECK(object.unwired == !reset_fails,
+        "pages go only after a successful reset");
+    CHECK(sc.sc_restart == !reset_fails, "restart after a successful reset");
+    if (reset_fails) {
+        CHECK(sc.sc_dead && LIST_FIRST(&sc.sc_retained_bos) == &data,
+            "a dead device keeps the buffer");
+    }
+}
+
+/* The context of the job that violated its context cannot submit again. */
+static void
+exercise_violation(uint32_t status, bool faulty)
+{
+    struct ivpu_softc sc = { .sc_stage = IVPU_STAGE_RUN };
+    struct ivpu_ctx ctx = { .sc = &sc, .njobs = 1 };
+    struct ivpu_bo command = { .refs = 2, .busy = 1 };
+    struct ivpu_bo *buffers[] = { &command };
+    struct ivpu_job job = { .ctx = &ctx, .id = 9, .nbos = 1, .bos = buffers };
+
+    TAILQ_INIT(&sc.sc_jobs);
+    TAILQ_INSERT_HEAD(&sc.sc_jobs, &job, link);
+    ivpu_job_complete(&sc, 9, status);
+    CHECK(ctx.faulty == faulty, "faulty mark of the context");
+    CHECK(command.job_status == status, "status of the job");
+}
 
 static void
 exercise(bool reset_fails, bool close_triggers_reset)
@@ -200,11 +274,15 @@ main(void)
     exercise(false, false);
     exercise(true, false);
     exercise(true, true);
+    exercise_invalidation(false);
+    exercise_invalidation(true);
+    exercise_violation(VPU_JSM_STATUS_MVNCI_CONTEXT_VIOLATION_HW, true);
+    exercise_violation(VPU_JSM_STATUS_SUCCESS, false);
     if (failures != 0) {
         fprintf(stderr, "%u failed checks\n", failures);
         return 1;
     }
-    puts("3 DMA lifecycle scenarios passed");
+    puts("7 DMA lifecycle scenarios passed");
     return 0;
 }
 """
@@ -224,12 +302,16 @@ def main():
     mem = functions(driver / "ivpu_mem.c",
                     ("ivpu_bo_rele", "ivpu_bo_close", "ivpu_ctx_destroy"))
     job = functions(driver / "ivpu_job.c", ("ivpu_db_free", "ivpu_cmdq_free",
-                    "ivpu_job_finish", "ivpu_job_abort_all", "ivpu_job_reset_queues"))
-    power = functions(driver / "ivpu.c", ("ivpu_power_off", "ivpu_recover"))
+                    "ivpu_job_finish", "ivpu_job_complete", "ivpu_job_abort_all",
+                    "ivpu_job_reset_queues"))
+    mmu = functions(driver / "ivpu_mmu.c",
+                    ("ivpu_mmu_confirm", "ivpu_mmu_flush"))
+    power = functions(driver / "ivpu.c", ("ivpu_power_off", "ivpu_restart",
+                      "ivpu_mmu_broken", "ivpu_recover"))
     release = functions(driver / "ivpu_job.c",
                         ("ivpu_cmdq_remove", "ivpu_job_ctx_release"))
     close = functions(driver / "ivpu.c", ("ivpu_close",))
-    program = "\n".join((PREAMBLE, *types, DRIVER_DOUBLES, *mem, *job,
+    program = "\n".join((PREAMBLE, *types, DRIVER_DOUBLES, *mmu, *mem, *job,
                          *power, *release, *close, TESTS))
     with tempfile.TemporaryDirectory(prefix="ivpu-dma-") as scratch:
         source = Path(scratch) / "dma.c"

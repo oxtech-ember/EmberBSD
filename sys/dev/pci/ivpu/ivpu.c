@@ -273,6 +273,8 @@ ivpu_set_stage(struct ivpu_softc *sc, int target)
 
 	KASSERT(mutex_owned(&sc->sc_lock));
 
+	/* The caller says which state it wants: forget a pending restart. */
+	sc->sc_restart = false;
 	if (target < IVPU_STAGE_OFF || target > IVPU_STAGE_RUN)
 		return EINVAL;
 	if (sc->sc_dead)
@@ -301,6 +303,9 @@ ivpu_set_stage(struct ivpu_softc *sc, int target)
 			error = ivpu_stage_run(sc);
 			break;
 		}
+		/* ivpu_mmu_broken() has stopped the device meanwhile. */
+		if (sc->sc_stage == IVPU_STAGE_OFF && next > IVPU_STAGE_MMU)
+			return error ? error : EIO;
 		/* A failed stage is torn down like a complete one. */
 		sc->sc_stage = next;
 		if (error) {
@@ -350,6 +355,45 @@ ivpu_auto_idle(struct ivpu_softc *sc)
 	(void)ivpu_set_stage(sc, IVPU_STAGE_OFF);
 }
 
+/* Start again after a stop for a fault, a few times in a row at most. */
+static void
+ivpu_restart(struct ivpu_softc *sc)
+{
+
+	KASSERT(mutex_owned(&sc->sc_lock));
+
+	sc->sc_recoveries++;
+	if (++sc->sc_failures > IVPU_RECOVERY_MAX) {
+		IVPU_ERR(sc, "too many restarts, the device stays off");
+		return;
+	}
+	(void)ivpu_set_stage(sc, IVPU_STAGE_RUN);
+}
+
+/*
+ * The NPU MMU did not confirm a command.  A stale translation can still reach
+ * pages that the caller is about to release, so reset the device now.  The
+ * jobs end as aborted and the work thread starts the device again.  If the
+ * reset fails, sc_dead is set and the caller must keep the memory.
+ */
+void
+ivpu_mmu_broken(struct ivpu_softc *sc)
+{
+	const bool running = sc->sc_stage == IVPU_STAGE_RUN;
+
+	KASSERT(mutex_owned(&sc->sc_lock));
+
+	IVPU_ERR(sc, "the NPU MMU does not respond, stop");
+	ivpu_power_off(sc);
+	if (running && !sc->sc_dead) {
+		sc->sc_restart = true;
+		mutex_spin_enter(&sc->sc_intr_lock);
+		sc->sc_work_pending = true;
+		cv_signal(&sc->sc_work_cv);
+		mutex_spin_exit(&sc->sc_intr_lock);
+	}
+}
+
 /* Restart the device after a fault or a timeout. */
 void
 ivpu_recover(struct ivpu_softc *sc, const char *reason)
@@ -360,13 +404,8 @@ ivpu_recover(struct ivpu_softc *sc, const char *reason)
 	if (sc->sc_stage != IVPU_STAGE_RUN)
 		return;
 	IVPU_ERR(sc, "restart: %s", reason);
-	sc->sc_recoveries++;
 	ivpu_power_off(sc);
-	if (++sc->sc_failures > IVPU_RECOVERY_MAX) {
-		IVPU_ERR(sc, "too many restarts, the device stays off");
-		return;
-	}
-	(void)ivpu_set_stage(sc, IVPU_STAGE_RUN);
+	ivpu_restart(sc);
 }
 
 /* Completions, faults and timeouts. */
@@ -429,6 +468,11 @@ ivpu_work(void *arg)
 			reason = "job timeout";
 		if (reason != NULL)
 			ivpu_recover(sc, reason);
+		if (sc->sc_restart) {
+			sc->sc_restart = false;
+			if (sc->sc_stage == IVPU_STAGE_OFF)
+				ivpu_restart(sc);
+		}
 		ivpu_auto_idle(sc);
 		mutex_exit(&sc->sc_lock);
 	}

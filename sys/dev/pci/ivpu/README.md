@@ -108,7 +108,10 @@ them. Firmware memory, messages and queues belong to the driver.
   that does not advance, or a job older than 60 s, restarts the device.
 - An MMU fault, a context violation, a firmware watchdog or a bus error
   restarts the device. All jobs end with status 256. The context that faulted
-  cannot submit again.
+  or violated its context cannot submit again. Its open descriptor gets `EIO`.
+  Open a new one.
+- If the NPU MMU does not confirm an invalidation, the driver resets the device
+  before it releases the pages. Then the kernel thread starts it again.
 - After 3 restarts without a successful job, the device stays off.
 - If the device reset fails, the driver clears bus mastering, keeps its memory
   and cannot be unloaded. Restart the computer.
