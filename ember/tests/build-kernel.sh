@@ -63,6 +63,7 @@ for input in zlib.h zconf.h zutil.h inflate.c inftrees.c emberbsd-prepared-sourc
     : > "$work/zlib/$input"
 done
 cp "$repo/ember/build-kernel.sh" "$work/src/ember/"
+cp "$repo/ember/tools/kernel-artifacts.sh" "$work/src/ember/tools/"
 mkdir -p "$work/src/ember/image/os-profiles"
 cp "$repo/ember/image/os-profiles/msi-vector-17hx-amd64.json" "$work/src/ember/image/os-profiles/"
 cp "$repo/ember/tools/boot-set.py" "$work/src/ember/tools/"
@@ -610,7 +611,7 @@ for name in "sh cp rm rmdir cat mkdir dirname basename uname grep sed awk tr sor
     if not os.path.lexists(link):
         os.symlink(selected, link)
 env = os.environ.copy()
-env.update(HOST_CC=root + "/bin/host-cc", HOST_CXX=root + "/bin/host-cxx",
+env.update(HOST_SH=os.environ["TEST_SHELL"], HOST_CC=root + "/bin/host-cc", HOST_CXX=root + "/bin/host-cxx",
            HOST_CFLAGS="-Dfixture_host", HOST_CXXFLAGS="-Dfixture_cxx",
            HOST_LDFLAGS="-Lfixture-host", EMBER_NATIVE_TOOLS=routing,
            EMBER_HOST_COMPILER_FAMILY=values["--compiler-family"], MAKECONF="/dev/null")
@@ -714,6 +715,8 @@ TEST_OUT="$work/postprocess" TEST_SETS_TOOLS="$sets_out/tools" TEST_ROUTING="$se
     sh "$work/src/ember/build-kernel.sh" "$work/postprocess" > "$work/run.log" 2>&1
 ! grep -q 'build.sh ' "$TEST_LOG"
 ! grep -q 'kernel=' "$TEST_LOG"
+test "$(grep -c '^native-os ' "$TEST_LOG")" -eq 1
+grep -q '^native-os clang shell .*/ember/tools/kernel-artifacts.sh ' "$TEST_LOG"
 test "$(cat "$work/postprocess/netbsd-EMBER64")" = "$(cat "$sets_out/obj/kernels/EMBER64/netbsd")"
 cmp "$sets_out/obj/kernels/EMBER64/netbsd" "$work/sets-kernel-before"
 test -s "$work/postprocess/rpi5button.kmod"

@@ -208,7 +208,9 @@ artifacts without rebuilding the kernel. Set all three variables:
 to the native routing directory under that `TOOLDIR`. The script accepts only
 AArch64 `EMBER64` and ARMv7 `GENERIC`, verifies their kernel files and tools,
 and writes postprocessed outputs to its normal separate output directory.
-It never modifies the release kernel object. User configurations and other
+The SDK selects the host tools once for all device trees, modules and
+source queries in `ember/tools/kernel-artifacts.sh`. The parent checks the
+staged files before publication. It never modifies the release kernel object. User configurations and other
 targets use the normal kernel build path.
 `build-kernel.sh` builds only from a Git checkout and writes its revision,
 `EmberBSD:COMMIT`, into `kern.buildinfo`; uncommitted changes of tracked

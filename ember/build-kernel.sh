@@ -4,20 +4,6 @@ set -eu
 unset EMBER_VERSION
 src=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 fail() { echo "$*" >&2; exit 1; }
-# Use settings from the selected source tree, including its product version.
-run_make() { run_native_os --capture --shell -- "$make" -m "$src/share/mk" "EMBER_LLVM_SOURCE=$llvm_source" "$@"; }
-run_make_build() { run_native_os --log "$out/build.log" --append-log --shell -- "$make" -m "$src/share/mk" "EMBER_LLVM_SOURCE=$llvm_source" "$@"; }
-# Make returns an executable and fixed compiler arguments for CPP.
-# Toolchain paths do not contain whitespace. Do not evaluate shell syntax.
-run_cpp() (
-    if [ -x "$cpp" ]; then
-        run_native_os --capture -- "$cpp" "$@"
-        exit
-    fi
-    set -f
-    set -- $cpp "$@"
-    run_native_os --capture -- "$@"
-)
 [ "$#" -ge 1 ] && [ "$#" -le 2 ] ||
     fail 'usage: build-kernel.sh ABSOLUTE_OUTPUT [CONFIG | ABSOLUTE_CONFIG_PATH] | --outputs [CONFIG]; see ember/image/ for boot sets and sets postprocessing'
 out=$1
@@ -419,65 +405,20 @@ if [ -n "$boot_set" ]; then
 fi
 cp "$kernel_obj/netbsd" "$stage/netbsd-$config"
 [ "$kernel_image" = no ] || cp "$kernel_obj/netbsd.img" "$stage/netbsd-$config.img"
-if [ "$machine" = evbarm ]; then
-    cpp=$(run_make -C "$src" -V '${CPP}')
-    dtc=$(run_make -C "$src" -V '${TOOL_DTC}')
-fi
-if [ "$target" = aarch64 ]; then
-    cd "$src/sys/external/gpl2/dts/dist"
-    run_cpp -P -xassembler-with-cpp -I include -I arch/arm/boot/dts/broadcom \
-        arch/arm/boot/dts/broadcom/bcm2837-rpi-zero-2-w.dts > "$out/zero-2.dts"
-    run_native_os --capture -- "$dtc" -I dts -O dtb -p 1024 -b 0 -@ -o "$stage/bcm2837-rpi-zero-2-w.dtb" \
-        "$out/zero-2.dts" 2> "$out/zero-2-dtb.log"
-    for board in orangepi-zero4 orangepi-zero3w orangepi-zero3w-diagnostic orangepi-zero4-graphics orangepi-zero4-npu-observe; do
-        run_cpp -P -xassembler-with-cpp -I include -I arch/arm64/boot/dts/allwinner \
-            "arch/arm64/boot/dts/allwinner/sun60i-a733-$board.dts" > "$out/$board.dts"
-        run_native_os --capture -- "$dtc" -I dts -O dtb -o "$stage/sun60i-a733-$board.dtb" \
-            "$out/$board.dts" 2> "$out/$board-dtb.log"
-    done
-    run_cpp -P -xassembler-with-cpp -I include -I arch/arm64/boot/dts/allwinner \
-        arch/arm64/boot/dts/allwinner/sun50i-a133-ys-m33.dts > "$out/a133-ys-m33.dts"
-    run_native_os --capture -- "$dtc" -I dts -O dtb -o "$stage/sun50i-a133-ys-m33.dtb" \
-        "$out/a133-ys-m33.dts" 2> "$out/a133-ys-m33-dtb.log"
-    run_artifact_check "$out/dtb-modes.log" \
-        "$src/ember/tools/a733-boot-modes-contract.py" "$stage"
-elif [ "$target" = earmv7hf ]; then
-    cp "$kernel_obj/netbsd.ub" "$stage/netbsd-$config.ub"
-    run_cpp -P -xassembler-with-cpp -I "$src/sys/external/gpl2/dts/dist/include" \
-        "$src/sys/arch/arm/dts/${lyra_dtb%.dtb}.dts" > "$out/${lyra_dtb%.dtb}.dts"
-    run_native_os --capture -- "$dtc" -I dts -O dtb -p 1024 -b 0 -@ \
-        -o "$stage/$lyra_dtb" "$out/${lyra_dtb%.dtb}.dts" 2> "$out/lyra-dtb.log"
-fi
-for module in $modules; do
-    cd "$src/sys/modules/$module"
-    run_make_build obj
-    run_make_build -j"$jobs" EMBER_KERNEL_CONFIG="$config" \
-        EMBER_KERNEL_OBJDIR="$kernel_obj" dependall
-    module_obj=$(run_make -V .OBJDIR)
-    if [ -n "$boot_set" ]; then
-        module_obj=$(CDPATH= cd -- "$module_obj" && pwd -P) ||
-            fail "cannot identify $module object directory"
-        case "$module_obj/" in
-        "$out/obj/"*) ;;
-        *) fail "$module objects must come from this build";;
-        esac
-        [ -f "$module_obj/$module.kmod" ] && [ ! -L "$module_obj/$module.kmod" ] ||
-            fail "$module must be a regular build output"
-    fi
-    cp "$module_obj/$module.kmod" "$stage/"
-done
-# The SDK build plan reads the prepared sources of a kernel from
-# ember/shared-sources.json. Stop if this kernel and its modules register
-# other sources (REPRO_EXTERNAL_SOURCE_VARS) than that file declares.
-# Query with the sources that the build had. The paths have no spaces.
+# Select the native toolchain once for the complete artifact group.
 selected="EMBER_BYACC_SOURCE=$byacc_source EMBER_HEIMDAL_SOURCE=$heimdal_source"
 [ -z "$zlib_source" ] || selected="$selected EMBER_ZLIB_SOURCE=$zlib_source"
+run_native_os --log "$out/build.log" --append-log --shell -- \
+    "$src/ember/tools/kernel-artifacts.sh" "$src" "$out" "$stage" "$target" \
+    "$config" "$kernel_obj" "$make" "$jobs" "$modules" "$lyra_dtb" \
+    "$boot_set" "$llvm_source" "$selected"
+if [ "$target" = aarch64 ]; then
+    run_artifact_check "$out/dtb-modes.log" \
+        "$src/ember/tools/a733-boot-modes-contract.py" "$stage"
+fi
+registered=$(cat "$stage/.registered")
+rm -f "$stage/.registered"
 set -f
-registered=$(cd "$kernel_obj" && run_make -V REPRO_EXTERNAL_SOURCE_VARS $selected)
-for module in $modules; do
-    registered="$registered $(cd "$src/sys/modules/$module" && run_make -V REPRO_EXTERNAL_SOURCE_VARS \
-        EMBER_KERNEL_CONFIG="$config" EMBER_KERNEL_OBJDIR="$kernel_obj" $selected)"
-done
 run_artifact_check "$out/shared-sources.log" \
     "$src/ember/tools/shared-sources.py" check-kernel "$src/ember/shared-sources.json" \
     "$config" $registered
