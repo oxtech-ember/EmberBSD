@@ -3,7 +3,7 @@
 .include <bsd.own.mk>
 
 .if ${MKFIRMWARE} != "no"
-SUBDIR+=	rtwn rtw89 urtwn
+SUBDIR+=	rtwn rtw89 rtwce urtwn
 .endif
 
 .include <bsd.subdir.mk>

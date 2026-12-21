@@ -162,6 +162,7 @@
 ./libdata/firmware/qat
 ./libdata/firmware/radeon
 ./libdata/firmware/ral
+./libdata/firmware/rtwce
 ./libdata/firmware/rum
 ./libdata/firmware/run
 ./libdata/firmware/upgt

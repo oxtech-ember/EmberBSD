@@ -84,6 +84,16 @@ The firmware license is independent of the driver license.
 It permits use and redistribution in binary form without modification,
 subject to its notices and restrictions.
 The complete notice is retained in [rtw88-firmware.LICENSE](rtw88-firmware.LICENSE).
+
+### Installed firmware
+
+The accepted RTL8822C image is part of the base set.
+The files are in `external/realtek/rtwce/dist/`.
+They are byte-identical to the linux-firmware files in the tables above.
+The `rtwce` driver loads the image from `/libdata/firmware/rtwce/rtw8822c_fw.bin`.
+The licence is installed as `/libdata/firmware/rtwce/LICENCE.rtlwifi_firmware.txt`.
+The set lists name both files in `distrib/sets/lists/base/mi`.
+The RTL8822B image is not installed.
 Firmware binaries remain outside Git. Tests read complete, unmodified assets;
 they do not execute or disassemble firmware.
 Synthetic fixtures use protocol metadata and generated zero payload bytes.

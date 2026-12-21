@@ -305,6 +305,9 @@
 ./libdata/firmware/ral/ral-rt2561s		base-firmware-root	firmware
 ./libdata/firmware/ral/ral-rt2661		base-firmware-root	firmware
 ./libdata/firmware/ral/ral-rt2860		base-firmware-root	firmware
+./libdata/firmware/rtwce			base-firmware-root
+./libdata/firmware/rtwce/LICENCE.rtlwifi_firmware.txt	base-firmware-root	firmware
+./libdata/firmware/rtwce/rtw8822c_fw.bin	base-firmware-root	firmware
 ./libdata/firmware/rum				base-firmware-root
 ./libdata/firmware/rum/rum-license		base-firmware-root	firmware
 ./libdata/firmware/rum/rum-rt2573		base-firmware-root	firmware
