@@ -1145,11 +1145,8 @@ itimer_gettime(const struct itimer *it, struct itimerspec *aits)
 	*aits = it->it_time;
 	if (!CLOCK_VIRTUAL_P(it->it_clockid)) {
 		/*
-		 * Convert from absolute to relative time in .it_value
-		 * part of real time timer.  If time for real time
-		 * timer has passed return 0, else return difference
-		 * between current time and time for the timer to go
-		 * off.
+		 * An expiration can be pending before the callout runs.
+		 * Only a disarmed timer may return zero.
 		 */
 		if (timespecisset(&aits->it_value)) {
 			if (it->it_clockid == CLOCK_REALTIME) {
@@ -1157,9 +1154,33 @@ itimer_gettime(const struct itimer *it, struct itimerspec *aits)
 			} else { /* CLOCK_MONOTONIC */
 				nanouptime(&now);
 			}
-			if (timespeccmp(&aits->it_value, &now, <))
-				timespecclear(&aits->it_value);
-			else
+			if (timespeccmp(&aits->it_value, &now, <)) {
+				/*
+				 * Expired, and the callout has not run
+				 * yet.  The timer is still armed: a
+				 * periodic one is due at its next
+				 * period, a one-shot one at once; it
+				 * must not read as disarmed.
+				 */
+				aits->it_value.tv_sec = 0;
+				aits->it_value.tv_nsec = 1;
+				if (timespecisset(&aits->it_interval)) {
+					struct timespec late;
+					uint64_t ns, per;
+
+					timespecsub(&now, &it->it_time.it_value,
+					    &late);
+					ns = timespec2ns(&late);
+					per = timespec2ns(&aits->it_interval);
+					if (per != 0) {
+						ns = per - ns % per;
+						aits->it_value.tv_sec =
+						    ns / 1000000000;
+						aits->it_value.tv_nsec =
+						    ns % 1000000000;
+					}
+				}
+			} else
 				timespecsub(&aits->it_value, &now,
 				    &aits->it_value);
 		}
@@ -1729,6 +1750,15 @@ dogetitimer(struct proc *p, int which, struct itimerval *itvp)
 	} else {
 		itimer_gettime(it, &its);
 		TIMESPEC_TO_TIMEVAL(&itvp->it_value, &its.it_value);
+		/*
+		 * Round the time left up: an armed timer with less
+		 * than a microsecond to go must not read as disarmed.
+		 */
+		if (its.it_value.tv_nsec % 1000 != 0 &&
+		    ++itvp->it_value.tv_usec == 1000000) {
+			itvp->it_value.tv_sec++;
+			itvp->it_value.tv_usec = 0;
+		}
 		TIMESPEC_TO_TIMEVAL(&itvp->it_interval, &its.it_interval);
 	}
 	itimer_unlock();

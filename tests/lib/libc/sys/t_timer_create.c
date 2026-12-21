@@ -26,6 +26,8 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <sys/time.h>
+
 #include <atf-c.h>
 #include <errno.h>
 #include <stdio.h>
@@ -474,6 +476,65 @@ ATF_TC_BODY(timer_invalidtime, tc)
 	RL(timer_delete(t));
 }
 
+/*
+ * An armed timer never reads as disarmed: timer_gettime() reports the
+ * time to the next expiry, and a periodic timer stays armed between an
+ * expiry and its handling.  getitimer() rounds the time left up for
+ * the same reason.
+ */
+ATF_TC(timer_gettime_armed);
+ATF_TC_HEAD(timer_gettime_armed, tc)
+{
+	atf_tc_set_md_var(tc, "descr",
+	    "An armed periodic timer never reads it_value {0, 0}");
+	atf_tc_set_md_var(tc, "timeout", "30");
+}
+
+ATF_TC_BODY(timer_gettime_armed, tc)
+{
+	struct itimerspec its, cur;
+	struct itimerval itv, icur;
+	struct sigevent ev;
+	struct timespec t0, now;
+	timer_t tm;
+	long reads = 0, zeros = 0, izeros = 0;
+
+	memset(&ev, 0, sizeof(ev));
+	ev.sigev_notify = SIGEV_NONE;
+	ATF_REQUIRE(timer_create(CLOCK_MONOTONIC, &ev, &tm) == 0);
+	its.it_value.tv_sec = 0;
+	its.it_value.tv_nsec = 1000000;
+	its.it_interval = its.it_value;
+	ATF_REQUIRE(timer_settime(tm, 0, &its, NULL) == 0);
+
+	ATF_REQUIRE(signal(SIGALRM, SIG_IGN) != SIG_ERR);
+	itv.it_value.tv_sec = 0;
+	itv.it_value.tv_usec = 1000;
+	itv.it_interval = itv.it_value;
+	ATF_REQUIRE(setitimer(ITIMER_REAL, &itv, NULL) == 0);
+
+	ATF_REQUIRE(clock_gettime(CLOCK_MONOTONIC, &t0) == 0);
+	do {
+		ATF_REQUIRE(timer_gettime(tm, &cur) == 0);
+		if (cur.it_value.tv_sec == 0 && cur.it_value.tv_nsec == 0)
+			zeros++;
+		ATF_REQUIRE(getitimer(ITIMER_REAL, &icur) == 0);
+		if (icur.it_value.tv_sec == 0 && icur.it_value.tv_usec == 0)
+			izeros++;
+		reads++;
+		ATF_REQUIRE(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
+	} while (now.tv_sec - t0.tv_sec < 2);
+
+	itv.it_value.tv_usec = 0;
+	itv.it_interval.tv_usec = 0;
+	(void)setitimer(ITIMER_REAL, &itv, NULL);
+	(void)timer_delete(tm);
+	ATF_CHECK_EQ_MSG(zeros, 0, "timer_gettime read {0, 0} %ld of %ld "
+	    "times", zeros, reads);
+	ATF_CHECK_EQ_MSG(izeros, 0, "getitimer read {0, 0} %ld of %ld "
+	    "times", izeros, reads);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 
@@ -490,5 +551,6 @@ ATF_TP_ADD_TCS(tp)
 	ATF_TP_ADD_TC(tp, timer_create_mono_past_abs);
 	ATF_TP_ADD_TC(tp, timer_invalidtime);
 
+	ATF_TP_ADD_TC(tp, timer_gettime_armed);
 	return atf_no_error();
 }
