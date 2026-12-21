@@ -113,6 +113,8 @@ static kmutex_t sun60i_a733_ccu_lock;
 #define	GPU_PLL_LOCK_POLL_US	3
 #define	GPU_PLL_LOCK_POLLS	100
 #define	GPU_PLL_SETTLE_US	20
+#define	TCONTV0_BGR_REG		0x1604
+#define	HDMI_BGR_REG		0x168c
 #define	GPUPLL_GATE_EN_REG	0x1914
 #define	GPUPLL_GATE_MANUAL	(__BIT(16) | __BIT(0))
 /* A733 User Manual V1.00, sections 4.1.6.249 and 4.1.6.258. */
@@ -2791,6 +2793,32 @@ sun60i_a733_ccu_match(device_t parent, cfdata_t cf, void *aux)
 	return of_compatible_match(faa->faa_phandle, compat_data);
 }
 
+/*
+ * Vendor U-Boot leaves its HDMI output running. The engine then reads memory
+ * that the kernel reuses, and the level-triggered TV0 interrupt stays active.
+ * Reset the output before the display drivers attach. They need DE0 gated
+ * and in reset. Leave PLL_DE running, because it can have other consumers.
+ */
+static void
+sun60i_a733_display_stop_loader(struct sunxi_ccu_softc *sc)
+{
+	uint32_t tv0, hdmi;
+
+	if ((CCU_READ(sc, DE0_CLK_REG) & __BIT(31)) == 0)
+		return;
+	tv0 = CCU_READ(sc, TCONTV0_BGR_REG);
+	hdmi = CCU_READ(sc, HDMI_BGR_REG);
+	CCU_WRITE(sc, TCONTV0_BGR_REG, 0);
+	CCU_WRITE(sc, HDMI_BGR_REG, 0);
+	CCU_WRITE(sc, DE0_BGR_REG, 0);
+	CCU_WRITE(sc, DE0_CLK_REG, 0);
+	(void)CCU_READ(sc, DE0_CLK_REG);
+	delay(10);
+	CCU_WRITE(sc, TCONTV0_BGR_REG, tv0);
+	CCU_WRITE(sc, HDMI_BGR_REG, hdmi);
+	aprint_normal_dev(sc->sc_dev, "stopped the boot loader's HDMI output\n");
+}
+
 static void
 sun60i_a733_ccu_attach(device_t parent, device_t self, void *aux)
 {
@@ -2822,5 +2850,6 @@ sun60i_a733_ccu_attach(device_t parent, device_t self, void *aux)
 	aprint_normal(": A733 CCU\n");
 
 	sunxi_ccu_print(sc);
+	sun60i_a733_display_stop_loader(sc);
 	sun60i_a733_display_ccu_report(sc);
 }

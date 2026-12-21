@@ -142,7 +142,7 @@ static uint32_t unstable_mask;
 static bus_size_t unstable_reg;
 static u_int hosc_rate = 24000000;
 static unsigned dcxo_queries;
-static bool prepare_test;
+static bool prepare_test, loader_test;
 static int dcxo_len = 4, dcxo_node = 7, dcxo_error, dcxo_fail_query;
 static bool bad_dcxo, unstable_dcxo;
 static u_int dcxo_rate = 24000000;
@@ -439,6 +439,8 @@ static void peer_lock_check(void) { assert(mutex_owned(&sun60i_a733_ccu_lock)); 
 static void
 display_write_check(bus_size_t off)
 {
+	if (loader_test)
+		return;
 	if (off == DE0_CLK_REG || off == DE0_BGR_REG || off == 0x168c ||
 	    off == 0x1690 || off == 0x1604) {
 		assert(display_power_retained && sun60i_display_lease.pck_retained);
@@ -483,13 +485,35 @@ reset(void)
 	hosc_rate = 24000000;
 	reject_write = missing_hosc = false;
 	sun60i_a733_ccu_attach(NULL, &state, &args);
-	CHECK(writes == 0 && reads == 46);
+	CHECK(writes == 0 && reads == 47 && read_regs[0] == DE0_CLK_REG);
 	for (u_int r = 0; r < 46; r++)
-		CHECK(read_regs[r] == sun60i_a733_display_clock_regs[r % 23].offset);
+		CHECK(read_regs[r + 1] == sun60i_a733_display_clock_regs[r % 23].offset);
 	reads = 0;
 	/* Firmware peripheral VCO=2400 MHz, 2x=/2, 800M=/3, 480M=/5. */
 	REG(PLL_PERIPH0_CTRL_REG) = __BIT(31) | (99 << 8) |
 	    (1 << 20) | (2 << 16) | (4 << 2);
+}
+
+/* The attach stops an active loader output and restores its bus gates. */
+static void
+test_display_stop_loader(void)
+{
+	static const bus_size_t order[] = { TCONTV0_BGR_REG, HDMI_BGR_REG,
+	    DE0_BGR_REG, DE0_CLK_REG, TCONTV0_BGR_REG, HDMI_BGR_REG };
+	static const uint32_t values[] = { 0, 0, 0, 0, 0x10001, 0x30001 };
+	struct fdt_attach_args args = { 0 };
+
+	reset();
+	REG(DE0_CLK_REG) = __BIT(31);
+	REG(DE0_BGR_REG) = 0x10001;
+	REG(TCONTV0_BGR_REG) = 0x10001;
+	REG(HDMI_BGR_REG) = 0x30001;
+	loader_test = true;
+	sun60i_a733_ccu_attach(NULL, &state, &args);
+	loader_test = false;
+	CHECK(writes == __arraycount(order));
+	for (u_int i = 0; i < __arraycount(order); i++)
+		CHECK(write_regs[i] == order[i] && write_vals[i] == values[i]);
 }
 
 static void
@@ -1776,6 +1800,7 @@ main(void)
 	    &state.sc_resets[A733_RST_BUS_PWM0]) == 0);
 	CHECK(REG(PWM0_BGR_REG) == 0xa5a500a5);
 	test_generic_rmw_fallback();
+	test_display_stop_loader();
 	test_gpu_ready();
 
 	test_gpu_inspect();

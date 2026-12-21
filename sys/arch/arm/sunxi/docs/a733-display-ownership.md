@@ -31,6 +31,12 @@ gates (bits 5/4 at `0x05c0`) and DE_SYS MBUS gate (bit 11 at `0x05e0`)
 must be open, with AHB auto gating (bit 31) off. These conditions do not
 establish external firmware exclusion.
 
+Vendor U-Boot leaves its HDMI output active when a monitor is connected.
+The CCU attach then resets TV0, HDMI and DE0 and gates DE0.
+It restores the TV0 and HDMI bus gates and leaves the shared PLL_DE running.
+The display drivers thus find DE0 gated and in reset, as after a boot
+without a monitor.
+
 PLL_DE can be off. Open DE post-PLL gates do not prove that PLL_DE runs.
 The reservation does not start or retune this PLL. The raw consumer census
 remains evidence of potential consumers, not an ownership bitmap.
