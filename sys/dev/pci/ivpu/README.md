@@ -5,8 +5,15 @@ This driver runs the neural processing unit of Intel Arrow Lake (PCI
 space, and sends jobs to the firmware.
 
 **Status.** The driver builds as a module for amd64. Its tests pass against a
-QEMU model of the device. **It has not run on a real NPU.** The firmware
-start, the MMU setup and the job path are not proven on hardware.
+QEMU model of the device. It ran on a real NPU 3720 (Arrow Lake, MSI Vector
+17 HX) on 2026-12-20. All stages 0 to 4 passed. The firmware started and
+answered the heartbeat. Two compiled networks (YOLO26n-seg, 640x640 input)
+ran 40 jobs. The outputs matched the CPU reference. The device did not
+restart, and the module unloaded cleanly.
+
+The hardware run did not test these parts: a hung job, an MMU fault, system
+sleep with open contexts, long runs, and the idle power state. Only the QEMU
+model tests them.
 
 ## Scope
 
@@ -177,7 +184,7 @@ Both paths use the same kernel interface.
 
 The runtime of path 1 is
 [`ivpu/` in EmberBSD-Runtime](https://github.com/oxtech-ember/EmberBSD-Runtime/tree/main/ivpu).
-It ran against the model only.
+It ran two networks on the real NPU on 2026-12-20.
 
 ## Use
 
@@ -217,9 +224,12 @@ descriptor. It computes nothing.
 
 ## Open items
 
-- First run on hardware, stage by stage.
-- The first network on hardware; a package of the runtime in Ports.
-- Firmware package in Ports.
+- Start the NPU at the first open and stop it after the last close. Today
+  the operator sets `hw.ivpu0.stage`.
+- Restore the open contexts after system sleep.
+- A run of one hour on hardware with two cameras.
+- Hardware tests of a hung job and of an MMU fault.
+- Firmware package and runtime package in Ports.
 - A `man` page and `MAKEDEV` entry.
 - Power management while idle (d0i3), frequency and temperature reporting.
 - Level Zero and OpenVINO.
