@@ -4,14 +4,15 @@
 PROG=	ember-install-slot
 BINDIR=	/usr/libexec
 MAN=
-SRCS=	install.c merge.c equal.c delta.c loader_files.c layout.c efi.c
+SRCS=	install.c merge.c equal.c delta.c loader_files.c layout.c efi.c adopt.c adopt_check.c
 SLOTDIR=${.CURDIR}/../ember-os-slot
 .PATH: ${SLOTDIR}
 CPPFLAGS+= -I${SLOTDIR}
 .include "${NETBSDSRCDIR}/common/lib/libemberupdate/Makefile.inc"
-SCRIPTS= stage-ffs stage-packages
+SCRIPTS= stage-ffs stage-packages stage-adopt
 SCRIPTSNAME_stage-packages=ember-stage-packages
 SCRIPTSNAME_stage-ffs=ember-stage-ffs
+SCRIPTSNAME_stage-adopt=ember-stage-adopt
 SCRIPTSDIR=/usr/libexec
 LDADD+=	-lutil
 DPADD+=	${LIBUTIL}

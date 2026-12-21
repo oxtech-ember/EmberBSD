@@ -77,8 +77,8 @@ mock_daemon(int nochdir, int noclose)
 #undef daemon
 
 struct seen {
-	int releases, reconciles, prepares, policies, kernel_modes;
-	bool apply, release_reboot, reconcile_reboot, prepare_reboot, immediate;
+	int releases, reconciles, prepares, policies, kernel_modes, adopts, adopt_options;
+	bool apply, release_reboot, reconcile_reboot, prepare_reboot, immediate, adopt_absolute;
 };
 static struct seen *seen;
 struct eu_json *ui;
@@ -197,6 +197,18 @@ void
 handoff(void)
 {
 }
+void
+slot_healthy(void)
+{
+}
+void
+adopt_cycle(const struct policy *policy, const struct adoption *a)
+{
+	(void)policy;
+	seen->adopts++;
+	seen->adopt_options = (int)a->count;
+	seen->adopt_absolute = a->profile[0] == '/';
+}
 const char *
 kernel_mode(const struct eu_json *profile)
 {
@@ -224,7 +236,7 @@ store_catalog(void)
 static int
 run(int uid, int argc, ...)
 {
-	char *argv[8] = {(char *)"ember-update"};
+	char *argv[16] = {(char *)"ember-update"};
 	va_list ap;
 	va_start(ap, argc);
 	for (int i = 1; i < argc; i++)
@@ -278,6 +290,19 @@ main(void)
 	assert(run(0, 2, "bogus") == 2);
 	assert(run(0, 2, "apply-kernel") == 2);
 	assert(seen->releases + seen->prepares + seen->reconciles == 0);
+
+	/* Adoption passes installer options through and names the profile last. */
+	assert(run(0, 5, "adopt", "-H", "/h", "/p.json") == 0);
+	assert(seen->adopts == 1 && seen->adopt_options == 2 && seen->adopt_absolute);
+	assert(seen->releases == 0 && seen->reconciles == 0 && seen->prepares == 0);
+	assert(run(0, 11, "adopt", "-n", "-f", "-b", "-v", "-s", "64g", "-H", "/h",
+	    "/p.json") == 0);
+	assert(seen->adopts == 1 && seen->adopt_options == 8);
+	assert(run(0, 4, "adopt", "-H", "/h") == 2 && seen->adopts == 0);
+	assert(run(0, 5, "adopt", "-x", "/h", "/p.json") == 2 && seen->adopts == 0);
+	assert(run(0, 5, "adopt", "-H", "/h", "p.json") == 2 && seen->adopts == 0);
+	assert(run(0, 4, "adopt", "-H", "/p.json") == 2 && seen->adopts == 0);
+	assert(run(1000, 5, "adopt", "-H", "/h", "/p.json") == 1 && seen->adopts == 0);
 
 	/* An ordinary user changes nothing but may read local state. */
 	assert(run(1000, 1) == 1);

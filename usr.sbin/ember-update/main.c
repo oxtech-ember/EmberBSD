@@ -13,6 +13,7 @@
 #include <string.h>
 #include <syslog.h>
 #include <unistd.h>
+#include <stdint.h>
 #include "control.h"
 #include "store.h"
 
@@ -23,10 +24,13 @@ usage(FILE *f)
 		   "       ember-update status | check | apply | history | catalog | "
 		   "kernel-mode\n"
 		   "       ember-update install PKGPATH [--pkgname FULLNAME]\n"
-		   "       ember-update apply-kernel DIRECTORY\n");
+		   "       ember-update apply-kernel DIRECTORY\n"
+		   "       ember-update adopt [-fn] [-b ARG] [-c CARRY] [-k KERNEL] "
+		   "[-s SIZE] -H HEALTH PROFILE\n");
 }
 
 static volatile sig_atomic_t worker;
+static const struct adoption *adoption;
 
 static void
 stop(int signo)
@@ -81,6 +85,16 @@ cycle(const char *op, const char *directory, bool immediate,
 		return 0;
 	}
 	read_policy(&policy);
+	if (adoption) {
+		adopt_cycle(&policy, adoption);
+		int done = eu_equal(text_field(ui, "status"), "ready") ? 4 : 0;
+		free(policy.channel);
+		free(policy.window);
+		eu_json_free(ui);
+		ui = NULL;
+		close(lock);
+		return done;
+	}
 	load_hardware(&hw);
 	if (!hw.single)
 		slot_status(&s);
@@ -238,6 +252,48 @@ main(int argc, char **argv)
 		if (puts(result == 4 ? "ready" : "idle") == EOF || fflush(stdout) < 0)
 			err(1, "output");
 		return 0;
+	}
+	if (eu_equal(op, "adopt")) {
+		/* Installer options pass through; the last argument is the profile. */
+		static struct adoption chosen;
+		const char **options = calloc((size_t)argc, sizeof(*options));
+		size_t count = 0;
+		int i = 2;
+
+		if (options == NULL)
+			err(1, "options");
+		for (; i < argc - 1; i++) {
+			const char *o = argv[i];
+			bool dash = o[0] == '-' && o[1] != '\0' && o[2] == '\0';
+			bool value = dash && strchr("bckHs", o[1]) != NULL;
+			bool flag = dash && strchr("fn", o[1]) != NULL;
+
+			if (!value && !flag) {
+				usage(stderr);
+				return 2;
+			}
+			options[count++] = o;
+			if (value) {
+				if (++i >= argc - 1) {
+					usage(stderr);
+					return 2;
+				}
+				options[count++] = argv[i];
+			}
+		}
+		if (argc < 5 || argv[argc - 1][0] != '/') {
+			usage(stderr);
+			return 2;
+		}
+		chosen.profile = argv[argc - 1];
+		chosen.options = options;
+		chosen.count = count;
+		adoption = &chosen;
+		int result = cycle(op, NULL, false, NULL);
+		struct eu_json *j = load_ui();
+		printf("%s\n", text_field(j, "status"));
+		eu_json_free(j);
+		return result == 4 ? 0 : result;
 	}
 	if (argc == 2 && eu_equal(op, "handoff"))
 		return cycle(op, NULL, false, NULL);

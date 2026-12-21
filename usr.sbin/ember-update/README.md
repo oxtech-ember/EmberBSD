@@ -326,6 +326,67 @@ program named in the successor's obsolete list. It retains a modified local
 copy. The previous slot remains available until a
 subsequent authorized update prepares it.
 
+## Moving a single-root system to A/B
+
+A system with one EFI root can become an A/B system without a reinstall.
+The running root stays as slot A. The command prepares slot B beside it.
+Use it once per device. It needs a profile with `adapter` `efiboot` and
+`reset_provider` `none`. It refuses profiles with `shared_data` or recovery
+settings.
+
+```
+ember-update adopt [-fn] [-b ARG] [-c CARRY] [-k KERNEL] [-s SIZE] -H HEALTH PROFILE
+```
+
+`PROFILE` is a file with the installed profile, that is the `slots` object
+of an image profile. `HEALTH` is the local health script that slot B runs
+as `/etc/ember-os-health`. The command checks the signed channel and takes
+the signed OS update for the profile. It does not install packages from the
+channel. A plan can list packages in its `packages` directory. Slot B gets
+these too.
+
+Options:
+
+| Option | Meaning |
+|---|---|
+| `-n` | Check only. Write nothing. |
+| `-f` | Reuse an existing unused partition with the slot B label. |
+| `-b ARG` | Add a loader argument. Repeat for more, at most 8. |
+| `-c CARRY` | Use this list of paths to carry from slot A. The default list holds network, Wi-Fi, account, host key and root key files. |
+| `-k KERNEL` | Copy this kernel to `/netbsd` of slot A, when A has none. |
+| `-s SIZE` | Slot B size in sectors, or with `m` or `g`. The default is the size of slot A. |
+
+The command writes in this order:
+
+1. It checks the machine against the profile: `hw.model` and the DMI vendor
+   and product. It checks that the root partition has the slot A label, that
+   the ESP is unique and not mounted, and that `/etc/fstab` does not name
+   slot B.
+2. It adds the GPT partition for slot B in free space, makes an FFS
+   version 2 file system and unpacks the signed sets.
+3. It carries local state from slot A. A missing path from an explicit `-c`
+   list is an error. Paths of the installer, the profile, `fstab` and the
+   receipts are not carried. The `fstab` of slot B names its own root and the
+   ESP as `/boot`.
+4. It writes the installed profile, the health script and the update
+   receipts to slot B. `installed.json` is written last.
+5. It writes the loader, `reset-provider`, `boot-a.cfg` and `boot-b.cfg` to
+   `EFI/EmberBSD` on the ESP. It sets the confirmed slot to A and arms one
+   trial of B with `osplan.dat`. It creates the "EmberBSD A/B" boot entry and
+   sets BootNext. BootOrder does not change.
+
+The command never restarts the system and never changes files outside
+`EFI/EmberBSD` on the ESP. It refuses when the ESP holds slot state, when a
+file that it owns has other content, or when the state is not clear.
+Restart to run the trial. The boot check of slot B confirms the slot when
+the kernel and the health script pass. Else the next restart returns to A.
+After confirmation, put the entry first with `efi -o`. Do this once.
+
+Run `libexec/ember-install-slot/tests/adopt_check.sh` for the pure checks.
+Run `libexec/ember-install-slot/tests/adopt-vm.sh all` on an amd64 host with
+QEMU and edk2 for the complete move in a disposable guest. The test writes
+only below its `WORK` directory.
+
 ## Local state for applications
 
 The controller atomically replaces the world-readable
@@ -356,6 +417,7 @@ names are `prepared`, `confirmed`, `rolled-back`, and `error`.
 
 Run `tests/slots.sh` from this directory to exercise the boot state machine.
 Run `tests/args.sh` to check which operation and restart consent each command line selects.
+The adoption tests are in `libexec/ember-install-slot/tests` (see the section on moving a single-root system).
 Run `tests/signed.sh ROOT.pem current.p7m release.p7m` with real published
 envelopes and a separate local copy of the release anchor. The test checks
 both signatures, the hash binding, time limits, and altered envelopes.

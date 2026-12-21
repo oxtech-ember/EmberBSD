@@ -2,6 +2,17 @@
 #ifndef EMBER_INSTALL_H
 #define EMBER_INSTALL_H
 #include "slot.h"
+struct input {
+	const struct eu_json *plan, *os, *packages;
+	const char *dir, *commit;
+	int local, comp;
+	char digest[65];
+};
+void install_run(const char *, ...);
+void install_load_input(struct input *, const struct slot *, const char *, const char *);
+void install_adopt_populate(const struct slot *, const struct input *, const char *,
+    const char *);
+int install_adopt(int, char **);
 int install_files_equal(const char *, const char *);
 void install_delta(const char *, char *);
 void merge_defaults(const char *, const char *, const char *);

@@ -30,15 +30,8 @@
 #define SELF "/usr/libexec/ember-install-slot"
 #define ROOTDB "/usr/pkg/pkgdb"
 
-struct input {
-	const struct eu_json *plan, *os, *packages;
-	const char *dir, *commit;
-	int local, comp;
-	char digest[65];
-};
-
-static void
-run(const char *program, ...)
+void
+install_run(const char *program, ...)
 {
 	va_list ap;
 	const char *argv[32];
@@ -191,8 +184,8 @@ install_trusted_input(const char *directory, const char *leaf)
 	}
 }
 
-static void
-load_input(struct input *in, const struct slot *s, const char *kind, const char *dir)
+void
+install_load_input(struct input *in, const struct slot *s, const char *kind, const char *dir)
 {
 	const struct eu_json *descriptor, *generation, *p, *sets, *want;
 	struct stat st;
@@ -371,16 +364,16 @@ update_sets(const struct input *in, const char *root, const char *work)
 	check_parents(root, "usr/libexec/ember-os-update");
 	slot_path(service,sizeof(service),root,"usr/libexec/ember-os-update");
 	if (access(service,F_OK)==0)
-		run("/usr/libexec/ember-stage-ffs","obsolete-base",root,base,work,NULL);
-	run("/bin/tar", "-xpf", base, "-C", root, "--safe-writes", "--exclude", "./etc/*",
+		install_run("/usr/libexec/ember-stage-ffs","obsolete-base",root,base,work,NULL);
+	install_run("/bin/tar", "-xpf", base, "-C", root, "--safe-writes", "--exclude", "./etc/*",
 	    "--exclude", "./var/*", "--exclude", "./usr/pkg", "--exclude", "./usr/local",
 	    "--exclude", "./libdata/firmware", "--exclude", "./usr/libdata/firmware", NULL);
-	run("/bin/tar", "-xpf", base, "-C", root, "--safe-writes", "./etc/release",
+	install_run("/bin/tar", "-xpf", base, "-C", root, "--safe-writes", "./etc/release",
 	    "./etc/mtree/set.base", NULL);
 	if (in->comp)
-		run("/bin/tar", "-xpf", comp, "-C", root, "--safe-writes", NULL);
-	run("/bin/tar", "-xpf", baseline, "-C", old, NULL);
-	run("/bin/tar", "-xpf", etc, "-C", new, NULL);
+		install_run("/bin/tar", "-xpf", comp, "-C", root, "--safe-writes", NULL);
+	install_run("/bin/tar", "-xpf", baseline, "-C", old, NULL);
+	install_run("/bin/tar", "-xpf", etc, "-C", new, NULL);
 	merge_defaults(root, old, new);
 	install_file(etc, baseline, 0600, INSTALL_ATOMIC);
 	install_copy(in->dir, "update.json", root, DB "/os-release.json", 0600, INSTALL_ATOMIC);
@@ -405,7 +398,7 @@ boot_files(
 		if (mkdir(tmp, 0700))
 			err(1, "%s", tmp);
 		slot_path(bundle, sizeof(bundle), in->dir, "boot.tar.xz");
-		run("/bin/tar", "-xpf", bundle, "-C", tmp, NULL);
+		install_run("/bin/tar", "-xpf", bundle, "-C", tmp, NULL);
 		src = tmp;
 	}
 	if (in->os || in->local) {
@@ -427,7 +420,7 @@ boot_files(
 		free(line);
 		check_parents(root, moddir);
 		slot_path(path, sizeof(path), root, moddir);
-		run("/bin/rm", "-rf", path, NULL);
+		install_run("/bin/rm", "-rf", path, NULL);
 		for (p = mods; p; p = p->next) {
 			const char *m = install_component(p);
 			if (strlen(m) > NAME_MAX - 6)
@@ -563,11 +556,11 @@ packages(const struct input *in, const char *root)
 		slot_path(src, sizeof(src), dst, "+CONTENTS");
 		if (access(src, R_OK) || !manual) {
 			slot_path(dst, sizeof(dst), inside, leaf);
-			run("/usr/sbin/chroot", root, "/usr/sbin/pkg_add",
+			install_run("/usr/sbin/chroot", root, "/usr/sbin/pkg_add",
 			    dependency ? "-Au" : "-u", "-K", db, "-C", conf, dst, NULL);
 		}
 		if (manual)
-			run("/usr/sbin/chroot", root, "/usr/sbin/pkg_admin", "-K", db, "unset",
+			install_run("/usr/sbin/chroot", root, "/usr/sbin/pkg_admin", "-K", db, "unset",
 			    "automatic", name, NULL);
 		if (access(src, R_OK))
 			errx(1, "package was not registered: %s", name);
@@ -784,7 +777,7 @@ populate(const struct slot *s, int dest, const struct input *in, const char *roo
 	if (pkg && in->os && in->packages)
 		errx(1, "this profile needs separate OS and application plans");
 	if (pkg && in->packages)
-		run("/usr/libexec/ember-stage-packages", pkg, root, "prepare",
+		install_run("/usr/libexec/ember-stage-packages", pkg, root, "prepare",
 		    dest ? "B" : "A", in->dir, (const char *)NULL);
 	else
 		packages(in, root);
@@ -805,6 +798,47 @@ populate(const struct slot *s, int dest, const struct input *in, const char *roo
 		errx(1, "installed plan readback failed");
 }
 
+static void
+require_native(const char *root, const char *rel, int mode)
+{
+	char path[MAXPATHLEN];
+	check_parents(root, rel);
+	slot_path(path, sizeof(path), root, rel);
+	if (access(path, mode))
+		err(1, "the release does not provide %s", rel);
+}
+
+/*
+ * Fill a freshly extracted slot B.  The caller has mounted B at ROOT and
+ * written the base, etc and comp sets, local settings and fstab.  This
+ * installs the kernel, packages and receipts, with the plan last.
+ */
+void
+install_adopt_populate(const struct slot *s, const struct input *in, const char *root,
+    const char *work)
+{
+	char sha[65];
+
+	if (!in->os || !s->efi)
+		errx(1, "adoption needs an OS update for an EFI profile");
+	install_mkdirs(root, DB);
+	boot_files(s, in, root, 1, work);
+	packages(in, root);
+	require_native(root, "usr/sbin/ember-update", X_OK);
+	require_native(root, "usr/libexec/ember-os-slot", X_OK);
+	require_native(root, "usr/libexec/ember-install-slot", X_OK);
+	require_native(root, "usr/libexec/ember-stage-ffs", X_OK);
+	require_native(root, "etc/rc.d/ember_update", X_OK);
+	require_native(root, "etc/openssl/emberbsd-release-root.pem", R_OK);
+	install_copy(in->dir, "etc.tar.xz", root, DB "/etc.tar.xz", 0600, INSTALL_ATOMIC);
+	install_copy(in->dir, "update.json", root, DB "/os-release.json", 0600, INSTALL_ATOMIC);
+	/* The plan is the commit record of the slot. */
+	install_copy(in->dir, "plan.json", root, DB "/installed.json", 0600, INSTALL_ATOMIC);
+	hash_file(root, DB "/installed.json", sha);
+	if (strcmp(sha, in->digest))
+		errx(1, "installed plan readback failed");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -813,6 +847,8 @@ main(int argc, char **argv)
 	char work[] = STAGE_PREFIX "XXXXXXXX";
 	char dir[MAXPATHLEN];
 	int dest, pos;
+	if (argc >= 2 && !strcmp(argv[1], "adopt"))
+		return install_adopt(argc - 1, argv + 1);
 	if (argc == 3 && !strcmp(argv[1], "sync-file") && geteuid() == 0) {
 		sync_metadata(argv[2]);
 		return 0;
@@ -854,7 +890,7 @@ main(int argc, char **argv)
 		if (eu_profile_adapter(s.profile) != EU_ADAPTER_SINGLE)
 			errx(1, "live package update requires a single-root profile");
 		(void)slot_shared_data(s.profile);
-		load_input(&in, &s, "prepare", argv[2]);
+		install_load_input(&in, &s, "prepare", argv[2]);
 		const struct eu_json *gen = eu_get(in.plan, "os_generation"),
 				     *commit = eu_get(in.plan, "os_commit");
 		if (in.os || !gen || gen->type != EU_INTEGER || gen->integer || !commit ||
@@ -874,7 +910,7 @@ main(int argc, char **argv)
 	if (!mounted)
 		slot_lock();
 	slot_layout(&s);
-	load_input(&in, &s, argv[pos], dir);
+	install_load_input(&in, &s, argv[pos], dir);
 	if (mounted) {
 		populate(&s, dest, &in, argv[2], pkg_only);
 		return 0;
@@ -894,7 +930,7 @@ main(int argc, char **argv)
 	if (!mkdtemp(work))
 		err(1, "create slot work directory");
 	slot_begin_prepare(&s, dest);
-	run("/usr/libexec/ember-stage-ffs", work, s.device[dest],
+	install_run("/usr/libexec/ember-stage-ffs", work, s.device[dest],
 	    !in.os && !in.local ? "packages" : "full", argv[pos], argv[pos + 1], dir,
 	    eu_get(s.profile, "shared_data") ? "shared" : (const char *)NULL, (const char *)NULL);
 	slot_receipt(&s, dest, in.digest);

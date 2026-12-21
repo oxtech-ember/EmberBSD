@@ -207,6 +207,12 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	struct checks checks = schedule_checks(policy, h, automatic, request != NULL,
 					       time(NULL));
 	bool shared = eu_get(h->profile, "shared_data") != NULL;
+	if (h->adopt) {
+		/* An adoption installs the signed OS and no application packages. */
+		checks.os = true;
+		checks.packages = false;
+		checks.package_schedule = NULL;
+	}
 	if (automatic && !checks.os && !checks.packages)
 		return;
 	if (shared && checks.package_schedule) {
@@ -301,6 +307,8 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	eu_put(ui, "available", available);
 	eu_put(ui, "checked_at", eu_int(time(NULL)));
 	eu_put(ui, "release_id", eu_text(d.ref.id));
+	if (h->adopt && !head)
+		fail("no signed OS update is available for this profile");
 	if (!head && !pkgs.updates) {
 		report("idle", NULL);
 		goto done;
@@ -352,6 +360,8 @@ release_cycle(const struct slots *s, const struct hardware *h,
 			     "installed package database");
 		eu_put(available, "packages", eu_new(EU_ARRAY));
 		report("idle", NULL);
+	} else if (h->adopt) {
+		adopt_install(h);
 	} else {
 		struct request exact = {0};
 		if (request) {

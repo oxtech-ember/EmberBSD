@@ -119,6 +119,13 @@ write_record(const struct slot *s, const char *leaf, const char *value, int fixe
 		errx(1, "loader record readback failed: %s", path);
 }
 
+/* Create or replace a loader record of any length. */
+void
+slot_record_create(const struct slot *s, const char *leaf, const char *value)
+{
+	write_record(s, leaf, value, 0);
+}
+
 void
 slot_marker(const struct slot *s, const char *leaf, int index)
 {
@@ -157,8 +164,8 @@ slot_receipt(const struct slot *s, int index, const char *sha)
 	write_record(s, "osplan.dat", buf, 0);
 }
 
-static void
-wedge(const char *path, struct dkwedge_info *w)
+void
+slot_wedge(const char *path, struct dkwedge_info *w)
 {
 	char raw[MAXPATHLEN];
 	int fd;
@@ -233,8 +240,8 @@ slot_shared_data(const struct eu_json *profile)
 			errx(1, "missing shared data mount: %s", paths[j]);
 	}
 
-	wedge(matches[0]->f_mntfromname, &root);
-	wedge(matches[1]->f_mntfromname, &data);
+	slot_wedge(matches[0]->f_mntfromname, &root);
+	slot_wedge(matches[1]->f_mntfromname, &data);
 	if (strcmp((char *)data.dkw_wname, label) ||
 	    strcmp(data.dkw_ptype, DKW_PTYPE_FFS) ||
 	    strcmp(data.dkw_parent, root.dkw_parent) ||
@@ -276,8 +283,8 @@ devices(struct slot *s)
 	if (strcmp(rm.f_fstypename, "ffs") || strcmp(em.f_fstypename, "msdos") ||
 	    strcmp(em.f_mntonname, "/boot"))
 		errx(1, "expected FFS root and FAT ESP at /boot");
-	wedge(rm.f_mntfromname, &root);
-	wedge(em.f_mntfromname, &esp);
+	slot_wedge(rm.f_mntfromname, &root);
+	slot_wedge(em.f_mntfromname, &esp);
 	if (strcmp((char *)esp.dkw_wname, s->esp) || strcmp(root.dkw_parent, esp.dkw_parent))
 		errx(1, "ESP and root must belong to the configured disk");
 	fd = opendisk(root.dkw_parent, O_RDONLY, raw, sizeof(raw), 0);
@@ -381,16 +388,36 @@ check_models(const struct eu_json *models)
 		errx(1, "hardware profile mismatch: hw.model");
 }
 
+/* Check the model and DMI identity that a hardware profile claims. */
+void
+slot_check_machine(const struct eu_json *profile)
+{
+	const struct eu_json *dmi;
+
+	check_models(eu_get(profile, "model"));
+	dmi = eu_get(profile, "dmi");
+	if (dmi) {
+		check_machine("machdep.dmi.system-product", field(dmi, "product"));
+		check_machine("machdep.dmi.system-vendor", field(dmi, "vendor"));
+	}
+}
+
 struct eu_json *
-slot_profile(void)
+slot_profile_file(const char *path)
 {
 	struct stat st;
 	struct eu_json *profile;
-	if (lstat(PROFILE, &st) || !S_ISREG(st.st_mode) || st.st_uid || (st.st_mode & 022))
-		errx(1, "unsafe or missing " PROFILE);
-	if ((profile = eu_json_file(PROFILE, 64 * 1024)) == NULL)
-		err(1, PROFILE);
+	if (lstat(path, &st) || !S_ISREG(st.st_mode) || st.st_uid || (st.st_mode & 022))
+		errx(1, "unsafe or missing %s", path);
+	if ((profile = eu_json_file(path, 64 * 1024)) == NULL)
+		err(1, "%s", path);
 	return profile;
+}
+
+struct eu_json *
+slot_profile(void)
+{
+	return slot_profile_file(PROFILE);
 }
 
 void
@@ -407,12 +434,7 @@ slot_layout(struct slot *s)
 	if (adapter != EU_ADAPTER_UBOOT && adapter != EU_ADAPTER_EFI)
 		errx(1, "unsupported slot adapter or storage");
 	s->efi = adapter == EU_ADAPTER_EFI;
-	check_models(eu_get(s->profile, "model"));
-	const struct eu_json *dmi = eu_get(s->profile, "dmi");
-	if (dmi) {
-		check_machine("machdep.dmi.system-product", field(dmi, "product"));
-		check_machine("machdep.dmi.system-vendor", field(dmi, "vendor"));
-	}
+	slot_check_machine(s->profile);
 	roots = eu_get(s->profile, "roots");
 	s->label[0] = field(roots, "A");
 	s->label[1] = field(roots, "B");

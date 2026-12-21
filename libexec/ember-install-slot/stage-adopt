@@ -1,0 +1,200 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# Disk and file-tree helper for "ember-install-slot adopt". The installer
+# checks every argument before it calls this script.
+#
+#   free DISK SECTORS            exit 0 if one unused GPT extent fits an aligned
+#                                partition of SECTORS sectors
+#   index DISK LABEL             print the GPT index of the partition with LABEL
+#   slot DISK LABEL SECTORS      add the FFS partition, print "WEDGE INDEX"
+#   entry DISK ESPINDEX LOADER LABEL
+#                                find or create the boot entry, keep BootOrder, print its number
+#   next NUMBER                  set BootNext, keep BootOrder
+#   tree ROOT DIR PROFILE HEALTH CARRY ESP ROOTB
+#                                write the sets, local settings and fstab
+set -eu
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+export PATH
+umask 022
+
+die()
+{
+	echo "ember-stage-adopt: $*" >&2
+	exit 1
+}
+
+# Default local state carried from the running root. A leading "etc/ssh/ssh_host_"
+# keeps the host identity; sshd_config follows the new release.
+carry_defaults()
+{
+	cat <<'LIST'
+etc/rc.conf
+etc/rc.conf.d
+etc/ifconfig.*
+etc/sysctl.conf
+etc/rc.local
+etc/wpa_supplicant.conf
+etc/dhcpcd.conf
+etc/master.passwd
+etc/passwd
+etc/pwd.db
+etc/spwd.db
+etc/group
+etc/hosts
+etc/resolv.conf
+etc/myname
+etc/mygate
+etc/ntp.conf
+etc/mk.conf
+etc/localtime
+etc/ssh/ssh_host_*
+root/.ssh
+var/db/dhcpcd
+LIST
+}
+
+case ${1-} in
+free)
+	[ $# -eq 3 ] || exit 2
+	gpt show -l "$2" | awk -v need="$3" '
+	    $3 == "Unused" {
+		start = $1; size = $2
+		lost = (2048 - start % 2048) % 2048
+		if (size - lost >= need) found = 1
+	    }
+	    END { exit !found }'
+	;;
+index)
+	[ $# -eq 3 ] || exit 2
+	gpt show -l "$2" | awk -v want="$3" '
+	    $4 == "GPT" && $5 == "part" && $6 == "-" {
+		label = $7
+		for (i = 8; i <= NF; i++) label = label " " $i
+		if (label == want) { print $3; n++ }
+	    }
+	    END { exit !(n == 1) }'
+	;;
+slot)
+	[ $# -eq 4 ] || exit 2
+	disk=$2 label=$3 sectors=$4
+	"$0" free "$disk" "$sectors" || die "no free space for $label on $disk"
+	gpt add -a 1m -s "$sectors" -t ffs -l "$label" "$disk" >&2
+	dkctl "$disk" makewedges >&2 || :
+	wedge=$(dkctl "$disk" listwedges | awk -F': |, ' -v l="$label" '
+	    $2 == l { print $1; n++ } END { exit !(n == 1) }') ||
+		die "no single wedge for $label"
+	index=$("$0" index "$disk" "$label") || die "no single GPT entry for $label"
+	echo "$wedge $index"
+	;;
+tree)
+	[ $# -eq 8 ] || exit 2
+	root=$2 dir=$3 profile=$4 health=$5 carry=$6 esp=$7 rootb=$8
+	[ "$(realpath "$root")" = "$root" ] && [ -d "$root" ] || die "invalid root: $root"
+	[ -z "$(ls -A "$root" | grep -v '^lost+found$')" ] || die "slot B is not empty"
+	tar -xpf "$dir/base.tar.xz" -C "$root"
+	tar -xpf "$dir/etc.tar.xz" -C "$root"
+	if [ -f "$dir/comp.tar.xz" ]; then
+		tar -xpf "$dir/comp.tar.xz" -C "$root"
+	fi
+	# A set carries no device nodes. The image builders run the same script.
+	(cd "$root/dev" && sh ./MAKEDEV all) || die "MAKEDEV failed"
+
+	# Carry local state. Missing default entries are normal; a missing entry
+	# of an explicit list is an error.
+	list=$(mktemp "$root/var/tmp/carry.XXXXXXXX")
+	trap 'rm -f "$list"' EXIT HUP INT TERM
+	(
+		cd /
+		if [ -n "$carry" ]; then
+			explicit=yes
+			src=$carry
+		else
+			explicit=
+			src=$(mktemp "$root/var/tmp/carry-src.XXXXXXXX")
+			carry_defaults >"$src"
+		fi
+		# shellcheck disable=SC2013
+		for entry in $(sed -e 's/#.*//' "$src"); do
+			found=
+			for path in $entry; do
+				if [ -e "$path" ] || [ -h "$path" ]; then
+					printf '%s\n' "$path" >>"$list"
+					found=yes
+				fi
+			done
+			if [ -z "$found" ] && [ -n "$explicit" ]; then
+				echo "ember-stage-adopt: missing carry entry: $entry" >&2
+				exit 1
+			fi
+		done
+		[ -n "$explicit" ] || rm -f "$src"
+	) || exit 1
+	if [ -s "$list" ]; then
+		(cd / && tar -cpf - -T "$list") | tar -xpf - -C "$root"
+	fi
+	rm -f "$list"
+
+	# fstab: root and ESP follow the profile; everything else is local.
+	if [ -f /etc/fstab ]; then
+		awk -v rootb="NAME=$rootb" -v esp="NAME=$esp" '
+		    /^[ \t]*#/ || NF < 2 { print; next }
+		    $2 == "/" { rest = $0; sub(/^[ \t]*[^ \t]+/, "", rest); print rootb rest; next }
+		    $2 == "/boot" || $1 == esp { next }
+		    { print }' /etc/fstab >"$root/etc/fstab.adopt"
+	else
+		: >"$root/etc/fstab.adopt"
+	fi
+	if ! awk -v rootb="NAME=$rootb" '$1 == rootb && $2 == "/" { f = 1 } END { exit !f }' \
+	    "$root/etc/fstab.adopt"; then
+		echo "NAME=$rootb / ffs rw 1 1" >>"$root/etc/fstab.adopt"
+	fi
+	echo "NAME=$esp /boot msdos rw,-l 0 2" >>"$root/etc/fstab.adopt"
+	mv "$root/etc/fstab.adopt" "$root/etc/fstab"
+	chmod 644 "$root/etc/fstab"
+	# Every mount point of the new fstab must exist before the first boot.
+	awk '/^[ \t]*#/ || NF < 3 { next } $2 ~ /^\// && $3 != "swap" { print $2 }' \
+	    "$root/etc/fstab" | while read -r mp; do
+		case $mp in
+		*..*) die "unsafe mount point in fstab: $mp" ;;
+		esac
+		mkdir -p "$root$mp"
+	done
+
+	install -m 644 "$profile" "$root/etc/ember-update-profile.json"
+	install -m 555 "$health" "$root/etc/ember-os-health"
+	# The image builders enable the same boot services unless the site chose.
+	for name in certctl_init ember_update; do
+		grep -Eq "^[[:space:]]*$name[[:space:]]*=" "$root/etc/rc.conf" 2>/dev/null ||
+			echo "$name=YES" >>"$root/etc/rc.conf"
+	done
+	;;
+entry)
+	[ $# -eq 5 ] || exit 2
+	disk=$2 index=$3 loader=$4 label=$5
+	order=$(efi | grep '^BootOrder' || :)
+	num=$(efi -v | awk -v l="$label" '
+	    /^Boot[0-9A-F][0-9A-F][0-9A-F][0-9A-F][* ]/ && index($0, l) {
+		print substr($1, 5, 4); n++ }
+	    END { exit !(n <= 1) }') || die "more than one $label entry"
+	if [ -z "$num" ]; then
+		echo y | efi -C -d "/dev/r$disk" -p "$index" -l "$loader" -L "$label" >&2 ||
+			die "cannot create the $label entry"
+		num=$(efi -v | awk -v l="$label" '
+		    /^Boot[0-9A-F][0-9A-F][0-9A-F][0-9A-F][* ]/ && index($0, l) {
+			print substr($1, 5, 4); n++ }
+		    END { exit !(n == 1) }') || die "cannot find the new $label entry"
+	fi
+	[ "$(efi | grep '^BootOrder' || :)" = "$order" ] || die "BootOrder changed"
+	echo "$num"
+	;;
+next)
+	[ $# -eq 2 ] || exit 2
+	order=$(efi | grep '^BootOrder' || :)
+	efi -q -n "$2" || die "cannot set BootNext"
+	[ "$(efi | grep '^BootOrder' || :)" = "$order" ] || die "BootOrder changed"
+	efi | grep '^BootNext' | grep -q "$2" || die "BootNext was not recorded"
+	;;
+*)
+	exit 2
+	;;
+esac

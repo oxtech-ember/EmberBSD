@@ -38,7 +38,13 @@ struct checks {
 	bool os, packages;
 	const char *package_schedule;
 };
+struct adoption {
+	const char *profile;
+	const char *const *options;
+	size_t count;
+};
 struct hardware {
+	const struct adoption *adopt;
 	struct eu_json *profile, *receipt;
 	const struct eu_json *target;
 	const char *name, *commit;
@@ -76,6 +82,8 @@ bool daily_due(const char *, const char *, const char *, time_t);
 void daily_checked(const char *, const char *, const char *, time_t);
 struct checks schedule_checks(const struct policy *, const struct hardware *,
 			      bool, bool, time_t);
+void adopt_cycle(const struct policy *, const struct adoption *);
+void adopt_install(const struct hardware *);
 void release_cycle(const struct slots *, const struct hardware *, const struct policy *,
 		   bool, bool, bool, const struct request *);
 #endif

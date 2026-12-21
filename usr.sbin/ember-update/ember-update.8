@@ -1,5 +1,5 @@
 .\" SPDX-License-Identifier: BSD-2-Clause
-.Dd December 14, 2026
+.Dd December 21, 2026
 .Dt EMBER-UPDATE 8
 .Os
 .Sh NAME
@@ -18,6 +18,15 @@
 .Nm
 .Cm apply-kernel
 .Ar directory
+.Nm
+.Cm adopt
+.Op Fl fn
+.Op Fl b Ar arg
+.Op Fl c Ar carry
+.Op Fl k Ar kernel
+.Op Fl s Ar size
+.Fl H Ar health
+.Ar profile
 .Sh DESCRIPTION
 .Nm
 selects a signed release for the installed target and OS profile.
@@ -111,6 +120,38 @@ At startup the controller compares the running trial with the installed
 receipt, checks local health, and confirms that slot.
 If the kernel or health check fails, the trial watchdog returns the
 device to the previous confirmed slot.
+.Pp
+The
+.Cm adopt
+command moves a running system with one EFI root to A/B.
+The running root becomes slot A.
+The command prepares slot B in free space on the same disk from the signed
+OS update, and carries local settings from slot A.
+It writes the boot files in
+.Pa EFI/EmberBSD
+on the ESP and arms one trial boot of slot B.
+It does not restart the system.
+The profile must name the
+.Li efiboot
+adapter.
+.Ar profile
+is the installed profile file and
+.Ar health
+is the script for slot B.
+.Fl n
+checks and writes nothing.
+.Fl f
+reuses an unused slot B partition.
+.Fl b
+adds a loader argument,
+.Fl c
+names the paths to carry,
+.Fl k
+names the kernel for slot A, and
+.Fl s
+sets the size of slot B.
+The command refuses when the machine does not match the profile, when the
+ESP or a slot is mounted, or when the state is not clear.
 .Sh FILES
 .Bl -tag -width indent
 .It Pa /etc/ember-update-profile.json

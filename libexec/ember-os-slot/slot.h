@@ -3,6 +3,7 @@
 #define EMBER_SLOT_H
 
 #include <sys/param.h>
+#include <sys/disk.h>
 #include "json.h"
 
 struct slot {
@@ -14,6 +15,10 @@ struct slot {
 };
 
 struct eu_json *slot_profile(void);
+struct eu_json *slot_profile_file(const char *);
+void slot_check_machine(const struct eu_json *);
+void slot_wedge(const char *, struct dkwedge_info *);
+void slot_record_create(const struct slot *, const char *, const char *);
 /* Return the active package tree, or NULL if shared data is disabled. */
 const char *slot_shared_data(const struct eu_json *);
 void slot_layout(struct slot *);
