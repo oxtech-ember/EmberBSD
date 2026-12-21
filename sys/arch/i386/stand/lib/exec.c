@@ -100,6 +100,7 @@
 #include "loadfile.h"
 #include "libi386.h"
 #include "bootinfo.h"
+#include "biosdisk.h"
 #include "bootmod.h"
 #include "vbe.h"
 #ifdef SUPPORT_PS2
@@ -107,7 +108,6 @@
 #endif
 #ifdef EFIBOOT
 #include "efiboot.h"
-#include "biosdisk.h"
 #include "efidisk.h"
 #undef DEBUG	/* XXX */
 #endif
@@ -148,6 +148,7 @@ static struct btinfo_userconfcommands *btinfo_userconfcommands = NULL;
 static size_t btinfo_userconfcommands_size = 0;
 
 static void	module_init(const char *);
+static void	module_load_all(const char *);
 static void	module_add_common(const char *, uint8_t);
 
 static void	userconf_init(void);
@@ -670,8 +671,27 @@ module_base_path(char *buf, size_t bufsize, const char *kernel_path)
 #endif
 }
 
+/*
+ * Each open of a disk file puts the data of its disk and partition in
+ * bi_disk and bi_wedge.  The kernel gets pointers to them and takes its root
+ * device from them.  A module or a seed file can come from another partition:
+ * a file that is not found on the kernel partition is searched for on the
+ * default device.  Thus keep the data of the kernel partition.
+ */
 static void
 module_init(const char *kernel_path)
+{
+	const struct btinfo_bootdisk kernel_disk = bi_disk;
+	const struct btinfo_bootwedge kernel_wedge = bi_wedge;
+
+	module_load_all(kernel_path);
+
+	bi_disk = kernel_disk;
+	bi_wedge = kernel_wedge;
+}
+
+static void
+module_load_all(const char *kernel_path)
 {
 	struct bi_modulelist_entry *bi;
 	struct stat st;
