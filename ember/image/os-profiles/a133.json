@@ -1,0 +1,39 @@
+{
+  "health": "ember/image/ssh-route-health",
+  "selector": "ember/boot/a133-slots.cmd",
+  "selector_esp": "sunxi_flash 0:13",
+  "slots": {
+    "profile": "a133-ember64-a133",
+    "model": [
+      "allwinner,a133"
+    ],
+    "kernel": "(EMBER64)",
+    "watchdog": "sunxiwdt0",
+    "module_directory": "stand/evbarm/11.2/modules",
+    "modules": [],
+    "tree_directory": "dtb",
+    "trees": [],
+    "sets": [
+      "boot",
+      "base",
+      "etc",
+      "comp"
+    ],
+    "adapter": "uboot-ffs",
+    "storage": "ffs",
+    "target": {
+      "arch": "aarch64",
+      "triplet": "aarch64--netbsd",
+      "abi": "netbsd-11",
+      "runtime": "libc++"
+    },
+    "roots": {
+      "A": "UDISK",
+      "B": "ember-root-b"
+    },
+    "esp": "EFI"
+  },
+  "uboot_arch": "arm64",
+  "marker_address": "0x43300000",
+  "script_address": "0x43200000"
+}

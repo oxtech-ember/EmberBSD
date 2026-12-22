@@ -92,7 +92,8 @@ def validate(description, adapter, sets=None):
     if adapter == 'uboot-ffs':
         check((p['target']['arch'], description['uboot_arch']) in (('aarch64', 'arm64'), ('earmv7hf', 'arm')),
               'unsupported uboot-ffs target architecture')
-        check(p['trees'], 'missing boot DTBs')
+        # A board selector can load a tree that the release does not carry.
+        check(p['trees'] or 'selector' in description, 'missing boot DTBs')
         word(p['tree_directory'], r'dtb(?:/[A-Za-z0-9_-]+)*')
         for key in ('marker_address', 'script_address'):
             word(description[key], r'0x[0-9A-Fa-f]+')
@@ -130,16 +131,23 @@ def uboot(description, args, root):
         verified_kernel(boot / 'netbsd.ub', args.os_commit, p['kernel'], 'uboot')
     else:
         verified_kernel(boot / 'netbsd.img', args.os_commit, p['kernel'], 'arm64')
-    check((boot / 'boot.scr').is_file(), 'missing default recovery boot')
-    check(args.boot_script and args.boot_script.is_file(), 'missing board boot script')
+    board = description.get('selector')
+    if board is None:
+        check((boot / 'boot.scr').is_file(), 'missing default recovery boot')
+        check(args.boot_script and args.boot_script.is_file(), 'missing board boot script')
     for tree in p['trees']:
         check((boot / p['tree_directory'] / tree).is_file(), f'missing DTB: {tree}')
-    selector = (SRC / 'ember/boot/uboot-ffs-slots.cmd').read_text()
-    for token, value in [('MARKER_ADDRESS', description['marker_address']), ('SCRIPT_ADDRESS', description['script_address']),
-                         ('ROOT_A', p['roots']['A']), ('ROOT_B', p['roots']['B'])]:
+    selector = (SRC / (board or 'ember/boot/uboot-ffs-slots.cmd')).read_text()
+    tokens = [('MARKER_ADDRESS', description['marker_address']), ('SCRIPT_ADDRESS', description['script_address']),
+              ('ROOT_A', p['roots']['A']), ('ROOT_B', p['roots']['B'])]
+    if board is not None:
+        word(description['selector_esp'], r'[a-z_]+ [0-9a-f]+:[0-9a-f]+')
+        tokens.append(('ESP', description['selector_esp']))
+    for token, value in tokens:
         selector = selector.replace('@' + token + '@', value)
-    build_script(args.mkubootimage, args.boot_script.read_text(), boot / 'slotboot.scr',
-                 args.timestamp, description)
+    if board is None:
+        build_script(args.mkubootimage, args.boot_script.read_text(), boot / 'slotboot.scr',
+                     args.timestamp, description)
     build_script(args.mkubootimage, selector, boot / 'boot.scr.uimg', args.timestamp, description)
     return boot
 

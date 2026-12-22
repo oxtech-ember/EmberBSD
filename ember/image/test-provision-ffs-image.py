@@ -14,7 +14,8 @@ HERE = Path(__file__).resolve().parent
 class ProvisionTest(unittest.TestCase):
     def test_group_description_is_complete(self):
         # One description names the profile, models, kernel tag and trees of its hardware group.
-        for name, adapter, trees in (('a733', 'uboot-ffs',
+        for name, adapter, trees in (('a133', 'uboot-ffs', ''),
+                                     ('a733', 'uboot-ffs',
                                       'sun60i-a733-orangepi-zero3w.dtb sun60i-a733-orangepi-zero4.dtb '
                                       'sun60i-a733-orangepi-zero4-graphics.dtb'),
                                      ('bcm2712-cm5', 'efiboot', ''),

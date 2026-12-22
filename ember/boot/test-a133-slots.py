@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause
+"""Run the A133 slot selector on a model of the U-Boot simple parser."""
+
+from pathlib import Path
+import re
+import unittest
+
+BOOT = Path(__file__).resolve().parent
+MARKER = 0x43300000
+WDT_MODE = 0x030090b8
+
+
+class Stop(Exception):
+    """The machine left the script: kernel entry or reset."""
+
+
+class Machine:
+    """The simple parser: ";" splits outside quotes, "run" stops at a failure."""
+
+    def __init__(self, files, fault='', fdt_space=True):
+        self.files = dict(files)
+        self.fault = fault
+        self.fdt_space = fdt_space
+        self.env = {'fdtcontroladdr': '5f7a0690'}
+        self.memory = {}
+        self.loaded = {}
+        self.marks = set()
+        self.fdt = None
+        self.outcome = 'return'
+        self.writes = 0
+
+    def split(self, line):
+        parts, current, quoted = [], '', False
+        for char in line:
+            if char == "'":
+                quoted = not quoted
+            if char == ';' and not quoted:
+                parts.append(current)
+                current = ''
+            else:
+                current += char
+        return parts + [current]
+
+    def words(self, command):
+        # Macros expand first, outside single quotes. The quotes go away.
+        # Words split after that, so a quoted value can give several words.
+        parts = command.split("'")
+        for index in range(0, len(parts), 2):
+            parts[index] = re.sub(r'\$\{(\w+)\}', lambda m: self.env.get(m[1], ''), parts[index])
+        return ''.join(parts).split()
+
+    def line(self, line):
+        status = True
+        for command in self.split(line):
+            words = self.words(command)
+            if words and not words[0].startswith('#'):
+                status = self.command(words) and status
+        return status
+
+    def source(self, text):
+        try:
+            for line in text.splitlines():
+                if not line.lstrip().startswith('#'):
+                    self.line(line)
+        except Stop:
+            pass
+        return self
+
+    def value(self, word, size, text=False):
+        if word.startswith('*'):
+            address = int(word[1:], 16)
+            return self.memory.get(address, 0) & ((1 << (8 * size)) - 1)
+        return word if text else int(word, 16)
+
+    def command(self, words):
+        name, args = words[0], words[1:]
+        if name == 'setenv':
+            if len(args) == 1:
+                self.env.pop(args[0], None)
+            else:
+                self.env[args[0]] = ' '.join(args[1:])
+            return True
+        if name == 'run':
+            for variable in args:
+                if variable == 'reset':
+                    if 'reset' not in self.env:
+                        return self.command(['reset'])
+                if variable not in self.env:
+                    raise AssertionError(f'undefined variable: {variable}')
+                if not self.line(self.env[variable]):
+                    return False
+            return True
+        if name.startswith('itest.'):
+            kind = name[6:]
+            size = {'b': 1, 'l': 4}.get(kind)
+            if len(args) != 3:
+                return False
+            left = self.value(args[0], size or 4, text=kind == 's')
+            right = self.value(args[2], size or 4, text=kind == 's')
+            return {'==': left == right, '!=': left != right, '<': kind != 's' and left < right}[args[1]]
+        if name.startswith('mw.'):
+            address, data = int(args[0], 16), int(args[1], 16)
+            if not (self.fault == 'watchdog' and address == WDT_MODE):
+                self.memory[address] = data
+            return True
+        if name == 'fatload':
+            assert args[:2] == ['sunxi_flash', '0:7'], args
+            address, path = int(args[2], 16), args[3]
+            data = self.files.get(path)
+            if data is None or (self.fault == 'read' and self.writes and path == 'osnext.dat'):
+                return False
+            self.loaded[address] = path
+            self.env['filesize'] = format(len(data), 'x')
+            if address == MARKER:
+                self.memory[address] = data[0]
+            return True
+        if name == 'fatwrite':
+            assert args[3] == 'osnext.dat' and args[4] == '1', args
+            if self.fault == 'write':
+                return False
+            self.writes += 1
+            if self.fault != 'ignored':
+                self.files[args[3]] = bytes([self.memory[int(args[2], 16)]])
+            return True
+        if name == 'fdt':
+            if args[0] == 'addr':
+                self.fdt = int(args[1], 16)
+                return True
+            if args[0] == 'resize':
+                return True
+            assert args[:2] == ['set', '/chosen'], args
+            if self.fdt != 0x47000800 and not self.fdt_space:
+                return False
+            self.marks.add(self.fdt)
+            return True
+        if name == 'reset':
+            self.outcome = 'reset'
+            raise Stop
+        if name == 'bootm':
+            assert args == ['45000000'], args
+            self.outcome = 'boot'
+            raise Stop
+        raise AssertionError(f'command the vendor U-Boot lacks or the model omits: {name}')
+
+
+def script():
+    text = (BOOT / 'a133-slots.cmd').read_text()
+    for token, value in [('MARKER_ADDRESS', f'0x{MARKER:08x}'), ('ESP', 'sunxi_flash 0:7'),
+                         ('ROOT_A', 'UDISK'), ('ROOT_B', 'ember-root-b')]:
+        text = text.replace(f'@{token}@', value)
+    assert not re.search(r'@[A-Z_]+@', text)
+    return text
+
+
+def files(good=b'A', back=b'A', requested=b'-', **extra):
+    result = {'osgood.dat': good, 'osback.dat': back, 'osnext.dat': requested,
+              'a133-boot.hdr': b'h' * 2048, 'netbsd.img': b'a' * 100,
+              'os-b/netbsd.img': b'b' * 100, 'vendor.dtb': b'd' * 100}
+    result.update(extra)
+    return {name: data for name, data in result.items() if data is not None}
+
+
+def boot(state, **options):
+    return Machine(state, **options).source(script())
+
+
+class SlotTests(unittest.TestCase):
+    def check(self, machine, slot, trial=False):
+        root = {'A': 'UDISK', 'B': 'ember-root-b'}[slot]
+        kernel = {'A': 'netbsd.img', 'B': 'os-b/netbsd.img'}[slot]
+        self.assertEqual(machine.outcome, 'boot')
+        self.assertEqual(machine.env['bootargs'], f'root=NAME={root}')
+        self.assertEqual(machine.loaded[0x45000800], kernel)
+        self.assertEqual(machine.loaded[0x47000800], 'vendor.dtb')
+        self.assertEqual(0x47000800 in machine.marks, trial)
+        self.assertEqual(machine.memory.get(WDT_MODE) == 0xb1, trial)
+
+    def test_good_slot(self):
+        self.check(boot(files()), 'A')
+        self.check(boot(files(good=b'B')), 'B')
+
+    def test_backup_marker(self):
+        self.check(boot(files(good=None, back=b'B')), 'B')
+        self.check(boot(files(good=b'AA', back=b'B')), 'B')
+
+    def test_no_marker_returns_to_factory_boot(self):
+        self.assertEqual(boot(files(good=None, back=None)).outcome, 'return')
+
+    def test_trial_runs_once(self):
+        machine = boot(files(requested=b'B'))
+        self.check(machine, 'B', trial=True)
+        self.assertEqual(machine.files['osnext.dat'], b'-')
+        self.check(boot(machine.files), 'A')
+
+    def test_trial_of_the_good_slot_is_ignored(self):
+        self.check(boot(files(requested=b'A')), 'A')
+
+    def test_unconsumed_request_boots_the_good_slot(self):
+        for fault in ('write', 'ignored', 'read'):
+            with self.subTest(fault=fault):
+                self.check(boot(files(requested=b'B'), fault=fault), 'A')
+
+    def test_trial_without_watchdog_resets(self):
+        self.assertEqual(boot(files(requested=b'B'), fault='watchdog').outcome, 'reset')
+
+    def test_control_tree_without_space_keeps_the_trial(self):
+        self.check(boot(files(requested=b'B'), fdt_space=False), 'B', trial=True)
+
+    def test_broken_trial_resets(self):
+        for name in ('os-b/netbsd.img', 'vendor.dtb', 'a133-boot.hdr'):
+            with self.subTest(name=name):
+                machine = boot(files(requested=b'B', **{name: None}))
+                self.assertEqual(machine.outcome, 'reset')
+        large = files(requested=b'B', **{'os-b/netbsd.img': b'b' * 0x2000000})
+        self.assertEqual(boot(large).outcome, 'reset')
+
+    def test_broken_good_slot_returns_to_factory_boot(self):
+        self.assertEqual(boot(files(**{'netbsd.img': None})).outcome, 'return')
+
+
+if __name__ == '__main__':
+    unittest.main()
