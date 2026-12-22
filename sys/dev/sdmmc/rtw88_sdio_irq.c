@@ -89,9 +89,12 @@ rtw88_sdio_irq_service_mode(struct rtw88_sdio_rx_context *ctx, struct rtw88_soft
 	    ctx->packet_cap < RTW88_SDIO_RX_BATCH_MAX ||
 	    ctx->scratch_cap < RTW88_SDIO_RX_BATCH_MAX)
 		return ENOMEM;
-	error = rtw88_sdio_irq_mask(ctx->bus);
-	if (error != 0)
-		return error;
+	/* The caller of the masked variant wrote the mask already. */
+	if (rearm) {
+		error = rtw88_sdio_irq_mask(ctx->bus);
+		if (error != 0)
+			return error;
+	}
 	for (;;) {
 		error = check(cookie, &id);
 		if (error != 0)

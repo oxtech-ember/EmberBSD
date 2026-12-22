@@ -27,8 +27,9 @@ int rtw88_sdio_irq_mask(struct rtw88_sdio_bus *);
 int rtw88_sdio_irq_service(struct rtw88_sdio_rx_context *, struct rtw88_softc *,
     const struct rtw88_async_epoch *,
     int (*)(void *, const struct rtw88_async_epoch *), void *, bool *);
-/* Same bounded receive processing, but always leaves HIMR masked. Native
- * SDMMC owners use this before granting a Giant preparation window. */
+/* Same bounded receive processing for a caller that masked HIMR already,
+ * and HIMR stays masked. Native SDMMC owners use this before granting a
+ * Giant preparation window. */
 int rtw88_sdio_irq_service_masked(struct rtw88_sdio_rx_context *,
     struct rtw88_softc *, const struct rtw88_async_epoch *,
     int (*)(void *, const struct rtw88_async_epoch *), void *, bool *);
