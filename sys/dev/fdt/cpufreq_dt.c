@@ -187,12 +187,14 @@ cpufreq_dt_throttle_enable(device_t dev)
 	while (atomic_cas_uint(&sc->sc_busy, 0, 1) != 0)
 		kpause("throttle", false, 1, NULL);
 
+	/* Remember the rate to restore before it is lowered. */
+	if (sc->sc_freq_target == 0)
+		sc->sc_freq_target = clk_get_rate(sc->sc_clk) / 1000000;
+
 	if (cpufreq_dt_set_rate(sc, freq_khz) == 0) {
 		aprint_debug_dev(sc->sc_dev, "throttle enabled (%u.%03u MHz)\n",
 		    freq_khz / 1000, freq_khz % 1000);
 		sc->sc_freq_throttle = true;
-		if (sc->sc_freq_target == 0)
-			sc->sc_freq_target = clk_get_rate(sc->sc_clk) / 1000000;
 	}
 
 	atomic_dec_uint(&sc->sc_busy);
@@ -594,6 +596,12 @@ cpufreq_dt_init(device_t self)
 	if ((error = cpufreq_dt_parse(sc)) != 0)
 		return;
 
+	/*
+	 * The first rate change must not overlap a throttle request or a
+	 * sysctl write: both would interleave the voltage and clock steps.
+	 */
+	sc->sc_busy = 1;
+
 	pmf_event_register(sc->sc_dev, PMFE_THROTTLE_ENABLE, cpufreq_dt_throttle_enable, true);
 	pmf_event_register(sc->sc_dev, PMFE_THROTTLE_DISABLE, cpufreq_dt_throttle_disable, true);
 
@@ -607,6 +615,7 @@ cpufreq_dt_init(device_t self)
 		    opp->voltage_target_uv);
 		cpufreq_dt_set_rate(sc, opp->freq_khz);
 	}
+	atomic_dec_uint(&sc->sc_busy);
 }
 
 static int
