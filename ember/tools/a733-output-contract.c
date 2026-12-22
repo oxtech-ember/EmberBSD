@@ -28,6 +28,8 @@ static void mutex_init(kmutex_t *m, int a, int b) { (void)a; (void)b; m->held = 
 static void mutex_enter(kmutex_t *m) { CHECK(!m->held); m->held = true; }
 static void mutex_exit(kmutex_t *m) { CHECK(m->held); m->held = false; }
 static bool mutex_owned(kmutex_t *m) { return m->held; }
+#define atomic_store_relaxed(p, v) (*(p) = (v))
+#define atomic_load_relaxed(p) (*(p))
 #include "sun60i_a733_output_provider.c"
 
 static const struct sun60i_a733_output_mode hd = {
@@ -668,6 +670,11 @@ main(void)
 	cached_observe_trace();
 	output_sample();
 	output_vblank_handler();
+	CHECK(sun60i_a733_output_line_trim() == 0);
+	sun60i_a733_output_set_line_trim(-7);
+	CHECK(sun60i_a733_output_line_trim() == -7);
+	sun60i_a733_output_set_line_trim(0);
+	CHECK(sun60i_a733_output_line_trim() == 0);
 	printf("%u A733 output timing/W0C/provider checks passed\n", checks);
 	return 0;
 }

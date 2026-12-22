@@ -65,11 +65,13 @@ struct sun60i_a733_hdmi_softc {
 	void *ih;
 	bool irq_hw, irq_armed;
 	uint64_t irq_sequence;
+	int line_trim;
 	sun60i_a733_output_irq_fn vblank_fn;
 	void *vblank_arg;
 };
 
 #define A733_TV0_GINT0 4
+#define A733_TV0_LINE 0xa0
 #define A733_TV0_VB_ENABLE UINT32_C(0x40000000)
 
 static const struct device_compatible_entry compat_data[] = {
@@ -786,6 +788,7 @@ native_intr(void *arg)
 {
 	struct sun60i_a733_hdmi_softc *sc = arg;
 	uint32_t value, ack;
+	int trim;
 
 	mutex_spin_enter(&sc->intr_lock);
 	if (!sc->irq_hw) {
@@ -810,6 +813,14 @@ native_intr(void *arg)
 	bus_space_write_4(sc->bst, sc->tv0, A733_TV0_GINT0, ack);
 	bus_space_barrier(sc->bst, sc->tv0, A733_TV0_GINT0, 4,
 	    BUS_SPACE_BARRIER_WRITE);
+	trim = sun60i_a733_output_line_trim();
+	if (trim != sc->line_trim) {
+		/* TV0 loads the line length at the start of a field. */
+		bus_space_write_4(sc->bst, sc->tv0, A733_TV0_LINE,
+		    ((sc->mode.htotal - 1 + trim) << 16) |
+		    (sc->mode.htotal - sc->mode.hsync_start - 1));
+		sc->line_trim = trim;
+	}
 	sc->irq_sequence++;
 	cv_signal(&sc->intr_cv);
 	/* The callback runs under intr_lock, so a removal drains it. */

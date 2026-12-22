@@ -50,6 +50,8 @@ struct a733_drm {
 	struct sysctllog *sysctllog;
 	int phandle, stage, fault;
 	bool busy, registering, registration_started, fast_flip;
+	/* The file that changed the refresh period, under lock. */
+	const struct drm_file *refresh_owner;
 	/*
 	 * TCON_TV0 vblank count from the interrupt callback. vblank_irq is
 	 * set before drm_dev_register and is then constant. vblank_on is

@@ -175,9 +175,9 @@ and queues to addresses below 4 GiB. A client must not substitute a parent tag.
 
 The first profile accepts linear XRGB8888, offset zero, one loaded DMA segment,
 and the exact admitted dimensions. The extent must cover the complete pitch
-and height. A frame with a color matrix is planar YUV420 instead. The display
+and height. A frame with a color matrix is YUV420 or NV12 instead. The display
 engine converts and scales it into a rectangle inside the mode. See the
-[frame format](a733-de352-format.md#yuv420-picture). Each frame has its own
+[frame format](a733-de352-format.md#yuv-420-picture). Each frame has its own
 immutable RCQ list with [all changed registers](a733-de352-format.md#register-list). The
 layer high address byte remains zero. This profile does not expand the list
 length or establish the unverified length-field width.

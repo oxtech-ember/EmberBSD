@@ -1594,7 +1594,7 @@ video_input(struct frame_fixture *f, bus_dma_tag_t tag, uint64_t address)
  struct sun60i_a733_de352_frame frame=frame_input(f,tag,address);
  f->map.dm_mapsize=f->map.dm_segs[0].ds_len=frame.bytes=115200;
  frame.width=320;frame.height=240;frame.pitch=320;
- frame.video=(struct sun60i_a733_de352_video){A733_DE352_BT601,
+ frame.video=(struct sun60i_a733_de352_video){A733_DE352_BT601,false,
   {76800,96000},{160,160},40,0,640,480};
  return frame;
 }

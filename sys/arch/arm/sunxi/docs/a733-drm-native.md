@@ -18,7 +18,7 @@ The complete padded image must fit the object, map and segment.
 The profile accepts linear XRGB8888 or ARGB8888 at offset zero.
 It requires the exact admitted width and height.
 The pitch must cover all pixels and have 64-byte alignment.
-It also accepts linear planar YUV420 for [video](#video).
+It also accepts linear YUV420 and NV12 for [video](#video).
 The bridge rejects foreign tags and out-of-range DMA spans.
 It leaves the completion output unchanged on failure.
 
@@ -116,7 +116,7 @@ mode changes remain separate contracts. HPD notification alone does not qualify 
 The frontend accepts linear XRGB8888 or ARGB8888 at offset zero.
 It ignores alpha. The only plane has a black background, so premultiplied
 colors stay correct.
-It also accepts [YUV420 video](#video).
+It also accepts [YUV video](#video).
 It rejects RGB scaling, rotation, alternate modes and noncontiguous imports.
 It accepts a detached primary plane while the CRTC remains active.
 Inactive CRTCs and DPMS off use the retained stop sequence below.
@@ -133,21 +133,42 @@ A page-flip event is sent only after successful native submission.
 
 ## Video
 
-The primary plane accepts `DRM_FORMAT_YUV420`. The display engine converts the
+The primary plane accepts `DRM_FORMAT_YUV420` and `DRM_FORMAT_NV12`. The display engine converts the
 colors and scales the picture. No GPU pass or CPU conversion is necessary.
-One buffer object holds the three planes. A dumb buffer with 8 bits per pixel
+One buffer object holds all planes. A dumb buffer with 8 bits per pixel
 and a height of 3/2 of the picture supplies this storage.
 
 `SRC_W` and `SRC_H` are even and can be less than the framebuffer size, for
 example to hide 8 lines of decoder padding. `SRC_X` and `SRC_Y` are zero.
 `CRTC_X`, `CRTC_Y`, `CRTC_W` and `CRTC_H` select a rectangle inside the mode.
 The rest of the screen is black. The atomic check applies the ratio and rate
-limits of the [frame format](a733-de352-format.md#yuv420-picture).
+limits of the [frame format](a733-de352-format.md#yuv-420-picture).
 
 `COLOR_ENCODING` selects BT.601 (the default) or BT.709. `COLOR_RANGE` is
 always limited range. After a change between RGB and video, a new
 rectangle or new colors, the driver reads back all changed registers. A flip to
 a picture with the same geometry is an address-only flip, as for RGB.
+
+## Refresh period
+
+A video source and the screen have different clocks. The phase between a new
+frame and the refresh then changes all the time, and a frame can wait for
+almost one period. `DRM_IOCTL_EMBER_REFRESH` lets a program lock this phase.
+[The interface](../../../../external/bsd/drm2/include/drm/ember_drm_refresh.h)
+adds an offset in nanoseconds to each period and returns the limits.
+
+One step is one pixel in each line: 9870 ns for 1280x1024 at 60 Hz. The limit
+is two percent of the line. A shorter line also keeps at least half of the
+horizontal front porch. The vblank interrupt writes the line length to TV0
+register 0xa0, and the next field uses it. The PHY and the HDMI link do not
+restart. The number of lines stays the same, because the proof of a page flip
+depends on line positions.
+
+Any program that can open the device node can use the call. It needs no DRM
+master, so an application can use it under a compositor. The first file that
+sets an offset owns it until it closes.
+The [example](https://github.com/oxtech-ember/EmberBSD-Examples/tree/main/media/h264-latency)
+has a phase controller.
 
 ## Vblank counter
 

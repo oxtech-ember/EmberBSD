@@ -156,6 +156,13 @@ int sun60i_a733_output_sample_tv0_phase(int, const void *, uint64_t,
 int sun60i_a733_output_wait_vblank_irq(int, const void *, uint64_t, uint64_t,
     uint64_t *);
 int sun60i_a733_output_fault(int, const void *, int);
+/*
+ * Pixels to add to each line, or to remove. The vblank interrupt applies the
+ * value to the next field. These calls take no lock and do no I/O. The caller
+ * keeps the value inside of the horizontal front porch.
+ */
+void sun60i_a733_output_set_line_trim(int);
+int sun60i_a733_output_line_trim(void);
 /* No readiness check or I/O. Failure leaves the output unchanged. */
 int sun60i_a733_output_cached_trace(int, struct sun60i_a733_output_trace *);
 int sun60i_a733_output_cached_observe_trace(int,

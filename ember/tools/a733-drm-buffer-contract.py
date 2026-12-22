@@ -23,10 +23,15 @@ def main():
     args = parser.parse_args()
     text = args.source.read_text()
     framebuffer = section(text, "static void\na733_fb_destroy", "\nstruct drm_gem_cma_object *\na733_drm_alloc_cma")
-    mmap = section(text, "static int\na733_prime_mmap", "\nstatic struct drm_driver")
+    mmap = section(text, "static int\na733_prime_mmap", "/* One pixel more in each line")
+    refresh = section(text, "/* One pixel more in each line", "\nstatic struct drm_driver")
     with tempfile.TemporaryDirectory(prefix="a733-drm-buffer-") as tmp:
         work = Path(tmp)
-        (work / "buffer.c").write_text(framebuffer + mmap)
+        (work / "buffer.c").write_text(framebuffer + mmap + refresh)
+        header = tools.parents[1] / "sys/external/bsd/drm2/include/drm/ember_drm_refresh.h"
+        (work / "ember_drm_refresh.h").write_text("".join(
+            line for line in header.read_text().splitlines(keepends=True)
+            if not line.startswith("#include ")))
         for name in ("sun60i_a733_de352.h", "sun60i_a733_de352.c"):
             source = (tools.parents[1] / "sys/arch/arm/sunxi" / name).read_text()
             (work / name).write_text("".join(

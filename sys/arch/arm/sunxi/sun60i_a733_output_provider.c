@@ -4,6 +4,7 @@
 #include <sys/cdefs.h>
 __KERNEL_RCSID(0, "$NetBSD$");
 #include <sys/param.h>
+#include <sys/atomic.h>
 #include <sys/errno.h>
 #include <sys/mutex.h>
 #include <sys/once.h>
@@ -20,12 +21,25 @@ static const void *output_owner;
 static struct sun60i_a733_output_mode output_mode;
 static bool output_mode_valid, output_prepared, output_started;
 static int output_error;
+static int output_line_trim;
 
 static int
 output_init(void)
 {
 	mutex_init(&output_lock, MUTEX_DEFAULT, IPL_NONE);
 	return 0;
+}
+
+void
+sun60i_a733_output_set_line_trim(int pixels)
+{
+	atomic_store_relaxed(&output_line_trim, pixels);
+}
+
+int
+sun60i_a733_output_line_trim(void)
+{
+	return atomic_load_relaxed(&output_line_trim);
 }
 
 static int

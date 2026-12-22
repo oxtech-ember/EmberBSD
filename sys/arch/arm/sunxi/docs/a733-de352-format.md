@@ -1,7 +1,7 @@
 # A733 DE3.52 frame and RCQ data format
 
 `sun60i_a733_de352.c` encodes one linear progressive XRGB8888 layer or
-one scaled planar YUV420 picture, and the RCQ descriptors. It performs no I/O. It does not allocate DMA memory, map a
+one scaled YUV 4:2:0 picture, and the RCQ descriptors. It performs no I/O. It does not allocate DMA memory, map a
 display aperture, submit a list, or establish scanout readiness. The
 [native DMA preparer](a733-de352-dma.md) uses these encoders. Native DE
 submission and output integration remain separate steps.
@@ -42,9 +42,10 @@ address-high bytes and all unrelated fields. This encoder does not disable
 other layers, compression, scaling, CSC, backend or output-format blocks.
 It does not authorize enabling the attribute before those prerequisites.
 
-## YUV420 picture
+## YUV 4:2:0 picture
 
-`sun60i_a733_de352_video_list` encodes three 8-bit planes, limited range, with
+`sun60i_a733_de352_video_list` encodes three 8-bit planes (YUV420), or a luma
+plane and one plane of Cb and Cr pairs (NV12). The range is limited, with
 BT.601 or BT.709 coefficients. The picture goes through video channel 1
 (VCH1), its scaler and its color conversion. The width and height are even.
 The source is at most 1920 by 1088. The luma pitch and the plane offsets are
@@ -54,7 +55,7 @@ picture or reduces it to not less than one half in each direction.
 
 | Block | Registers from the DE base | Encoding |
 | --- | --- | --- |
-| Layer | `0x121000` | `0xff000a03`: planar YUV420 code 10 of the video formats; size, three pitches, three addresses |
+| Layer | `0x121000` | `0xff000a03`: planar code 10 of the video formats, or `0xff000803`: NV12 code 8; size, three pitches, three addresses. NV12 leaves the third pitch and address zero |
 | Window | `0x1210e8` | Source size; high address bytes and coarse steps are zero |
 | Color | `0x120800` | Enable, input offsets 64, 512, 512, nine coefficients with 17 fractional bits |
 | Scaler | `0x124000` | Enable, separate chroma planes, output size |

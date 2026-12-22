@@ -20,6 +20,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <drm/drm_fourcc.h>
 #include <arm/sunxi/sun60i_a733_drm_frame.h>
 #include <drm/drm_gem.h>
+#include <drm/drm_ioctl.h>
 #include <drm/drm_legacy.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_modeset_helper.h>
@@ -27,6 +28,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <drm/drm_prime.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_vblank.h>
+#include <drm/ember_drm_refresh.h>
 #include "sun60i_a733_drm.h"
 
 bool
@@ -79,8 +81,9 @@ static const struct drm_framebuffer_funcs a733_fb_funcs = {
 static uint64_t
 a733_fb_bytes(const struct a733_drm *sc, const struct drm_mode_fb_cmd2 *cmd)
 {
-	const bool yuv = cmd->pixel_format == DRM_FORMAT_YUV420;
-	struct sun60i_a733_de352_video video = {
+	const bool yuv = sun60i_a733_drm_video_ok(cmd->pixel_format);
+	const struct sun60i_a733_de352_video video = {
+		.pairs = cmd->pixel_format == DRM_FORMAT_NV12,
 		.offset = { cmd->offsets[1], cmd->offsets[2] },
 		.pitch = { cmd->pitches[1], cmd->pitches[2] },
 	};
@@ -89,7 +92,7 @@ a733_fb_bytes(const struct a733_drm *sc, const struct drm_mode_fb_cmd2 *cmd)
 	    cmd->flags & ~DRM_MODE_FB_MODIFIERS)
 		return 0;
 	for (u_int i = 1; i < 4; i++) {
-		if (yuv && i < 3) {
+		if (yuv && i < (video.pairs ? 2 : 3)) {
 			/* All planes are in one buffer object. */
 			if (cmd->handles[i] != cmd->handles[0] || cmd->modifier[i])
 				return 0;
@@ -420,8 +423,70 @@ a733_prime_mmap(struct drm_gem_object *obj, off_t * offp, size_t size,
 	return 0;
 }
 
+/* One pixel more in each line changes the period by the time of vtotal pixels. */
+static int
+a733_refresh(struct drm_device *dev, void *data, struct drm_file *file)
+{
+	struct a733_drm *sc = dev->dev_private;
+	const struct sun60i_a733_output_mode *mode = &sc->native.mode;
+	struct drm_ember_refresh *r = data;
+	const int step = (int)(UINT64_C(1000000000) * mode->vtotal /
+	    mode->pixel_clock_hz);
+	/* Two percent, and at least half of the front porch stays. */
+	const int more = mode->htotal / 50;
+	const int less = MIN(more, (int)(mode->hsync_start - mode->hdisplay) / 2);
+	int error = 0;
+
+	/* The field interrupt applies the change. */
+	if (!sc->vblank_irq)
+		return -EOPNOTSUPP;
+	if ((r->flags & ~DRM_EMBER_REFRESH_SET) != 0)
+		return -EINVAL;
+	if ((r->flags & DRM_EMBER_REFRESH_SET) != 0) {
+		const int pixels = r->offset_ns / step;
+
+		if (r->offset_ns < -less * step || r->offset_ns > more * step)
+			return -ERANGE;
+		mutex_enter(&sc->lock);
+		if (sc->refresh_owner != NULL && sc->refresh_owner != file)
+			error = -EBUSY;
+		else {
+			sc->refresh_owner = file;
+			sun60i_a733_output_set_line_trim(pixels);
+		}
+		mutex_exit(&sc->lock);
+	}
+	r->min_ns = -less * step;
+	r->max_ns = more * step;
+	r->period_ns = (uint32_t)(UINT64_C(1000000000) * mode->htotal *
+	    mode->vtotal / mode->pixel_clock_hz);
+	r->step_ns = step;
+	return error;
+}
+
+static void
+a733_postclose(struct drm_device *dev, struct drm_file *file)
+{
+	struct a733_drm *sc = dev->dev_private;
+
+	mutex_enter(&sc->lock);
+	if (sc->refresh_owner == file) {
+		sc->refresh_owner = NULL;
+		sun60i_a733_output_set_line_trim(0);
+	}
+	mutex_exit(&sc->lock);
+}
+
+static const struct drm_ioctl_desc a733_ioctls[] = {
+	/* Access to the device node is the permission. No master is necessary. */
+	DRM_IOCTL_DEF_DRV(EMBER_REFRESH, a733_refresh, DRM_UNLOCKED),
+};
+
 static struct drm_driver a733_driver = {
 	.driver_features = DRIVER_MODESET | DRIVER_ATOMIC | DRIVER_GEM,
+	.ioctls = a733_ioctls,
+	.num_ioctls = __arraycount(a733_ioctls),
+	.postclose = a733_postclose,
 	.gem_free_object = drm_gem_cma_free_object,
 	.mmap_object = drm_gem_or_legacy_mmap_object,
 	.gem_uvm_ops = &drm_gem_cma_uvm_ops,
@@ -446,7 +511,8 @@ static int
 a733_register(struct a733_drm *sc)
 {
 	static const uint32_t formats[] = {
-		DRM_FORMAT_XRGB8888, DRM_FORMAT_ARGB8888, DRM_FORMAT_YUV420
+		DRM_FORMAT_XRGB8888, DRM_FORMAT_ARGB8888,
+		DRM_FORMAT_YUV420, DRM_FORMAT_NV12
 	};
 	static const uint64_t modifiers[] = {
 		DRM_FORMAT_MOD_LINEAR, DRM_FORMAT_MOD_INVALID

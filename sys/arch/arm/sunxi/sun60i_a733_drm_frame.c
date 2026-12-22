@@ -113,7 +113,7 @@ scanout_frame(const struct sun60i_a733_de352_state *state,
     struct sun60i_a733_de352_frame *frame)
 {
 	uint64_t address, bytes;
-	const bool yuv = in != NULL && in->format == DRM_FORMAT_YUV420;
+	const bool yuv = in != NULL && sun60i_a733_drm_video_ok(in->format);
 
 	if (state == NULL || obj == NULL || in == NULL || frame == NULL ||
 	    obj->base.resv == NULL || state->dmat == NULL ||

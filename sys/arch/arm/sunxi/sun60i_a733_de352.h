@@ -25,9 +25,11 @@ enum sun60i_a733_de352_matrix {
 	A733_DE352_RGB, A733_DE352_BT601, A733_DE352_BT709
 };
 
-/* A planar YUV420 source and its place on the screen. RGB leaves it zero. */
+/* A YUV 4:2:0 source and its place on the screen. RGB leaves it zero. */
 struct sun60i_a733_de352_video {
 	enum sun60i_a733_de352_matrix matrix;
+	/* One plane with Cb and Cr pairs (NV12). It uses only element zero. */
+	bool pairs;
 	/* Byte offsets of Cb and Cr from the luma address. */
 	uint32_t offset[2], pitch[2];
 	uint32_t x, y, width, height;
@@ -79,7 +81,7 @@ int sun60i_a733_de352_rgb_encode(const struct sun60i_a733_de352_rgb *,
 /* A NULL layer selects the black background. */
 void sun60i_a733_de352_rgb_list(const struct sun60i_a733_de352_rgb_words *,
     uint32_t, uint32_t, uint32_t[A733_DE352_WORDS]);
-/* Return the bytes that the three planes need, or zero for a bad layout. */
+/* Return the bytes that all planes need, or zero for a bad layout. */
 uint64_t sun60i_a733_de352_video_bytes(uint32_t, uint32_t, uint32_t,
     const struct sun60i_a733_de352_video *);
 /*

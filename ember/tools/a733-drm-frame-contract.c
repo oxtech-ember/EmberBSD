@@ -27,6 +27,7 @@ static unsigned checks;
 #define DRM_FORMAT_XRGB8888 UINT32_C(0x34325258)
 #define DRM_FORMAT_ARGB8888 UINT32_C(0x34325241)
 #define DRM_FORMAT_YUV420 UINT32_C(0x32315559)
+#define DRM_FORMAT_NV12 UINT32_C(0x3231564e)
 #define DRM_FORMAT_MOD_LINEAR UINT64_C(0)
 typedef unsigned int u_int;
 typedef void *bus_dma_tag_t;
@@ -530,7 +531,7 @@ main(void)
 	clear_readers();
 	CHECK(object.base.refs == 1 && allocations == frees);
 	/* A 320x240 video source has its own size and planes. */
-	const struct sun60i_a733_de352_video video = {A733_DE352_BT709,
+	const struct sun60i_a733_de352_video video = {A733_DE352_BT709, false,
 	    {76800, 96000}, {160, 160}, 0, 0, 640, 480};
 	for (unsigned bad = 0; bad < 7; bad++) {
 		reset();
@@ -559,6 +560,21 @@ main(void)
 		}
 		CHECK(object.base.refs == 1 && allocations == frees);
 	}
+	/* NV12 has one chroma plane with the full width. */
+	reset();
+	const struct sun60i_a733_de352_video pairs = {A733_DE352_BT709, true,
+	    {76800}, {320}, 0, 0, 640, 480};
+	desc = (struct sun60i_a733_drm_frame){DRM_FORMAT_NV12,
+	    320, 240, 320, 0, 0, pairs};
+	map.dm_mapsize = map.dm_segs[0].ds_len = 115200;
+	object.base.size = object.dmasize = 115200;
+	CHECK(sun60i_a733_drm_frame_submit(&client, &state, &object, &desc,
+					   &done) == 0);
+	CHECK(active.bytes == 115200 && active.video.pairs &&
+	    active.video.offset[0] == 76800 && active.video.pitch[0] == 320);
+	retire_active();
+	clear_readers();
+	CHECK(object.base.refs == 1 && allocations == frees);
 	reset();
 	CHECK(fast_calls == 0);
 	CHECK(sun60i_a733_drm_frame_direct(&client, &state, &object, &desc,

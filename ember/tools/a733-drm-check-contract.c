@@ -293,10 +293,11 @@ fake_ioctl(int fd, unsigned long op, ...)
 	} else if (op == DRM_IOCTL_MODE_GETPLANE) {
 		struct drm_mode_get_plane *p = arg;
 		uint32_t *formats = (void *)(uintptr_t)p->format_type_ptr;
-		VERIFY(p->plane_id == 30 && p->count_format_types == 3);
+		VERIFY(p->plane_id == 30 && p->count_format_types == 4);
 		formats[0] = DRM_FORMAT_XRGB8888;
 		formats[1] = fault == 5 ? DRM_FORMAT_RGB565 : DRM_FORMAT_ARGB8888;
 		formats[2] = DRM_FORMAT_YUV420;
+		formats[3] = DRM_FORMAT_NV12;
 		p->possible_crtcs = 1;
 	} else if (op == DRM_IOCTL_MODE_OBJ_GETPROPERTIES) {
 		struct drm_mode_obj_get_properties *p = arg;

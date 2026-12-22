@@ -196,7 +196,7 @@ static void video_checks(void)
 	struct sun60i_a733_de352_dma *m;
 	struct dma_map external = { .dm_nsegs = 1, .dm_mapsize = 3133440,
 	    .dm_segs = {{ .ds_addr = 0x20000000, .ds_len = 3133440 }} };
-	struct sun60i_a733_de352_video v = { A733_DE352_BT709,
+	struct sun60i_a733_de352_video v = { A733_DE352_BT709, false,
 	    { 2088960, 2611200 }, { 960, 960 }, 0, 0, 1280, 720 };
 	reset();
 	/* 1088 lines are valid for video only. */

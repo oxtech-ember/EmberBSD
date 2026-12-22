@@ -16,6 +16,7 @@ static unsigned checks;
 #define DRM_FORMAT_XRGB8888 1
 #define DRM_FORMAT_ARGB8888 2
 #define DRM_FORMAT_YUV420 3
+#define DRM_FORMAT_NV12 4
 #define DRM_COLOR_YCBCR_BT601 0
 #define DRM_COLOR_YCBCR_BT709 1
 #define DRM_COLOR_YCBCR_LIMITED_RANGE 0
@@ -187,7 +188,7 @@ static void drm_mode_config_cleanup(struct drm_device *d){
 static int
 drm_universal_plane_init(struct drm_device *d, struct plane *p, unsigned possible, const void *funcs, const uint32_t * formats, size_t n, const uint64_t * modifiers, unsigned type, const char *name)
 {
-	CHECK(d == current->dev && p == &current->plane && possible == 1 && funcs == &a733_plane_funcs && n == 3 && formats[2] == DRM_FORMAT_YUV420 && formats[0] == DRM_FORMAT_XRGB8888 && formats[1] == DRM_FORMAT_ARGB8888 && modifiers[0] == 0 && modifiers[1] == UINT64_MAX && type == DRM_PLANE_TYPE_PRIMARY && !name && modes == 1);
+	CHECK(d == current->dev && p == &current->plane && possible == 1 && funcs == &a733_plane_funcs && n == 4 && formats[2] == DRM_FORMAT_YUV420 && formats[3] == DRM_FORMAT_NV12 && formats[0] == DRM_FORMAT_XRGB8888 && formats[1] == DRM_FORMAT_ARGB8888 && modifiers[0] == 0 && modifiers[1] == UINT64_MAX && type == DRM_PLANE_TYPE_PRIMARY && !name && modes == 1);
 	return -operation();
 }
 static int drm_plane_create_color_properties(struct plane *p, unsigned encodings, unsigned ranges, int encoding, int range){

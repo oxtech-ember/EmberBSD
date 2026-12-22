@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
-/* Origin: EmberBSD, AI-assisted. Actual framebuffer and native mmap checks. */
+/* Origin: EmberBSD, AI-assisted. Actual framebuffer, mmap and ioctl checks. */
 #include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -18,6 +18,7 @@ static unsigned checks;
 #define DRM_FORMAT_XRGB8888 1
 #define DRM_FORMAT_ARGB8888 2
 #define DRM_FORMAT_YUV420 4
+#define DRM_FORMAT_NV12 5
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define __arraycount(a) (sizeof(a) / sizeof((a)[0]))
@@ -30,6 +31,11 @@ static bool
 sun60i_a733_drm_format_ok(uint32_t format)
 {
 	return format == DRM_FORMAT_XRGB8888 || format == DRM_FORMAT_ARGB8888;
+}
+static bool
+sun60i_a733_drm_video_ok(uint32_t format)
+{
+	return format == DRM_FORMAT_YUV420 || format == DRM_FORMAT_NV12;
 }
 #define DRM_FORMAT_MOD_LINEAR 0
 #define DRM_MODE_FB_MODIFIERS 2
@@ -77,14 +83,46 @@ struct a733_drm_fb {
 	struct drm_framebuffer base;
 	struct drm_gem_cma_object *object;
 };
+struct sun60i_a733_output_mode {
+	uint32_t pixel_clock_hz, hdisplay, hsync_start, htotal, vdisplay, vtotal;
+};
+typedef struct {
+	bool held;
+} kmutex_t;
 struct a733_drm {
 	struct {
-		struct {
-			uint32_t hdisplay, vdisplay;
-		}      mode;
+		struct sun60i_a733_output_mode mode;
 		void *dmat;
 	}      native;
+	kmutex_t lock;
+	const struct drm_file *refresh_owner;
+	bool vblank_irq;
 };
+typedef uint32_t __u32;
+typedef int32_t __s32;
+#include "ember_drm_refresh.h"
+#define DRM_UNLOCKED 0x10
+struct drm_ioctl_desc {
+	int (*func) (struct drm_device *, void *, struct drm_file *);
+	int flags;
+};
+#define DRM_IOCTL_DEF_DRV(name, fn, fl) [DRM_EMBER_REFRESH] = {fn, fl}
+static struct a733_drm *locked_sc;
+static int line_trim;
+static unsigned trim_calls;
+static void mutex_enter(kmutex_t *m){
+	CHECK(!m->held);
+	m->held = true;
+}
+static void mutex_exit(kmutex_t *m){
+	CHECK(m->held);
+	m->held = false;
+}
+static void sun60i_a733_output_set_line_trim(int pixels){
+	CHECK(locked_sc->lock.held);
+	line_trim = pixels;
+	trim_calls++;
+}
 struct drm_mode_fb_cmd2 {
 	uint32_t pixel_format, width, height, handles[4], pitches[4], offsets[4],
 	         flags;
@@ -133,7 +171,7 @@ static int drm_gem_handle_create(struct drm_file *file, struct drm_gem_object *g
 	} return handle_error;
 }
 static void drm_helper_mode_fill_fb_struct(struct drm_device *d, struct drm_framebuffer *fb, const struct drm_mode_fb_cmd2 *c){
-	CHECK(d && fb && (c->pixel_format == DRM_FORMAT_YUV420 ||
+	CHECK(d && fb && (sun60i_a733_drm_video_ok(c->pixel_format) ||
 	    (c->width == 640 && c->height == 480)));
 }
 static int drm_framebuffer_init(struct drm_device *d, struct drm_framebuffer *fb, const struct drm_framebuffer_funcs *f){
@@ -149,10 +187,74 @@ static void drm_framebuffer_cleanup(struct drm_framebuffer *fb){
 	fb->live = 0;
 }
 #include "buffer.c"
+/* One offset request. The limits are filled only when the call passes them. */
+static int
+refresh(struct drm_device *dev, struct drm_file *file, uint32_t flags,
+    int32_t offset_ns, struct drm_ember_refresh *r)
+{
+	*r = (struct drm_ember_refresh){.flags = flags, .offset_ns = offset_ns};
+	const int error = a733_ioctls[DRM_EMBER_REFRESH].func(dev, r, file);
+	CHECK(!locked_sc->lock.held);
+	return error;
+}
+
+static void
+refresh_checks(void)
+{
+	/* 640x480: the front porch limits the shorter line to 8 pixels. */
+	struct a733_drm sc = {.native = {.mode = {
+	    .pixel_clock_hz = 25175000, .hdisplay = 640, .hsync_start = 656,
+	    .htotal = 800, .vdisplay = 480, .vtotal = 525}}};
+	struct drm_device dev = {&sc};
+	struct drm_file one = {0}, two = {0};
+	struct drm_ember_refresh r;
+	const int32_t step = 20854, set = DRM_EMBER_REFRESH_SET;
+
+	locked_sc = &sc;
+	/* Only the interrupt can apply a change. */
+	CHECK(refresh(&dev, &one, set, step, &r) == -EOPNOTSUPP && !trim_calls);
+	sc.vblank_irq = true;
+	CHECK(__arraycount(a733_ioctls) == 1 &&
+	    a733_ioctls[DRM_EMBER_REFRESH].flags == DRM_UNLOCKED);
+	/* A query ignores the offset and changes nothing. */
+	CHECK(refresh(&dev, &one, 0, 5 * step, &r) == 0);
+	CHECK(r.min_ns == -8 * step && r.max_ns == 16 * step &&
+	    r.period_ns == 16683217 && r.step_ns == (uint32_t)step);
+	CHECK(!trim_calls && sc.refresh_owner == NULL);
+	CHECK(refresh(&dev, &one, 2, 0, &r) == -EINVAL);
+	CHECK(refresh(&dev, &one, set | 0x80000000u, step, &r) == -EINVAL);
+	CHECK(refresh(&dev, &one, set, 17 * step, &r) == -ERANGE);
+	CHECK(refresh(&dev, &one, set, -9 * step, &r) == -ERANGE);
+	CHECK(!trim_calls && sc.refresh_owner == NULL);
+	/* Both limits apply; a part of a step is dropped. */
+	CHECK(refresh(&dev, &one, set, 16 * step, &r) == 0 && line_trim == 16);
+	CHECK(refresh(&dev, &one, set, -8 * step, &r) == 0 && line_trim == -8);
+	CHECK(refresh(&dev, &one, set, 3 * step + step / 2, &r) == 0 &&
+	    line_trim == 3 && sc.refresh_owner == &one && trim_calls == 3);
+	/* A second file can query but cannot set, also not zero. */
+	CHECK(refresh(&dev, &two, set, step, &r) == -EBUSY);
+	CHECK(refresh(&dev, &two, set, 0, &r) == -EBUSY);
+	CHECK(refresh(&dev, &two, 0, 0, &r) == 0);
+	a733_postclose(&dev, &two);
+	CHECK(line_trim == 3 && sc.refresh_owner == &one && trim_calls == 3);
+	/* Zero keeps the ownership. The close of the owner resets the period. */
+	CHECK(refresh(&dev, &one, set, 0, &r) == 0 && line_trim == 0 &&
+	    sc.refresh_owner == &one);
+	a733_postclose(&dev, &one);
+	CHECK(line_trim == 0 && sc.refresh_owner == NULL && trim_calls == 5);
+	CHECK(refresh(&dev, &two, set, -2 * step, &r) == 0 && line_trim == -2 &&
+	    sc.refresh_owner == &two);
+	a733_postclose(&dev, &two);
+	CHECK(line_trim == 0 && sc.refresh_owner == NULL && trim_calls == 7);
+	a733_postclose(&dev, &two);
+	CHECK(trim_calls == 7 && !sc.lock.held);
+}
+
 int
 main(void)
 {
-	struct a733_drm sc = {.native = {{640, 480}, &sc}};
+	struct a733_drm sc = {.native = {.mode = {.hdisplay = 640,
+	    .vdisplay = 480}, .dmat = &sc}};
 	struct drm_device dev = {&sc}, foreign = {0};
 	struct drm_file file = {0};
 	const uint64_t bytes = 2560u * 480u;
@@ -293,6 +395,35 @@ main(void)
 		}
 		CHECK(!allocations && !frames && obj.base.refs == 1);
 	}
+	/* NV12 has two planes in one object and no third plane. */
+	for (unsigned bad = 0; bad < 8; bad++) {
+		const uint64_t need = 115200;
+		struct map map = {1, need, {{0x100000, need}}};
+		struct drm_gem_cma_object obj = {{&dev, need, 1, {0}}, &sc, &map, need};
+		struct drm_mode_fb_cmd2 cmd = {.pixel_format = DRM_FORMAT_NV12,
+		    .width = 320,.height = 240,.handles = {37, 37},
+		    .pitches = {320, 320},.offsets = {0, 76800}};
+		lookup = &obj;
+		init_error = 0;
+		lookup_calls = put_calls = 0;
+		switch (bad) {
+		case 1: cmd.handles[1] = 2; break;
+		case 2: cmd.handles[2] = 37; break;
+		case 3: cmd.pitches[2] = 320; break;
+		case 4: cmd.offsets[2] = 96000; break;
+		case 5: cmd.modifier[2] = 1; break;
+		case 6: cmd.pitches[1] = 312; break;
+		case 7: cmd.modifier[1] = 1; break;
+		}
+		struct drm_framebuffer *fb = a733_fb_create(&dev, &file, &cmd);
+		if (bad == 0) {
+			CHECK(!IS_ERR(fb) && obj.base.refs == 2);
+			a733_fb_destroy(fb);
+		} else
+			CHECK(IS_ERR(fb) && PTR_ERR(fb) == -EINVAL && !lookup_calls);
+		CHECK(!allocations && !frames && obj.base.refs == 1);
+	}
+	refresh_checks();
 	for (unsigned bad = 0; bad < 15; bad++) {
 		struct drm_gem_cma_object mapped = {.base = {&dev, 16384, 1, {0}}};
 		struct drm_gem_object *obj = &mapped.base;
@@ -363,6 +494,6 @@ main(void)
 			CHECK(obj->refs == 1 && uobj == (void *)(uintptr_t) 0x1234 && maxprot == 99);
 	}
 	CHECK(allocations == 0);
-	printf("PASS %u framebuffer and byte-relative mmap checks\n", checks);
+	printf("PASS %u framebuffer, mmap and refresh checks\n", checks);
 	return 0;
 }

@@ -91,8 +91,9 @@ sun60i_a733_de352_video_bytes(uint32_t width, uint32_t height, uint32_t pitch,
 	    pitch < width || (pitch & 15) != 0)
 		return 0;
 	bytes = (uint64_t)pitch * height;
-	for (u_int i = 0; i < 2; i++) {
-		if (v->pitch[i] < width / 2 || (v->pitch[i] & 7) != 0 ||
+	for (u_int i = 0; i < (v->pairs ? 1 : 2); i++) {
+		if (v->pitch[i] < (v->pairs ? width : width / 2) ||
+		    (v->pitch[i] & 7) != 0 ||
 		    (v->offset[i] & 15) != 0)
 			return 0;
 		end = v->offset[i] + (uint64_t)v->pitch[i] * (height / 2);
@@ -185,16 +186,16 @@ sun60i_a733_de352_video_list(const struct sun60i_a733_de352_rgb *in,
 	/* VCH1 is blender port 1. */
 	words[A733_DE352_W_ROUTE] = 1;
 
-	/* Planar YUV420, video format class, opaque global alpha. */
+	/* Code 8 is NV12, code 10 is planar. Opaque global alpha. */
 	w = &words[A733_DE352_W_VIDEO];
-	w[0] = UINT32_C(0xff000a03);
+	w[0] = v->pairs ? UINT32_C(0xff000803) : UINT32_C(0xff000a03);
 	w[1] = (in->width - 1) | ((in->height - 1) << 16);
 	w[3] = in->pitch;
 	w[4] = v->pitch[0];
-	w[5] = v->pitch[1];
+	w[5] = v->pairs ? 0 : v->pitch[1];
 	w[6] = (uint32_t)in->dma;
 	w[7] = (uint32_t)in->dma + v->offset[0];
-	w[8] = (uint32_t)in->dma + v->offset[1];
+	w[8] = v->pairs ? 0 : (uint32_t)in->dma + v->offset[1];
 	words[A733_DE352_W_WINDOW + 6] = w[1];
 
 	w = &words[A733_DE352_W_CSC];

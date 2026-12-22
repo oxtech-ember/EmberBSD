@@ -14,6 +14,7 @@ static unsigned checks;
 #define DRM_FORMAT_XRGB8888 1
 #define DRM_FORMAT_ARGB8888 2
 #define DRM_FORMAT_YUV420 3
+#define DRM_FORMAT_NV12 4
 #define DRM_COLOR_YCBCR_BT601 0
 #define DRM_COLOR_YCBCR_BT709 1
 #define DRM_COLOR_YCBCR_LIMITED_RANGE 0
@@ -29,6 +30,11 @@ static bool
 sun60i_a733_drm_format_ok(uint32_t format)
 {
 	return format == DRM_FORMAT_XRGB8888 || format == DRM_FORMAT_ARGB8888;
+}
+static bool
+sun60i_a733_drm_video_ok(uint32_t format)
+{
+	return format == DRM_FORMAT_YUV420 || format == DRM_FORMAT_NV12;
 }
 #define DRM_FORMAT_MOD_LINEAR 0
 #define DRM_MODE_ROTATE_0 1
@@ -228,8 +234,11 @@ static int
 sun60i_a733_drm_frame_submit(void *client, const struct sun60i_a733_de352_state *native, struct drm_gem_cma_object *object, const struct sun60i_a733_drm_frame *f, struct sun60i_a733_de352_completion *done)
 {
 	CHECK(!current->lock && !modeset_lock && client == current->client && native == &current->native);
-	if (f->format == DRM_FORMAT_YUV420)
-		CHECK(object && f->width == 320 && f->height == 240 &&
+	if (f->format == DRM_FORMAT_NV12)
+		CHECK(object && f->video.pairs && f->video.offset[0] == 80640 &&
+		    f->video.pitch[0] == 336 && f->video.pitch[1] == 0);
+	else if (f->format == DRM_FORMAT_YUV420)
+		CHECK(!f->video.pairs &&object && f->width == 320 && f->height == 240 &&
 		    f->pitch == 336 && f->video.matrix == A733_DE352_BT601 &&
 		    f->video.offset[0] == 80640 && f->video.offset[1] == 100800 &&
 		    f->video.pitch[0] == 168 && f->video.pitch[1] == 168 &&
@@ -673,6 +682,16 @@ main(void)
 		run_worker();
 		CHECK(submitted == 1 && !sc.fault && !sc.busy);
 	}
+	static const struct drm_format pairs = {DRM_FORMAT_NV12};
+	reset(&sc, &dev, &state, &fb, &object);
+	fb.base = (struct drm_framebuffer){&pairs, 0, 336, 240,
+	    {336, 336}, {0, 80640}};
+	state.plane.src_w = 320u << 16;
+	state.plane.src_h = 240u << 16;
+	CHECK(a733_drm_atomic_check(&dev, &state) == 0);
+	CHECK(a733_drm_atomic_commit(&dev, &state, true) == 0);
+	run_worker();
+	CHECK(submitted == 1 && !sc.fault && !sc.busy);
 	reset(&sc, &dev, &state, &fb, &object);
 	state.async_update = true;
 	CHECK(a733_drm_atomic_commit(&dev, &state, true) == -EOPNOTSUPP && !allocations && !sc.busy);

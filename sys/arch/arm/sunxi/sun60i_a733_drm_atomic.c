@@ -82,6 +82,7 @@ a733_video(const struct drm_plane_state *plane,
 	frame->video = (struct sun60i_a733_de352_video) {
 		.matrix = plane->color_encoding == DRM_COLOR_YCBCR_BT601 ?
 		    A733_DE352_BT601 : A733_DE352_BT709,
+		.pairs = fb->format->format == DRM_FORMAT_NV12,
 		.offset = { fb->offsets[1], fb->offsets[2] },
 		.pitch = { fb->pitches[1], fb->pitches[2] },
 		.x = plane->crtc_x, .y = plane->crtc_y,
@@ -137,7 +138,7 @@ a733_drm_work(struct work *work, void *cookie)
 				.offset = plane->fb->offsets[0],
 			};
 
-			if (frame.format == DRM_FORMAT_YUV420)
+			if (sun60i_a733_drm_video_ok(frame.format))
 				a733_video(plane, &frame);
 
 			error = a733_submit_frame(sc, fb, &frame, vblank_ref,
@@ -369,7 +370,7 @@ a733_drm_atomic_check(struct drm_device *dev, struct drm_atomic_state *state)
 		return -EOPNOTSUPP;
 	if (plane->src_x != 0 || plane->src_y != 0 ||
 	    plane->rotation != DRM_MODE_ROTATE_0 ||
-	    !(plane->fb->format->format == DRM_FORMAT_YUV420 ?
+	    !(sun60i_a733_drm_video_ok(plane->fb->format->format) ?
 	    a733_video_ok(plane, mode) : a733_rgb_ok(plane, mode)) ||
 	    plane->fb->modifier != DRM_FORMAT_MOD_LINEAR || plane->fb->offsets[0] != 0)
 		return -EINVAL;

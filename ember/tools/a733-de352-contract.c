@@ -154,9 +154,12 @@ static const struct sun60i_a733_de352_rgb hd = {
 	1920, 1080, 1920, 0x40000000, 3110400
 };
 static const struct sun60i_a733_de352_video hd_video = {
-	A733_DE352_BT709, { 2073600, 2592000 }, { 960, 960 },
+	A733_DE352_BT709, false, { 2073600, 2592000 }, { 960, 960 },
 	0, 152, 1280, 720
 };
+
+static void reject_video(struct sun60i_a733_de352_rgb,
+    struct sun60i_a733_de352_video, int);
 
 static void
 video_words(void)
@@ -214,6 +217,33 @@ video_words(void)
 		CHECK(words[i] == 0);
 }
 
+/* NV12 differs from the planar list only in the source planes. */
+static void
+video_nv12(void)
+{
+	struct sun60i_a733_de352_video v = hd_video;
+	uint32_t words[167], want[167];
+
+	v.pairs = true;
+	v.pitch[0] = 1920;
+	/* Element one is not used. */
+	v.pitch[1] = 964;
+	v.offset[1] = 8;
+	CHECK(sun60i_a733_de352_video_list(&hd, &hd_video, want) == 0);
+	want[12] = 0xff000803;
+	want[16] = 1920;
+	want[17] = 0;
+	want[19] = 0x401fa400;
+	want[20] = 0;
+	CHECK(sun60i_a733_de352_video_list(&hd, &v, words) == 0);
+	CHECK(memcmp(words, want, sizeof(words)) == 0);
+	CHECK(sun60i_a733_de352_video_bytes(1920, 1080, 1920, &v) == 3110400);
+	/* The chroma pitch is at least the width. */
+	v.pitch[0] = 1912;
+	reject_video(hd, v, EINVAL);
+	CHECK(sun60i_a733_de352_video_bytes(1920, 1080, 1920, &v) == 0);
+}
+
 static void
 video_filter(void)
 {
@@ -229,7 +259,7 @@ video_filter(void)
 			w, h, w, 0, w * h * 3 / 2
 		};
 		const struct sun60i_a733_de352_video v = {
-			A733_DE352_BT601, { w * h, w * h * 5 / 4 },
+			A733_DE352_BT601, false, { w * h, w * h * 5 / 4 },
 			{ w / 2, w / 2 }, 0, 0, scale[i].out_w, scale[i].out_h
 		};
 
@@ -308,6 +338,7 @@ main(void)
 	rcq();
 	list_size();
 	video_words();
+	video_nv12();
 	video_filter();
 	video_rejections();
 	printf("PASS: DE3.52 RGB/RCQ format: %u checks; no hardware access\n", checks);

@@ -206,6 +206,10 @@ int sun60i_a733_tv0_observe_count(struct sun60i_a733_tv0 *p,uint64_t count,uint6
 { CHECK(p->started&&tv_started);int e=p->io->ready(p->io->arg,p->owner);if(!e)e=step(27);if(e)return e;p->observe_valid=0x68;p->observe_gint0=tvregs[1];p->observe_gctl=tvregs[0x90/4];p->observe_debug=tvregs[0xfc/4];if(count<p->sequence)return EIO;if(count==p->sequence)return ENOENT;p->sequence=count;*out=count;return 0; }
 static bool intr_present;
 static unsigned intr_establish, intr_disestablish, irq_reads, irq_writes, cb_calls;
+static unsigned line_writes;
+static uint32_t line_value;
+static int line_trim;
+int sun60i_a733_output_line_trim(void) { return line_trim; }
 static int (*intr_fn)(void *);
 static void *intr_arg;
 static uint64_t cb_sequence;
@@ -251,7 +255,8 @@ static void fdtbus_intr_disestablish(int node,void *ih) { CHECK(node==1&&ih==&in
 static uint32_t bus_space_read_4(bus_space_tag_t t,bus_space_handle_t h,bus_size_t off)
 { (void)t;CHECK(h==3&&off==4&&ccu_tv0);irq_reads++;return tvregs[1]; }
 static void bus_space_write_4(bus_space_tag_t t,bus_space_handle_t h,bus_size_t off,uint32_t v)
-{ (void)t;CHECK(h==3&&off==4&&ccu_tv0);irq_writes++;tvregs[1]=(v&UINT32_C(0x5f000000))|(tvregs[1]&v&UINT32_C(0x5f00)); }
+{ (void)t;CHECK(h==3&&(off==4||off==0xa0)&&ccu_tv0);
+ if(off==0xa0){line_writes++;line_value=v;return;}irq_writes++;tvregs[1]=(v&UINT32_C(0x5f000000))|(tvregs[1]&v&UINT32_C(0x5f00)); }
 static void
 consumer(void *arg, uint64_t sequence, const struct sun60i_a733_irq_window *window)
 {
@@ -273,6 +278,7 @@ static void fixture(void)
  hpd_after_ddc=false;transient_step=0;
  now_ns=cv_waits=cv_signals=0;cv_wait_hook=NULL;
  retained=true;ccu_hdmi=ccu_tv0=dw_started=tv_started=registered=dcxo_drift=hpd_loss=false;
+ line_trim=0;line_writes=line_value=0;
  intr_present=false;intr_establish=intr_disestablish=irq_reads=irq_writes=cb_calls=0;intr_fn=NULL;intr_arg=NULL;cb_sequence=0;
  rail_voltage[0]=800000;rail_voltage[1]=1800000;rail_enabled[0]=rail_enabled[1]=1;
  syscfg.locked=0;sysreg[0]=0xa5a505a5;sysreg[1]=0xa5a5a5a5;sfr_hz=24000000;
@@ -461,6 +467,36 @@ stop_restart_checks(void)
 		CHECK(sc.fault != 0 && !sc.irq_armed && retained);
 		CHECK(native_start(&sc, &owner_cookie) == sc.fault);
 	}
+}
+
+static void
+line_trim_checks(void)
+{
+	static const struct { int trim; unsigned writes; } steps[] = {
+		{ 0, 0 }, { 3, 1 }, { 3, 1 }, { -2, 2 }, { -2, 2 }, { 0, 3 }
+	};
+	struct sun60i_a733_output_mode mode;
+
+	fixture(); intr_present = true; attach();
+	CHECK(native_get_mode(&sc, &owner_cookie, &mode) == 0);
+	CHECK(native_prepare(&sc, &owner_cookie, &mode) == 0);
+	CHECK(native_start(&sc, &owner_cookie) == 0);
+	for (unsigned i = 0; i < __arraycount(steps); i++) {
+		line_trim = steps[i].trim;
+		tvregs[1] = UINT32_C(0x40004000);
+		CHECK(intr_fn(&sc) == 1 && line_writes == steps[i].writes);
+		/* htotal 1688 and hsync_start 1328: the back interval stays. */
+		if (line_writes != 0)
+			CHECK(line_value == (((uint32_t)(1687 + line_trim) << 16) |
+			    359));
+	}
+	/* No pending vblank, or a disarmed handler: no write. */
+	line_trim = 5;
+	tvregs[1] = UINT32_C(0x40000000);
+	CHECK(intr_fn(&sc) == 0 && line_writes == 3);
+	native_fault(&sc, &owner_cookie, EIO);
+	tvregs[1] = UINT32_C(0x40004000);
+	CHECK(intr_fn(&sc) == 1 && line_writes == 3);
 }
 
 static void
@@ -758,6 +794,7 @@ int main(void)
  adapter_access_checks();
  prepare_trace_checks();
  irq_checks();
+ line_trim_checks();
  observation_ready_checks();
  test_wait_irq();
  stop_restart_checks();
