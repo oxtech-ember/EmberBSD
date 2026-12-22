@@ -172,6 +172,14 @@ mmap_write_body() {
 	atf_check -s exit:0 -o empty -e empty \
 	    $(atf_get_srcdir)/h_tools mmapwrite a 3
 
+	# A first-page write can map adjacent pages; later writes must fault.
+	atf_check -s exit:0 -o empty -e ignore \
+	    dd if=/dev/zero of=b bs=1m count=1
+	atf_check -s exit:0 -o empty -e empty \
+	    $(atf_get_srcdir)/h_tools mmapwrite b 3
+	atf_check -s exit:0 -o empty -e empty \
+	    $(atf_get_srcdir)/h_tools mmapwrite b 3
+
 	test_unmount
 }
 

@@ -286,6 +286,8 @@ mmapwrite_main(int argc, char **argv)
 {
 	struct stat before, after;
 	char *p;
+	long pagesize;
+	size_t pgsz, npages, maplen;
 	int cycles = 1, fd;
 
 	if (argc != 2 && argc != 3)
@@ -296,17 +298,34 @@ mmapwrite_main(int argc, char **argv)
 		errx(EXIT_FAILURE, "invalid cycle count");
 	if ((fd = open(argv[1], O_RDWR)) == -1)
 		err(EXIT_FAILURE, "open");
-	p = mmap(NULL, 1, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (fstat(fd, &before) == -1)
+		err(EXIT_FAILURE, "fstat");
+	if (before.st_size <= 0 || (uintmax_t)before.st_size > SIZE_MAX)
+		errx(EXIT_FAILURE, "invalid file size");
+	pagesize = sysconf(_SC_PAGESIZE);
+	if (pagesize <= 0)
+		errx(EXIT_FAILURE, "invalid page size");
+	pgsz = (size_t)pagesize;
+	npages = howmany((size_t)before.st_size, pgsz);
+	if (npages > SIZE_MAX / pgsz)
+		errx(EXIT_FAILURE, "file is too large to map");
+	maplen = npages * pgsz;
+	p = mmap(NULL, maplen, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	if (p == MAP_FAILED)
 		err(EXIT_FAILURE, "mmap");
+	/* A read must not leave a borrowed page writable before the store. */
+	if (cycles == 1)
+		(void)*(volatile char *)p;
 	for (int i = 0; i < cycles; i++) {
+		volatile char *q = p + (i % npages) * pgsz;
+
 		if (i > 0) {
 			sleep(1);
 			if (fstat(fd, &before) == -1)
 				err(EXIT_FAILURE, "fstat");
 		}
-		p[0] ^= 1;
-		if (msync(p, 1, MS_SYNC) == -1)
+		*q = 'a' + i % 26;
+		if (msync(p, maplen, MS_SYNC) == -1)
 			err(EXIT_FAILURE, "msync");
 		if (i == 0)
 			continue;
@@ -317,7 +336,7 @@ mmapwrite_main(int argc, char **argv)
 		if (timespeccmp(&after.st_mtim, &before.st_mtim, <=))
 			errx(EXIT_FAILURE, "cycle %d: st_mtime not updated", i + 1);
 	}
-	munmap(p, 1);
+	munmap(p, maplen);
 	close(fd);
 	return EXIT_SUCCESS;
 }

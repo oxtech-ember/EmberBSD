@@ -2063,6 +2063,19 @@ uvm_fault_lower_lookup(
 }
 
 /*
+ * Return true for a vnode page borrowed from its private pager object.
+ * The object holding such a page owns the only copy, so dirty state cannot
+ * tell whether another store needs to reach the vnode's pager.
+ */
+static inline bool
+uvm_fault_lower_borrowed_p(struct uvm_object *uobj, struct vm_page *pg)
+{
+
+	return uobj != NULL && UVM_OBJ_IS_VNODE(uobj) &&
+	    pg->uobject != NULL && !UVM_OBJ_IS_VNODE(pg->uobject);
+}
+
+/*
  * uvm_fault_lower_neighbor: enter h/w mapping of lower neighbor page.
  */
 
@@ -2071,7 +2084,8 @@ uvm_fault_lower_neighbor(
 	struct uvm_faultinfo *ufi, const struct uvm_faultctx *flt,
 	vaddr_t currva, struct vm_page *pg)
 {
-	const bool readonly = uvm_pagereadonly_p(pg) || pg->loan_count > 0;
+	const bool readonly = uvm_pagereadonly_p(pg) || pg->loan_count > 0 ||
+	    uvm_fault_lower_borrowed_p(ufi->entry->object.uvm_obj, pg);
 	UVMHIST_FUNC(__func__); UVMHIST_CALLED(maphist);
 
 	/* locked: maps(read), amap(if there), uobj */
@@ -2479,7 +2493,9 @@ uvm_fault_lower_enter(
 	struct vm_anon *anon, struct vm_page *pg)
 {
 	struct vm_amap * const amap = ufi->entry->aref.ar_amap;
-	const bool readonly = uvm_pagereadonly_p(pg);
+	const bool readonly = uvm_pagereadonly_p(pg) ||
+	    ((flt->access_type & VM_PROT_WRITE) == 0 &&
+	    uvm_fault_lower_borrowed_p(uobj, pg));
 	uint64_t ticket;
 	int error;
 	UVMHIST_FUNC(__func__); UVMHIST_CALLED(maphist);
