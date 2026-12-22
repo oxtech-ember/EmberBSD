@@ -34,6 +34,10 @@
 ./usr/tests/libexec/ld.elf_so/libh_helper_dso3.so.1				tests-libexec-tests	compattestfile,atf
 ./usr/tests/libexec/ld.elf_so/libh_helper_ifunc_dso.so				tests-libexec-tests	compattestfile,atf
 ./usr/tests/libexec/ld.elf_so/libh_helper_ifunc_dso.so.1			tests-libexec-tests	compattestfile,atf
+./usr/tests/libexec/ld.elf_so/libh_helper_next_strong.so			tests-libexec-tests	compattestfile,atf
+./usr/tests/libexec/ld.elf_so/libh_helper_next_strong.so.1			tests-libexec-tests	compattestfile,atf
+./usr/tests/libexec/ld.elf_so/libh_helper_next_weak.so			tests-libexec-tests	compattestfile,atf
+./usr/tests/libexec/ld.elf_so/libh_helper_next_weak.so.1			tests-libexec-tests	compattestfile,atf
 ./usr/tests/libexec/ld.elf_so/libh_helper_recurdso.so				tests-libexec-tests	compattestfile,atf
 ./usr/tests/libexec/ld.elf_so/libh_helper_recurdso.so.1				tests-libexec-tests	compattestfile,atf
 ./usr/tests/libexec/ld.elf_so/libh_helper_recurdso2.so				tests-libexec-tests	compattestfile,atf

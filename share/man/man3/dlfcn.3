@@ -254,6 +254,9 @@ is limited to the shared object issuing the call to
 and those shared objects which were loaded after it that are visible.
 .El
 .Pp
+When a search finds definitions in several objects, it uses the first strong
+definition.  It uses a weak definition only when no strong definition exists.
+.Pp
 .Fn dlvsym
 does the same as
 .Fn dlsym

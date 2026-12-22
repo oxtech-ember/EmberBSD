@@ -19,6 +19,8 @@ SUBDIR+=	helper_order_a
 SUBDIR+=	helper_order_c
 SUBDIR+=	.WAIT
 SUBDIR+=	helper_order_b
+SUBDIR+=	helper_next_weak
+SUBDIR+=	helper_next_strong
 SUBDIR+=	helper_symver_dso0
 SUBDIR+=	.WAIT
 SUBDIR+=	helper_symver_dso1
@@ -46,6 +48,7 @@ TESTS_C+=	t_dlclose_thread
 TESTS_C+=	t_dlerror-cleared
 TESTS_C+=	t_dlerror-false
 TESTS_C+=	t_dlinfo
+TESTS_C+=	t_dlsym_next
 TESTS_C+=	t_dlvsym
 TESTS_C+=	t_hash
 TESTS_C+=	t_ifunc
@@ -86,6 +89,11 @@ CPPFLAGS.t_hash.c+=	-I${NETBSDSRCDIR}/libexec/ld.elf_so
 COPTS.t_rtld_r_debug.c += ${CC_WNO_MAYBE_UNINITIALIZED}
 
 LDADD.t_dlerror-false=	-Wl,-rpath,/var/nonexistent/lib
+NEXTWDIR!=		cd ${.CURDIR}/helper_next_weak && ${PRINTOBJDIR}
+NEXTSDIR!=		cd ${.CURDIR}/helper_next_strong && ${PRINTOBJDIR}
+LDADD.t_dlsym_next=	-Wl,-rpath,${TESTSDIR} \
+			-L${NEXTWDIR} -lh_helper_next_weak \
+			-L${NEXTSDIR} -lh_helper_next_strong
 LDADD.t_dlvsym=		-Wl,-rpath,${TESTSDIR}/h_helper_symver_dso2
 .for t in t_ifunc t_ifunc_now t_ifunc_norelro t_ifunc_norelro_now
 LDADD.${t}+=		-Wl,-rpath,${TESTSDIR} -lutil

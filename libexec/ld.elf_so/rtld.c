@@ -1842,12 +1842,24 @@ do_dlsym(void *handle, const char *name, const Ver_Entry *ventry, void *retaddr)
 			/*FALLTHROUGH*/
 
 		case (intptr_t)RTLD_SELF:	/* Caller included */
+			/*
+			 * As in every other lookup, a weak definition
+			 * counts only if no later object has a strong
+			 * one.  Otherwise a wrapper around, say,
+			 * pthread_join would be handed libc's stub.
+			 */
 			for (; obj; obj = obj->next) {
-				if ((def = _rtld_symlook_obj(name, &hash, obj,
-				    flags, ventry)) != NULL) {
+				const Elf_Sym *symp = _rtld_symlook_obj(name,
+				    &hash, obj, flags, ventry);
+				if (symp == NULL)
+					continue;
+				if (def == NULL ||
+				    ELF_ST_BIND(symp->st_info) != STB_WEAK) {
+					def = symp;
 					defobj = obj;
-					break;
 				}
+				if (ELF_ST_BIND(def->st_info) != STB_WEAK)
+					break;
 			}
 			/*
 			 * Search the dynamic linker itself, and possibly
