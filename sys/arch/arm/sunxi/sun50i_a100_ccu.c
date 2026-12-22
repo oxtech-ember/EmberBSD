@@ -41,6 +41,7 @@ __KERNEL_RCSID(1, "$NetBSD$");
 #include <sys/bus.h>
 #include <sys/device.h>
 #include <sys/kmem.h>
+#include <sys/sysctl.h>
 #include <sys/systm.h>
 
 #include <dev/fdt/fdtvar.h>
@@ -48,6 +49,7 @@ __KERNEL_RCSID(1, "$NetBSD$");
 #include <arm/sunxi/sunxi_ccu.h>
 #include <arm/sunxi/sun50i_a100_ccu.h>
 #include <arm/sunxi/sun50i_a100_ccu_gpu.h>
+#include <arm/sunxi/sun50i_a100_cpux.h>
 
 #define	PLL_PERI0_CTRL_REG	0x020
 #define	PLL_PERI1_CTRL_REG	0x028
@@ -265,6 +267,53 @@ sun50i_a100_ccu_match(device_t parent, cfdata_t cf, void *aux)
 	return of_compatible_match(faa->faa_phandle, compat_data);
 }
 
+/* Read-only report of the CPU clock that the boot loader left running. */
+static u_int
+sun50i_a100_ccu_cpux_rate(struct sunxi_ccu_softc *sc)
+{
+	struct clk * const periph0 =
+	    &sc->sc_clks[A100_CLK_PLL_PERIPH0].base;
+
+	return sun50i_a100_cpux_decode(CCU_READ(sc, A100_CPUX_CFG_REG),
+	    CCU_READ(sc, A100_PLL_CPUX_CTRL_REG), clk_get_rate(periph0));
+}
+
+static int
+sun50i_a100_ccu_sysctl_cpu_rate(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	struct sunxi_ccu_softc * const sc = node.sysctl_data;
+	int rate = sun50i_a100_ccu_cpux_rate(sc);
+
+	node.sysctl_data = &rate;
+	return sysctl_lookup(SYSCTLFN_CALL(&node));
+}
+
+static void
+sun50i_a100_ccu_report_cpu(struct sunxi_ccu_softc *sc)
+{
+	const uint32_t cfg = CCU_READ(sc, A100_CPUX_CFG_REG);
+	const uint32_t pll = CCU_READ(sc, A100_PLL_CPUX_CTRL_REG);
+	const u_int rate = sun50i_a100_ccu_cpux_rate(sc);
+	const u_int pll_rate = sun50i_a100_pll_cpux_decode(pll);
+	const struct sysctlnode *node;
+
+	aprint_normal_dev(sc->sc_dev, "CPU clock %u.%03u MHz from %s "
+	    "(PLL_CPUX %u.%03u MHz, cfg %#x, pll %#x)\n",
+	    rate / 1000000, rate / 1000 % 1000, sun50i_a100_cpux_source(cfg),
+	    pll_rate / 1000000, pll_rate / 1000 % 1000, cfg, pll);
+
+	if (sysctl_createv(NULL, 0, NULL, &node, 0, CTLTYPE_NODE,
+	    device_xname(sc->sc_dev), NULL, NULL, 0, NULL, 0,
+	    CTL_HW, CTL_CREATE, CTL_EOL) != 0 ||
+	    sysctl_createv(NULL, 0, &node, NULL, CTLFLAG_READONLY,
+	    CTLTYPE_INT, "cpu_rate", SYSCTL_DESCR("CPU clock in Hz"),
+	    sun50i_a100_ccu_sysctl_cpu_rate, 0, (void *)sc, 0,
+	    CTL_CREATE, CTL_EOL) != 0)
+		aprint_error_dev(sc->sc_dev,
+		    "couldn't create the CPU clock sysctl\n");
+}
+
 static void
 sun50i_a100_ccu_attach(device_t parent, device_t self, void *aux)
 {
@@ -320,4 +369,5 @@ sun50i_a100_ccu_attach(device_t parent, device_t self, void *aux)
 	aprint_normal(": A100 CCU\n");
 
 	sunxi_ccu_print(sc);
+	sun50i_a100_ccu_report_cpu(sc);
 }
