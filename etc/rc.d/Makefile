@@ -28,7 +28,7 @@ CONFIGFILES=\
 		ipsec irdaattach iscsi_target iscsid iscsid_volumes isibootd \
 		kdc \
 		ldconfig ldpd lvmlockdir local lpd lvm \
-		makemandb mdnsd mixerctl modules mopd motd mountall \
+		makemandb mcu7502_keepalive mdnsd mixerctl modules mopd motd mountall \
 		mountcritlocal mountcritremote mountd moused mrouted \
 		named ndbootd network newsyslog nfsd nfslocking npf npf_boot \
 		npfd ntpd ntpdate \

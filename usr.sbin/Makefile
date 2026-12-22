@@ -32,7 +32,7 @@ SUBDIR=	ac accton acpitools altq apm apmd arp \
 	wsconscfg wsfontload wsmoused wsmuxctl \
 	zdump zic
 
-SUBDIR+= ember-update spinandctl
+SUBDIR+= ember-update mcu7502-keepalive spinandctl
 
 .if (${MKAUDIO} != "no")
 SUBDIR+= hdaudioctl

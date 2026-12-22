@@ -1636,6 +1636,7 @@
 ./usr/sbin/makemap				base-obsolete		obsolete
 ./usr/sbin/map-mbone				base-netutil-bin
 ./usr/sbin/mbrlabel				base-obsolete		obsolete
+./usr/sbin/mcu7502-keepalive			base-sysutil-bin
 ./usr/sbin/mdconfig				base-sysutil-bin
 ./usr/sbin/mdnsd				base-mdns-bin		mdns
 ./usr/sbin/mdsetimage				base-sysutil-bin		binutils

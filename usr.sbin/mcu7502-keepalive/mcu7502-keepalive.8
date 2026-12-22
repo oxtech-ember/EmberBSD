@@ -1,0 +1,51 @@
+.\" Origin: EmberBSD - YS-M33 external MCU watchdog, AI-assisted.
+.\" SPDX-License-Identifier: BSD-2-Clause
+.Dd December 22, 2026
+.Dt MCU7502-KEEPALIVE 8
+.Os
+.Sh NAME
+.Nm mcu7502-keepalive
+.Nd service the external MCU watchdog of the YS-M33 tablet
+.Sh SYNOPSIS
+.Nm
+.Cm --once | --daemon
+.Ar device
+.Sh DESCRIPTION
+The YS-M33 tablet has a microcontroller that resets the board when the
+system stops sending keepalive messages.
+.Nm
+sends these messages over the I2C bus that
+.Ar device
+selects, usually
+.Pa /dev/iic0 .
+.Pp
+The program first reads the firmware version of the microcontroller.
+It accepts version 17.03.07 only.
+For another version it writes nothing more and fails.
+.Bl -tag -width "--daemon"
+.It Cm --once
+Send one keepalive, print the result and exit.
+.It Cm --daemon
+Detach and send a keepalive each 20 seconds.
+.El
+.Pp
+The
+.Nm
+program does not stop the hardware timer.
+When the daemon stops, the microcontroller resets the board after its
+timeout.
+.Pp
+To start the daemon at boot on an Allwinner A133 system, set
+.Dq mcu7502_keepalive=YES
+in
+.Pa /etc/rc.conf .
+.Sh FILES
+.Bl -tag -width "/var/run/mcu7502_keepalive.pid"
+.It Pa /var/run/mcu7502_keepalive.pid
+Process ID of the daemon.
+.El
+.Sh EXIT STATUS
+.Ex -std
+.Sh SEE ALSO
+.Xr iic 4 ,
+.Xr rc.conf 5

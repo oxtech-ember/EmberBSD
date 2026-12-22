@@ -264,6 +264,7 @@
 ./etc/rc.d/lvm					etc-sys-rc
 ./etc/rc.d/lvmlockdir				etc-sys-rc
 ./etc/rc.d/makemandb				etc-man-rc
+./etc/rc.d/mcu7502_keepalive			etc-sys-rc
 ./etc/rc.d/mdnsd				etc-mdns-rc
 ./etc/rc.d/mixerctl				etc-audio-rc
 ./etc/rc.d/modules				etc-sys-rc

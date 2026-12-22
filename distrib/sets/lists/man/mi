@@ -3096,6 +3096,7 @@
 ./usr/share/man/cat8/master.0			man-postfix-catman	postfix,.cat
 ./usr/share/man/cat8/mbr.0			man-obsolete		obsolete
 ./usr/share/man/cat8/mbrlabel.0			man-sysutil-catman	.cat
+./usr/share/man/cat8/mcu7502-keepalive.0	man-sysutil-catman	.cat
 ./usr/share/man/cat8/mdconfig.0			man-sysutil-catman	.cat
 ./usr/share/man/cat8/mdnsd.0			man-mdns-catman		mdns,.cat
 ./usr/share/man/cat8/mdsetimage.0		man-sysutil-catman	.cat,binutils
@@ -6784,6 +6785,7 @@
 ./usr/share/man/man8/master.8			man-postfix-man		postfix,.man
 ./usr/share/man/man8/mbr.8			man-obsolete		obsolete
 ./usr/share/man/man8/mbrlabel.8			man-sysutil-man		.man
+./usr/share/man/man8/mcu7502-keepalive.8	man-sysutil-man		.man
 ./usr/share/man/man8/mdconfig.8			man-sysutil-man		.man
 ./usr/share/man/man8/mdnsd.8			man-mdns-man		mdns,.man
 ./usr/share/man/man8/mdsetimage.8		man-sysutil-man		.man,binutils
