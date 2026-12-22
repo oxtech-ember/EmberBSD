@@ -25,6 +25,7 @@ __RCSID("$NetBSD$");
 
 #include <sys/param.h>
 #include <sys/buf.h>
+#include <sys/bus.h>
 #include <sys/device.h>
 #include <sys/errno.h>
 #include <sys/flashio.h>
@@ -51,9 +52,14 @@ __RCSID("$NetBSD$");
 #define S31_FLASH_INFO_ERASESIZE	1
 #define S31_FLASH_INFO_PAGESIZE	2
 #define S31_FLASH_INFO_WRITESIZE	3
+#define S31_FLASH_INFO_WINDOW	4
 
 #define S31_FLASH_MAX_TRANSFER	4096
 #define S31_FLASH_WRITE_ALIGN	4
+/* The SPL image header: programmed on every board that booted from NOR. */
+#define S31_FLASH_PROBE_OFFSET	0x2000
+#define S31_FLASH_PROBE_SIZE	256
+
 #define S31_FLASH_PSRAM_START	0x50000000U
 #define S31_FLASH_PSRAM_SIZE	0x04000000U
 
@@ -72,6 +78,11 @@ struct esp32s31_flash_softc {
 	bool			 sc_map_loaded;
 	int			 sc_eid;
 	uint32_t		 sc_size;
+	/* Read-only cached view of the NOR; NULL when reads use the firmware. */
+	const uint8_t		*sc_window;
+	bus_space_tag_t		 sc_bst;
+	bus_space_handle_t	 sc_bsh;
+	bus_size_t		 sc_window_size;
 	bool			 sc_io_ready;
 };
 
@@ -246,6 +257,14 @@ esp32s31_flash_read(device_t self, flash_off_t offset, size_t length,
 	if (length == 0)
 		return 0;
 	mutex_enter(&sc->sc_lock);
+	if (sc->sc_window != NULL) {
+		/*
+		 * The firmware invalidates the window after each program and
+		 * erase, and sc_lock keeps those calls out of this copy.
+		 */
+		memcpy(buffer, sc->sc_window + offset, length);
+		done = length;
+	}
 	while (done < length) {
 		flash_off_t at = offset + done;
 		size_t count;
@@ -400,6 +419,59 @@ esp32s31_flash_submit(device_t self, struct buf *bp)
 	return flash_io_submit(&sc->sc_io, bp);
 }
 
+/*
+ * A firmware read disables both L1 caches for each request.  The first-stage
+ * loader can leave the whole NOR mapped for cached reads.  Only the firmware
+ * knows that, so do not touch the window unless it reports the address.
+ * Compare the image header as well before the window serves all reads.
+ */
+static void
+esp32s31_flash_map_window(struct esp32s31_flash_softc *sc,
+    const struct fdt_attach_args *faa)
+{
+	uint8_t expected[S31_FLASH_PROBE_SIZE];
+	const uint8_t *window;
+	uint32_t addr;
+	size_t done;
+
+	if (sc->sc_size < S31_FLASH_PROBE_OFFSET + S31_FLASH_PROBE_SIZE ||
+	    esp32s31_flash_info(sc, S31_FLASH_INFO_WINDOW, &addr) != 0) {
+		aprint_debug_dev(sc->sc_dev, "using firmware reads\n");
+		return;
+	}
+	if (esp32s31_flash_read(sc->sc_dev, S31_FLASH_PROBE_OFFSET,
+	    sizeof(expected), &done, expected) != 0 ||
+	    done != sizeof(expected))
+		return;
+	if (bus_space_map(faa->faa_bst, addr, sc->sc_size,
+	    BUS_SPACE_MAP_LINEAR | BUS_SPACE_MAP_CACHEABLE, &sc->sc_bsh) != 0) {
+		aprint_error_dev(sc->sc_dev, "cannot map read window\n");
+		return;
+	}
+	window = bus_space_vaddr(faa->faa_bst, sc->sc_bsh);
+	if (window == NULL || memcmp(window + S31_FLASH_PROBE_OFFSET, expected,
+	    sizeof(expected)) != 0) {
+		bus_space_unmap(faa->faa_bst, sc->sc_bsh, sc->sc_size);
+		aprint_normal_dev(sc->sc_dev,
+		    "read window differs from the NOR, using firmware reads\n");
+		return;
+	}
+	sc->sc_bst = faa->faa_bst;
+	sc->sc_window_size = sc->sc_size;
+	sc->sc_window = window;
+	aprint_normal_dev(sc->sc_dev, "cached reads through the window at %#"
+	    PRIx32 "\n", addr);
+}
+
+static void
+esp32s31_flash_unmap_window(struct esp32s31_flash_softc *sc)
+{
+	if (sc->sc_window == NULL)
+		return;
+	sc->sc_window = NULL;
+	bus_space_unmap(sc->sc_bst, sc->sc_bsh, sc->sc_window_size);
+}
+
 static int
 esp32s31_flash_match(device_t parent, cfdata_t cf, void *aux)
 {
@@ -480,6 +552,7 @@ esp32s31_flash_attach(device_t parent, device_t self, void *aux)
 
 	aprint_normal(": SBI NOR, %u bytes, erase %u, page %u, program %u\n",
 	    sc->sc_size, erasesize, pagesize, writesize);
+	esp32s31_flash_map_window(sc, faa);
 	flash_attach_mtdparts(&sc->sc_if, self, sc->sc_size, "espnor0",
 	    fdt_get_bootargs());
 }
@@ -498,6 +571,7 @@ esp32s31_flash_detach(device_t self, int flags)
 		flash_sync_thread_destroy(&sc->sc_io);
 		mutex_destroy(&sc->sc_lock);
 	}
+	esp32s31_flash_unmap_window(sc);
 	esp32s31_flash_free_dma(sc);
 	return 0;
 }
