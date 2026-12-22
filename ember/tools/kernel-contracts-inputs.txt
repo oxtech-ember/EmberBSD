@@ -304,10 +304,13 @@ ember/tools/bcm2712-v3d-csd-contract.sh sys/external/bsd/drm2/bcmv3d/
 ember/tools/bcm2712-v3d-csd-contract.sh sys/external/bsd/drm2/dist/drm/
 ember/tools/bcm2712-v3d-csd-contract.sh sys/external/bsd/drm2/dist/include/uapi/drm/
 ember/tools/bcm2712-v3d-dma-contract.sh ember/tools/bcm2712-v3d-dma-contract.c
+ember/tools/bcm2712-v3d-dma-contract.sh ember/tools/bcm2712-v3d-fixture-memory.h
 ember/tools/bcm2712-v3d-dma-contract.sh sys/arch/arm/broadcom/
 ember/tools/bcm2712-v3d-fault-contract.sh ember/tools/bcm2712-v3d-fault-contract.c
+ember/tools/bcm2712-v3d-fault-contract.sh ember/tools/bcm2712-v3d-fixture-memory.h
 ember/tools/bcm2712-v3d-fault-contract.sh sys/arch/arm/broadcom/
 ember/tools/bcm2712-v3d-irq-contract.sh ember/tools/bcm2712-v3d-irq-contract.c
+ember/tools/bcm2712-v3d-irq-contract.sh ember/tools/bcm2712-v3d-fixture-memory.h
 ember/tools/bcm2712-v3d-irq-contract.sh sys/arch/arm/broadcom/
 ember/tools/bcm2712-v3d-job-contract.sh common/lib/libc/stdlib/
 ember/tools/bcm2712-v3d-job-contract.sh ember/tools/bcm2712-v3d-bo-contract.c
@@ -323,6 +326,7 @@ ember/tools/bcm2712-v3d-job-contract.sh sys/external/bsd/drm2/dist/include/uapi/
 ember/tools/bcm2712-v3d-prime-contract.rb ember/tools/bcm2712-v3d-prime-contract.c
 ember/tools/bcm2712-v3d-prime-contract.rb sys/external/bsd/drm2/bcmv3d/
 ember/tools/bcm2712-v3d-queue-contract.sh ember/tools/bcm2712-v3d-queue-contract.c
+ember/tools/bcm2712-v3d-queue-contract.sh ember/tools/bcm2712-v3d-fixture-memory.h
 ember/tools/bcm2712-v3d-queue-contract.sh sys/arch/arm/broadcom/
 ember/tools/bcm2712-v3d-sg-contract.sh ember/tools/bcm2712-v3d-bo-contract.c
 ember/tools/bcm2712-v3d-sg-contract.sh ember/tools/bcm2712-v3d-sg-contract.c

@@ -25,6 +25,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "bcm2712-v3d-fixture-memory.h"
+
 #ifndef __BIT
 #define __BIT(n) (UINT32_C(1) << (n))
 #endif
@@ -581,13 +583,12 @@ fake_bus_dmamem_alloc(bus_dma_tag_t t, bus_size_t size, bus_size_t align,
 	assert(inside_driver);
 	assert(allocation != NULL);
 	current_object = (int)(allocation - allocations);
-	if (fx.fail_alloc[current_object]) {
+	memset(allocation, 0, sizeof(*allocation));
+	if (!v3d_fixture_views(&allocation->cpu, &allocation->dev, size,
+	    fx.fail_alloc[current_object])) {
 		*rsegs = 0;
 		return ENOMEM;
 	}
-	memset(allocation, 0, sizeof(*allocation));
-	allocation->cpu = calloc(1, size);
-	allocation->dev = calloc(1, size);
 	allocation->size = size;
 	allocation->base = default_bases[current_object];
 	allocation->live = true;
@@ -647,9 +648,9 @@ fake_bus_dmamap_create(bus_dma_tag_t t, bus_size_t size, int nsegs,
 	(void)t; (void)size; (void)nsegs; (void)maxsegsz; (void)boundary;
 	(void)flags;
 	assert(inside_driver);
-	if (fx.fail_create == current_object)
+	m = fx.fail_create == current_object ? NULL : calloc(1, sizeof(*m));
+	if (m == NULL)
 		return ENOMEM;
-	m = calloc(1, sizeof(*m));
 	m->object = current_object;
 	*map = m;
 	allocations[current_object].map = m;
@@ -1445,6 +1446,12 @@ main(void)
 		reset_fixture();
 		fx.fail_alloc[i] = true;
 		run_case("allocation failure", ENOMEM);
+		CHECK(!fv3d.published);
+		CHECK(frees == allocs && unmaps == maps);
+
+		reset_fixture();
+		fx.fail_create = i;
+		run_case("map creation failure", ENOMEM);
 		CHECK(!fv3d.published);
 		CHECK(frees == allocs && unmaps == maps);
 	}
