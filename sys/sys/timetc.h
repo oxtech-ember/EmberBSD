@@ -94,6 +94,7 @@ void	tc_init64(struct timecounter64 *);
 int	tc_detach(struct timecounter *);
 void	tc_setclock(const struct timespec *ts);
 void	tc_ticktock(void);
+void	tc_windup_now(void);
 #ifdef CLOCKINTR
 void	tc_before_adjust(void);
 uint64_t tc_idle_deadline(void);

@@ -104,6 +104,7 @@ __KERNEL_RCSID(0, "$NetBSD: kern_heartbeat.c,v 1.15 2026/01/04 01:34:05 riastrad
 #include <sys/sdt.h>
 #include <sys/sysctl.h>
 #include <sys/systm.h>
+#include <sys/timetc.h>
 #include <sys/xcall.h>
 
 #ifdef DDB
@@ -438,6 +439,12 @@ heartbeat_start(void)
 	 */
 	heartbeat_sih = softint_establish(SOFTINT_CLOCK|SOFTINT_MPSAFE,
 	    &heartbeat_intr, NULL);
+
+	/*
+	 * Autoconfiguration may have taken long enough to make the cached
+	 * uptime stale.  Refresh it before the first heartbeat interval.
+	 */
+	tc_windup_now();
 
 	/*
 	 * Now that the softint is established, kick off heartbeat

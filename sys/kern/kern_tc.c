@@ -1695,13 +1695,21 @@ tc_ticktock(void)
 	if (++count < tc_tick)
 		return;
 	count = 0;
+	tc_windup_now();
+}
+
+/*
+ * Force a timecounter update when a subsystem starts after a long pause.
+ */
+void
+tc_windup_now(void)
+{
+
 	mutex_spin_enter(&timecounter_lock);
 	if (__predict_false(timecounter_bad != 0)) {
-		/* An existing timecounter has gone bad, pick a new one. */
 		(void)atomic_swap_uint(&timecounter_bad, 0);
-		if (timecounter->tc_quality < 0) {
+		if (timecounter->tc_quality < 0)
 			tc_pick();
-		}
 	}
 	tc_windup();
 	mutex_spin_exit(&timecounter_lock);
