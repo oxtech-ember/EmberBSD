@@ -22,6 +22,8 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <sys/device.h>
 #include <sys/conf.h>
 #include <sys/bus.h>
+#include <sys/kernel.h>
+#include <sys/proc.h>
 
 #include <dev/i2c/i2cvar.h>
 #include <dev/sysmon/sysmonvar.h>
@@ -33,8 +35,10 @@ __KERNEL_RCSID(0, "$NetBSD$");
 
 #include "bmi270_math.h"
 
-#define BMI270_I2C_READ_WRITE_LEN	32
+/* The chip takes an 8 KiB firmware; short writes add address overhead. */
+#define BMI270_I2C_READ_WRITE_LEN	128
 #define BMI270_NSENSORS			6
+#define BMI270_RETRY_SECONDS		60
 
 enum bmi270_axis {
 	BMI270_ACCEL_X,
@@ -46,11 +50,16 @@ enum bmi270_axis {
 };
 
 struct bmi270_softc {
+	device_t sc_self;
 	i2c_tag_t sc_i2c;
 	i2c_addr_t sc_addr;
 	struct bmi2_dev sc_dev;
 	struct sysmon_envsys *sc_sme;
 	envsys_data_t sc_sensor[BMI270_NSENSORS];
+	/* The sensor framework calls refresh with its lock held. */
+	bool sc_ready;			/* firmware loaded */
+	bool sc_failed;
+	unsigned int sc_failed_at;	/* ticks */
 };
 
 static const char * const bmi270_sensor_desc[BMI270_NSENSORS] = {
@@ -65,7 +74,10 @@ static const struct device_compatible_entry bmi270_compat[] = {
 
 static int	bmi270_match(device_t, cfdata_t, void *);
 static void	bmi270_attach(device_t, device_t, void *);
+static int8_t	bmi270_configure(struct bmi270_softc *);
 static void	bmi270_refresh(struct sysmon_envsys *, envsys_data_t *);
+static int	bmi270_exec(struct bmi270_softc *, i2c_op_t, uint8_t, void *,
+		    size_t);
 static int8_t	bmi270_i2c_read(uint8_t, uint8_t *, uint32_t, void *);
 static int8_t	bmi270_i2c_write(uint8_t, const uint8_t *, uint32_t, void *);
 static void	bmi270_delay_us(uint32_t, void *);
@@ -86,12 +98,11 @@ bmi270_attach(device_t parent, device_t self, void *aux)
 {
 	struct bmi270_softc *sc = device_private(self);
 	struct i2c_attach_args *ia = aux;
-	struct bmi2_sens_config config[2] = { 0 };
-	const uint8_t sensors[] = { BMI2_ACCEL, BMI2_GYRO };
+	uint8_t chip_id;
 	size_t i;
 	int error;
-	int8_t result;
 
+	sc->sc_self = self;
 	sc->sc_i2c = ia->ia_tag;
 	sc->sc_addr = ia->ia_addr;
 	sc->sc_dev.intf = BMI2_I2C_INTF;
@@ -101,35 +112,15 @@ bmi270_attach(device_t parent, device_t self, void *aux)
 	sc->sc_dev.delay_us = bmi270_delay_us;
 	sc->sc_dev.read_write_len = BMI270_I2C_READ_WRITE_LEN;
 
-	/* The Bosch base initializer validates CHIP_ID, loads its public config,
-	 * and reads the gyro cross-axis calibration used by the base profile. */
-	error = iic_acquire_bus(sc->sc_i2c, 0);
+	/* The firmware load takes a second, so leave it to the first reading. */
+	error = bmi270_exec(sc, I2C_OP_READ_WITH_STOP, BMI2_CHIP_ID_ADDR,
+	    &chip_id, sizeof(chip_id));
 	if (error != 0) {
-		aprint_error_dev(self, "couldn't acquire I2C bus: %d\n", error);
+		aprint_error(": cannot read the chip ID: %d\n", error);
 		return;
 	}
-	result = bmi270_init(&sc->sc_dev);
-	if (result == BMI2_OK) {
-		config[0].type = BMI2_ACCEL;
-		config[1].type = BMI2_GYRO;
-		result = bmi270_get_sensor_config(config, __arraycount(config),
-		    &sc->sc_dev);
-	}
-	if (result == BMI2_OK) {
-		config[0].cfg.acc.odr = BMI2_ACC_ODR_100HZ;
-		config[0].cfg.acc.range = BMI2_ACC_RANGE_2G;
-		config[1].cfg.gyr.odr = BMI2_GYR_ODR_100HZ;
-		config[1].cfg.gyr.range = BMI2_GYR_RANGE_2000;
-		result = bmi270_set_sensor_config(config, __arraycount(config),
-		    &sc->sc_dev);
-	}
-	if (result == BMI2_OK)
-		result = bmi270_sensor_enable(sensors, __arraycount(sensors),
-		    &sc->sc_dev);
-	iic_release_bus(sc->sc_i2c, 0);
-	if (result != BMI2_OK) {
-		aprint_error_dev(self, "BMI270 initialization/configuration failed: %d\n",
-		    result);
+	if (chip_id != BMI270_CHIP_ID) {
+		aprint_error(": unknown chip ID %#x\n", chip_id);
 		return;
 	}
 
@@ -144,7 +135,6 @@ bmi270_attach(device_t parent, device_t self, void *aux)
 	sc->sc_sme->sme_name = device_xname(self);
 	sc->sc_sme->sme_cookie = sc;
 	sc->sc_sme->sme_refresh = bmi270_refresh;
-	sc->sc_sme->sme_flags = SME_INIT_REFRESH;
 
 	for (i = 0; i < __arraycount(sc->sc_sensor); i++) {
 		envsys_data_t *sensor = &sc->sc_sensor[i];
@@ -173,6 +163,42 @@ bmi270_attach(device_t parent, device_t self, void *aux)
 	}
 }
 
+/*
+ * The Bosch base initializer validates CHIP_ID, loads its public config, and
+ * reads the gyro cross-axis calibration used by the base profile.
+ */
+static int8_t
+bmi270_configure(struct bmi270_softc *sc)
+{
+	struct bmi2_sens_config config[2] = { 0 };
+	const uint8_t sensors[] = { BMI2_ACCEL, BMI2_GYRO };
+	int8_t result;
+
+	result = bmi270_init(&sc->sc_dev);
+	if (result == BMI2_OK) {
+		config[0].type = BMI2_ACCEL;
+		config[1].type = BMI2_GYRO;
+		result = bmi270_get_sensor_config(config, __arraycount(config),
+		    &sc->sc_dev);
+	}
+	if (result == BMI2_OK) {
+		config[0].cfg.acc.odr = BMI2_ACC_ODR_100HZ;
+		config[0].cfg.acc.range = BMI2_ACC_RANGE_2G;
+		config[1].cfg.gyr.odr = BMI2_GYR_ODR_100HZ;
+		config[1].cfg.gyr.range = BMI2_GYR_RANGE_2000;
+		result = bmi270_set_sensor_config(config, __arraycount(config),
+		    &sc->sc_dev);
+	}
+	if (result == BMI2_OK)
+		result = bmi270_sensor_enable(sensors, __arraycount(sensors),
+		    &sc->sc_dev);
+	if (result != BMI2_OK)
+		return result;
+	/* The gyroscope needs up to 45 ms, then a sample takes 10 ms. */
+	bmi270_delay_us(60000, sc);
+	return BMI2_OK;
+}
+
 static void
 bmi270_refresh(struct sysmon_envsys *sme, envsys_data_t *edata)
 {
@@ -180,18 +206,28 @@ bmi270_refresh(struct sysmon_envsys *sme, envsys_data_t *edata)
 	struct bmi2_sens_data data;
 	int16_t raw;
 	unsigned int which = (unsigned int)edata->private;
-	int error;
 	int8_t result;
 
 	edata->state = ENVSYS_SINVALID;
 	if (which >= BMI270_NSENSORS)
 		return;
 
-	error = iic_acquire_bus(sc->sc_i2c, 0);
-	if (error != 0)
-		return;
+	if (!sc->sc_ready) {
+		/* The setup is slow and stops other sensor readers. */
+		if (sc->sc_failed && (unsigned int)getticks() -
+		    sc->sc_failed_at < BMI270_RETRY_SECONDS * (unsigned int)hz)
+			return;
+		result = bmi270_configure(sc);
+		if (result != BMI2_OK) {
+			sc->sc_failed = true;
+			sc->sc_failed_at = (unsigned int)getticks();
+			device_printf(sc->sc_self, "configuration failed: %d\n",
+			    result);
+			return;
+		}
+		sc->sc_ready = true;
+	}
 	result = bmi2_get_sensor_data(&data, &sc->sc_dev);
-	iic_release_bus(sc->sc_i2c, 0);
 	if (result != BMI2_OK)
 		return;
 
@@ -221,6 +257,25 @@ bmi270_refresh(struct sysmon_envsys *sme, envsys_data_t *edata)
 	edata->state = ENVSYS_SVALID;
 }
 
+/*
+ * Take the bus only for one operation, so that the firmware load does not stop
+ * the other devices on it.
+ */
+static int
+bmi270_exec(struct bmi270_softc *sc, i2c_op_t op, uint8_t reg, void *data,
+    size_t len)
+{
+	int error;
+
+	error = iic_acquire_bus(sc->sc_i2c, 0);
+	if (error != 0)
+		return error;
+	error = iic_exec(sc->sc_i2c, op, sc->sc_addr, &reg, sizeof(reg), data,
+	    len, 0);
+	iic_release_bus(sc->sc_i2c, 0);
+	return error;
+}
+
 static int8_t
 bmi270_i2c_read(uint8_t reg, uint8_t *data, uint32_t len, void *arg)
 {
@@ -229,8 +284,7 @@ bmi270_i2c_read(uint8_t reg, uint8_t *data, uint32_t len, void *arg)
 
 	if (data == NULL || len == 0)
 		return BMI2_E_NULL_PTR;
-	error = iic_exec(sc->sc_i2c, I2C_OP_READ_WITH_STOP, sc->sc_addr,
-	    &reg, sizeof(reg), data, len, 0);
+	error = bmi270_exec(sc, I2C_OP_READ_WITH_STOP, reg, data, len);
 	return error == 0 ? BMI2_INTF_RET_SUCCESS : BMI2_E_COM_FAIL;
 }
 
@@ -242,8 +296,8 @@ bmi270_i2c_write(uint8_t reg, const uint8_t *data, uint32_t len, void *arg)
 
 	if (data == NULL || len == 0)
 		return BMI2_E_NULL_PTR;
-	error = iic_exec(sc->sc_i2c, I2C_OP_WRITE_WITH_STOP, sc->sc_addr,
-	    &reg, sizeof(reg), __UNCONST(data), len, 0);
+	error = bmi270_exec(sc, I2C_OP_WRITE_WITH_STOP, reg, __UNCONST(data),
+	    len);
 	return error == 0 ? BMI2_INTF_RET_SUCCESS : BMI2_E_COM_FAIL;
 }
 
@@ -251,5 +305,10 @@ static void
 bmi270_delay_us(uint32_t period, void *arg)
 {
 	(void)arg;
-	delay(period);
+	/* Round up, and add the part of the current tick that is gone. */
+	if (!cold && period >= 1000)
+		kpause("bmi270", false,
+		    (int)howmany((uint64_t)period * hz, 1000000) + 1, NULL);
+	else
+		delay(period);
 }
