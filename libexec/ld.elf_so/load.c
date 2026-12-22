@@ -354,6 +354,7 @@ _rtld_load_needed_objects(Obj_Entry *first, int flags, sigset_t *mask)
 	Obj_Entry *obj;
 	int status = 0;
 
+restart:
 	for (obj = first; obj != NULL; obj = obj->next) {
 		Needed_Entry *needed;
 
@@ -363,6 +364,27 @@ _rtld_load_needed_objects(Obj_Entry *first, int flags, sigset_t *mask)
 		 */
 		if (__predict_false(obj->refcount == 0))
 			continue;
+
+		/*
+		 * Skip obj if all its dependencies are there.
+		 */
+		for (needed = obj->needed; needed != NULL;
+		    needed = needed->next) {
+			if (needed->obj == NULL)
+				break;
+		}
+		if (needed == NULL)
+			continue;
+
+		/*
+		 * If another thread is loading obj's dependencies, let
+		 * it finish.  Two threads doing that would both take a
+		 * reference to the same dependency, and the later one
+		 * could wait for the dependency to be unloaded while
+		 * the thread unloading it waits for the later one.
+		 */
+		if (__predict_false(_rtld_wait_for_load_needed(&obj, mask)))
+			goto restart;
 
 		/*
 		 * Prevent obj from being concurrently unloaded until
@@ -379,6 +401,12 @@ _rtld_load_needed_objects(Obj_Entry *first, int flags, sigset_t *mask)
 #endif
 			if (__predict_false(needed->obj != NULL))
 				continue;
+			/*
+			 * If obj was closed while _rtld_load_by_name
+			 * waited, whoever closed it is waiting for us.
+			 */
+			if (__predict_false(obj->refcount == 0))
+				break;
 			if (!_rtld_load_by_name(name, obj, &needed,
 			    flags & ~_RTLD_NOLOAD, mask))
 				status = -1;	/* FIXME - cleanup */

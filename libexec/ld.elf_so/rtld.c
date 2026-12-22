@@ -150,10 +150,10 @@ static void _rtld_fill_dl_phdr_info(const Obj_Entry *, struct dl_phdr_info *);
 /*
  * _rtld_load_needed_enter(obj)
  *
- *	Mark obj as busy loading its dependencies.  Multiple threads
- *	may be working on a single thread's dependencies concurrently;
- *	dlclose will wait until they are all done.  Caller must follow
- *	this by _rtld_load_needed_enter.
+ *	Mark obj as busy loading its dependencies.  Only one thread at
+ *	a time does this for any one object; other threads that want to
+ *	load its dependencies, and dlclose, wait until it is done.
+ *	Caller must follow this by _rtld_load_needed_exit.
  *
  *	Non-reentrant: a thread must not call this again until it has
  *	called _rtld_load_needed_exit.
@@ -167,7 +167,7 @@ _rtld_load_needed_enter(Obj_Entry *obj)
 {
 
 	assert(obj->refcount > 0);
-	assert(obj->neededrefcount < INT_MAX);
+	assert(obj->neededrefcount == 0);
 	obj->neededrefcount++;
 }
 
@@ -187,13 +187,11 @@ void
 _rtld_load_needed_exit(Obj_Entry *obj)
 {
 
-	assert(obj->neededrefcount > 0);
+	assert(obj->neededrefcount == 1);
 
-	if (__predict_false(--obj->neededrefcount))
-		return;
+	obj->neededrefcount--;
 	if (__predict_true(obj->neededwaiter == 0))
 		return;
-	assert(obj->refcount == 0);
 	_lwp_unpark(obj->neededwaiter, &obj->neededrefcount);
 	obj->neededwaiter = 0;
 }
@@ -212,20 +210,13 @@ _rtld_load_needed_exit(Obj_Entry *obj)
  *	safe to free now.
  *
  *	Caller must hold the rtld exclusive lock.  May release and
- *	reacquire the rtld exclusive lock.  obj must have refcount zero
- *	already; this is only for when we are preparing to free obj.
+ *	reacquire the rtld exclusive lock.
  */
-static bool
+bool
 _rtld_wait_for_load_needed(Obj_Entry **objp, sigset_t *mask)
 {
 	Obj_Entry *obj = *objp;
 	lwpid_t next;
-
-	/*
-	 * This is only useful when obj is already marked for
-	 * destruction.
-	 */
-	assert(obj->refcount == 0);
 
 	/*
 	 * If there are no threads concurrently loading obj's
@@ -1467,13 +1458,23 @@ _rtld_unload_object(sigset_t *mask, Obj_Entry *root, bool do_fini_funcs)
 
 	_rtld_unref_dag(root);
 	if (root->refcount == 0) { /* We are finished with some objects. */
-		Obj_Entry *obj;
+		Obj_Entry *obj, *busy;
 		Obj_Entry **linkp;
 		Objlist_Entry *elm;
 
 		assert(root->dl_refcount == 0);
 		assert(!root->z_nodelete);
 		assert(!root->ref_nodel);
+
+		/*
+		 * Objects have become unreferenced.  Another thread
+		 * may be running a destructor in the middle of its
+		 * list of objects to finalize, past an object that
+		 * was still referenced when it got there.  Make it
+		 * start over, or it could finalize what that object
+		 * needs first.
+		 */
+		_rtld_objgen++;
 
 		/*
 		 * Set root->dlclosing to notify other threads that we
@@ -1550,17 +1551,22 @@ _rtld_unload_object(sigset_t *mask, Obj_Entry *root, bool do_fini_funcs)
 		 * For objects that are still having their dependencies
 		 * loaded, we have to wait until the loading is done --
 		 * and while we're waiting, another thread might free
-		 * it, so we have to start over from the top.
+		 * it, so we have to start over from the top.  Free all
+		 * the others first: the loading thread may be waiting
+		 * for one of them to go away.
 		 */
 restart:
+		busy = NULL;
 		linkp = &_rtld_objlist->next;
 		while ((obj = *linkp) != NULL) {
 			if (obj->refcount == 0 &&
 			    !obj->dlclosing &&
 			    obj->initfinilock == 0) {
-				if (__predict_false(
-				    _rtld_wait_for_load_needed(&obj, mask)))
-					goto restart;
+				if (__predict_false(obj->neededrefcount != 0)) {
+					busy = obj;
+					linkp = &obj->next;
+					continue;
+				}
 				dbg(("unloading \"%s\"", obj->path));
 				if (obj->ehdr != MAP_FAILED)
 					munmap(obj->ehdr, _rtld_pagesz);
@@ -1576,6 +1582,10 @@ restart:
 		}
 		_rtld_objtail = linkp;
 		_rtld_objgen++;
+		if (__predict_false(busy != NULL)) {
+			(void)_rtld_wait_for_load_needed(&busy, mask);
+			goto restart;
+		}
 	}
 }
 

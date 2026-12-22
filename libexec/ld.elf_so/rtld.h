@@ -333,7 +333,7 @@ typedef struct Struct_Obj_Entry {
 	int		finiwaiter;	/* dlopen thread waiting for dlclose */
 	int		initfinilock;	/* thread running init/fini */
 	int		initfinilockwaiter; /* thread waiting to init/fini */
-	int		neededrefcount;	/* #threads loading obj's deps */
+	int		neededrefcount;	/* 1 if a thread loads obj's deps */
 	int		neededwaiter;	/* thread waiting for neededrefcount */
 	enum {
 		OBJRELOC_NOTYET = 0,	/* object created, NEEDED not loaded */
@@ -426,7 +426,13 @@ void _rtld_ref_dag(Obj_Entry *);
 void _rtld_load_needed_enter(Obj_Entry *);
 void _rtld_load_needed_exit(Obj_Entry *);
 bool _rtld_wait_for_fini(Obj_Entry **, sigset_t *);
+bool _rtld_wait_for_load_needed(Obj_Entry **, sigset_t *);
 #else
+static inline bool
+_rtld_wait_for_load_needed(Obj_Entry **objp, sigset_t *mask)
+{
+	return false;
+}
 static inline void
 _rtld_load_needed_enter(Obj_Entry *obj)
 {
