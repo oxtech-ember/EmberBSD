@@ -518,7 +518,14 @@ static void receive_pass(void)
 	assert(m.card_held && m.task != NULL);
 	run_task(&m);
 	assert(!m.card_held && m.card_releases == 1);
-	assert(m.reopens == 1 && m.polls >= 1);
+	/* One drain for a receive pass: the rearm sees a later event. */
+	assert(m.reopens == 1 && m.polls == 1);
+	/* Other work takes time, so drain again after it. */
+	mutex_enter(&sc.sc_lock);
+	rtw88_executor_schedule(&sc.sc_core, RTW88_EXEC_TX);
+	mutex_exit(&sc.sc_lock);
+	run_task(&m);
+	assert(m.reopens == 2 && m.polls == 3 && m.card_releases == 1);
 	sc.sc_core.sc_net = NULL;
 	sc.sc_core.sc_running = sc.sc_core.sc_started = false;
 	finish(&m);

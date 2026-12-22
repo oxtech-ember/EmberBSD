@@ -1051,7 +1051,10 @@ rtwsdio_core_service(struct rtw88_softc *core, uint32_t reasons)
 		}
 	}
 	rtw88_async_service(core, reasons);
-	if ((reasons & RTW88_EXEC_STOP) == 0 && core->sc_running &&
+	/* Control and transmit work take time, so drain again after them.
+	 * A receive pass drained above, and the rearm sees a later event. */
+	if ((reasons & ~RTW88_EXEC_RX) != 0 &&
+	    (reasons & RTW88_EXEC_STOP) == 0 && core->sc_running &&
 	    core->sc_started && !core->sc_stop_requested) {
 		error = rtw88_sdio_hci_poll(core);
 		if (error != 0)
