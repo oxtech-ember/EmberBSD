@@ -6,9 +6,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "gt9xx_frame.h"
+#include "gt9xx_trace.h"
 
 /*
  * The kernel around the driver.  The driver thread is a real thread that
@@ -22,6 +25,8 @@ typedef void pmf_qual_t;
 typedef int kmutex_t;
 typedef int kcondvar_t;
 
+#define KM_SLEEP	0
+struct sysctllog;
 #define HZ		100
 #define mstohz(ms)	((ms) * HZ / 1000)
 #define MAX(a, b)	((a) > (b) ? (a) : (b))
@@ -103,6 +108,32 @@ kthread_exit(int code)
 	pthread_exit(NULL);
 }
 
+/* A clock that only the model moves; a bus transfer takes 300 us. */
+static uint64_t clock_us;
+static void
+nanouptime(struct timespec *ts)
+{
+
+	ts->tv_sec = clock_us / 1000000;
+	ts->tv_nsec = clock_us % 1000000 * 1000;
+}
+static unsigned int allocated;
+static void *
+kmem_zalloc(size_t size, int flags)
+{
+
+	allocated++;
+	return calloc(1, size);
+}
+static void
+kmem_free(void *p, size_t size)
+{
+
+	allocated--;
+	free(p);
+}
+static void sysctl_teardown(struct sysctllog **log) { }
+
 static void *device_private(device_t dev) { return dev; }
 static int spltty(void) { return 0; }
 static void splx(int s) { }
@@ -152,6 +183,7 @@ iic_exec(i2c_tag_t tag, int op, i2c_addr_t addr, const void *cmd,
 	const uint8_t *c = cmd;
 	const unsigned int reg = c[0] << 8 | c[1];
 
+	clock_us += 300;
 	if (bus_broken)
 		return EIO;
 	if (op == I2C_OP_WRITE_WITH_STOP) {
@@ -332,6 +364,7 @@ boot(int trigger)
 	reports = bus_reads = acks = errors_printed = establishes = 0;
 	last_buttons = 0;
 	bus_broken = line_broken = masked = establish_fails = false;
+	clock_us = 0;
 	handler = NULL;
 	during_ack = NULL;
 	driver_turn = driver_exited = false;
@@ -696,6 +729,108 @@ test_transfers(void)
 	halt();
 }
 
+/* The text of the trace, as hw.gt9xx0.trace prints it. */
+static const char *
+trace_text(void)
+{
+	static char text[GT9XX_TRACE_TEXT];
+
+	assert(gt9xx_trace_format(sc.sc_trace, text, sizeof(text)) ==
+	    strlen(text));
+	return text;
+}
+
+#define TRACE_HEAD	"seq intr_us report_us pressed x y\n"
+
+/* Each report carries the time of its edge and of its delivery. */
+static void
+test_trace(void)
+{
+
+	boot(1);
+	open_device();
+	touch(1, 1);
+	assert(sc.sc_trace == NULL && strcmp(trace_text(), TRACE_HEAD) == 0);
+	lift();
+	gt9xx_trace_set(&sc, true);
+	clock_us = 2000000;
+	/* One read of the contact and one acknowledge. */
+	touch(100, 200);
+	clock_us = 3000000;
+	/* The edge comes before the report: the first recheck finds it. */
+	chip_edge();
+	run();
+	chip_load(1, 101, 201);
+	clock_us = 3010000;
+	expire();
+	/* An edge without a report does not stick to the next one. */
+	chip_edge();
+	run();
+	expire();
+	expire();
+	clock_us = 4000000;
+	chip_load(1, 102, 202);
+	expire();
+	/* A release that the driver makes itself has no edge. */
+	bus_broken = true;
+	clock_us = 5000000;
+	chip_edge();
+	run();
+	bus_broken = false;
+	assert(strcmp(trace_text(), TRACE_HEAD
+	    "0 2000000 2000600 1 100 200\n"
+	    "1 3000000 3010600 1 101 201\n"
+	    "2 0 4000600 1 102 202\n"
+	    "3 0 5000300 0 102 202\n") == 0);
+	/* Off keeps the ring; on clears it. */
+	gt9xx_trace_set(&sc, false);
+	status = 0;
+	touch(7, 7);
+	assert(sc.sc_trace->count == 4);
+	gt9xx_trace_set(&sc, true);
+	assert(strcmp(trace_text(), TRACE_HEAD) == 0 && allocated == 1);
+	assert(gt9xx_detach(&sc, 0) == 0);
+	assert(allocated == 0);
+}
+
+/* A polled report says so; the ring keeps the last reports, oldest first. */
+static void
+test_trace_ring(void)
+{
+	static char text[GT9XX_TRACE_TEXT];
+	struct gt9xx_trace *trace;
+	const char *p;
+	unsigned int lines = 0;
+	size_t len;
+
+	boot(-1);
+	open_device();
+	gt9xx_trace_set(&sc, true);
+	chip_load(1, 3, 4);
+	clock_us = 7000000;
+	expire();
+	assert(strcmp(trace_text(), TRACE_HEAD "0 0 7000900 1 3 4\n") == 0);
+	halt();
+	trace = sc.sc_trace;
+	for (unsigned int i = 1; i < GT9XX_TRACE_SLOTS + 88; i++)
+		gt9xx_trace_record(trace, UINT64_MAX, UINT64_MAX, true,
+		    UINT16_MAX, UINT16_MAX);
+	/* The widest lines fit. */
+	trace->count += 4000000000u;
+	len = gt9xx_trace_format(trace, text, sizeof(text));
+	assert(len == strlen(text) && text[len - 1] == '\n');
+	for (p = text; (p = strchr(p, '\n')) != NULL; p++)
+		lines++;
+	assert(lines == GT9XX_TRACE_SLOTS + 1);
+	/* A short buffer keeps whole lines. */
+	len = gt9xx_trace_format(trace, text, 100);
+	assert(len == strlen(text) && len < 100 && text[len - 1] == '\n');
+	trace->count = GT9XX_TRACE_SLOTS + 88;
+	len = gt9xx_trace_format(trace, text, sizeof(text));
+	assert(strncmp(text + strlen(TRACE_HEAD), "88 ", 3) == 0);
+	kmem_free(trace, sizeof(*trace));
+}
+
 int
 main(void)
 {
@@ -714,6 +849,8 @@ main(void)
 	test_detach();
 	test_disconnect();
 	test_transfers();
+	test_trace();
+	test_trace_ring();
 	puts("PASS");
 	return 0;
 }

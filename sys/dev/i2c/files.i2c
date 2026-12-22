@@ -383,6 +383,7 @@ device gt9xx: wsmousedev
 attach gt9xx at iic
 file dev/i2c/gt9xx.c gt9xx
 file dev/i2c/gt9xx_frame.c gt9xx
+file dev/i2c/gt9xx_trace.c gt9xx
 file dev/i2c/gt9xx_fdt.c gt9xx & fdt
 file dev/i2c/gt9xx_ys_m33.c gt9xx & fdt
 

@@ -8,7 +8,8 @@ trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 awk '
 BEGIN {
 	n = split("read ack report active wake intr wait_ticks prove service " \
-	    "poll start stop suspend resume enable disable detach childdet",
+	    "poll start stop suspend resume enable disable detach childdet " \
+	    "now_us trace_set",
 	    list, " ")
 	for (i = 1; i <= n; i++)
 		want["gt9xx_" list[i]] = 1
@@ -18,7 +19,7 @@ BEGIN {
 !body && /^[a-z0-9_]+\(/ {
 	name = $0
 	sub(/\(.*/, "", name)
-	if (name in want && prev ~ /^static [a-z]+$/) {
+	if (name in want && prev ~ /^static [a-z0-9_]+$/) {
 		print prev
 		body = 1
 		found[name] = 1
@@ -38,5 +39,6 @@ END {
 ${CC:-cc} -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror \
     -Wno-unused-parameter -DFDT -I"$tmp" -I"$src/sys/dev/i2c" \
     "$src/ember/tools/gt9xx-irq-test.c" "$src/sys/dev/i2c/gt9xx_frame.c" \
+    "$src/sys/dev/i2c/gt9xx_trace.c" \
     -lpthread -o "$tmp/test"
 "$tmp/test"

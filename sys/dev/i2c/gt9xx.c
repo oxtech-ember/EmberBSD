@@ -12,6 +12,8 @@
 #include <sys/mutex.h>
 #include <sys/condvar.h>
 #include <sys/xcall.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
 
 #include <dev/i2c/i2cvar.h>
 #ifndef _MODULE
@@ -21,6 +23,7 @@
 #include <dev/wscons/wsconsio.h>
 #include <dev/wscons/wsmousevar.h>
 #include "gt9xx_frame.h"
+#include "gt9xx_trace.h"
 
 #ifdef FDT
 #include <dev/fdt/fdtvar.h>
@@ -30,6 +33,11 @@
 /*
  * The thread reads the chip when the INT line says so.  It polls when the
  * board describes no line, and while the line has not yet proven itself.
+ *
+ * To measure touch latency, set hw.<dev>.trace_enable and read
+ * hw.<dev>.trace: one line per report with the CLOCK_MONOTONIC time of its
+ * interrupt (0: none) and of its delivery to wsmouse.  Only the superuser
+ * may read it, because positions on an on-screen keyboard spell passwords.
  */
 #define GT9XX_POLL_MS		20	/* no line, or a finger on the glass */
 #define GT9XX_IDLE_MS		100	/* unproven line, nothing touches */
@@ -46,7 +54,10 @@ struct gt9xx_softc {
 	bool sc_ready, sc_enabled, sc_dying, sc_pressed;
 	uint16_t sc_maxx, sc_maxy, sc_x, sc_y;
 	unsigned int sc_contacts;
-	/* sc_lock covers sc_pending, sc_irq, sc_busy and sc_dying. */
+	/*
+	 * sc_lock covers sc_pending, sc_irq, sc_busy, sc_dying, sc_tracing
+	 * and sc_intr_us.
+	 */
 	kmutex_t sc_lock;
 	kcondvar_t sc_cv, sc_idle;
 	bool sc_pending, sc_irq, sc_busy;
@@ -56,6 +67,12 @@ struct gt9xx_softc {
 	int sc_trigger;		/* Goodix INT trigger mode, or -1: no line */
 	int sc_phandle;
 	void *sc_ih;
+	/* Latency trace, off until enabled. */
+	struct sysctllog *sc_log;
+	struct gt9xx_trace *sc_trace;
+	bool sc_tracing;
+	uint64_t sc_intr_us;	/* first edge not yet taken by the thread */
+	uint64_t sc_edge_us;	/* edge of the report in service, or 0 */
 };
 
 static int gt9xx_match(device_t, cfdata_t, void *);
@@ -112,6 +129,39 @@ gt9xx_ack(struct gt9xx_softc *sc)
 	return (error);
 }
 
+/* The clock of CLOCK_MONOTONIC, so that programs can compare. */
+static uint64_t
+gt9xx_now_us(void)
+{
+	struct timespec now;
+
+	nanouptime(&now);
+	return (uint64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
+
+/* Turn the trace on, with an empty ring, or off.  The ring stays readable. */
+static void
+gt9xx_trace_set(struct gt9xx_softc *sc, bool on)
+{
+	struct gt9xx_trace *trace;
+
+	if (on) {
+		if (sc->sc_trace == NULL) {
+			trace = kmem_zalloc(sizeof(*trace), KM_SLEEP);
+			/* Another enable may have run while we slept. */
+			if (sc->sc_trace == NULL)
+				sc->sc_trace = trace;
+			else
+				kmem_free(trace, sizeof(*trace));
+		}
+		sc->sc_trace->count = 0;
+	}
+	mutex_enter(&sc->sc_lock);
+	sc->sc_tracing = on;
+	sc->sc_intr_us = 0;
+	mutex_exit(&sc->sc_lock);
+}
+
 static void
 gt9xx_report(struct gt9xx_softc *sc, bool pressed, uint16_t x, uint16_t y)
 {
@@ -124,6 +174,10 @@ gt9xx_report(struct gt9xx_softc *sc, bool pressed, uint16_t x, uint16_t y)
 		x = sc->sc_x;
 		y = sc->sc_y;
 	}
+	if (sc->sc_tracing)
+		gt9xx_trace_record(sc->sc_trace, sc->sc_edge_us,
+		    gt9xx_now_us(), pressed, x, y);
+	sc->sc_edge_us = 0;
 	s = spltty();
 	wsmouse_input(sc->sc_mouse, pressed ? 1 : 0, x, y, 0, 0,
 	    WSMOUSE_INPUT_ABSOLUTE_X | WSMOUSE_INPUT_ABSOLUTE_Y);
@@ -160,6 +214,8 @@ gt9xx_intr(void *arg)
 	struct gt9xx_softc *sc = arg;
 
 	mutex_enter(&sc->sc_lock);
+	if (sc->sc_tracing && !sc->sc_irq)
+		sc->sc_intr_us = gt9xx_now_us();
 	sc->sc_pending = sc->sc_irq = true;
 	cv_signal(&sc->sc_cv);
 	mutex_exit(&sc->sc_lock);
@@ -230,6 +286,9 @@ gt9xx_service(struct gt9xx_softc *sc, bool irq)
 			sc->sc_recheck = GT9XX_RECHECKS;
 		else if (sc->sc_recheck != 0)
 			sc->sc_recheck--;
+		/* No report will claim this edge. */
+		if (sc->sc_recheck == 0)
+			sc->sc_edge_us = 0;
 		sc->sc_retry = false;
 		return;
 	}
@@ -253,6 +312,7 @@ gt9xx_service(struct gt9xx_softc *sc, bool irq)
 failed:
 	sc->sc_recheck = 0;
 	sc->sc_retry = true;
+	sc->sc_edge_us = 0;
 	if (!sc->sc_dying && sc->sc_pressed)
 		gt9xx_report(sc, false, sc->sc_x, sc->sc_y);
 }
@@ -286,6 +346,8 @@ gt9xx_poll(void *arg)
 		 * acknowledge makes one more pass.
 		 */
 		irq = sc->sc_irq;
+		if (irq)
+			sc->sc_edge_us = sc->sc_intr_us;
 		sc->sc_pending = sc->sc_irq = false;
 		sc->sc_busy = true;
 		mutex_exit(&sc->sc_lock);
@@ -310,6 +372,7 @@ gt9xx_start(struct gt9xx_softc *sc)
 	sc->sc_polled = 0;
 	sc->sc_retry = false;
 	sc->sc_recheck = 0;
+	sc->sc_edge_us = 0;
 #ifdef FDT
 	if (sc->sc_ih != NULL)
 		fdtbus_intr_unmask(sc->sc_phandle, sc->sc_ih);
@@ -341,6 +404,8 @@ gt9xx_suspend(device_t self, const pmf_qual_t *qual)
 {
 	struct gt9xx_softc *sc = device_private(self);
 
+	/* This release comes from us, not from an edge. */
+	sc->sc_edge_us = 0;
 	if (sc->sc_pressed)
 		gt9xx_report(sc, false, sc->sc_x, sc->sc_y);
 	sc->sc_suspended = true;
@@ -362,6 +427,67 @@ gt9xx_resume(device_t self, const pmf_qual_t *qual)
 	if (sc->sc_enabled)
 		gt9xx_start(sc);
 	return true;
+}
+
+static int
+gt9xx_sysctl_tracing(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	struct gt9xx_softc *sc = node.sysctl_data;
+	bool on = sc->sc_tracing;
+	int error;
+
+	node.sysctl_data = &on;
+	error = sysctl_lookup(SYSCTLFN_CALL(&node));
+	if (error != 0 || newp == NULL)
+		return error;
+	gt9xx_trace_set(sc, on);
+	return 0;
+}
+
+static int
+gt9xx_sysctl_trace(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	struct gt9xx_softc *sc = node.sysctl_data;
+	char *text;
+	int error;
+
+	/* The copyout may sleep: print a snapshot. */
+	text = kmem_alloc(GT9XX_TRACE_TEXT, KM_SLEEP);
+	node.sysctl_size = gt9xx_trace_format(sc->sc_trace, text,
+	    GT9XX_TRACE_TEXT) + 1;
+	node.sysctl_data = text;
+	error = sysctl_lookup(SYSCTLFN_CALL(&node));
+	kmem_free(text, GT9XX_TRACE_TEXT);
+	return error;
+}
+
+static void
+gt9xx_sysctl_attach(struct gt9xx_softc *sc)
+{
+	const struct sysctlnode *node;
+	int error;
+
+	error = sysctl_createv(&sc->sc_log, 0, NULL, &node,
+	    0, CTLTYPE_NODE, device_xname(sc->sc_dev),
+	    SYSCTL_DESCR("Goodix touchscreen"), NULL, 0, NULL, 0,
+	    CTL_HW, CTL_CREATE, CTL_EOL);
+	if (error == 0)
+		error = sysctl_createv(&sc->sc_log, 0, &node, NULL,
+		    CTLFLAG_READWRITE, CTLTYPE_BOOL, "trace_enable",
+		    SYSCTL_DESCR("record report timestamps"),
+		    gt9xx_sysctl_tracing, 0, (void *)sc, 0,
+		    CTL_CREATE, CTL_EOL);
+	if (error == 0)
+		error = sysctl_createv(&sc->sc_log, 0, &node, NULL,
+		    CTLFLAG_PRIVATE, CTLTYPE_STRING, "trace",
+		    SYSCTL_DESCR("last reports with their timestamps"),
+		    gt9xx_sysctl_trace, 0, (void *)sc, GT9XX_TRACE_TEXT,
+		    CTL_CREATE, CTL_EOL);
+	if (error != 0)
+		aprint_error_dev(sc->sc_dev,
+		    "cannot create sysctl nodes: %d\n", error);
 }
 
 static int
@@ -465,6 +591,7 @@ gt9xx_attach(device_t parent, device_t self, void *aux)
 		sc->sc_thread = NULL;
 		return;
 	}
+	gt9xx_sysctl_attach(sc);
 	gt9xx_wake(sc, false);
 }
 
@@ -532,6 +659,8 @@ gt9xx_detach(device_t self, int flags)
 	if (error != 0)
 		return error;
 	sc->sc_ready = false;
+	/* Waits for a reader of the trace, then no new one comes. */
+	sysctl_teardown(&sc->sc_log);
 	gt9xx_wake(sc, true);
 	if (sc->sc_thread != NULL) {
 		error = kthread_join(sc->sc_thread);
@@ -547,6 +676,8 @@ gt9xx_detach(device_t self, int flags)
 		xc_barrier(0);
 	}
 #endif
+	if (sc->sc_trace != NULL)
+		kmem_free(sc->sc_trace, sizeof(*sc->sc_trace));
 	cv_destroy(&sc->sc_idle);
 	cv_destroy(&sc->sc_cv);
 	mutex_destroy(&sc->sc_lock);
