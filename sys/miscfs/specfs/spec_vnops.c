@@ -381,6 +381,15 @@ spec_node_init(vnode_t *vp, dev_t rdev)
 	KASSERT(vp->v_specnode == NULL);
 
 	/*
+	 * Only major() and minor() name a device.  A file system image
+	 * can hold a node number with a sign-extended upper half, for
+	 * example a dialout tty node.  Use the makedev() form, so that
+	 * vdevgone(9) and the other nodes of the device match it.
+	 */
+	if (rdev != NODEV)
+		rdev = makedev(major(rdev), minor(rdev));
+
+	/*
 	 * Search the hash table for this device.  If known, add a
 	 * reference to the device structure.  If not known, create
 	 * a new entry to represent the device.  In all cases add
