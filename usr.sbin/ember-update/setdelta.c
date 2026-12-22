@@ -2,6 +2,7 @@
 /* See setdelta.h for the format. */
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 
 #include <dirent.h>
 #include <errno.h>
@@ -22,6 +23,8 @@
 #define MAGIC "EBSDLT1\n"
 #define MAX_INDEX (256U << 20)
 #define MAX_FILE (128U << 20)
+/* A patch holds the old and the new file in memory.  Larger files come whole. */
+#define MAX_PATCHED (64U << 20)
 #define MIN_BLOCK 512U
 #define MAX_BLOCK (1U << 20)
 /* Read through a short hole instead of a new HTTP request. */
@@ -540,6 +543,9 @@ choose(struct delta *d, unsigned char *need)
 			data = read_local(d, c.path, c.path_len, c.sha, &size);
 			if (data) {
 				free(data);
+				if (c.patch.len && (size > MAX_PATCHED ||
+				    rec->size > MAX_PATCHED))
+					continue;
 				rec->source = (int)k;
 				want(d, need, c.patch);
 				break;
@@ -548,6 +554,53 @@ choose(struct delta *d, unsigned char *need)
 		if (rec->source == WHOLE)
 			want(d, need, rec->whole);
 	}
+}
+
+/* The bytes that an unprivileged write can still use. */
+static uint64_t
+available(const char *path)
+{
+	struct statvfs v;
+	if (statvfs(path, &v))
+		return 0;
+	return (uint64_t)v.f_bavail * (v.f_frsize ? v.f_frsize : v.f_bsize);
+}
+
+static bool
+holds(const char *path, uint64_t need, uint64_t reserve)
+{
+	uint64_t left = available(path);
+	return left >= reserve && left - reserve >= need;
+}
+
+/*
+ * Check the space for the new cache blocks and for the rebuilt stream.  The
+ * stream is a fast gzip stream of the tar.  The frames of the pack compress
+ * better, so their sum and a half of it holds the stream.
+ */
+static bool
+room(const struct delta *d, uint64_t missing)
+{
+	const char *output = d->job->output, *slash = strrchr(output, '/');
+	char dir[PATH_MAX];
+	struct stat cache, out;
+	uint64_t stream = 0;
+
+	for (size_t i = 0; i < d->count; i++) {
+		const struct record *rec = &d->records[i];
+		stream += rec->sha ? rec->whole.len : rec->length;
+	}
+	stream += stream / 2;
+	int n = !slash ? snprintf(dir, sizeof(dir), ".") :
+	    snprintf(dir, sizeof(dir), "%.*s",
+	    slash == output ? 1 : (int)(slash - output), output);
+	if (n < 0 || (size_t)n >= sizeof(dir) || stat(dir, &out) ||
+	    stat(d->job->cache, &cache))
+		return false;
+	if (cache.st_dev == out.st_dev)
+		return holds(dir, stream + missing, d->job->reserve);
+	return holds(d->job->cache, missing, d->job->reserve) &&
+	    holds(dir, stream, d->job->reserve);
 }
 
 /* Fill the cache with the blocks that the chosen sources need. */
@@ -570,6 +623,11 @@ prefetch(struct delta *d, const unsigned char *need, size_t index_size)
 	free(buf);
 	if (missing + index_size >= d->job->set_size)
 		return DELTA_FULL;
+	/* The full archive needs less room than the rebuilt stream. */
+	if (!room(d, missing)) {
+		d->job->stats.no_space = 1;
+		return DELTA_FULL;
+	}
 	uint32_t gap = MERGE_GAP / d->block_size;
 	for (uint32_t i = 0; i < d->block_count;) {
 		if (!need[i] || d->have[i]) {

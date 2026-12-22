@@ -334,6 +334,8 @@ delta_set(const struct delivery *d, const struct hardware *h,
 		.cache = cache,
 		.output = output,
 		.stop = &stopping,
+		/* Leave room for the logs and state of the running system. */
+		.reserve = 32U << 20,
 	};
 	int result = eu_delta_apply(&job, data, n);
 	free(data);
@@ -342,8 +344,9 @@ delta_set(const struct delivery *d, const struct hardware *h,
 		fail("OS delta download failed; the next attempt continues it");
 	}
 	if (result != DELTA_DONE) {
-		syslog(LOG_NOTICE, "OS set %s: no usable delta; fetching the full archive",
-		    role);
+		syslog(LOG_NOTICE, "OS set %s: %s; fetching the full archive", role,
+		    job.stats.no_space ? "not enough free space for the delta" :
+		    "no usable delta");
 		return false;
 	}
 	syslog(LOG_NOTICE, "OS set %s: received %" PRIu64 " of %" PRId64 " bytes; "

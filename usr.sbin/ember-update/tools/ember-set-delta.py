@@ -28,6 +28,8 @@ from pathlib import Path
 
 MAGIC = b'EBSDLT1\n'
 MAX_FILE = 128 << 20
+# The device holds the old and the new file of a patch in memory.
+MAX_PATCHED = 64 << 20
 MAX_SOURCES = 255
 
 
@@ -115,7 +117,7 @@ def build(new, olds, level=19, block_size=32768, jobs=None):
             source, from_digest, from_data = found
             if (source, from_digest) not in [(s, d) for s, d in sources]:
                 sources.append((source, from_digest))
-            if from_digest != digest:
+            if from_digest != digest and max(size, len(from_data)) <= MAX_PATCHED:
                 patches.setdefault((from_digest, digest), from_data)
         members.append((name, offset, size, digest, sources[:MAX_SOURCES]))
 

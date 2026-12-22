@@ -27,9 +27,15 @@
  *           u64 off, u32 len       patch frame, or len 0 for a copy
  *     'E'
  *
- * A patch is a zstd frame made with the old file as the prefix.  The device
- * checks each file and the whole stream.  It parses no pack data before the
- * signed SHA-256 of its block matches.
+ * A patch is a zstd frame made with the old file as the prefix.  Old and new
+ * file of a patch are at most 64 MiB each.  The device checks each file and the
+ * whole stream.  It parses no pack data before the signed SHA-256 of its block
+ * matches.
+ *
+ * The format does not depend on how the device stores a release.  The index
+ * names each file with the SHA-256 of its data and keeps each tar header, so it
+ * holds the owner, mode, flags and links.  A consumer that updates a tree in
+ * place can compare these hashes and write only the files that differ.
  */
 #ifndef EMBER_SETDELTA_H
 #define EMBER_SETDELTA_H
@@ -48,6 +54,7 @@ struct delta_stats {
 	uint64_t downloaded;	/* pack bytes received by this call */
 	uint64_t cached;	/* pack bytes reused from an earlier call */
 	unsigned local, patched, whole;	/* files by source */
+	int no_space;			/* the delta needs more room */
 };
 
 struct delta_job {
@@ -64,6 +71,7 @@ struct delta_job {
 	const char *cache;	/* private directory for pack blocks */
 	const char *output;	/* new file, gzip stream of the tar */
 	const volatile sig_atomic_t *stop;
+	uint64_t reserve;	/* keep these bytes free */
 	struct delta_stats stats;
 };
 

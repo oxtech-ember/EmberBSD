@@ -69,11 +69,13 @@ main(int argc, char *argv[])
 		.output = argv[8],
 		.module_directory = argv[9],
 	};
+	if (getenv("SETDELTA_RESERVE"))
+		job.reserve = strtoull(getenv("SETDELTA_RESERVE"), NULL, 10);
 	int result = eu_delta_apply(&job, index, (size_t)size);
 	printf("result=%d downloaded=%" PRIu64 " cached=%" PRIu64
-	    " local=%u patched=%u whole=%u requests=%u\n", result,
+	    " local=%u patched=%u whole=%u no_space=%d requests=%u\n", result,
 	    job.stats.downloaded, job.stats.cached, job.stats.local,
-	    job.stats.patched, job.stats.whole, requests);
+	    job.stats.patched, job.stats.whole, job.stats.no_space, requests);
 	free(index);
 	return 0;
 }

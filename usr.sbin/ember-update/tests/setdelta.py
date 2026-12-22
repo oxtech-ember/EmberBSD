@@ -105,10 +105,10 @@ def install(root, tree, modules='stand/modules'):
 
 
 class Release:
-    def __init__(self, name, olds, block=4096):
+    def __init__(self, name, olds, block=4096, new='three'):
         self.directory = WORK / name
         self.directory.mkdir(parents=True)
-        new = WORK / 'sets' / 'three.tar.xz'
+        new = WORK / 'sets' / f'{new}.tar.xz'
         index, pack, self.description = tool.build(
             new, [WORK / 'sets' / f'{old}.tar.xz' for old in olds], 3, block)
         (self.directory / 'index').write_bytes(index)
@@ -116,7 +116,7 @@ class Release:
         self.pack = pack
 
     def apply(self, root, cache, budget=None, set_sha=None, set_size=None, index=None,
-              pack=None, keep=False):
+              pack=None, keep=False, reserve=0):
         output = self.directory / 'out.tar.gz'
         if not keep:
             output.unlink(missing_ok=True)
@@ -126,7 +126,8 @@ class Release:
                    str(cache), str(output), 'stand/modules']
         if budget is not None:
             command.append(str(budget))
-        text = subprocess.run(command, check=True, capture_output=True, text=True).stdout
+        text = subprocess.run(command, check=True, capture_output=True, text=True,
+                              env={**os.environ, 'SETDELTA_RESERVE': str(reserve)}).stdout
         stats = {key: int(value) for key, value in (item.split('=') for item in text.split())}
         stats['output'] = gzip.decompress(output.read_bytes()) if output.exists() else None
         return stats
@@ -213,6 +214,31 @@ def main():
     check('torn cache blocks are fetched again', again['result'] == DONE and
           again['output'] == target and 0 < again['downloaded'] < complete,
           str(again['downloaded']))
+
+    install(root, two)
+    shutil.rmtree(cache, ignore_errors=True)
+    tight = release.apply(root, cache, reserve=1 << 62)
+    check('too little free space selects the archive', tight['result'] == FULL and
+          tight['no_space'] == 1 and tight['downloaded'] == 0 and tight['output'] is None)
+
+    # A file above the patch limit comes whole, also from an index with a patch.
+    # The archive of this test stores the repeats, the pack frame does not.
+    big = noise('big', 1 << 20) * 65
+    first, second = {'./usr/lib/big': big}, {'./usr/lib/big': edit(big, 1 << 20)}
+    archive(WORK / 'sets' / 'big-one.tar.xz', first, 1000)
+    wanted = archive(WORK / 'sets' / 'big-two.tar.xz', second, 2000)
+    capped = Release('capped', ['big-one'], 65536, 'big-two')
+    check('no patch above the limit', capped.description['with_sources'] == 0)
+    limit, tool.MAX_PATCHED = tool.MAX_PATCHED, 128 << 20
+    forced = Release('forced', ['big-one'], 65536, 'big-two')
+    tool.MAX_PATCHED = limit
+    check('the other tool made a patch', forced.description['with_sources'] == 1)
+    install(root, first)
+    shutil.rmtree(cache, ignore_errors=True)
+    large = forced.apply(root, cache)
+    check('the device takes the whole file', large['result'] == DONE and
+          large['patched'] == 0 and large['whole'] == 1 and large['output'] == wanted,
+          str({k: v for k, v in large.items() if k != 'output'}))
 
     # No room for the cache or for the output.
     install(root, two)
