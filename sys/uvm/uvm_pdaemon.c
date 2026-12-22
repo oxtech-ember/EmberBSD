@@ -550,12 +550,9 @@ uvm_pageout(void *arg)
 	for (;;) {
 		bool needsscan, needsfree, kmem_va_starved;
 
-		kmem_va_starved = uvm_km_va_starved_p();
-
 		mutex_spin_enter(&uvmpd_kick_lock);
-		if ((atomic_load_relaxed(&uvm_pagedaemon_waiters) == 0 ||
-			uvmexp.paging > 0) &&
-		    !kmem_va_starved) {
+		if (atomic_load_relaxed(&uvm_pagedaemon_waiters) == 0 ||
+		    uvmexp.paging > 0) {
 			UVMHIST_LOG(pdhist,"  <<SLEEPING>>",0,0,0,0);
 
 			/*
@@ -599,6 +596,12 @@ uvm_pageout(void *arg)
 		} else {
 			mutex_spin_exit(&uvmpd_kick_lock);
 		}
+
+		/*
+		 * Paging out does not free kernel address space.  The pool
+		 * drainer can continue after the page daemon goes to sleep.
+		 */
+		kmem_va_starved = uvm_km_va_starved_p();
 
 		/*
 		 * now recompute inactive count
@@ -1309,17 +1312,18 @@ static void
 uvmpd_pool_drain_thread(void *arg)
 {
 	struct pool *firstpool, *curpool;
-	int bufcnt, lastslept;
-	bool cycled;
+	int bufcnt, lastslept, delay = 1;
+	bool cycled, va_starved;
 
 	firstpool = NULL;
 	cycled = true;
 	for (;;) {
-		/*
-		 * sleep until awoken by the pagedaemon.
-		 */
+		/* Keep draining pools while kernel address space is short. */
+		va_starved = uvm_km_va_starved_p();
+		if (!va_starved)
+			delay = 1;
 		mutex_enter(&uvmpd_pool_drain_lock);
-		if (!uvmpd_pool_drain_run) {
+		if (!uvmpd_pool_drain_run && !va_starved) {
 			lastslept = getticks();
 			cv_wait(&uvmpd_pool_drain_cv, &uvmpd_pool_drain_lock);
 			if (getticks() != lastslept) {
@@ -1336,6 +1340,19 @@ uvmpd_pool_drain_thread(void *arg)
 		 */
 		if (cycled) {
 			kpause("uvmpdlmt", false, 1, NULL);
+			/*
+			 * A full pass failed to relieve address pressure.
+			 * Back off to one pass per second.  A new request
+			 * interrupts the wait, even if it raced this check.
+			 */
+			if (va_starved) {
+				mutex_enter(&uvmpd_pool_drain_lock);
+				if (!uvmpd_pool_drain_run)
+					(void)cv_timedwait(&uvmpd_pool_drain_cv,
+					    &uvmpd_pool_drain_lock, delay);
+				mutex_exit(&uvmpd_pool_drain_lock);
+				delay = MIN(delay * 2, hz);
+			}
 			cycled = false;
 			firstpool = NULL;
 		}
