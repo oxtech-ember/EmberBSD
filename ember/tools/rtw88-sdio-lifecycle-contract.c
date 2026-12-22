@@ -107,10 +107,23 @@ static void *device_private(device_t d) { return d->private; }
 static device_t device_parent(device_t d) { return d->parent; }
 static const char *device_xname(device_t d __unused) { return "rtwsdio0"; }
 static prop_dictionary_t device_properties(device_t d) { return d; }
-static bool prop_dictionary_get_string(prop_dictionary_t d,
-    const char *k __unused, const char **v)
-{ if (d != &active->host) return false; *v = "/mmc"; return true; }
-static int OF_finddevice(const char *p) { return strcmp(p, "/") == 0 ? 1 : 2; }
+/*
+ * The FDT bus gives the host controller its node through the device handle.
+ * Node 2 is the controller, node 1 is the root.
+ */
+typedef struct { bool of; int node; } devhandle_t;
+#define DEVHANDLE_TYPE_OF 1
+#define DEVHANDLE_TYPE_INVALID 0
+static __unused devhandle_t device_handle(device_t d)
+{ return d == &active->host ? (devhandle_t){ true, 2 } : (devhandle_t){ false, -1 }; }
+static __unused int devhandle_type(devhandle_t h)
+{ return h.of ? DEVHANDLE_TYPE_OF : DEVHANDLE_TYPE_INVALID; }
+static __unused int devhandle_to_of(devhandle_t h) { assert(h.of); return h.node; }
+static int OF_finddevice(const char *p) { assert(strcmp(p, "/") == 0); return 1; }
+/* The FDT bus writes no path property: a lookup by property finds nothing. */
+static __unused bool prop_dictionary_get_string(prop_dictionary_t d __unused,
+    const char *k __unused, const char **v __unused)
+{ return false; }
 static int OF_getproplen(int p, const char *k)
 {
 	if (strcmp(k, "non-removable") == 0) return active->removable ? -1 : 0;

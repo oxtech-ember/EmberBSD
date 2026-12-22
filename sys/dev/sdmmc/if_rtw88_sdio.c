@@ -100,12 +100,14 @@ static int
 rtwsdio_host_node(device_t parent)
 {
 	device_t host = device_parent(parent);
-	const char *path;
+	devhandle_t handle;
 
-	if (host == NULL || !prop_dictionary_get_string(device_properties(host),
-	    "fdt-path", &path))
+	if (host == NULL)
 		return -1;
-	return OF_finddevice(path);
+	handle = device_handle(host);
+	if (devhandle_type(handle) != DEVHANDLE_TYPE_OF)
+		return -1;
+	return devhandle_to_of(handle);
 }
 #endif
 
