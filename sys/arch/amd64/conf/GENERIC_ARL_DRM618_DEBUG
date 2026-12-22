@@ -1,13 +1,21 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 EmberBSD contributors.
 #
-# GENERIC_ARL_DRM618 with lock and consistency checking (LOCKDEBUG and
+# GENERIC_ARL_DRM618 with lock and consistency checking (DEBUG, LOCKDEBUG and
 # DIAGNOSTIC), for the tests of the 6.18 core and of the Linux layer: a lock
 # that is used without being set up, set up twice, or freed with the memory
 # that holds it, and the assertions of the layer, stop the kernel here and not
-# only on a kernel that someone builds with these options.  Not a default
-# configuration; modules built for it are not loaded by another one.
+# only on a kernel that someone builds with these options.  It is also the
+# debug kernel that a machine keeps next to GENERIC_ARL_TOUCHPAD_HZ1000.  Not
+# a default configuration; modules built for it are not loaded by another one.
+#
+# KERNEL_DIR makes the kernel load modules from the directory that it boots
+# from: boot netbsd.debug/kernel and it loads netbsd.debug/modules.  A kernel
+# that boots from the root directory uses the usual module directory.
 include "arch/amd64/conf/GENERIC_ARL_DRM618"
 
+options 	DEBUG
 options 	DIAGNOSTIC
 options 	LOCKDEBUG
+options 	MSGBUFSIZE=1048576
+makeoptions	KERNEL_DIR="yes"
