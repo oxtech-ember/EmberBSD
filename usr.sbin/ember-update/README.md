@@ -120,6 +120,18 @@ The installer uses umask 022 for package installation so users can traverse
 new directories that pkg_add creates for package files. The staging directory
 and the verified archive copies stay private.
 
+Before the first installation, the installer checks the installed reverse
+dependencies against the ordered plan. If a new version breaks a dependency,
+the same plan must replace that consumer. The installer checks the signed
+replacement archive and rejects an incompatible requirement. A consumer
+installed first must also work with the old version.
+
+Only a provider that precedes a verified replacement can use `pkg_add -uD`.
+It must retain its library paths from `PROVIDES`. All other packages keep
+the normal reverse dependency check. On a live root, an interruption can
+leave an old consumer with an unsatisfied version requirement. Retry the
+same selection to finish the update.
+
 The device profile lives in `/etc/ember-update-profile.json`.
 Kernel installation tools can run `ember-update kernel-mode` as an ordinary
 user to read its installation mode, `single` or `slots`. A missing or unknown
@@ -443,6 +455,13 @@ Use `shared-ffs.sh` and `shared-packages.sh` in the disposable amd64 QEMU
 guest described in the test headers. They verify the shared mount points,
 FFSv2ea attributes, package signatures and the active tree after a failed
 package preparation. The tests write to the guest disk.
+Run `package-pins.sh` as root in a disposable AArch64 guest with the
+`pin-test` single-root profile and the `netbsd-11` ABI. Create the root-owned
+file `/fixture/allow-package-pins` with mode 0600 and the single line
+`disposable-pin-test-v1`. The test temporarily replaces the package trust
+anchor and installs test packages. It checks rejection before registration,
+two exact dependencies, and the automatic and manual package flags.
+Discard the guest after the test.
 Run `libexec/ember-os-slot/tests/shared.sh` on NetBSD to check the mounted
 device and directory validation with a test mount table.
 

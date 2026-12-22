@@ -1,5 +1,5 @@
 .\" SPDX-License-Identifier: BSD-2-Clause
-.Dd December 21, 2026
+.Dd December 22, 2026
 .Dt EMBER-UPDATE 8
 .Os
 .Sh NAME
@@ -56,6 +56,10 @@ Download each selected artifact and verify its size and SHA-256.
 Install the selected OS sets and package upgrades in the inactive slot.
 Arm a single trial boot.
 A single-root profile updates packages on its running root.
+If an update breaks a version requirement, the plan must also replace
+the dependent package with a compatible version.
+After an interruption on a running root, repeat the same selection to
+complete the update.
 .It Cm catalog
 Print the verified package catalog and its installed desktop entries as JSON.
 Ordinary users can read the catalog.

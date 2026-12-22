@@ -41,7 +41,7 @@ __RCSID("$NetBSD: main.c,v 1.4 2021/04/10 19:49:59 nia Exp $");
 #include "lib.h"
 #include "info.h"
 
-static const char Options[] = ".aBbcDde:E:fFhIiK:kLl:mNnpQ:qrRsSuvVX";
+static const char Options[] = ".aBbC:cDde:E:fFhIiK:kLl:mNnpQ:qrRsSuvVX";
 
 int     Flags = 0;
 enum which Which = WHICH_LIST;
@@ -56,7 +56,7 @@ usage(void)
 {
 	fprintf(stderr, "%s\n%s\n%s\n%s\n",
 	    "usage: pkg_info [-BbcDdFfhIikLmNnpqRrSsVvX] [-E pkg-name] [-e pkg-name]",
-	    "                [-K pkg_dbdir] [-l prefix] pkg-name ...",
+	    "                [-C config] [-K pkg_dbdir] [-l prefix] pkg-name ...",
 	    "       pkg_info [-a | -u] [flags]",
 	    "       pkg_info [-Q variable] pkg-name ...");
 	exit(1);
@@ -87,6 +87,10 @@ main(int argc, char **argv)
 
 		case 'b':
 			Flags |= SHOW_BUILD_VERSION;
+			break;
+
+		case 'C':
+			config_file = optarg;
 			break;
 
 		case 'c':

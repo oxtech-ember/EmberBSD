@@ -25,37 +25,6 @@ field(const struct eu_json *p, const char *key)
 	return eu_string(eu_get(p, key));
 }
 
-/* Use the native pkg_install rules for Dewey versions and match expressions. */
-static int
-match(const char *pattern, const char *name)
-{
-	pid_t child = fork();
-	int st;
-	if (child < 0)
-		return -1;
-	if (child == 0) {
-		execl("/usr/sbin/pkg_admin", "pkg_admin", "pmatch", pattern, name,
-		      (char *)NULL);
-		_exit(127);
-	}
-	while (waitpid(child, &st, 0) < 0)
-		if (errno != EINTR)
-			return -1;
-	if (!WIFEXITED(st) || WEXITSTATUS(st) > 1)
-		return -1;
-	return WEXITSTATUS(st) == 0;
-}
-
-bool
-eu_pkgname(const char *s)
-{
-	const char *v;
-	return s && strlen(s) <= 240 && isalnum((unsigned char)s[0]) &&
-	       s[strspn(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456"
-			   "789_+.-")] == 0 &&
-	       (v = strrchr(s, '-')) && v != s && v[1] >= '0' && v[1] <= '9';
-}
-
 static struct package *
 by_name(struct packages *list, const char *s, bool base)
 {
@@ -332,7 +301,7 @@ eu_package_action(const struct package *p)
 	char *pattern;
 	if (asprintf(&pattern, "%s>%s", p->base, strrchr(p->installed, '-') + 1) < 0)
 		return "version-uncompared";
-	int newer = match(pattern, p->name);
+	int newer = eu_pkg_match(pattern, p->name);
 	free(pattern);
 	if (newer == 1)
 		return "upgrade";
@@ -340,7 +309,7 @@ eu_package_action(const struct package *p)
 		return "version-uncompared";
 	if (asprintf(&pattern, "%s>%s", p->base, strrchr(p->name, '-') + 1) < 0)
 		return "version-uncompared";
-	int local_newer = match(pattern, p->installed);
+	int local_newer = eu_pkg_match(pattern, p->installed);
 	free(pattern);
 	return local_newer == 1 ? "installed-newer" : "version-uncompared";
 }
@@ -495,7 +464,7 @@ eu_package_index(const struct delivery *d, const struct eu_json *target,
 	struct eu_json *withdrawals = NULL;
 	unsigned char *data = NULL;
 	char *text = NULL, *want = NULL;
-	size_t n, i = 0;
+	size_t n, i, capacity = 0;
 	int ok = -1;
 	memset(list, 0, sizeof(*list));
 	for (size_t j = 0; j < d->release.count; j++) {
@@ -535,12 +504,12 @@ eu_package_index(const struct delivery *d, const struct eu_json *target,
 	if (items->type != EU_ARRAY)
 		goto done;
 	for (entry = items->child; entry; entry = entry->next)
-		list->count++;
-	list->list = calloc(list->count + 1, sizeof(*list->list));
-	list->order = calloc(list->count + 1, sizeof(*list->order));
+		capacity++;
+	list->list = calloc(capacity + 1, sizeof(*list->list));
+	list->order = calloc(capacity + 1, sizeof(*list->order));
 	if (!list->list || !list->order)
 		goto done;
-	for (entry = items->child; entry; entry = entry->next, i++) {
+	for (entry = items->child; entry; entry = entry->next) {
 		const char *name = field(entry, "pkgname"),
 			   *root = field(entry, "root");
 		struct artifact *a = eu_artifact(&d->release, field(entry, "artifact"));
@@ -561,7 +530,7 @@ eu_package_index(const struct delivery *d, const struct eu_json *target,
 		if (!base)
 			goto done;
 		bool repeated_root = false;
-		for (size_t j = 0; j < i; j++)
+		for (size_t j = 0; j < list->count; j++)
 			if (eu_equal(root, list->list[j].root))
 				repeated_root = true;
 		if (repeated_root || by_name(list, base, true) ||
@@ -569,7 +538,7 @@ eu_package_index(const struct delivery *d, const struct eu_json *target,
 			free(base);
 			goto done;
 		}
-		list->list[i] = (struct package){
+		list->list[list->count++] = (struct package){
 		    .name = name, .root = root, .base = base, .artifact = a};
 	}
 	for (i = 0; i < list->count; i++)
@@ -641,12 +610,12 @@ eu_plan_packages(struct packages *list, const char *db, const char *root,
 				for (size_t j = 0; j < a; j++)
 					if (eu_equal(list->order[j]->installed, name))
 						name = list->order[j]->name;
-				if (match(eu_string(c), name) != 0)
+				if (eu_pkg_match(eu_string(c), name) != 0)
 					return -1;
 			}
 			for (size_t j = 0; j < list->updates; j++)
 				if (j != a &&
-				    match(eu_string(c), list->order[j]->name) != 0)
+				    eu_pkg_match(eu_string(c), list->order[j]->name) != 0)
 					return -1;
 		}
 	}

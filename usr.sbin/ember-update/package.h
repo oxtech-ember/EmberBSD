@@ -2,6 +2,7 @@
 #ifndef EMBER_UPDATE_PACKAGE_H
 #define EMBER_UPDATE_PACKAGE_H
 #include "delivery.h"
+#include "pkgmatch.h"
 struct package {
 	const char *name, *root;
 	char *base;
@@ -22,7 +23,6 @@ int eu_available(struct packages *, const struct eu_json *);
 int eu_inventory(const char *, struct packages *);
 int eu_plan_packages(struct packages *, const char *, const char *, const char *);
 const char *eu_package_action(const struct package *);
-bool eu_pkgname(const char *);
 bool eu_pkgroot(const char *);
 bool eu_registered(const char *, const char *);
 void eu_packages_free(struct packages *);

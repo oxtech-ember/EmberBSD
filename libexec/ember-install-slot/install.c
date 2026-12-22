@@ -439,51 +439,6 @@ boot_files(
 	install_loader_files(s, dest, in->os || in->local ? src : NULL, in->commit);
 }
 
-static int
-automatic(const char *root, const char *name)
-{
-	char path[MAXPATHLEN], entry[MAXPATHLEN], *line = NULL;
-	size_t cap = 0;
-	DIR *dir;
-	struct dirent *e;
-	const char *end = strrchr(name, '-'), *ver;
-	FILE *info;
-	int found = 0, flag = 1;
-	if (!end || end == name)
-		errx(1, "invalid full package name");
-	slot_path(path, sizeof(path), root, "usr/pkg/pkgdb");
-	dir = opendir(path);
-	if (!dir)
-		err(1, "%s", path);
-	while ((e = readdir(dir))) {
-		ver = strrchr(e->d_name, '-');
-		if (!ver || ver - e->d_name != end - name || strncmp(name, e->d_name, end - name))
-			continue;
-		slot_path(entry, sizeof(entry), path, e->d_name);
-		char contents[MAXPATHLEN];
-		slot_path(contents, sizeof(contents), entry, "+CONTENTS");
-		if (access(contents, F_OK) != 0)
-			continue;
-		if (found++)
-			errx(1, "ambiguous installed package: %s", name);
-		flag = 0;
-		slot_path(contents, sizeof(contents), entry, "+INSTALLED_INFO");
-		info = fopen(contents, "r");
-		if (!info && errno != ENOENT)
-			err(1, "%s", contents);
-		while (info && getline(&line, &cap, info) >= 0) {
-			line[strcspn(line, "\r\n")] = 0;
-			if (!strcasecmp(line, "automatic=YES"))
-				flag = 1;
-		}
-		if (info && (ferror(info) || fclose(info)))
-			err(1, "%s", contents);
-	}
-	closedir(dir);
-	free(line);
-	return flag;
-}
-
 /* Remove private package copies on both success and pkg_add failure. */
 static char package_dir[MAXPATHLEN];
 
@@ -543,14 +498,16 @@ packages(const struct input *in, const char *root)
 		if (!SHA256_File(dst, sha) || strcmp(sha, field(p, "sha256")))
 			errx(1, "staged package hash mismatch: %s", name);
 	}
+	struct pkg_change *plan = install_pkg_plan(in->packages, root, inside);
+	size_t index = 0;
 	/* pkg_add creates implicit parent directories with the caller's mask. */
 	saved_mask = umask(022);
 	install_mkdirs(root, "usr/pkg/pkgdb");
 	for (p = in->packages; p; p = p->next) {
-		const char *name = field(p, "name");
+		struct pkg_change *change = &plan[index++];
+		const char *name = change->name;
 		char leaf[NAME_MAX + 1], conf[MAXPATHLEN];
-		bool manual = eu_get(p, "manual") != NULL;
-		int dependency = !manual && automatic(root, name);
+		bool manual = change->manual;
 		snprintf(leaf, sizeof(leaf), "%s.tgz", name);
 		slot_path(conf, sizeof(conf), inside, "pkg_install.conf");
 		slot_path(src, sizeof(src), root, "usr/pkg/pkgdb");
@@ -558,15 +515,20 @@ packages(const struct input *in, const char *root)
 		slot_path(src, sizeof(src), dst, "+CONTENTS");
 		if (access(src, R_OK) || !manual) {
 			slot_path(dst, sizeof(dst), inside, leaf);
+			const char *flags = change->automatic ? "-Au" : "-u";
+			if (change->coordinated)
+				flags = change->automatic ? "-AuD" : "-uD";
 			install_run("/usr/sbin/chroot", root, "/usr/sbin/pkg_add",
-			    dependency ? "-Au" : "-u", "-K", db, "-C", conf, dst, NULL);
+			    flags, "-K", db, "-C", conf, dst, (const char *)NULL);
 		}
 		if (manual)
 			install_run("/usr/sbin/chroot", root, "/usr/sbin/pkg_admin", "-K", db, "unset",
-			    "automatic", name, NULL);
+			    "automatic", name, (const char *)NULL);
 		if (access(src, R_OK))
 			errx(1, "package was not registered: %s", name);
+		free(change->installed);
 	}
+	free(plan);
 	(void)umask(saved_mask);
 	clean_packages();
 }

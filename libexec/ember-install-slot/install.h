@@ -8,6 +8,12 @@ struct input {
 	int local, comp;
 	char digest[65];
 };
+struct pkg_change {
+	const char *name;
+	char *installed;
+	int manual, automatic, coordinated;
+};
+struct pkg_change *install_pkg_plan(const struct eu_json *, const char *, const char *);
 void install_run(const char *, ...);
 void install_load_input(struct input *, const struct slot *, const char *, const char *);
 void install_adopt_populate(const struct slot *, const struct input *, const char *,

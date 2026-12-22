@@ -253,11 +253,6 @@ kernel_mode(const struct eu_json *profile)
 	return adoption ? "slots" : "none";
 }
 bool
-eu_pkgname(const char *s)
-{
-	return s != NULL;
-}
-bool
 eu_pkgroot(const char *s)
 {
 	return s != NULL;

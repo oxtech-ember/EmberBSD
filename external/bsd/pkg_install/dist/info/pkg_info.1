@@ -17,7 +17,7 @@
 .\"
 .\"     @(#)pkg_info.1
 .\"
-.Dd January 11, 2015
+.Dd December 22, 2026
 .Dt PKG_INFO 1
 .Os
 .Sh NAME
@@ -26,6 +26,7 @@
 .Sh SYNOPSIS
 .Nm
 .Op Fl BbcDdFfhIikLmNnpqRrSsVvX
+.Op Fl C Ar config
 .Op Fl E Ar pkg-name
 .Op Fl e Ar pkg-name
 .Op Fl K Ar pkg_dbdir
@@ -88,6 +89,10 @@ of the binary package (the
 for each package.
 These files are the package Makefile, any patch files, any checksum
 files, and the packing list file.
+.It Fl C Ar config
+Read the settings in
+.Ar config
+for this invocation, including the certificate anchor for signed packages.
 .It Fl c
 Show the one-line comment field for each package.
 .It Fl D
