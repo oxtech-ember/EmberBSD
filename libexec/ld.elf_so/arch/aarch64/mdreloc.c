@@ -351,9 +351,6 @@ int
 _rtld_relocate_plt_lazy(Obj_Entry *obj)
 {
 
-	if (!obj->relocbase)
-		return 0;
-
 	for (const Elf_Rela *rela = obj->pltrela; rela < obj->pltrelalim; rela++) {
 		Elf_Addr *where = (Elf_Addr *)(obj->relocbase + rela->r_offset);
 
@@ -364,14 +361,17 @@ _rtld_relocate_plt_lazy(Obj_Entry *obj)
 		switch (ELF_R_TYPE(rela->r_info)) {
 		case R_TYPE(JUMP_SLOT):
 			/* Just relocate the GOT slots pointing into the PLT */
-			*where += (Elf_Addr)obj->relocbase;
+			if (obj->relocbase != 0)
+				*where += (Elf_Addr)obj->relocbase;
 			rdbg(("fixup !main in %s --> %p", obj->path, (void *)*where));
 			break;
 		case R_TYPE(TLSDESC):
 			_rtld_tlsdesc_fill(obj, rela, where, SYMLOOK_IN_PLT);
 			break;
 		case R_TYPE(IRELATIVE):
-			obj->ifunc_remaining = obj->pltrelalim - rela;
+			/* _rtld_call_ifunc starts at the first one. */
+			if (obj->ifunc_remaining == 0)
+				obj->ifunc_remaining = obj->pltrelalim - rela;
 			break;
 		}
 	}

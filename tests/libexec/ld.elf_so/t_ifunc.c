@@ -177,20 +177,35 @@ ifunc_helper(void)
 	return 0xdeadbeefll;
 }
 
+static long long
+ifunc_helper2(void)
+{
+	return 0xbeefdeadll;
+}
+
 static __attribute__((used))
 long long (*resolve_ifunc(void))(void)
 {
 	return ifunc_helper;
 }
 __hidden_ifunc(ifunc, resolve_ifunc);
+
+static __attribute__((used))
+long long (*resolve_ifunc2(void))(void)
+{
+	return ifunc_helper2;
+}
+__hidden_ifunc(ifunc2, resolve_ifunc2);
 #endif
 long long ifunc(void);
+long long ifunc2(void);
 
 ATF_TC_BODY(rtld_main_ifunc, tc)
 {
 	if (!LINKER_SUPPORT)
 		atf_tc_skip("Missing linker support for ifunc relocations");
 	ATF_CHECK(ifunc() == 0xdeadbeefll);
+	ATF_CHECK(ifunc2() == 0xbeefdeadll);
 }
 
 ATF_TP_ADD_TCS(tp)
