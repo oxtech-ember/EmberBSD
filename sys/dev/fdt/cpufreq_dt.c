@@ -477,6 +477,7 @@ cpufreq_dt_parse_opp_v2(struct cpufreq_dt_softc *sc)
 	}
 
 	opp_info = cpufreq_dt_lookup_opp_info(opp_table);
+	const char *uv_prop = "opp-microvolt";
 
 	for (opp_node = OF_child(opp_table); opp_node; opp_node = OF_peer(opp_node)) {
 		if (!cpufreq_dt_node_supported(opp_info, opp_table, opp_node))
@@ -486,6 +487,9 @@ cpufreq_dt_parse_opp_v2(struct cpufreq_dt_softc *sc)
 
 	if (sc->sc_nopp == 0)
 		return EINVAL;
+
+	if (opp_info != NULL && opp_info->opp_microvolt != NULL)
+		uv_prop = opp_info->opp_microvolt(opp_table);
 
 	sc->sc_opp = kmem_zalloc(sizeof(*sc->sc_opp) * sc->sc_nopp, KM_SLEEP);
 	index = sc->sc_nopp - 1;
@@ -498,7 +502,7 @@ cpufreq_dt_parse_opp_v2(struct cpufreq_dt_softc *sc)
 			return EINVAL;
 		sc->sc_opp[index].freq_khz = (u_int)(opp_hz / 1000);
 
-		opp_uv = fdtbus_get_prop(opp_node, "opp-microvolt", &len);
+		opp_uv = fdtbus_get_prop(opp_node, uv_prop, &len);
 		if (opp_uv == NULL)
 			return EINVAL;
 		if (len == 3 * sizeof(uint32_t)) {

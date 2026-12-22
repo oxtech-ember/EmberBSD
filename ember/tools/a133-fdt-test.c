@@ -12,7 +12,7 @@ int sun50i_a133_fdt_fixup(void *);
 static void
 fixture(void *fdt, int size, const char *compat)
 {
-	int soc, pio, mmc, twi, gic, uart, touch, rpio;
+	int soc, pio, mmc, twi, gic, uart, touch, rpio, node, cpus;
 	fdt32_t gpio[7];
 
 	assert(fdt_create_empty_tree(fdt, size) == 0);
@@ -68,6 +68,40 @@ fixture(void *fdt, int size, const char *compat)
 	gpio[0] = cpu_to_fdt32(104); gpio[1] = cpu_to_fdt32(11);
 	gpio[2] = cpu_to_fdt32(10);
 	assert(fdt_setprop(fdt, touch, "goodix,irq-gpio", gpio, sizeof(gpio)) == 0);
+	soc = fdt_path_offset(fdt, "/soc@03000000");
+	node = fdt_add_subnode(fdt, soc, "thermal_sensor");
+	assert(node >= 0);
+	assert(fdt_setprop_string(fdt, node, "compatible",
+	    "allwinner,sun50iw10p1-ths") == 0);
+	assert(fdt_setprop_u32(fdt, node, "clocks", 0xf5) == 0);
+	cpus = fdt_add_subnode(fdt, 0, "cpus");
+	assert(cpus >= 0);
+	node = fdt_add_subnode(fdt, cpus, "cpu@1");
+	assert(node >= 0);
+	assert(fdt_setprop_u32(fdt, node, "clocks", 0x104) == 0);
+	assert(fdt_setprop_u32(fdt, node, "operating-points-v2", 0x105) == 0);
+	cpus = fdt_path_offset(fdt, "/cpus");
+	node = fdt_add_subnode(fdt, cpus, "cpu@0");
+	assert(node >= 0);
+	assert(fdt_setprop_u32(fdt, node, "clocks", 0x104) == 0);
+	assert(fdt_setprop_u32(fdt, node, "operating-points-v2", 0x105) == 0);
+	assert(fdt_setprop_u32(fdt, node, "cpu-supply", 0x43) == 0);
+}
+
+/* The provider of cell 0 must be the native CCU. */
+static void
+check_ccu_cells(void *fdt, const char *path, const char *name, uint32_t id)
+{
+	const fdt32_t *cells;
+	int node, len;
+
+	node = fdt_path_offset(fdt, path);
+	assert(node >= 0);
+	cells = fdt_getprop(fdt, node, name, &len);
+	assert(cells != NULL && len == 8 && fdt32_to_cpu(cells[1]) == id);
+	node = fdt_node_offset_by_phandle(fdt, fdt32_to_cpu(cells[0]));
+	assert(node >= 0 && fdt_node_check_compatible(fdt, node,
+	    "allwinner,sun50i-a100-ccu") == 0);
 }
 
 int
@@ -209,6 +243,26 @@ main(void)
 	assert(sun50i_a133_fdt_fixup(fdt) == 0);
 	assert(fdt_node_offset_by_compatible(fdt, -1,
 	    "simple-framebuffer") == -FDT_ERR_NOTFOUND);
+	/* Temperatures are always readable. */
+	provider = fdt_path_offset(fdt, "/soc@03000000/thermal_sensor");
+	assert(fdt_node_check_compatible(fdt, provider,
+	    "allwinner,sun50i-a133-ths") == 0);
+	check_ccu_cells(fdt, "/soc@03000000/thermal_sensor", "clocks", 91);
+	check_ccu_cells(fdt, "/soc@03000000/thermal_sensor", "resets", 34);
+#ifdef SUN50I_A133_CPU_DVFS
+	check_ccu_cells(fdt, "/cpus/cpu@0", "clocks", 24);
+	check_ccu_cells(fdt, "/cpus/cpu@1", "clocks", 24);
+	cells = fdt_getprop(fdt, fdt_path_offset(fdt, "/cpus/cpu@1"),
+	    "cpu-supply", &len);
+	assert(cells != NULL && len == 4 && fdt32_to_cpu(*cells) == 0x43);
+#else
+	/* Without the option the CPU nodes keep the vendor clocks. */
+	cells = fdt_getprop(fdt, fdt_path_offset(fdt, "/cpus/cpu@0"),
+	    "clocks", &len);
+	assert(cells != NULL && len == 4 && fdt32_to_cpu(*cells) == 0x104);
+	assert(fdt_getprop(fdt, fdt_path_offset(fdt, "/cpus/cpu@1"),
+	    "cpu-supply", &len) == NULL);
+#endif
 
 	fixture(fdt, 16384, "allwinner,sun50i-a64");
 	memcpy(before, fdt, 16384);

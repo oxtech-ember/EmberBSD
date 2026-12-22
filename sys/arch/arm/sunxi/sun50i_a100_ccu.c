@@ -37,6 +37,8 @@
 
 __KERNEL_RCSID(1, "$NetBSD$");
 
+#include "opt_a133_cpu_dvfs.h"
+
 #include <sys/param.h>
 #include <sys/bus.h>
 #include <sys/device.h>
@@ -49,7 +51,11 @@ __KERNEL_RCSID(1, "$NetBSD$");
 #include <arm/sunxi/sunxi_ccu.h>
 #include <arm/sunxi/sun50i_a100_ccu.h>
 #include <arm/sunxi/sun50i_a100_ccu_gpu.h>
+#include <arm/sunxi/sun50i_a100_cpux.h>
+#ifdef SUN50I_A133_CPU_DVFS
 #include <arm/sunxi/sun50i_a133_cpux_pll.h>
+#endif
+#include <arm/sunxi/sun50i_a133_speed.h>
 
 #define	PLL_PERI0_CTRL_REG	0x020
 #define	PLL_PERI1_CTRL_REG	0x028
@@ -192,12 +198,14 @@ static struct sunxi_ccu_clk sun50i_a100_ccu_clks[] = {
 	SUNXI_CCU_FIXED_FACTOR(A100_CLK_OSC12M, "osc12m", "hosc", 2, 1),
 	A100_PLL_GPU(A100_CLK_PLL_GPU, "pll_gpu"),
 
+#ifdef SUN50I_A133_CPU_DVFS
 	/* The CPU clock; the callbacks are set at attach. */
 	[A100_CLK_CPUX] = {
 		.type = SUNXI_CCU_NKMP,
 		.base.name = "cpux",
 		.u.nkmp.reg = A100_PLL_CPUX_CTRL_REG,
 	},
+#endif
 
 	A100_PLL_PERIPH(A100_CLK_PLL_PERIPH0_2X, "pll_periph0_2x",
 	    PLL_PERI0_CTRL_REG),
@@ -291,6 +299,7 @@ sun50i_a100_ccu_cpux_rate(struct sunxi_ccu_softc *sc)
 	    sun50i_a100_ccu_periph0_rate(sc));
 }
 
+#ifdef SUN50I_A133_CPU_DVFS
 static u_int
 sun50i_a100_ccu_cpux_get_rate(struct sunxi_ccu_softc *sc,
     struct sunxi_ccu_clk *clk)
@@ -307,6 +316,7 @@ sun50i_a133_ccu_cpux_set_rate(struct sunxi_ccu_softc *sc,
 	return sun50i_a133_cpux_set_rate(sc, rate,
 	    sun50i_a100_ccu_periph0_rate(sc));
 }
+#endif
 
 static int
 sun50i_a100_ccu_sysctl_cpu_rate(SYSCTLFN_ARGS)
@@ -316,6 +326,29 @@ sun50i_a100_ccu_sysctl_cpu_rate(SYSCTLFN_ARGS)
 	int rate = sun50i_a100_ccu_cpux_rate(sc);
 
 	node.sysctl_data = &rate;
+	return sysctl_lookup(SYSCTLFN_CALL(&node));
+}
+
+/* Read on demand: the SID driver may attach after this one. */
+static int
+sun50i_a100_ccu_sysctl_cpu_class(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	char class[A133_CLASS_LEN], text[96];
+	uint32_t raw[4];
+	bool known;
+	int error;
+
+	error = sun50i_a133_speed_class(class, &known, raw);
+	if (error != 0)
+		return error;
+	snprintf(text, sizeof(text),
+	    "%s%s speed=%#x bin=%#x pcpu=%#x ver=%u", class,
+	    known ? "" : "?", raw[0] & 0xffff, raw[1] & 0xffff,
+	    raw[2] & 0xfff, raw[3] & 7);
+
+	node.sysctl_data = text;
+	node.sysctl_size = strlen(text) + 1;
 	return sysctl_lookup(SYSCTLFN_CALL(&node));
 }
 
@@ -342,6 +375,15 @@ sun50i_a100_ccu_report_cpu(struct sunxi_ccu_softc *sc)
 	    CTL_CREATE, CTL_EOL) != 0)
 		aprint_error_dev(sc->sc_dev,
 		    "couldn't create the CPU clock sysctl\n");
+
+	if (of_compatible_match(sc->sc_phandle, a133_compat_data) &&
+	    sysctl_createv(NULL, 0, &node, NULL, CTLFLAG_READONLY,
+	    CTLTYPE_STRING, "cpu_class",
+	    SYSCTL_DESCR("CPU speed class and its SID inputs"),
+	    sun50i_a100_ccu_sysctl_cpu_class, 0, (void *)sc, 0,
+	    CTL_CREATE, CTL_EOL) != 0)
+		aprint_error_dev(sc->sc_dev,
+		    "couldn't create the CPU class sysctl\n");
 }
 
 static void
@@ -372,10 +414,12 @@ sun50i_a100_ccu_attach(device_t parent, device_t self, void *aux)
 	sc->sc_clks = clks != NULL ? clks : sun50i_a100_ccu_clks;
 	sc->sc_nclks = __arraycount(sun50i_a100_ccu_clks);
 
+#ifdef SUN50I_A133_CPU_DVFS
 	sc->sc_clks[A100_CLK_CPUX].get_rate = sun50i_a100_ccu_cpux_get_rate;
 	if (clks != NULL)
 		sc->sc_clks[A100_CLK_CPUX].set_rate =
 		    sun50i_a133_ccu_cpux_set_rate;
+#endif
 	sc->sc_clks[A100_CLK_PLL_GPU].enable = sun50i_a100_ccu_gpu_pll_enable;
 	if (clks != NULL)
 		sc->sc_clks[A100_CLK_PLL_GPU].enable = sun50i_a133_ccu_gpu_pll_enable;

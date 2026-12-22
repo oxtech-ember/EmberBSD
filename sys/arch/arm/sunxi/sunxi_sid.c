@@ -61,6 +61,8 @@ static const struct device_compatible_entry compat_data[] = {
 	{ .compat = "allwinner,sun8i-a83t-sid",	.data = &sun8i_h3_sid_config },
 	{ .compat = "allwinner,sun20i-d1-sid",	.data = &sun8i_h3_sid_config },
 	{ .compat = "allwinner,sun50i-a64-sid",	.data = &sun8i_h3_sid_config },
+	/* A133 vendor device tree; same EFUSE layout as A100. */
+	{ .compat = "allwinner,sun50iw10p1-sid", .data = &sun8i_h3_sid_config },
 	{ .compat = "allwinner,sun60i-a733-sid", .data = &sun8i_h3_sid_config },
 	DEVICE_COMPAT_EOL
 };

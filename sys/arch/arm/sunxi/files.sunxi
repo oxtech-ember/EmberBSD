@@ -84,6 +84,7 @@ file	arch/arm/sunxi/sun50i_h6_ccu.c		sunxi_h6_ccu
 device	sun50ia100ccu: sunxi_ccu
 attach	sun50ia100ccu at fdt with sunxi_a100_ccu
 file	arch/arm/sunxi/sun50i_a100_ccu.c	sunxi_a100_ccu
+file	arch/arm/sunxi/sun50i_a133_speed.c	sunxi_a100_ccu
 
 # CCU (A100, A133 always-on domain)
 device	sun50ia100rccu: sunxi_ccu
@@ -431,6 +432,11 @@ device	sun60ia733ths: sysmon_envsys
 attach	sun60ia733ths at fdt with sun60i_a733_ths
 file	arch/arm/sunxi/sun60i_a733_ths.c	sun60i_a733_ths
 
+# Allwinner A133 thermal sensors
+device	sun50ia133ths: sysmon_envsys
+attach	sun50ia133ths at fdt with sun50i_a133_ths
+file	arch/arm/sunxi/sun50i_a133_ths.c	sun50i_a133_ths
+
 # USB 2.0 PHY of the USB 3 controller (A733)
 device	sun60iusb2phy
 attach	sun60iusb2phy at fdt with sun60i_a733_usb2phy
@@ -561,6 +567,9 @@ defflag	opt_soc.h			SOC_SUN50I_H5: SOC_SUN50I, SOC_SUN8I_H3
 defflag	opt_soc.h			SOC_SUN50I_H6: SOC_SUN50I
 defflag	opt_soc.h			SOC_SUN50I_A100: SOC_SUN50I
 defflag	opt_a133_wlan_warm.h		A133_YS_M33_WLAN_WARM: SOC_SUN50I_A100
+# Opt-in A133 CPU frequency scaling with the vendor operating points.
+defflag	opt_a133_cpu_dvfs.h		SUN50I_A133_CPU_DVFS: SOC_SUN50I_A100
+file	arch/arm/sunxi/sun50i_a133_cpufreq.c	soc_sun50i_a100 & sun50i_a133_cpu_dvfs
 defflag	opt_soc.h			SUNXI_A133_GPU_FDT: SOC_SUN50I_A100
 defflag	opt_soc.h			SOC_SUN60I: SOC_SUNXI
 defflag	opt_soc.h			SOC_SUN60I_A733: SOC_SUN60I

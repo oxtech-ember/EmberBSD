@@ -74,6 +74,10 @@ fusbtc*		at iic?			# FUSB302 USB Type-C controller
 # Serial Bluetooth transport; UART description and firmware are board-specific.
 pseudo-device	btuart
 
+# A133 tablets: CPU frequency scaling with the vendor operating points.
+# Off by default until it is tested on the board.
+#options 	SUN50I_A133_CPU_DVFS
+
 # Touchscreen, volume keys and audio on supported tablets.
 gt9xx*		at iic?
 wsmouse*	at gt9xx? mux 1

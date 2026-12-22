@@ -24,6 +24,7 @@
 #include <libfdt.h>
 #ifdef _KERNEL
 #include "opt_a133_wlan_warm.h"
+#include "opt_a133_cpu_dvfs.h"
 #include <sys/systm.h>
 #else
 #include <stdio.h>
@@ -1239,6 +1240,78 @@ a133_sdio_warm_policy(void *fdt)
 }
 #endif
 
+/*
+ * The vendor node uses vendor clock providers.  Point the thermal sensors at
+ * the native CCU; this only allows the driver to read temperatures.
+ */
+static int
+a133_thermal(void *fdt, uint32_t ccu)
+{
+	fdt32_t cells[2];
+	int node, error;
+
+	node = fdt_node_offset_by_compatible(fdt, -1,
+	    "allwinner,sun50iw10p1-ths");
+	if (node < 0)
+		return 0;
+	error = fdt_setprop_string(fdt, node, "compatible",
+	    "allwinner,sun50i-a133-ths");
+	if (error != 0)
+		return error;
+	cells[0] = cpu_to_fdt32(ccu);
+	cells[1] = cpu_to_fdt32(A100_CLK_BUS_THS);
+	error = fdt_setprop(fdt, node, "clocks", cells, sizeof(cells));
+	if (error != 0)
+		return error;
+	cells[1] = cpu_to_fdt32(A100_RST_BUS_THS);
+	return fdt_setprop(fdt, node, "resets", cells, sizeof(cells));
+}
+
+#ifdef SUN50I_A133_CPU_DVFS
+/*
+ * Opt-in CPU frequency scaling: give every core the native CPU clock and the
+ * supply of cpu@0.  The vendor operating-point table stays; its driver adds
+ * the voltage column of this chip.
+ */
+static int
+a133_cpu_dvfs(void *fdt, uint32_t ccu)
+{
+	static const char * const cpus[] = {
+		"/cpus/cpu@0", "/cpus/cpu@1", "/cpus/cpu@2", "/cpus/cpu@3"
+	};
+	const fdt32_t *prop;
+	fdt32_t cells[2];
+	uint32_t supply;
+	unsigned n;
+	int node, len, error;
+
+	node = fdt_path_offset(fdt, cpus[0]);
+	if (node < 0)
+		return 0;
+	prop = fdt_getprop(fdt, node, "cpu-supply", &len);
+	if (prop == NULL || len != sizeof(*prop) ||
+	    fdt_getprop(fdt, node, "operating-points-v2", NULL) == NULL)
+		return 0;
+	supply = fdt32_to_cpu(*prop);
+
+	for (n = 0; n < sizeof(cpus) / sizeof(cpus[0]); n++) {
+		cells[0] = cpu_to_fdt32(ccu);
+		cells[1] = cpu_to_fdt32(A100_CLK_CPUX);
+		node = fdt_path_offset(fdt, cpus[n]);
+		if (node < 0)
+			continue;
+		error = fdt_setprop(fdt, node, "clocks", cells,
+		    sizeof(cells));
+		if (error != 0)
+			return error;
+		error = fdt_setprop_u32(fdt, node, "cpu-supply", supply);
+		if (error != 0)
+			return error;
+	}
+	return 0;
+}
+#endif
+
 int
 sun50i_a133_fdt_fixup(void *fdt)
 {
@@ -1398,5 +1471,13 @@ sun50i_a133_fdt_fixup(void *fdt)
 	error = a133_touch_reset(fdt);
 	if (error != 0)
 		return error;
+	error = a133_thermal(fdt, ccu);
+	if (error != 0)
+		return error;
+#ifdef SUN50I_A133_CPU_DVFS
+	error = a133_cpu_dvfs(fdt, ccu);
+	if (error != 0)
+		return error;
+#endif
 	return a133_framebuffer(fdt);
 }
