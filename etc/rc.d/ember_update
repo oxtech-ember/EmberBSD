@@ -68,7 +68,7 @@ if [ "$1" = start ] && [ -f "$required_files" ]; then
 fi
 # A manually staged trial still needs a health check at the next boot.
 if [ "$1" = start ] && [ -f "$required_files" ] && ! checkyesno ember_update; then
-	"$command" boot
-	exit $?
+	"$command" boot </dev/null >/dev/console 2>&1 &
+	exit 0
 fi
 run_rc_command "$1"
