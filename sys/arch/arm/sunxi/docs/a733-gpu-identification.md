@@ -2,13 +2,13 @@
 
 The native `sun60igpuid` consumer starts an A733 GPU through checked
 provider and firmware interfaces. A node without diagnostic properties uses
-PLL_GPU0 at 600 MHz and the native mountroot sequence below. The normal
+PLL_GPU0 at 1008 MHz, DCDC4 at 960 mV and the native mountroot sequence below. The normal
 Zero 3W and the optional Zero 4 graphics DTBs select this mode. The Zero 3W
 diagnostic DTB disables automatic GPU and KMS startup. The normal Zero 4 DTB
 selects the explicit `netbsd,observe-only` GPU mode. See [A733 DTB modes](a733-boot-modes.md).
 Observe-only mode never maps GPU registers or starts firmware.
 The [driver](../sun60i_a733_gpu.c) is owned by EmberBSD.
-The previous explicit PLL600 sequence identifies the physical GPU; see the
+The explicit dedicated-PLL sequence identifies the physical GPU; see the
 [current hardware result](#physical-pll-result). Native automatic startup and
 graphics acceleration require separate physical acceptance. The earlier
 PERIPH0-400M experiment can time out at GPU_CORE. Failed CORE confirmation
@@ -119,10 +119,12 @@ Unavailable providers are reported without blocking boot or retrying the probe.
 
 The probe validates the exact supply, power-domain and clock references.
 It requires the supply enabled, GPU_TOP statically ON, and
-[CCU readiness](a733-provider-state.md). It accepts only
-400 or 600 MHz at a programmed 800000 microvolts, the two pinned BSP operating
-points with the same voltage across all listed speed bins. Other settings
-return `EOPNOTSUPP`; they are neither changed nor declared electrically unsafe.
+[CCU readiness](a733-provider-state.md). It accepts
+400 MHz at a programmed 800000 microvolts. After the driver raises DCDC4, it
+accepts only 1008 MHz at 960000 microvolts. 1008 MHz at 960 mV is the BSP
+operating point for the lowest speed bin, thus it is valid for all bins. The
+driver does not read the bin and does not change the frequency at run time.
+Other settings return `EOPNOTSUPP`; they are neither changed nor declared electrically unsafe.
 Supply/domain OFF, dynamic power mode, missing providers, unsupported clocks,
 or query errors prevent GPU mapping and reads.
 
@@ -138,7 +140,7 @@ oscillator rates, and the thirteen raw CCU registers. Differing registers show
 both samples. This uses one bounded provider inspection, without a second
 query, writes, or GPU MMIO. Acquisition errors do not print an unavailable
 snapshot. The reported supply setting is not a physical voltage measurement;
-the 800000-microvolt operating-point check follows CCU readiness.
+the operating-point check follows CCU readiness.
 
 Outside observe-only mode, after all checks pass, `bus_space_peek_8` reads PBVNC. The driver prints the
 actual raw value and four 16-bit fields. Expected A733 identity is
@@ -268,7 +270,7 @@ Run one stage per sysctl write. Each stage runs once in the following order:
 | 3 | Reserve GPU power domains |
 | 4 | Reserve GPU clocks |
 | 5 | Retain power ownership until reboot |
-| 6 | Prepare the selected GPU clock |
+| 6 | Prepare the selected GPU clock; for PLL_GPU0, first check GPU_TOP and raise DCDC4 to 960000 microvolts |
 | 7 | Inspect clocks and cache the complete result in `clock_state` |
 | 8 | Reissue the static GPU_CORE ON request |
 | 9 | Wait for CORE ON/Q readiness |
@@ -359,19 +361,21 @@ service at mountroot; it is not an observe-only recovery configuration.
 ### Optional dedicated PLL experiment
 
 Before stage 1, set `hw.sun60igpuid0.clock_source=1` to select PLL_GPU0 at
-600 MHz for stage 6. The default `0` preserves PERIPH0 at 400 MHz. Selection
+1008 MHz for stage 6. The default `0` preserves PERIPH0 at 400 MHz and 800 mV. Selection
 changes after the sequence starts return `EBUSY`; stage 0 cannot unlock it.
 This selection does not change the boot-time DT experiment.
 
 The new provider API starts only a stopped, reserved PLL. It rejects running
 or unstable state, SDM and automatic or disabled post-PLL gating. It preserves
-reserved register fields. With the observed 24 MHz PLL_REF, N=75 and M=3 give
-600 MHz. The consumer rechecks the 800000-microvolt supply before preparation.
+reserved register fields. With the observed 24 MHz PLL_REF, N=84 and M=2 give
+1008 MHz. The consumer checks GPU_TOP and DCDC4 at 800000 microvolts. It then
+raises the idle rail to 960000 microvolts and reads it back before the PLL
+starts. A failed raise or a different readback stops the preparation.
 The provider enables LDO, PLL and lock detection in the BSP order. Three
 consecutive lock samples and a settling interval precede output enable.
-Readback, UPDATE completion and a real CCU observation must confirm 600/200 MHz.
+Readback, UPDATE completion and a real CCU observation must confirm 1008/200 MHz.
 Every failure after the first attempted write retains ownership until reboot.
-PLL_REF, PLL_PERIPH0, PLL_NPU, PPU policy and voltage are not changed.
+PLL_REF, PLL_PERIPH0, PLL_NPU and PPU policy are not changed.
 
 This is an explicit hardware experiment, not GPU acceleration. The pinned BSP
 always enables the dedicated PLL, but selects PERIPH0 for rates up to 800 MHz.
@@ -431,6 +435,6 @@ These checks do not prove physical GPU identity or acceleration.
 
 
 Current hardware evidence and its applicability belong to the [DevBoards profile](https://github.com/oxtech-ember/EmberBSD-DevBoards/blob/main/boards/a733-zero3w/interfaces.md).
-The dedicated GPU PLL path reports 600 MHz core, 200 MHz bus and BVNC 36.56.104.183 after strict ON/Q readiness.
+The dedicated GPU PLL path reports 200 MHz bus and BVNC 36.56.104.183 after strict ON/Q readiness.
 PLL lock and UPDATE completion do not measure external clock frequency or the configured regulator voltage. The successful combined source/rate change does not isolate one internal cause of the earlier stall.
 Configured source analysis retains CCU path-complexity and inherited header/model findings; it is not a clean-analysis or Valgrind claim.

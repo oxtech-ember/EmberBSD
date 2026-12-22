@@ -12,7 +12,7 @@ The implementation is in `sys/arch/arm/sunxi/sun60i_a733_ccu.c` and its header.
 
 | Resource | Register | Behavior |
 | --- | --- | --- |
-| PLL GPU0 / NPU | `0x0e0` / `0x2a0` | Normal clock API only observes firmware state; the reserved GPU experiment can start PLL_GPU0 at 600 MHz |
+| PLL GPU0 / NPU | `0x0e0` / `0x2a0` | Normal clock API only observes firmware state; the reserved GPU experiment can start PLL_GPU0 at 1008 MHz |
 | GPU0 module | `0xb20` | Six parents, gate bit 31, update bit 27, fractional M field |
 | NPU module | `0xb00` | Seven parent selectors, gate bit 31, divisor 1 through 32 |
 | AHB NPU / GPU0 | `0x5c0` | Bits 6 / 7; other gates remain unchanged |
@@ -68,7 +68,7 @@ requires PCK4 retention first. It writes only its mux/divider, three resets
 and four gates. It retains its slot before any write attempt, including a
 fault. A fresh ready query requires a completed retained sequence and the
 same verified parent/local state. PLL_NPU and SRAM reset 19 stay unchanged.
-The legacy GPU wrappers keep their readiness, PLL600 and UPDATE policies.
+The legacy GPU wrappers keep their readiness, PLL and UPDATE policies.
 GPU snapshot comparison uses only its own AHB master bit 7, so an NPU bit 6
 change does not invalidate the GPU reservation.
 
@@ -80,7 +80,8 @@ the output divider and the input divider. Disabled, unlocked, SDM or
 unrepresentable states report zero and fail enable with `ENXIO`. Retuning
 returns `ENXIO`; disable returns `EBUSY` through the normal clock API.
 The separate `sun60i_a733_ccu_gpu_prepare_pll` experiment requires a GPU lease,
-a stopped PLL and open manual post-PLL gating. It starts PLL_GPU0 at 600 MHz,
+a stopped PLL and open manual post-PLL gating. It starts PLL_GPU0 at 1008 MHz.
+The caller must first set DCDC4 to 960 mV. The provider then
 checks consecutive lock samples and settling, then prepares local GPU clocks.
 It retains ownership after any write attempt. It does not change PLL_NPU or
 shared PLL_REF/PERIPH0. See the [runtime selection and bounds](a733-gpu-identification.md#optional-dedicated-pll-experiment).
@@ -107,9 +108,10 @@ sequence the new SRAM reset.
 
 The [dedicated PLL experiment](a733-gpu-identification.md#physical-pll-result)
 passes two short physical Zero 3W runs with GCC16 kernel `498c0028e`.
-PLL lock and GPU_CLK UPDATE complete. CCU decodes 600/200 MHz, CORE reaches
+PLL lock and GPU_CLK UPDATE complete. CORE reaches
 strict ON/Q readiness, and the real PBVNC is `36.56.104.183`.
-The older PERIPH0-400M experiment timed out and stalled on GPU register reads.
+These runs do not qualify the 1008 MHz operating point.
+The PERIPH0-400M experiment timed out and stalled on GPU register reads.
 The new path changes both PLL enable and module source/rate; the individual
 internal dependency was not isolated. General DVFS, IRQ, DMA, firmware
 execution and application rendering remain outside this acceptance.

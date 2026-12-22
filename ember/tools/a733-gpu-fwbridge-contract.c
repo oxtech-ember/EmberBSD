@@ -99,6 +99,7 @@ static int stage_effect(void) { provider_calls++; return stage_error; }
 #define sun60i_a733_pck_gpu_retain(...) stage_effect()
 #define sun60i_a733_ccu_gpu_reserve(...) stage_effect()
 #define sun60i_gpu_runtime_supply_top(...) stage_effect()
+#define sun60i_gpu_raise_supply(...) stage_effect()
 #define sun60i_a733_ccu_gpu_prepare_pll(g, s, r) (*(r) = true, stage_effect())
 #define sun60i_a733_ccu_gpu_prepare(g, s, r) (*(r) = true, stage_effect())
 #define sun60i_gpu_stage_request(s, p) ((void)(p), stage_effect())

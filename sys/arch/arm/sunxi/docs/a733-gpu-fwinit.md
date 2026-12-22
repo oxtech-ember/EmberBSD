@@ -14,7 +14,6 @@ The GCC 16.2 `EMBER64 #6` kernel used source
 The native memory owner prepared 139264 work bytes and 12288 config bytes.
 All 19 interface objects and their page-table mappings were prepared.
 Inputs came from the validated firmware: one cluster and 16 KiB SLC.
-The observed core clock was 600 MHz.
 
 This result establishes CPU preparation only. The first stage-15 attempt
 returned `EOPNOTSUPP` before MMIO because the initial startup helper rejected

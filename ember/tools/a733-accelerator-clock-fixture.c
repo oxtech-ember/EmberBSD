@@ -1381,19 +1381,19 @@ test_gpu_prepare_pll(void)
 			CHECK((REG(GPU0_BGR_REG) & __BIT(7)) != 0);
 			CHECK(write_regs[0] == PLL_GPU0_CTRL_REG);
 			CHECK((write_vals[0] & (ACCEL_PLL_N | ACCEL_PLL_M)) ==
-			    ((74 << 8) | (2 << 20)));
+			    ((83 << 8) | (1 << 20)));
 			for (unsigned w = 0; w < writes && w < output; w++) {
 				CHECK(write_regs[w] == PLL_GPU0_CTRL_REG);
 				CHECK((write_vals[w] & ACCEL_PLL_OUTPUT) == 0);
 			}
 			if (fail == 0) {
 				CHECK(pll_settled && pll_delay_us == 29);
-				CHECK(REG(PLL_GPU0_CTRL_REG) == 0xf9204a00);
+				CHECK(REG(PLL_GPU0_CTRL_REG) == 0xf9105300);
 				CHECK(REG(GPU0_CLK_REG) == ACCEL_CLK_ENABLE);
 				CHECK(write_regs[output] == PLL_GPU0_CTRL_REG);
 				CHECK((write_vals[output] & ACCEL_PLL_OUTPUT) != 0);
 				CHECK(sun60i_a733_ccu_gpu_ready(CLOCK(A733_CLK_GPU0),
-				    &core, &bus) == 0 && core == 600000000 && bus == 200000000);
+				    &core, &bus) == 0 && core == 1008000000 && bus == 200000000);
 			}
 			CHECK(sun60i_a733_ccu_gpu_release(CLOCK(A733_CLK_GPU0), &owner) == EBUSY);
 			unsigned count = writes;
@@ -1446,7 +1446,7 @@ test_gpu_prepare_pll(void)
 		CHECK(retained && update_delay_us == (n == 0 ? 30 : 10000));
 	}
 	prepare_test = false;
-	printf("A733 opt-in GPU PLL600: %u checks passed\n", checks - start);
+	printf("A733 opt-in GPU PLL1008: %u checks passed\n", checks - start);
 }
 
 static void
@@ -1617,7 +1617,7 @@ test_gpu_display_orders(void)
 		}
 		CHECK(sun60i_a733_ccu_gpu_ready(CLOCK(A733_CLK_GPU0),
 		    &core, &bus) == 0);
-		CHECK(core == 600000000 && bus == 200000000);
+		CHECK(core == 1008000000 && bus == 200000000);
 		CHECK(sun60i_a733_ccu_display_ready(CLOCK(A733_CLK_DE0),
 		    &display_cookie) == 0);
 		CHECK(sun60i_a733_ccu_display_memory_state(CLOCK(A733_CLK_DE0),

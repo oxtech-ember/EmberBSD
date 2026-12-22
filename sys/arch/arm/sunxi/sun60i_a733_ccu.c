@@ -1415,8 +1415,8 @@ out:
 
 /*
  * Opt-in cold start of the dedicated GPU PLL. The pinned A733 BSP permits
- * N=53..105: 24 MHz * 75 / 3 gives 600 MHz without changing PLL_REF.
- * The caller must establish the 600 MHz operating voltage before this call.
+ * N=53..105: 24 MHz * 84 / 2 gives 1008 MHz without changing PLL_REF.
+ * The caller must establish the 1008 MHz operating voltage before this call.
  * This does not change the existing PERIPH0-400M preparation policy.
  */
 int
@@ -1425,8 +1425,8 @@ sun60i_a733_ccu_gpu_prepare_pll(struct clk *gpu, const void *owner,
 {
 	const uint32_t active = ACCEL_PLL_ENABLE | ACCEL_PLL_LOCK_ENABLE |
 	    ACCEL_PLL_LOCK | ACCEL_PLL_OUTPUT;
-	const uint32_t factors = __SHIFTIN(74, ACCEL_PLL_N) |
-	    __SHIFTIN(2, ACCEL_PLL_M);
+	const uint32_t factors = __SHIFTIN(83, ACCEL_PLL_N) |
+	    __SHIFTIN(1, ACCEL_PLL_M);
 	const uint32_t stable = ACCEL_PLL_ENABLE | ACCEL_PLL_LDO |
 	    ACCEL_PLL_LOCK_ENABLE | ACCEL_PLL_LOCK;
 	const uint32_t verify = stable | ACCEL_PLL_OUTPUT | ACCEL_PLL_N |
@@ -1537,7 +1537,7 @@ sun60i_a733_ccu_gpu_prepare_pll(struct clk *gpu, const void *owner,
 	if (error != 0)
 		goto out;
 	error = state.readiness_error;
-	if (error == 0 && (state.core_hz != 600000000 ||
+	if (error == 0 && (state.core_hz != 1008000000 ||
 	    state.bus_hz != 200000000 || CCU_READ(sc, GPUPLL_GATE_EN_REG) != gate))
 		error = EIO;
 out:

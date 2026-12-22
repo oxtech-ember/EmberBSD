@@ -77,7 +77,7 @@ int	sun60i_a733_ccu_gpu_inspect(struct clk *,
 int	sun60i_a733_ccu_gpu_reserve(struct clk *, const void *);
 /* Local writes, then bounded UPDATE completion; timeout retains ownership. */
 int	sun60i_a733_ccu_gpu_prepare(struct clk *, const void *, bool *);
-/* Opt-in PLL600 cold start; caller must first establish its operating voltage. */
+/* Opt-in 1008 MHz cold start; caller must first establish its operating voltage. */
 int	sun60i_a733_ccu_gpu_prepare_pll(struct clk *, const void *, bool *);
 /* Fixed NPU local profile. PCK4 must be retained before prepare. */
 int	sun60i_a733_ccu_npu_reserve(struct clk *, const void *, u_int);

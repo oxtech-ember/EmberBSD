@@ -62,6 +62,9 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <external/bsd/drm2/powervr/pvr_query.h>
 
 #define A733_GPU_BASE		0x01800000
+/* BSP: 400 MHz at 800 mV, 1008 MHz at 960 mV (lowest speed bin). */
+#define A733_GPU_UVOL_BOOT	800000
+#define A733_GPU_UVOL_1008	960000
 #define A733_GPU_CORE_ID	0x18
 #define A733_GPU_PBVNC		0x20
 #define A733_GPU_ID_SIZE		(A733_GPU_PBVNC + sizeof(uint64_t))
@@ -113,7 +116,8 @@ struct sun60i_gpu_softc {
 	struct sun60i_a733_gpu_fwbridge sc_fwbridge;
 	struct pvr_job_irq_fdt sc_job_irq;
 	u_int sc_core_hz, sc_bus_hz, sc_uvol;
-	u_int sc_clock_source;	/* runtime: 0 PERIPH0/400, 1 PLL_GPU0/600 */
+	u_int sc_clock_source;	/* runtime: 0 PERIPH0/400, 1 PLL_GPU0/1008 */
+	bool sc_supply_raised;	/* DCDC4 is set for PLL_GPU0 */
 	char sc_clock_state[160];	/* last complete stage-7 observation */
 	char sc_fw_state[256];	/* metadata only; no firmware execution */
 	char sc_memory_state[256]; /* cached stage-13 preparation */
@@ -244,6 +248,12 @@ sun60i_gpu_clock_terminal(struct sun60i_gpu_softc *sc, struct clk *gpu)
 	sun60i_gpu_clock_report(sc, &state);
 }
 
+static u_int
+sun60i_gpu_opp_uvol(const struct sun60i_gpu_softc *sc)
+{
+	return sc->sc_supply_raised ? A733_GPU_UVOL_1008 : A733_GPU_UVOL_BOOT;
+}
+
 /*
  * Even identification reads require confirmed CORE ON/Q readiness.
  * A fault-aware peek cannot bound a transaction to an unresponsive bus.
@@ -262,11 +272,11 @@ sun60i_gpu_top_identify(struct sun60i_gpu_softc *sc, bus_addr_t addr,
 		return;
 	if (fdtbus_regulator_is_enabled(supply, &enabled) != 0 || !enabled ||
 	    fdtbus_regulator_get_voltage(supply, &sc->sc_uvol) != 0 ||
-	    sc->sc_uvol != 800000 ||
+	    sc->sc_uvol != sun60i_gpu_opp_uvol(sc) ||
 	    fdtbus_powerdomain_is_enabled_index(sc->sc_phandle, 0, &enabled) != 0 ||
 	    !enabled || sun60i_a733_ccu_gpu_ready(gpu, &core_hz, &bus_hz) != 0 ||
 	    (core_hz != 400000000 &&
-	    !(quiet && sc->sc_clock_source == 1 && core_hz == 600000000)) ||
+	    !(quiet && sc->sc_clock_source == 1 && core_hz == 1008000000)) ||
 	    bus_hz != 200000000) {
 		if (!quiet) aprint_normal_dev(sc->sc_dev, "TOP-only identification "
 		    "skipped: supply, GPU_TOP or clock readiness changed\n");
@@ -326,10 +336,29 @@ sun60i_gpu_runtime_supply(struct sun60i_gpu_softc *sc)
 		error = EBUSY;
 	if (error == 0)
 		error = fdtbus_regulator_get_voltage(supply, &sc->sc_uvol);
-	if (error == 0 && sc->sc_uvol != 800000)
+	if (error == 0 && sc->sc_uvol != sun60i_gpu_opp_uvol(sc))
 		error = EOPNOTSUPP;
 	fdtbus_regulator_release(supply);
 	return error;
+}
+
+/* Raise the idle GPU rail before the PLL reaches the higher rate. */
+static int
+sun60i_gpu_raise_supply(struct sun60i_gpu_softc *sc)
+{
+	struct fdtbus_regulator *supply;
+	int error;
+
+	supply = fdtbus_regulator_acquire(sc->sc_phandle, "gpu-supply");
+	if (supply == NULL)
+		return ENXIO;
+	error = fdtbus_regulator_set_voltage(supply, A733_GPU_UVOL_1008,
+	    A733_GPU_UVOL_1008);
+	fdtbus_regulator_release(supply);
+	if (error != 0)
+		return error;
+	sc->sc_supply_raised = true;
+	return sun60i_gpu_runtime_supply(sc);
 }
 
 static int
@@ -1756,6 +1785,8 @@ sun60i_gpu_run_stage_file(struct sun60i_gpu_softc *sc, u_int stage,
 		if (sc->sc_clock_source == 1) {
 			error = sun60i_gpu_runtime_supply_top(sc);
 			if (error == 0)
+				error = sun60i_gpu_raise_supply(sc);
+			if (error == 0)
 				error = sun60i_a733_ccu_gpu_prepare_pll(gpu, sc,
 				    &retained);
 		} else {
@@ -2119,7 +2150,7 @@ sun60i_gpu_sysctl_setup(struct sun60i_gpu_softc *sc)
 		aprint_error_dev(sc->sc_dev, "cannot create stage node\n");
 	if (sysctl_createv(NULL, 0, &rnode, NULL, CTLFLAG_READWRITE,
 	    CTLTYPE_INT, "clock_source",
-	    SYSCTL_DESCR("runtime clock: 0 PERIPH0 400MHz, 1 PLL_GPU0 600MHz"),
+	    SYSCTL_DESCR("runtime clock: 0 PERIPH0 400MHz, 1 PLL_GPU0 1008MHz"),
 	    sun60i_gpu_sysctl_clock_source, 0, NULL, 0,
 	    CTL_CREATE, CTL_EOL) != 0)
 		aprint_error_dev(sc->sc_dev, "cannot create clock source node\n");
@@ -2422,10 +2453,9 @@ sun60i_gpu_identify(struct sun60i_gpu_softc *sc)
 	}
 	sc->sc_core_hz = clocks_state.core_hz;
 	sc->sc_bus_hz = clocks_state.bus_hz;
-	/* These two BSP operating points use 800 mV across all listed bins. */
 	sc->sc_stage = "firmware operating point";
-	if (sc->sc_uvol != 800000 ||
-	    (sc->sc_core_hz != 400000000 && sc->sc_core_hz != 600000000)) {
+	if (sc->sc_uvol != sun60i_gpu_opp_uvol(sc) ||
+	    sc->sc_core_hz != (sc->sc_supply_raised ? 1008000000 : 400000000)) {
 		error = EOPNOTSUPP;
 		goto out;
 	}
@@ -2565,7 +2595,7 @@ out:
 		aprint_error_dev(dev, "startup failed after stage %u: %d; "
 		    "no retry until reboot\n", sc->sc_run_stage, error);
 	else
-		aprint_normal_dev(dev, "firmware service ready at 600 MHz\n");
+		aprint_normal_dev(dev, "firmware service ready at 1008 MHz\n");
 }
 
 static int

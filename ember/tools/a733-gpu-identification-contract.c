@@ -214,6 +214,9 @@ static bus_size_t binding_size;
 static bool supply_on, power_on;
 static unsigned supply_calls, fail_supply_call;
 static u_int voltage, core_hz, bus_hz;
+static int set_voltage_error;
+static u_int raised_voltage, set_voltage_calls;
+static unsigned pll_prepares;
 static uint64_t pbvnc;
 static uint32_t core_id;
 static int coreid_peek_error;
@@ -372,6 +375,20 @@ fdtbus_regulator_get_voltage(struct fdtbus_regulator *reg, u_int *uvol)
 	record('V');
 	*uvol = voltage;
 	return voltage_error;
+}
+static int
+fdtbus_regulator_set_voltage(struct fdtbus_regulator *reg, u_int min_uvol,
+    u_int max_uvol)
+{
+	assert(reg->acquired);
+	assert(min_uvol == 960000 && max_uvol == 960000);
+	/* The rail rises with GPU_TOP on and before the PLL starts. */
+	assert(power_on && pll_prepares == 0);
+	record('U');
+	set_voltage_calls++;
+	if (set_voltage_error == 0)
+		voltage = raised_voltage;
+	return set_voltage_error;
 }
 static int
 fdtbus_powerdomain_is_enabled_index(int phandle, int index, bool *enabled)
@@ -574,7 +591,6 @@ static void mutex_init(kmutex_t *m, int type, int ipl) { *m = 0; }
 #include "autoconf.h"
 static int prepare_error, reserve_error, wait_error, retain_error;
 static int request_error;
-static unsigned pll_prepares;
 static int power_reserve_error, second_wait_error, final_ready_error;static unsigned prepares, reserves, waits, retains, unreserves, requests;
 int sun60i_a733_ccu_gpu_reserve(struct clk *c, const void *owner)
 { reserves++; record('C'); return reserve_error; }
@@ -595,7 +611,10 @@ int sun60i_a733_ccu_gpu_prepare(struct clk *c, const void *owner, bool *held)
 	return prepare_error;
 }
 int sun60i_a733_ccu_gpu_prepare_pll(struct clk *c, const void *owner, bool *held)
-{ pll_prepares++; record('L'); *held = true; return prepare_error; }
+{
+	assert(set_voltage_calls == 1 && voltage == 960000);
+	pll_prepares++; record('L'); *held = true; return prepare_error;
+}
 int sun60i_a733_pck_gpu_wait(int node, const void *owner, bool quiet)
 { waits++; record('K'); return waits == 2 ? second_wait_error : wait_error; }
 int sun60i_a733_ccu_gpu_ready(struct clk *c, u_int *core, u_int *bus)
@@ -1279,6 +1298,9 @@ reset(void)
 	binding_size = 0x8ffff;
 	supply_on = power_on = true;
 	voltage = 800000;
+	raised_voltage = 960000;
+	set_voltage_error = 0;
+	set_voltage_calls = 0;
 	core_hz = 400000000;
 	bus_hz = 200000000;
 	memset(&clock_observation, 0, sizeof(clock_observation));
@@ -1464,8 +1486,9 @@ test_experimental_prepare(void)
 	CHECK(waits == 0 && sc.sc_retained && unreserves == 0);
 	for (unsigned rate = 0; rate < 2; rate++) {
 		reset(); prepare_len = 0;
-		if (rate == 0) core_hz = 600000000; else bus_hz = 100000000;
-		unavailable(EBUSY);
+		if (rate == 0) core_hz = 1008000000; else bus_hz = 100000000;
+		/* The core rate must match the rail; the bus rate is checked later. */
+		unavailable(rate == 0 ? EOPNOTSUPP : EBUSY);
 		CHECK(waits == 0 && sc.sc_retained && unreserves == 0);
 	}
 	/* A terminal snapshot is fresh, read-only, and preserves the timeout. */
@@ -1801,15 +1824,19 @@ test_runtime_stages(void)
 	CHECK(sun60i_gpu_clock_source(&sc, 0) == EBUSY);
 	sun60i_gpu_run_stage(&sc, 0);
 	CHECK(sun60i_gpu_clock_source(&sc, 0) == EBUSY);
+	nevents = 0;
 	sun60i_gpu_run_stage(&sc, 6);
 	CHECK(sc.sc_run_result == 0 && pll_prepares == 1 && prepares == 0);
-	clock_observation.core_hz = core_hz = 600000000;
+	/* Check GPU_TOP, raise the rail, read it back, then start the PLL. */
+	CHECK(strcmp(events, "CASVsPAUsASVsLc") == 0);
+	CHECK(set_voltage_calls == 1 && voltage == 960000);
+	clock_observation.core_hz = core_hz = 1008000000;
 	clock_observation.bus_hz = bus_hz = 200000000;
-	clock_observation.sample[0][A733_GPU_PLL] = 0xf9204a00;
+	clock_observation.sample[0][A733_GPU_PLL] = 0xf9105300;
 	sun60i_gpu_run_stage(&sc, 7);
-	CHECK(sc.sc_run_result == 0 && sc.sc_core_hz == 600000000);
-	CHECK(strstr(sc.sc_clock_state, "pll=0xf9204a00") != NULL);
-	CHECK(strstr(sc.sc_clock_state, "core_hz=600000000") != NULL);
+	CHECK(sc.sc_run_result == 0 && sc.sc_core_hz == 1008000000);
+	CHECK(strstr(sc.sc_clock_state, "pll=0xf9105300") != NULL);
+	CHECK(strstr(sc.sc_clock_state, "core_hz=1008000000") != NULL);
 	for (stage = 8; stage <= 11; stage++)
 		sun60i_gpu_run_stage(&sc, stage);
 	CHECK(sc.sc_run_result == 0 && sc.sc_have_id && sc.sc_bvnc == pbvnc);
@@ -1821,7 +1848,22 @@ test_runtime_stages(void)
 	voltage = 810000;
 	sun60i_gpu_run_stage(&sc, 6);
 	CHECK(sc.sc_run_result == EOPNOTSUPP && pll_prepares == 0);
-	CHECK(!sc.sc_run_pass && maps == 0);
+	CHECK(!sc.sc_run_pass && maps == 0 && set_voltage_calls == 0);
+	/* A failed raise, or a rail that stays low, blocks the PLL. */
+	for (unsigned n = 0; n < 2; n++) {
+		reset();
+		CHECK(sun60i_gpu_clock_source(&sc, 1) == 0);
+		for (stage = 1; stage <= 5; stage++)
+			sun60i_gpu_run_stage(&sc, stage);
+		if (n == 0)
+			set_voltage_error = EIO;
+		else
+			raised_voltage = 800000;
+		sun60i_gpu_run_stage(&sc, 6);
+		CHECK(sc.sc_run_result == (n == 0 ? EIO : EOPNOTSUPP));
+		CHECK(set_voltage_calls == 1 && pll_prepares == 0);
+		CHECK(!sc.sc_run_pass && maps == 0);
+	}
 	reset(); sc.sc_retained = true;
 	CHECK(sun60i_gpu_clock_source(&sc, 1) == EBUSY);
 	printf("PASS: %u runtime GPU stage checks\n", checks - start);
@@ -3408,7 +3450,7 @@ native_begin(void)
 	reset();
 	native_fixture = true;
 	fw_cached_state = NULL;
-	core_hz = expected_interface_hz = 600000000;
+	core_hz = expected_interface_hz = 1008000000;
 	boot_reply.attempted = boot_reply.device_owned = true;
 	boot_reply.start.touched = boot_reply.start.released = true;
 	boot_reply.snapshot_valid = true;
@@ -3713,8 +3755,11 @@ main(void)
 	CHECK(maps == 0 && peeks == 0);
 	CHECK(strstr(error_output, "supply provider") != NULL);
 	reset();
-	core_hz = 600000000;
 	unavailable(EBUSY);
+	/* The 800 mV rail does not admit the PLL rate. */
+	reset();
+	core_hz = 1008000000;
+	unavailable(EOPNOTSUPP);
 
 	for (u_int i = 0; i < __arraycount(bad_lengths); i++) {
 		reset();
