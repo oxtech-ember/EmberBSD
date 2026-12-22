@@ -466,7 +466,7 @@ eu_package_index(const struct delivery *d, const struct eu_json *target,
 	char *text = NULL, *want = NULL;
 	size_t n, i, capacity = 0;
 	int ok = -1;
-	memset(list, 0, sizeof(*list));
+	*list = (struct packages){0};
 	for (size_t j = 0; j < d->release.count; j++) {
 		const struct artifact *a = &d->release.items[j];
 		const char *leaf = strrchr(a->path, '/');

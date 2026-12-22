@@ -2,6 +2,7 @@
 /* Exercise the controller with firmware that keeps the T flag until restart. */
 #include <sys/stat.h>
 #include <assert.h>
+#include <err.h>
 #include <errno.h>
 #include <setjmp.h>
 #include <stdio.h>
@@ -46,7 +47,8 @@ emit(const struct eu_json *v)
 	char *s = NULL;
 	size_t n = 0;
 	FILE *f = open_memstream(&s, &n);
-	assert(f && eu_emit(f, v) == 0 && fclose(f) == 0);
+	if (!f || eu_emit(f, v) || fclose(f))
+		err(1, "serialize test record");
 	return s;
 }
 const char *
@@ -250,8 +252,9 @@ int
 main(void)
 {
 	test_transition();
+	struct eu_json *target = json(TARGET);
 	struct hardware hw = {
-	    .name = "board", .commit = COMMIT, .generation = 5, .target = json(TARGET)};
+	    .name = "board", .commit = COMMIT, .generation = 5, .target = target};
 	struct slots s;
 	ui = eu_new(EU_OBJECT);
 	status = trial;
@@ -338,7 +341,9 @@ main(void)
 		prepare(&s, INCOMING, HASH, PLAN_SETS, 6, true, NULL, "current");
 		assert(0);
 	}
-	assert(failed == 6 && daily_due(OS_SCHEDULE, "current", "board", time(NULL)));
+	assert(failed == 6);
+	if (!daily_due(OS_SCHEDULE, "current", "board", time(NULL)))
+		errx(1, "failed installation consumed the OS interval");
 	assert(!attempt && arms == 0 && restarts == 1);
 	fail_install = false;
 	fail_attempt = true;
@@ -346,12 +351,15 @@ main(void)
 		prepare(&s, INCOMING, HASH, PLAN_SETS, 6, true, NULL, "current");
 		assert(0);
 	}
-	assert(failed == 7 && daily_due(OS_SCHEDULE, "current", "board", time(NULL)));
+	assert(failed == 7);
+	if (!daily_due(OS_SCHEDULE, "current", "board", time(NULL)))
+		errx(1, "failed receipt consumed the OS interval");
 	assert(!attempt && arms == 0 && restarts == 1);
 	fail_attempt = false;
 	scheduled_reboot = true;
 	prepare(&s, INCOMING, HASH, PLAN_SETS, 6, true, NULL, "current");
-	assert(!daily_due(OS_SCHEDULE, "current", "board", time(NULL)));
+	if (daily_due(OS_SCHEDULE, "current", "board", time(NULL)))
+		errx(1, "successful installation did not record the OS interval");
 	assert(arms == 1 && restarts == 2);
 	free(schedule);
 	schedule = NULL;
@@ -373,6 +381,8 @@ main(void)
 	assert(int_field(value, "os_generation") == 0);
 	assert(eu_equal(text_field(value, "switch_profile"), "destination"));
 	eu_json_free(value);
+	eu_json_free(target);
+	eu_json_free(ui);
 	free(recorded);
 	return 0;
 }

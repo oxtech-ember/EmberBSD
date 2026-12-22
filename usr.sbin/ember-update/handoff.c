@@ -122,12 +122,8 @@ copy_record(const char *from, const char *to, const char *hash)
 		FILE *out = fdopen(fd, "wb"), *in = fopen(from, "rb");
 		if (!in || !out)
 			err(1, "open handoff receipt");
-		unsigned char buf[32768];
-		size_t n;
-		while ((n = fread(buf, 1, sizeof(buf), in)) > 0)
-			if (fwrite(buf, 1, n, out) != n)
-				err(1, "write handoff receipt");
-		if (ferror(in) || fclose(in) || fflush(out) || fsync(fd) || fclose(out))
+		if (eu_copy_stream(in, out) || fclose(in) || fflush(out) ||
+		    fsync(fd) || fclose(out))
 			err(1, "copy handoff receipt");
 		if (file_sha(tmp, digest) < 0 || !eu_equal(digest, hash))
 			errx(1, "handoff source changed");

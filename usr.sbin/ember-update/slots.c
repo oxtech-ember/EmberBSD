@@ -132,6 +132,15 @@ ready(bool reboot)
 	}
 }
 
+/* Release the records before the failure handler leaves this operation. */
+static _Noreturn void
+fail_records(const char *detail, struct eu_json *a, struct eu_json *b)
+{
+	eu_json_free(a);
+	eu_json_free(b);
+	fail(detail);
+}
+
 /* Every trial must identify the exact plan installed on its running root. */
 static void
 confirm(const struct slots *s, const struct hardware *h)
@@ -140,7 +149,7 @@ confirm(const struct slots *s, const struct hardware *h)
 	struct eu_json *i = read_record(INSTALLED, false);
 	if (!eu_equal(s->prepared, s->running) || file_sha(INSTALLED, digest) < 0 ||
 	    !eu_equal(digest, s->digest))
-		fail("running trial differs from prepared slot receipt");
+		fail_records("running trial differs from prepared slot receipt", i, NULL);
 	if (eu_equal(text_field(i, "schema"), PLAN)) {
 		const struct eu_json *os = eu_get(i, "os_update_sha256");
 		struct eu_json *local = read_record(LOCAL, true);
@@ -152,13 +161,14 @@ confirm(const struct slots *s, const struct hardware *h)
 		    (os->type != EU_NULL &&
 		     (h->custom || h->generation < 1 || file_sha(RECEIPT, digest) < 0 ||
 		      !eu_equal(digest, eu_string(os)))))
-			fail("running OS does not match its signed installation plan");
+			fail_records("running OS does not match its signed installation plan",
+			    i, local);
 		eu_json_free(local);
 	} else {
 		char localhash[65];
 		if (!h->custom || !eu_equal(text_field(i, "schema"), CUSTOM) ||
 		    file_sha(LOCAL, localhash) < 0 || !eu_equal(localhash, s->digest))
-			fail("local kernel trial differs from its receipt");
+			fail_records("local kernel trial differs from its receipt", i, NULL);
 	}
 	eu_json_free(i);
 	report("trial", NULL);
@@ -166,7 +176,7 @@ confirm(const struct slots *s, const struct hardware *h)
 	/* Keep the verified identity on this root until both markers are durable. */
 	struct eu_json *pending = identity(s->running, s->digest);
 	if (eu_save(CONFIRMATION, pending, 0600) < 0)
-		fail("cannot record trial confirmation");
+		fail_records("cannot record trial confirmation", pending, NULL);
 	eu_json_free(pending);
 	boot_command("confirm", s->running);
 	struct slots after;
@@ -216,20 +226,20 @@ reconcile(const struct slots *s, const struct hardware *h, bool reboot)
 	    !eu_hash(boot, 32) || int_field(a, "os_generation") < 0 ||
 	    !(eu_equal(phase, "prepared") || eu_equal(phase, "armed") ||
 	      eu_equal(phase, "failed")))
-		fail("invalid saved update attempt");
+		fail_records("invalid saved update attempt", a, NULL);
 	char *id = boot_id();
 	bool same = eu_equal(boot, id);
 	free(id);
 	if (s->next[0] || (same && eu_equal(phase, "prepared"))) {
 		if (!eu_equal(other, s->prepared) || !eu_equal(s->digest, hash) ||
 		    eu_equal(phase, "failed"))
-			fail("pending slot has a different installation plan");
+			fail_records("pending slot has a different installation plan", a, NULL);
 		if (!same) {
 			boot_command("cancel", other);
 			struct slots after;
 			slot_status(&after);
 			if (after.next[0] || !eu_equal(after.confirmed, s->running))
-				fail("boot loader did not cancel the stale trial");
+				fail_records("boot loader did not cancel the stale trial", a, NULL);
 		} else {
 			if (!s->next[0]) {
 				boot_command("arm", other);
@@ -237,15 +247,15 @@ reconcile(const struct slots *s, const struct hardware *h, bool reboot)
 				slot_status(&after);
 				if (!eu_equal(after.next, other) ||
 				    !eu_equal(after.digest, hash))
-					fail("boot loader did not arm the saved "
-					     "attempt");
+					fail_records("boot loader did not arm the saved "
+					    "attempt", a, NULL);
 			}
 			eu_put(a, "phase", eu_text("armed"));
 			if (eu_save(ATTEMPT, a, 0600) < 0)
-				fail("cannot store armed attempt");
+				fail_records("cannot store armed attempt", a, NULL);
 			eu_put(ui, "attempt", identity(other, hash));
-			ready(reboot);
 			eu_json_free(a);
+			ready(reboot);
 			return true;
 		}
 	}
@@ -260,13 +270,14 @@ reconcile(const struct slots *s, const struct hardware *h, bool reboot)
 				eu_put(floor, "profile", eu_text(h->name));
 				eu_put(floor, "generation", eu_int(failed));
 				if (eu_save(DATABASE "/os-bad.json", floor, 0600) < 0)
-					fail("cannot store rejected OS generation");
+					fail_records("cannot store rejected OS generation",
+					    floor, a);
 			}
 			eu_json_free(floor);
 		}
 		eu_put(a, "phase", eu_text("failed"));
 		if (eu_save(ATTEMPT, a, 0600) < 0)
-			fail("cannot store rejected attempt");
+			fail_records("cannot store rejected attempt", a, NULL);
 		history("rolled-back", other);
 	}
 	eu_put(ui, "attempt", eu_new(EU_NULL));
@@ -300,14 +311,14 @@ prepare(const struct slots *s, const char *dir, const char *expected, enum insta
 	    kind == SIGNED_PROFILE ? "prepare-profile" : "prepare";
 	const char *args[] = {INSTALL, method, other, dir, NULL};
 	if (eu_run(args, NULL, 0) < 0)
-		fail("installation into the inactive slot failed");
+		fail_records("installation into the inactive slot failed", profile, NULL);
 	struct slots result;
 	slot_status(&result);
 	if (!eu_equal(result.running, s->running) ||
 	    !eu_equal(result.confirmed, s->running) || result.next[0] ||
 	    !eu_equal(result.prepared, other) || !eu_hash(result.digest, 64) ||
 	    (expected && !eu_equal(expected, result.digest)))
-		fail("inactive slot readback differs from prepared plan");
+		fail_records("inactive slot readback differs from prepared plan", profile, NULL);
 	checkpoint();
 	struct eu_json *a = identity(other, result.digest);
 	char *id = boot_id();
@@ -324,7 +335,7 @@ prepare(const struct slots *s, const char *dir, const char *expected, enum insta
 		if (!eu_slug(name) || generation < 1 ||
 		    snprintf(tried_path, sizeof(tried_path), DATABASE "/tried-%s.json",
 			name) >= (int)sizeof(tried_path))
-			fail("invalid destination profile");
+			fail_records("invalid destination profile", plan, a);
 		tried = eu_new(EU_OBJECT);
 		eu_put(tried, "profile", eu_text(name));
 		eu_put(tried, "generation", eu_int(generation));
@@ -340,21 +351,22 @@ prepare(const struct slots *s, const char *dir, const char *expected, enum insta
 		eu_put(a, "requested_pkgname", eu_text(request->pin));
 	}
 	if (eu_save(ATTEMPT, a, 0600) < 0)
-		fail("cannot record prepared slot");
+		fail_records("cannot record prepared slot", tried, a);
 	boot_command("arm", other);
 	struct slots after;
 	slot_status(&after);
 	if (!eu_equal(after.next, other) || !eu_equal(after.running, s->running) ||
 	    !eu_equal(after.confirmed, s->running) ||
 	    !eu_equal(after.prepared, other) || !eu_equal(after.digest, result.digest))
-		fail("check firmware state before restarting: arm readback failed");
+		fail_records("check firmware state before restarting: arm readback failed",
+		    tried, a);
 	/* The prepared attempt covers recovery until the trial is durable. */
 	if (tried && eu_save(tried_path, tried, 0600) < 0)
-		fail("slot armed: cannot record profile trial");
+		fail_records("slot armed: cannot record profile trial", tried, a);
 	eu_json_free(tried);
 	eu_put(a, "phase", eu_text("armed"));
 	if (eu_save(ATTEMPT, a, 0600) < 0)
-		fail("slot armed: cannot record armed slot");
+		fail_records("slot armed: cannot record armed slot", a, NULL);
 	if (os_channel)
 		daily_checked(OS_SCHEDULE, os_channel, text_field(a, "profile"),
 			      time(NULL));

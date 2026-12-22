@@ -148,6 +148,21 @@ eu_emit(FILE *f, const struct eu_json *p)
 }
 
 int
+eu_copy_stream(FILE *in, FILE *out)
+{
+	unsigned char buf[32768];
+	size_t n;
+
+	do {
+		n = fread(buf, 1, sizeof(buf), in);
+		/* A partial block can already have an input error. */
+		if (ferror(in) || (n && fwrite(buf, 1, n, out) != n))
+			return -1;
+	} while (n == sizeof(buf));
+	return 0;
+}
+
+int
 eu_save(const char *path, const struct eu_json *doc, unsigned mode)
 {
 	char *copy = strdup(path), *tmp = NULL, *sep;

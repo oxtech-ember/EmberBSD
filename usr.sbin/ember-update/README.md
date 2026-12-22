@@ -466,6 +466,8 @@ names are `prepared`, `confirmed`, `rolled-back`, and `error`.
 ## Tests
 
 Run `tests/slots.sh` from this directory to exercise the boot state machine.
+Run `tests/handoff-copy.sh` to check a complete receipt and a short read
+with an I/O error. The importer must stop at the first read error.
 Run `tests/args.sh` to check which operation and restart consent each command line selects.
 The adoption tests are in `libexec/ember-install-slot/tests` (see the section on moving a single-root system).
 Run `tests/signed.sh ROOT.pem current.p7m release.p7m` with real published
