@@ -48,6 +48,9 @@ __RCSID("$NetBSD$");
 
 #include <machine/machdep.h>
 
+/* Each poll is a firmware call, so its rate must not follow HZ. */
+#define	SBITTY_POLL_MS	10
+
 struct sbitty_softc {
 	device_t	sc_dev;
 	struct tty	*sc_tty;
@@ -193,7 +196,8 @@ sbitty_poll_input(void *v)
 		if (tp->t_state & TS_ISOPEN)
 			(*tp->t_linesw->l_rint)(c, tp);
 	}
-	callout_reset(&sc->sc_ch, 1, sbitty_poll_input, sc);
+	callout_reset(&sc->sc_ch, MAX(1, mstohz(SBITTY_POLL_MS)),
+	    sbitty_poll_input, sc);
 }
 
 static int
