@@ -324,8 +324,6 @@ gttwsi_wait(struct gttwsi_softc *sc, uint32_t control, uint32_t expect,
 		flags |= I2C_F_POLL;
 
 	DELAY(5);
-	if (!(flags & I2C_F_POLL))
-		control |= CONTROL_INTEN;
 	if (sc->sc_iflg_rwc)
 		control |= CONTROL_IFLG;
 	mutex_enter(&sc->sc_mtx);
@@ -334,8 +332,12 @@ gttwsi_wait(struct gttwsi_softc *sc, uint32_t control, uint32_t expect,
 	/*
 	 * START, an address or one byte at 100-400 kHz takes up to about
 	 * 100 microseconds. Poll that long before sleeping, so a short step
-	 * completes without cv_timedwait and a scheduler wakeup. The
-	 * interrupt still arrives; its handler clears INTEN and keeps IFLG.
+	 * completes without an interrupt, cv_timedwait or a scheduler
+	 * wakeup. Ask for the interrupt only if the step is still running.
+	 *
+	 * These controllers ignore a zero IFLG, START or STOP bit, so the
+	 * write that sets INTEN cannot lose a completion or repeat a
+	 * condition. It must keep ACK.
 	 */
 	if (!(flags & I2C_F_POLL)) {
 		mutex_exit(&sc->sc_mtx);
@@ -344,6 +346,11 @@ gttwsi_wait(struct gttwsi_softc *sc, uint32_t control, uint32_t expect,
 				break;
 		}
 		mutex_enter(&sc->sc_mtx);
+		if ((gttwsi_read_4(sc, TWSI_CONTROL) & CONTROL_IFLG) == 0) {
+			gttwsi_write_4(sc, TWSI_CONTROL,
+			    (control & CONTROL_ACK) |
+			    CONTROL_TWSIEN | CONTROL_INTEN);
+		}
 	}
 
 	timo = 0;
