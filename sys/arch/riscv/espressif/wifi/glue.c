@@ -1246,7 +1246,7 @@ extern const esp_phy_init_data_t phy_init_data;
  * tap.  The boot loaders leave the PLL running for the USB serial port.
  */
 esp_err_t
-esp_clk_tree_manage_src(soc_module_clk_t clk, bool acquire)
+esp_clk_tree_enable_src(soc_module_clk_t clk, bool acquire)
 {
 	if (clk == SOC_MOD_CLK_PLL_F160M && acquire) {
 		clk_ll_bbpll_enable();
@@ -2557,7 +2557,17 @@ espwifi_seen(const char *ssid)
 int
 espwifi_scan(unsigned int channels)
 {
-	wifi_scan_config_t config = WIFI_SCAN_PARAMS_DEFAULT_CONFIG();
+	/*
+	 * Name the fields here: the IDF default macro describes
+	 * wifi_scan_default_params_t and can have fields that this type lacks.
+	 */
+	wifi_scan_config_t config = {
+		.scan_time.active.min = WIFI_ACTIVE_SCAN_MIN_DEFAULT_TIME,
+		.scan_time.active.max = WIFI_ACTIVE_SCAN_MAX_DEFAULT_TIME,
+		.scan_time.passive = WIFI_PASSIVE_SCAN_DEFAULT_TIME,
+		.home_chan_dwell_time =
+		    WIFI_SCAN_HOME_CHANNEL_DWELL_DEFAULT_TIME,
+	};
 	uint16_t n = 16;
 	esp_err_t error;
 

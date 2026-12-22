@@ -486,16 +486,14 @@ def main():
         raise SystemExit('clang resolves outside the selected host prefix')
     # LLD also interposes calls to a definition in the same vendor member.
     # BFD leaves those calls direct, bypassing the association capability ABI.
-    linker = (a.host_prefix / 'bin/ld.lld').resolve(strict=True)
-    objdump = (a.host_prefix / 'bin/llvm-objdump').resolve(strict=True)
-    objcopy = (a.host_prefix / 'bin/llvm-objcopy').resolve(strict=True)
-    nm = (a.host_prefix / 'bin/llvm-nm').resolve(strict=True)
-    # llvm-readelf may be a multicall symlink; preserve argv[0].
+    # These tools can be multicall symlinks (ld.lld -> lld); preserve argv[0].
+    linker = a.host_prefix / 'bin/ld.lld'
+    objdump = a.host_prefix / 'bin/llvm-objdump'
+    objcopy = a.host_prefix / 'bin/llvm-objcopy'
+    nm = a.host_prefix / 'bin/llvm-nm'
     readelf = a.host_prefix / 'bin/llvm-readelf'
     python = Path(sys.executable).resolve(strict=True)
-    if not objdump.is_relative_to(a.host_prefix.resolve(strict=True)):
-        raise SystemExit('objdump resolves outside the selected host prefix')
-    for tool in (linker, objcopy, nm, readelf, python):
+    for tool in (linker, objdump, objcopy, nm, readelf, python):
         if not tool.resolve(strict=True).is_relative_to(a.host_prefix.resolve(strict=True)):
             raise SystemExit('LLVM tool resolves outside the selected host prefix')
     if not a.sysroot.is_dir() or not idf.is_dir():
