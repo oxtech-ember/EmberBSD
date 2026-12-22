@@ -87,6 +87,7 @@ static int rtwsdio_detach(device_t, int);
 static void rtwsdio_mountroot(device_t);
 static void rtwsdio_core_service(struct rtw88_softc *, uint32_t);
 static int rtwsdio_intr(void *);
+static int rtwsdio_card_intr(void *);
 static int rtwsdio_stop(struct rtwsdio_softc *);
 static void rtwsdio_retry_reset(void *);
 static void rtwsdio_fault(void *, int);
@@ -542,7 +543,8 @@ rtwsdio_irq_start(void *cookie)
 		return sc->sc_intr_release_error;
 	if (sc->sc_ih == NULL) {
 		error = sdmmc_intr_establish_checked(sc->sc_sf->sc->sc_dev,
-		    rtwsdio_intr, sc, device_xname(sc->sc_dev), &sc->sc_ih);
+		    rtwsdio_card_intr, sc, device_xname(sc->sc_dev),
+		    &sc->sc_ih);
 		if (error != 0) {
 			rtwsdio_host_failed(sc, error);
 			return error;
@@ -938,6 +940,19 @@ rtwsdio_network_attach(struct rtwsdio_softc *sc)
 	return error;
 }
 
+/*
+ * The card keeps its interrupt line until the actor masks it, so the host
+ * source is held from the card interrupt until the receive pass has masked
+ * the chip.  Release before any rearm: a newer event is then taken.
+ */
+static void
+rtwsdio_card_release(struct rtwsdio_softc *sc, uint32_t reasons)
+{
+
+	if ((reasons & RTW88_EXEC_RX) != 0 && sc->sc_ih != NULL)
+		sdmmc_intr_release(sc->sc_ih);
+}
+
 static void
 rtwsdio_core_service(struct rtw88_softc *core, uint32_t reasons)
 {
@@ -977,6 +992,7 @@ rtwsdio_core_service(struct rtw88_softc *core, uint32_t reasons)
 			    "native 2GHz netif attached; RF remains off until init\n");
 		else
 			aprint_normal_dev(sc->sc_dev, "firmware ready (bootstrap only)\n");
+		rtwsdio_card_release(sc, reasons);
 		return;
 	}
 	/* Partial attach/detach still retires resources on the actor. An error
@@ -1004,6 +1020,7 @@ rtwsdio_core_service(struct rtw88_softc *core, uint32_t reasons)
 			rtwsdio_first_error(&sc->sc_error, error);
 			mutex_exit(&sc->sc_lock);
 		}
+		rtwsdio_card_release(sc, reasons);
 		return;
 	}
 	/* Parent lock -> IRQ callback -> child lock exists in SDMMC. Never
@@ -1019,6 +1036,7 @@ rtwsdio_core_service(struct rtw88_softc *core, uint32_t reasons)
 		reasons |= RTW88_EXEC_STOP;
 	if (!rtw88_net_io_begin(core->sc_net)) {
 		mutex_exit(&sc->sc_lock);
+		rtwsdio_card_release(sc, reasons);
 		return;
 	}
 	mutex_exit(&sc->sc_lock);
@@ -1043,6 +1061,7 @@ rtwsdio_core_service(struct rtw88_softc *core, uint32_t reasons)
 	mutex_enter(&sc->sc_lock);
 	reopen = rtw88_net_io_end(core->sc_net);
 	mutex_exit(&sc->sc_lock);
+	rtwsdio_card_release(sc, reasons);
 	if (reopen && (reasons & RTW88_EXEC_STOP) == 0 &&
 	    core->sc_running && core->sc_started && !core->sc_stop_requested) {
 		error = rtw88_sdio_hci_reopen(core, true);
@@ -1063,6 +1082,16 @@ rtwsdio_intr(void *cookie)
 		rtw88_executor_schedule(&sc->sc_core, RTW88_EXEC_RX);
 	mutex_exit(&sc->sc_lock);
 	return 1;
+}
+
+static int
+rtwsdio_card_intr(void *cookie)
+{
+	struct rtwsdio_softc *sc = cookie;
+
+	/* This callback only queues the actor, which reads the card later. */
+	sdmmc_intr_hold(sc->sc_ih);
+	return rtwsdio_intr(sc);
 }
 
 static void

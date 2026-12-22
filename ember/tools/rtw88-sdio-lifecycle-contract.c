@@ -88,6 +88,9 @@ struct model {
 	void *handler_arg;
 	pthread_mutex_t qlock;
 	pthread_cond_t qcv;
+	/* The host card source and the netif receive pass. */
+	bool card_held;
+	unsigned card_releases, polls, reopens;
 };
 static struct model *active;
 static void mutex_init(kmutex_t *m, int t __unused, int i __unused)
@@ -203,7 +206,21 @@ static int sdmmc_intr_establish_checked(device_t d __unused,
 	return 0;
 }
 static int sdmmc_intr_disestablish_checked(void *p)
-{ assert(p == active); active->handler = NULL; return 0; }
+{ assert(p == active); active->handler = NULL; active->card_held = false; return 0; }
+static void sdmmc_intr_hold(void *p)
+{
+	assert(p == active && mutex_owned(&active->hostsc.sc_mtx));
+	active->card_held = true;
+}
+static void sdmmc_intr_release(void *p)
+{
+	assert(p == active);
+	/* The chip must not assert the line when the host lets it in. */
+	assert((active->local[0x14] | active->local[0x15] |
+	    active->local[0x16] | active->local[0x17]) == 0);
+	if (active->card_held) active->card_releases++;
+	active->card_held = false;
+}
 static int sdmmc_intr_enable_checked(struct sdmmc_function *f __unused)
 { active->cccr[4] |= 2; return active->irq_error; }
 static int sdmmc_intr_disable_checked(struct sdmmc_function *f __unused)
@@ -404,8 +421,15 @@ int rtw88_stop(struct rtw88_softc *sc)
 }
 int rtw88_core_detach(struct rtw88_softc *sc) { return rtw88_stop(sc); }
 int rtw88_sdio_irq_mask(struct rtw88_sdio_bus *b) { (void)b;return 0; }
-int rtw88_sdio_hci_poll(struct rtw88_softc *s) { (void)s;return 0; }
-int rtw88_sdio_hci_reopen(struct rtw88_softc *s,bool v) { (void)s;(void)v;return 0; }
+int rtw88_sdio_hci_poll(struct rtw88_softc *s) { (void)s;active->polls++;return 0; }
+int rtw88_sdio_hci_reopen(struct rtw88_softc *s,bool v)
+{
+	(void)s;(void)v;
+	/* A held source would hide an event that the rearm lets in. */
+	assert(!active->card_held);
+	active->reopens++;
+	return 0;
+}
 void rtw88_async_service(struct rtw88_softc *s,uint32_t r) { (void)s;(void)r; }
 
 
@@ -476,6 +500,29 @@ static void admission(void)
 	assert(pthread_cond_destroy(&m.qcv) == 0);
 	active = NULL;
 }
+/* The SDMMC card task calls the handler with the host lock. */
+static void card_interrupt(struct model *m)
+{
+	mutex_enter(&m->hostsc.sc_mtx);
+	m->handler(m->handler_arg);
+	mutex_exit(&m->hostsc.sc_mtx);
+}
+static void receive_pass(void)
+{
+	struct model m; struct rtwsdio_softc sc;
+	init(&m, &sc); attach(&m); run_task(&m);
+	/* Stand in for the netif: only its presence selects the pass. */
+	sc.sc_core.sc_net = (struct rtw88_net *)&m;
+	sc.sc_core.sc_running = sc.sc_core.sc_started = true;
+	card_interrupt(&m);
+	assert(m.card_held && m.task != NULL);
+	run_task(&m);
+	assert(!m.card_held && m.card_releases == 1);
+	assert(m.reopens == 1 && m.polls >= 1);
+	sc.sc_core.sc_net = NULL;
+	sc.sc_core.sc_running = sc.sc_core.sc_started = false;
+	finish(&m);
+}
 static void success_and_irq(void)
 {
 	struct model m; struct rtwsdio_softc sc;
@@ -485,10 +532,13 @@ static void success_and_irq(void)
 	assert(m.windows == 1 && m.fn1.blklen == 512);
 	assert(le32dec(m.local + 0x14) == 0);
 	before = m.io; assert(m.handler != NULL);
-	m.handler(m.handler_arg); assert(m.io == before && m.task != NULL);
+	card_interrupt(&m);
+	assert(m.card_held && m.card_releases == 0);
+	assert(m.io == before && m.task != NULL);
 	run_task(&m); assert(le32dec(m.local + 0x14) == 0);
+	assert(!m.card_held && m.card_releases == 1);
 	/* A queued IRQ cannot outlive detach. */
-	m.handler(m.handler_arg); finish(&m);
+	card_interrupt(&m); finish(&m);
 	assert(m.fn1.blklen == 64 && m.cccr[0x110] == 64 && m.cccr[0x111] == 0);
 }
 static void scalars_and_repeated_stop(void)
@@ -588,7 +638,7 @@ static void running_detach(void)
 int main(void)
 {
 	admission(); success_and_irq(); scalars_and_repeated_stop(); failures();
-	deferred_detach(); running_detach();
-	puts("native SDIO lifecycle: 6 groups PASS");
+	deferred_detach(); running_detach(); receive_pass();
+	puts("native SDIO lifecycle: 7 groups PASS");
 	return 0;
 }
