@@ -103,6 +103,10 @@ The DRM 6.18 profile takes the same commands with
 Its boot set also contains the 6.18 modules, `i915drm618` included.
 A machine changes between the two profiles with
 [`ember-update switch-profile`](../../../usr.sbin/ember-update/README.md#switch-to-a-signed-profile).
+First install a current release on the old profile.
+It brings the command and the installer that renames the panel module.
+The command takes a root-owned file with the `slots` object of the new profile.
+Its signed generation must be higher than the installed one.
 
 The `boot-set` directory contains `boot.tar.xz` and `receipt.json`.
 Keep the receipt with the producer output and verify the archive again before preparing the release.
