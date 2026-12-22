@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Origin: EmberBSD (AI-assisted).
+#
+# The debug kernel that the MSI Vector 17 HX AI keeps next to
+# MSI_VECTOR_17HX_DRM618, with the same devices.  It adds the options of
+# GENERIC_ARL_DRM618_DEBUG.  Modules built for it are not loaded by another
+# kernel.  It is too slow for performance measurements.
+#
+# KERNEL_DIR makes the kernel load modules from the directory that it boots
+# from: boot netbsd.debug/kernel and it loads netbsd.debug/modules.
+include "arch/amd64/conf/MSI_VECTOR_17HX_DRM618"
+
+options 	DEBUG
+options 	DIAGNOSTIC
+options 	LOCKDEBUG
+options 	MSGBUFSIZE=1048576
+makeoptions	KERNEL_DIR="yes"

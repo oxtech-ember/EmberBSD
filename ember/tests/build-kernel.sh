@@ -93,7 +93,7 @@ chmod +x "$work/src/ember/tools/dma-memory-contract.sh"
 cp "$repo/sys/arch/evbarm/conf/EMBER64" "$repo/sys/arch/evbarm/conf/GENERIC" \
     "$work/src/sys/arch/evbarm/conf/"
 for config in GENERIC GENERIC_ARL_TOUCHPAD_HZ1000 GENERIC_ARL_DRM618 GENERIC_ARL_DRM618_DEBUG MSI_VECTOR_17HX_HZ1000 \
-    MSI_VECTOR_17HX_DRM618; do
+    MSI_VECTOR_17HX_DRM618 MSI_VECTOR_17HX_DRM618_DEBUG; do
     printf '# amd64 fixture configuration\n' > "$work/src/sys/arch/amd64/conf/$config"
 done
 mkdir -p "$work/src/sys/external/gpl2/dts/dist/arch/arm64/boot/dts/allwinner"
@@ -1223,12 +1223,15 @@ for config in GENERIC_ARL_DRM618 GENERIC_ARL_DRM618_DEBUG; do
         test -s "$TEST_OUT/$module.kmod"
     done
 done
-# The MSI configuration with DRM 6.18 also ships its Wi-Fi and NPU modules.
-EMBER_KERNEL_TARGET=amd64 sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" \
-    MSI_VECTOR_17HX_DRM618 > "$work/run.log" 2>&1
-test ! -e "$TEST_OUT/efidrm.kmod"
-for module in $drm618_modules if_iwx ivpu usbverbose; do
-    test -s "$TEST_OUT/$module.kmod"
+# The MSI configurations with DRM 6.18 also ship the Wi-Fi and NPU modules.
+for config in MSI_VECTOR_17HX_DRM618 MSI_VECTOR_17HX_DRM618_DEBUG; do
+    EMBER_KERNEL_TARGET=amd64 sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" \
+        "$config" > "$work/run.log" 2>&1
+    test -s "$TEST_OUT/netbsd-$config"
+    test ! -e "$TEST_OUT/efidrm.kmod"
+    for module in $drm618_modules if_iwx ivpu usbverbose; do
+        test -s "$TEST_OUT/$module.kmod"
+    done
 done
 EMBER_KERNEL_TARGET=amd64 sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" \
     GENERIC_ARL_TOUCHPAD_HZ1000 > "$work/run.log" 2>&1

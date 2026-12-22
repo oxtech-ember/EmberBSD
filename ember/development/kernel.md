@@ -159,11 +159,12 @@ select `GENERIC_ARL_DRM618`. The wrapper builds `drmkms618`, `drmkms618_sched`,
 `drmkms618_ttm`, `efidrm618`, `nouveau618` and `usbverbose` with that kernel.
 On the MSI Vector 17 HX AI, select `MSI_VECTOR_17HX_DRM618`. It has 1000 Hz
 ticks and also builds `if_iwx` and `ivpu`.
+Its debug kernel is `MSI_VECTOR_17HX_DRM618_DEBUG`.
 Every amd64 kernel build also compiles the DRM 6.18 modules that its
 configuration does not install, `i915drm618` included.
 Their objects stay in `OUTPUT/obj/module-check`, and none of them is published.
-Use a separate output for `GENERIC_ARL_DRM618_DEBUG` and for the previous
-working kernel. Both 6.18 profiles share the module filenames. Reusing an
+Use a separate output for a debug kernel and for the previous
+working kernel. All 6.18 profiles share the module filenames. Reusing an
 output replaces the modules. Other amd64 profiles still build `efidrm`
 against DRM 5.6. See the [DRM 6.18 loading order and firmware requirements](../../sys/external/bsd/drm2/drm618/README).
 

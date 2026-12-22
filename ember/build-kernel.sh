@@ -31,7 +31,7 @@ amd64)
     GENERIC_ARL_DRM618|GENERIC_ARL_DRM618_DEBUG)
         modules="$drm618_modules usbverbose"
         check_modules=i915drm618 ;;
-    MSI_VECTOR_17HX_DRM618)
+    MSI_VECTOR_17HX_DRM618|MSI_VECTOR_17HX_DRM618_DEBUG)
         modules="$drm618_modules if_iwx ivpu usbverbose"
         check_modules=i915drm618 ;;
     *) modules='efidrm usbverbose'
