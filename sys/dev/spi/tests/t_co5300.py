@@ -163,12 +163,6 @@ static void spi_wait(struct spi_transfer *st) {
     }
     assert(off==c->wire_len);
 }
-static int config_calls, config_speeds[4], fail_config_call;
-static int spi_configure(void *dev, void *spi, int mode, int speed) {
-    (void)dev; (void)spi; assert(mode==SPI_MODE_0 && config_calls<4);
-    config_speeds[config_calls++]=speed;
-    return config_calls==fail_config_call ? EIO : 0;
-}
 static unsigned int extracts, maps;
 static bool extract_ok = true;
 static void *pmap_kernel(void) { return (void *)0x1234; }
@@ -203,11 +197,6 @@ static int cv_timedwait(int *c, int *m, int ticks) {
     (void)c; (void)m; assert(ticks==expected_wait_ticks); waits++; worker_sc->sc_stop=true; return 0;
 }
 #define aprint_error_dev(dev, ...) ((void)(dev), reports++)
-static char status_log[256];
-static void aprint_normal_dev(void *dev, const char *fmt, ...) {
-    (void)dev; va_list ap; va_start(ap,fmt);
-    vsnprintf(status_log,sizeof(status_log),fmt,ap); va_end(ap);
-}
 static _Noreturn void kthread_exit(int e) { assert(e==0); longjmp(worker_return,1); }
 
 static int kpause(const char *name, bool intr, int ticks, void *lock) {
@@ -284,39 +273,9 @@ int main(void) {
         calls[3].width==4 && calls[3].len==1 && calls[3].data[0]==0xa5);
     ncalls=0;
     assert(delays==2 && last_ms==6);
-    ncalls=0; fail_call=0; fail_errno=0; config_calls=0; fail_config_call=0;
+    ncalls=0; fail_call=0; fail_errno=0;
     assert(co5300_init_sequence(&sc,init,sizeof(init))==0 && ncalls==2);
-    assert(co5300_read_status(&sc,12000000)==0);
-    assert(config_calls==2 && config_speeds[0]==1000000 &&
-        config_speeds[1]==12000000 && ncalls==6);
     assert(calls[0].op==2 && calls[0].cmd==0x11 && calls[1].cmd==0x36);
-    const uint8_t regs[]={0x04,0x0a,0x0c,0x52};
-    const size_t lengths[]={3,1,1,1};
-    for (int i=0;i<4;i++) {
-        assert(calls[i+2].op==0x03 && calls[i+2].cmd==regs[i] &&
-            calls[i+2].flags==SPI_XFER_3WIRE &&
-            calls[i+2].len==lengths[i]);
-    }
-    assert(strstr(status_log,"post-init status"));
-    assert(strstr(status_log,"id=9a:bc:de") && strstr(status_log,"power=11") &&
-        strstr(status_log,"format=22") && strstr(status_log,"brightness=33"));
-    ncalls=0; config_calls=0; fail_call=2; fail_errno=EIO; status_log[0]=0;
-    assert(co5300_read_status(&sc,12000000)==0);
-    assert(config_calls==2 && config_speeds[1]==12000000 && ncalls==4);
-    assert(strstr(status_log,"power=11/error=5"));
-    ncalls=0; config_calls=0; fail_call=1; fail_errno=EOPNOTSUPP;
-    assert(co5300_read_status(&sc,12000000)==0);
-    assert(config_calls==2 && config_speeds[1]==12000000 && ncalls==1);
-    ncalls=0; config_calls=0; fail_call=0; fail_errno=0;
-    fail_config_call=1; status_log[0]=0;
-    assert(co5300_read_status(&sc,12000000)==0);
-    assert(config_calls==2 && config_speeds[0]==1000000 &&
-        config_speeds[1]==12000000 && ncalls==0);
-    assert(strstr(status_log,"id=00:00:00/error=5"));
-    config_calls=0; fail_config_call=2;
-    assert(co5300_read_status(&sc,12000000)==EIO);
-    assert(config_calls==2 && config_speeds[1]==12000000 && ncalls==4);
-    fail_config_call=0;
     fail_call=0; fail_errno=0;
     hz=128; assert(co5300_ticks(10)==3 && co5300_ticks(50)==8);
     assert(co5300_height_valid(480) && co5300_height_valid(2) &&
@@ -512,7 +471,7 @@ int main(void) {
 a.work.mkdir(parents=True, exist_ok=True)
 cfile = a.work / 'co5300-test.c'
 exe = a.work / 'co5300-test'
-names = ('co5300_get_tx_width', 'co5300_height_valid', 'co5300_send', 'co5300_read_reg', 'co5300_read_status', 'co5300_ticks', 'co5300_scan_ticks', 'co5300_fingerprint', 'co5300_pause', 'co5300_init_valid', 'co5300_init_sequence', 'co5300_to_wire', 'co5300_row', 'co5300_sysctl_status', 'co5300_format_row', 'co5300_sysctl_diagnostic', 'co5300_mmap_valid', 'co5300_mmap', 'co5300_worker')
+names = ('co5300_get_tx_width', 'co5300_height_valid', 'co5300_send', 'co5300_ticks', 'co5300_scan_ticks', 'co5300_fingerprint', 'co5300_pause', 'co5300_init_valid', 'co5300_init_sequence', 'co5300_to_wire', 'co5300_row', 'co5300_sysctl_status', 'co5300_format_row', 'co5300_sysctl_diagnostic', 'co5300_mmap_valid', 'co5300_mmap', 'co5300_worker')
 cfile.write_text(prefix + ''.join(extract(n) for n in names) + suffix)
 subprocess.run([str(cc), '-fuse-ld=lld', '-std=c11', '-Wall', '-Wextra', '-Werror',
                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all',

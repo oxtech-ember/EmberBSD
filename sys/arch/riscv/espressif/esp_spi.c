@@ -91,7 +91,6 @@ static int esp_spi_match(device_t, cfdata_t, void *);
 static void esp_spi_attach(device_t, device_t, void *);
 static int esp_spi_configure(void *, int, int, int);
 static int esp_spi_transfer(void *, struct spi_transfer *);
-static struct spi_controller *esp_spi_get_controller(device_t);
 
 static uint32_t
 esp_spi_trace_hash(const uint8_t *data, size_t len)
@@ -135,10 +134,6 @@ static const struct device_compatible_entry compat_data[] = {
 	{ .compat = "espressif,esp32s31-spi2", .value = ESPSPI2_CLKRST },
 	{ .compat = "espressif,esp32s31-spi3", .value = ESPSPI3_CLKRST },
 	DEVICE_COMPAT_EOL
-};
-
-static const struct fdtbus_spi_controller_func esp_spi_funcs = {
-	.get_controller = esp_spi_get_controller,
 };
 
 /* This is a best-effort snapshot; a transfer may change registers between reads. */
@@ -327,14 +322,6 @@ esp_spi_sysctl_init(struct esp_spi_softc *sc)
 	}
 }
 
-static struct spi_controller *
-esp_spi_get_controller(device_t dev)
-{
-	struct esp_spi_softc *sc = device_private(dev);
-
-	return &sc->sc_spi;
-}
-
 static int
 esp_spi_match(device_t parent, cfdata_t cf, void *aux)
 {
@@ -419,8 +406,7 @@ esp_spi_attach(device_t parent, device_t self, void *aux)
 	    SPI_CAP_3WIRE;
 	aprint_normal(": GPSPI PIO, XTAL %u Hz\n", sc->sc_source_hz);
 	esp_spi_sysctl_init(sc);
-	fdtbus_register_spi_controller(self, phandle, &esp_spi_funcs);
-	fdtbus_attach_spibus(self, phandle, spibus_print);
+	spibus_attach(self, &sc->sc_spi);
 }
 
 /* Select the fastest divider that does not exceed the peripheral's limit. */

@@ -41,6 +41,7 @@ __RCSID("$NetBSD$");
 #include <sys/bus.h>
 
 #include <dev/fdt/fdtvar.h>
+#include <dev/fdt/fdt_platform.h>
 
 #include <uvm/uvm.h>
 #include <uvm/pmap/pmap_devmap.h>

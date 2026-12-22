@@ -31,17 +31,8 @@ requires at least 37 seconds on the wire at that rate, before command and GPIO
 overhead. The opcode assignments follow the CO5300 datasheet, page 20. This
 mode is selected by configuration and does not fall back after transfer errors.
 
-After the configured init sequence, the driver makes a best-effort status
-read at 1 MHz when the SPI controller supports `SPI_CAP_3WIRE`. It sends
-the CO5300 read header `03 00 <register> 00` and begins the response
-immediately (without a dummy byte) while retaining chip select. It logs raw
-values and per-register errors for ID `04` (three bytes), power `0a`, format
-`0c` and brightness
-`52`. Values such as all-zero or all-`ff` are not treated as validated
-identity. A controller without 3-wire support or a failed read does not
-prevent write-only panel initialization; the configured panel write speed
-is restored after the diagnostic attempt. This does not establish successful
-electrical reads on a physical panel.
+The driver only writes to the panel. The SPI core applies `spi-max-frequency` to
+all transfers, so a slow status read is not available.
 
 The driver creates a wired, zeroed native-endian RGB565 framebuffer exposed
 through genfb/wsdisplay, including its normal mmap and framebuffer information

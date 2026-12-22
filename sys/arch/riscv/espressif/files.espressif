@@ -32,7 +32,7 @@ attach	espsystimer at fdt
 file	arch/riscv/espressif/esp_systimer.c	espsystimer
 
 # ESP32-S31 general-purpose SPI, including half-duplex dual/quad writes.
-device	espspi: spibus
+device	espspi: fdt_clock, fdt_pinctrl, fdt_spi, fdt_syscon, spibus
 attach	espspi at fdt
 file	arch/riscv/espressif/esp_spi.c		espspi
 
@@ -43,24 +43,24 @@ attach	esp32s31flash at fdt
 file	arch/riscv/espressif/esp32s31_flash.c	esp32s31flash & esp32s31_flash
 
 # ESP32-S31 AXI peripheral DMA receive channels.
-device	espaxigdma
+device	espaxigdma: fdt_dma, fdt_syscon
 attach	espaxigdma at fdt
 file	arch/riscv/espressif/esp_axi_gdma.c		espaxigdma
 file	arch/riscv/espressif/esp_axi_gdma_desc.c	espaxigdma
 
 # ESP32-S31 DVP receiver on LCD_CAM, connected through the FDT media graph.
-device	esp32s31dvp: videobus, fdt_port
+device	esp32s31dvp: videobus, fdt_dma, fdt_pinctrl, fdt_port, fdt_syscon
 attach	esp32s31dvp at fdt
 file	arch/riscv/espressif/esp32s31_dvp.c	esp32s31dvp
 
 # ESP32-S31 AHB peripheral DMA channels (I2S and other AHB requestors).
-device	espahbgdma
+device	espahbgdma: fdt_dma, fdt_syscon
 attach	espahbgdma at fdt
 file	arch/riscv/espressif/esp_ahb_gdma.c		espahbgdma
 file	arch/riscv/espressif/esp_ahb_gdma_desc.c	espahbgdma
 
 # ESP32-S31 I2S0 full-duplex audio interface.
-device	espi2s: audiobus
+device	espi2s: audiobus, fdt_dai, fdt_dma, fdt_pinctrl, fdt_syscon
 attach	espi2s at fdt
 file	arch/riscv/espressif/esp_i2s.c		espi2s
 
@@ -69,6 +69,6 @@ attach	awge at fdt with esp_gmac
 file	arch/riscv/espressif/esp_gmac.c		esp_gmac
 
 # ESP32-S31 GPIO matrix and IO_MUX
-device esp32s31_gpio
+device esp32s31_gpio: fdt_gpio, fdt_pinctrl, fdt_syscon
 attach esp32s31_gpio at fdt
 file arch/riscv/espressif/esp32s31_gpio.c esp32s31_gpio

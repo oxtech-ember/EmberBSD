@@ -44,6 +44,7 @@ __RCSID("$NetBSD$");
 
 #include <dev/cons.h>
 #include <dev/fdt/fdtvar.h>
+#include <dev/fdt/fdt_console.h>
 
 #include <machine/machdep.h>
 
