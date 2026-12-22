@@ -91,6 +91,31 @@ if [ "${FAIL_AT:-}" = dma-memory-contract.sh ]; then
 fi
 SH
 chmod +x "$work/src/ember/tools/dma-memory-contract.sh"
+# These two read kernel sources that this fixture does not have.  They log
+# outside the counted prefixes, and run on each change: no recorded inputs.
+cat > "$work/src/ember/tools/device-property-contract.sh" <<'SH'
+#!/bin/sh
+set -eu
+echo "sys-contract ${0##*/} $*" >> "$TEST_LOG"
+test "$#" -eq 1
+test -d "$1/sys"
+if [ "${FAIL_AT:-}" = "${0##*/}" ]; then
+    echo "injected contract failure: ${0##*/}" >&2
+    exit 1
+fi
+SH
+cat > "$work/src/ember/tools/dw-apb-uart-fifo-contract.sh" <<'SH'
+#!/bin/sh
+set -eu
+echo "sys-contract ${0##*/} $*" >> "$TEST_LOG"
+test "$#" -eq 0
+test "$CC" = "$TEST_ROOT/bin/host-cc"
+test "$CFLAGS" = -Dfixture_host
+if [ "${FAIL_AT:-}" = "${0##*/}" ]; then
+    echo "injected contract failure: ${0##*/}" >&2
+    exit 1
+fi
+SH
 cp "$repo/sys/arch/evbarm/conf/EMBER64" "$repo/sys/arch/evbarm/conf/GENERIC" \
     "$work/src/sys/arch/evbarm/conf/"
 for config in GENERIC GENERIC_ARL_TOUCHPAD_HZ1000 GENERIC_ARL_DRM618 GENERIC_ARL_DRM618_DEBUG MSI_VECTOR_17HX_HZ1000 \
@@ -673,6 +698,8 @@ count_contracts() {
     test "$(grep -c '^network-contract ' "$TEST_LOG")" -eq 11
     test "$(grep -c '^device-contract ' "$TEST_LOG")" -eq "$device_count"
     test "$(grep -c '^dma-contract ' "$TEST_LOG")" -eq 1
+    test "$(grep -c '^sys-contract device-property-contract.sh ' "$TEST_LOG")" -eq 1
+    test "$(grep -c '^sys-contract dw-apb-uart-fifo-contract.sh ' "$TEST_LOG")" -eq 1
 }
 # The build runs only its DTB boot-mode contract and the shared source check.
 # check-kernel.sh then runs the source contracts: $1 Python contracts on
