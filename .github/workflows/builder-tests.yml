@@ -1,0 +1,73 @@
+name: Builder tests
+
+# The tests of the kernel, set and image builders that need no hardware and no
+# prepared SDK. ember/tools/builder-tests.sh holds the list.
+'on':
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/builder-tests.yml'
+      - 'ember/**'
+      - 'distrib/**'
+      - 'etc/**'
+      - 'share/mk/**'
+      - 'sys/arch/*/conf/**'
+      - 'sys/modules/**/Makefile'
+      - 'build.sh'
+  pull_request:
+    paths:
+      - '.github/workflows/builder-tests.yml'
+      - 'ember/**'
+      - 'distrib/**'
+      - 'etc/**'
+      - 'share/mk/**'
+      - 'sys/arch/*/conf/**'
+      - 'sys/modules/**/Makefile'
+      - 'build.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: builder-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  builder:
+    runs-on: ubuntu-24.04
+    # The tests take about two minutes; the checkout takes most of the rest.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /ember/
+            /etc/
+            /share/mk/
+            /distrib/
+            /sys/
+            /sbin/
+            /usr.bin/
+            /usr.sbin/
+            /libexec/
+            /common/
+            /compat/
+            /tools/
+            /build.sh
+            /external/**/Makefile*
+            /external/**/*.mk
+      - name: Prepare a BSD make and an awk
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bmake original-awk
+          bmake -V MAKE_VERSION
+          ruby --version
+          python3 --version
+          clang --version
+      - name: Run the builder tests
+        run: |
+          NAWK="$(command -v original-awk)" sh ember/tools/builder-tests.sh
