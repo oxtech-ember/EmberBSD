@@ -5767,8 +5767,28 @@ iwx_txd_done(struct iwx_softc *sc, struct iwx_tx_data *txd)
 void
 iwx_txq_advance(struct iwx_softc *sc, struct iwx_tx_ring *ring, uint16_t idx)
 {
+	static const struct timeval interval = { 1, 0 };
  	struct iwx_tx_data *txd;
 	int queued = ring->queued;
+	int mask = sc->max_tfd_queue_size - 1;
+
+	/*
+	 * The firmware can release only the slots from the tail to the
+	 * next free slot, as Linux iwl_txq_used() checks.  Another index
+	 * makes the loop go round the ring.  Then it frees frames that the
+	 * firmware still sends.
+	 */
+	if (((idx - ring->tail_hw) & mask) >
+	    ((ring->cur_hw - ring->tail_hw) & mask)) {
+		sc->sc_txq_bad_idx++;
+		if (ratecheck(&sc->sc_txq_bad_last, &interval))
+			printf("%s: TX queue %d: release index %u is not in "
+			    "%d..%d, ignored (%u so far)\n",
+			    device_xname(sc->sc_dev), ring->qid, idx,
+			    (int)ring->tail_hw, (int)ring->cur_hw,
+			    sc->sc_txq_bad_idx);
+		return;
+	}
 
 	while (ring->tail_hw != idx) {
 		txd = &ring->data[ring->tail];

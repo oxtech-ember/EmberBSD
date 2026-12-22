@@ -29,6 +29,7 @@ PRELUDE = r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
 #define IFF_UP 1
 #define IFF_RUNNING 2
 #define IFF_OACTIVE 4
@@ -118,6 +119,7 @@ struct iwx_softc {
     int sc_tx_timer[IWX_NUM_TX_QUEUES];
     uint32_t qfullmsk, qenablemsk; int aggqid[8], first_data_qid;
     int max_tfd_queue_size;
+    uint32_t sc_txq_bad_idx; struct timeval sc_txq_bad_last;
     struct { int uc_intr, uc_ok; } sc_uc;
     struct iwx_fw_info sc_fw; struct iwx_self_init_dram init_dram;
     struct iwx_dma_info iml_dma;
@@ -153,6 +155,8 @@ static void iwx_tx_update_byte_tbl(struct iwx_softc *s,
 static void iwx_txd_done(struct iwx_softc *s, struct iwx_tx_data *d)
 { (void)s; d->m = NULL; }
 static void iwx_dbg_report(struct iwx_softc *s) { (void)s; }
+static int ratecheck(struct timeval *last, const struct timeval *i)
+{ (void)last; (void)i; return 1; }
 static uint32_t iwx_rx_packet_len(const struct iwx_rx_packet *p)
 { return p->len_n_flags; }
 static size_t iwx_rx_packet_payload_len(const struct iwx_rx_packet *p)
@@ -358,6 +362,51 @@ test_stall(void)
     CHECK(sc.txq[1].queued == 0);
 }
 
+/* An index that the queue does not hold releases nothing. */
+static void
+test_index(void)
+{
+    struct iwx_tx_ring *ring;
+
+    reset();
+    ring = fill(2, 225);
+    ba(2, 100);
+    CHECK(ring->queued == 125 && ring->tail_hw == 100);
+    iwx_watchdog(ifp);
+    /* The same index again is not an error. */
+    ba(2, 100);
+    CHECK(ring->queued == 125 && sc.sc_txq_bad_idx == 0);
+    /* An old index: one behind the tail. */
+    ba(2, 99);
+    CHECK(ring->queued == 125 && ring->tail_hw == 100);
+    CHECK(sc.sc_txq_bad_idx == 1);
+    CHECK(strstr(message, "release index 99") != NULL);
+    /* The rejected index is no progress. */
+    CHECK(sc.sc_tx_timer[2] == 14);
+    /* An index past the last queued frame. */
+    ba(2, 226);
+    CHECK(ring->queued == 125 && ring->tail_hw == 100);
+    CHECK(sc.sc_txq_bad_idx == 2);
+    ba(2, 225);
+    CHECK(ring->queued == 0 && sc.sc_txq_bad_idx == 2);
+
+    /* Sixteen frames across the wrap of the hardware index. */
+    reset();
+    ring = fill(2, 0);
+    ring->tail_hw = 65530;
+    ring->cur_hw = 10;
+    ring->tail = 65530 % IWX_TX_RING_COUNT;
+    ring->cur = 10;
+    for (int i = 0; i < 16; i++)
+        ring->data[(ring->tail + i) % IWX_TX_RING_COUNT].m = &frame;
+    ring->queued = 16;
+    ba(2, 65529);
+    CHECK(ring->queued == 16 && sc.sc_txq_bad_idx == 1);
+    ba(2, 5);
+    CHECK(ring->queued == 5 && ring->tail_hw == 5);
+    CHECK(sc.sc_txq_bad_idx == 1);
+}
+
 static void
 test_report(void)
 {
@@ -439,6 +488,7 @@ int
 main(void)
 {
     test_stall();
+    test_index();
     test_report();
     test_flush();
     test_memory();
@@ -524,8 +574,9 @@ def main():
         text += struct(reg, name)
     text += "struct iwx_cmd_header" + rest + SUPPORT
     bodies = [function(source, kind, name) for kind, name in NAMES]
-    bodies = [b.replace("printf(", "report(") if "\niwx_watchdog(" in b
-              else b for b in bodies]
+    bodies = [b.replace("printf(", "report(")
+              if re.search(r"\niwx_(watchdog|txq_advance)\(", b) else b
+              for b in bodies]
     protos = "".join(
         re.match(r"(?s)^.*?\)\n\{", body)[0][:-2].replace("\n", " ", 1) + ";\n"
         for body in bodies)

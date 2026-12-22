@@ -823,6 +823,8 @@ struct iwx_softc {
 	const char *sc_pnvm_name;
 
 	int sc_tx_timer[IWX_NUM_TX_QUEUES];
+	uint32_t sc_txq_bad_idx;	/* release indices that were ignored */
+	struct timeval sc_txq_bad_last;
 	int sc_rx_ba_sessions;
 
 #if defined(IWX_HT)
