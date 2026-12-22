@@ -300,6 +300,7 @@ vma_fault(struct uvm_faultinfo *ufi, vaddr_t vaddr, struct vm_page **pps __unuse
 	struct vm_fault *vmf = &work.fault;
 	vaddr_t va = vaddr + (vaddr_t)centeridx * PAGE_SIZE;
 	vm_fault_t res;
+	uint64_t ticket;
 	int error, index;
 
 	/* The lock of the object is not needed. */
@@ -333,6 +334,9 @@ vma_fault(struct uvm_faultinfo *ufi, vaddr_t vaddr, struct vm_page **pps __unuse
 		vmf->flags |= FAULT_FLAG_RETRY_NOWAIT;
 	}
 
+	/* A ticket from before the allocations, for uvm_wait below. */
+	ticket = uvm_wait_prepare();
+
 	if (vma.vm_ops != NULL && vma.vm_ops->fault != NULL)
 		res = (*vma.vm_ops->fault)(vmf);
 	else if (vma.vm_bsd_remap)
@@ -351,7 +355,7 @@ vma_fault(struct uvm_faultinfo *ufi, vaddr_t vaddr, struct vm_page **pps __unuse
 		if (sigispending(curlwp, 0))
 			return EINVAL;
 		if (res == VM_FAULT_OOM)
-			uvm_wait("drm618vma");
+			uvm_wait("drm618vma", ticket);
 		else if (res != VM_FAULT_RETRY)
 			return EINVAL;
 		return ERESTART;
@@ -373,7 +377,7 @@ vma_fault(struct uvm_faultinfo *ufi, vaddr_t vaddr, struct vm_page **pps __unuse
 		if (sigispending(curlwp, 0))
 			return EINVAL;
 		if (res & VM_FAULT_OOM)
-			uvm_wait("drm618vma");
+			uvm_wait("drm618vma", ticket);
 		else
 			kpause("drm618rt", false, 1, NULL);
 		return ERESTART;
