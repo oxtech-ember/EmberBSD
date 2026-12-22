@@ -42,6 +42,11 @@ writing a native structure.
 | 64, 68, 72 | 32-bit nanoseconds for those times |
 | 76 | Reserved, zero |
 
+A new access time alone stays in memory. The next change of the file metadata
+writes it to the medium. If there is no such change, it is lost when the vnode
+goes away. Without this rule, each program start would write to the flash.
+`utimes(2)` always writes the times that it sets.
+
 Root user attribute `0x43` contains the next inode number as a little-endian
 64-bit integer. Allocation persists this counter before creating an inode.
 Interrupted allocations can leave unused numbers, which are not reused.

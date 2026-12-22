@@ -111,7 +111,13 @@ littlefs_update_times(struct littlefs_node *node)
 			node->attr.ctime = now.tv_sec;
 			node->attr.ctimensec = now.tv_nsec;
 		}
-		node->metadirty = true;
+		/*
+		 * A new access time alone stays in memory until the next
+		 * change.  Otherwise each program start would write to the
+		 * flash and wear it.
+		 */
+		if (updates & ~GOP_UPDATE_ACCESSED)
+			node->metadirty = true;
 	}
 
 }
