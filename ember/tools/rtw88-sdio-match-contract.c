@@ -3,7 +3,9 @@
 /* Function-specific identity stays valid; absent F1 CIS may use common CIS. */
 #include <assert.h>
 #include <stddef.h>
+#ifndef __unused
 #define __unused __attribute__((unused))
+#endif
 typedef void *device_t; typedef void *cfdata_t;
 struct cis { unsigned manufacturer, product; };
 struct sdmmc_softc;
