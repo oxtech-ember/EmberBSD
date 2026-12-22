@@ -45,14 +45,15 @@ prefix = r'''
 #define BUS_SPACE_MAP_CACHEABLE 2
 #define CO5300_INLINE_BYTES 64
 #define CO5300_DIAG_DELAYS 4
+#define CO5300_DIAG_TEXT 512
+#define CO5300_RUN_ROWS 32
+#define CO5300_QUIET_RATE 5
+#define PAGE_SIZE 4096
+#define WSDISPLAYIO_MODE_EMUL 0
+#define WSDISPLAYIO_MODE_DUMBFB 2
 #define CO5300_MAX_HEIGHT 480
 #define CO5300_ACTIVE_RATE 60
 #define KM_SLEEP 0
-struct co5300_row_diag { bool valid, fingerprinted; unsigned int y, rows, x, columns; uint32_t nonzero;
-    bool dirty, different, sample_valid; unsigned int sample_x; uint16_t sample_raw;
-    unsigned int sample_y;
-    uint8_t sample_wire[2]; uint64_t raw_hash, wire_hash;
-    uint16_t raw_first[4], raw_last[4]; uint8_t wire_first[8], wire_last[8]; int result; };
 struct co5300_delay_diag { char phase; unsigned int command, requested_ms; int ticks;
     uint64_t elapsed_us; bool cold; };
 typedef uintptr_t vaddr_t;
@@ -63,14 +64,17 @@ typedef uint64_t paddr_t;
 #define howmany(x,y) (((x) + (y) - 1) / (y))
 #endif
 #define __arraycount(a) (sizeof(a) / sizeof((a)[0]))
-struct co5300_softc { void *sc_spi, *sc_bst, *sc_dev, *sc_reset;
+struct vm_page { bool modified; };
+struct genfb_softc { int unused; };
+struct co5300_softc { struct genfb_softc sc_gen; void *sc_spi, *sc_bst, *sc_dev, *sc_reset;
     const uint8_t *sc_init; int sc_initlen; uint32_t sc_speed; unsigned int sc_width, sc_height;
     uint32_t sc_tx_width;
     uintptr_t sc_fb; size_t sc_rowbytes, sc_alloc;
-    uint8_t *sc_shadow, *sc_snapshot, *sc_wire, *sc_dirty;
+    uint8_t *sc_shadow, *sc_wire, *sc_dirty, *sc_touched;
+    struct vm_page **sc_pages; unsigned int sc_npages;
+    bool sc_mapped; volatile unsigned int sc_rescan;
     int sc_lock, sc_cv; uint32_t sc_rows_changed, sc_rows_sent, sc_row_errors;
-    int sc_last_error; struct co5300_row_diag sc_first_row, sc_first_nonzero_row,
-        sc_latest_row; struct co5300_delay_diag sc_delays[CO5300_DIAG_DELAYS];
+    int sc_last_error; struct co5300_delay_diag sc_delays[CO5300_DIAG_DELAYS];
     unsigned int sc_delay_count; bool sc_ready, sc_stop; };
 struct sysctlnode { void *sysctl_data; size_t sysctl_size; };
 #define SYSCTLFN_ARGS struct sysctlnode *rnode
@@ -94,9 +98,8 @@ static int sysctl_lookup(struct sysctlnode *n) {
     memcpy(status_text, n->sysctl_data, n->sysctl_size); return 0;
 }
 struct call { uint8_t op,cmd; size_t len, wire_len; unsigned int width;
-    int flags, chunks; uint8_t data[8], wire[4096]; };
+    int flags, chunks; uint8_t data[8], wire[32768]; };
 static struct call calls[8]; static int ncalls, fail_call, fail_errno, delays, last_ms;
-static uint16_t *mutate_fb;
 #define SPI_F_ERROR 2
 #define SPI_XFER_3WIRE 4
 #define SPI_MODE_0 0
@@ -149,7 +152,6 @@ static int spi_transfer(void *bus, struct spi_transfer *st) {
         }
     }
     assert(head->chunk_write[1]==0 && head->chunk_write[3]==0);
-    if (mutate_fb && ncalls == 3) { mutate_fb[0]=0xffff; mutate_fb=NULL; }
     if (fail_call==ncalls) { st->st_flags|=SPI_F_ERROR;st->st_errno=fail_errno ? fail_errno : EIO; }
     return 0;
 }
@@ -164,6 +166,21 @@ static void spi_wait(struct spi_transfer *st) {
         }
     }
     assert(off==c->wire_len);
+}
+/* The compiler atomics are enough for this single-threaded model. */
+#define atomic_store_relaxed(p, v) (*(p) = (v))
+#define atomic_load_relaxed(p) (*(p))
+static unsigned int atomic_swap_uint(volatile unsigned int *p, unsigned int v) {
+    unsigned int old = *p; *p = v; return old;
+}
+static uint16_t *late_write;
+static bool pmap_is_modified(struct vm_page *pg) { return pg->modified; }
+static bool pmap_clear_modify(struct vm_page *pg) {
+    bool old = pg->modified; pg->modified = false;
+    /* A write after this point is not lost: the page is marked again. */
+    if (late_write != NULL) { *late_write = 0x7777; late_write = NULL;
+        pg->modified = true; }
+    return old;
 }
 static unsigned int extracts, maps;
 static bool extract_ok = true;
@@ -297,138 +314,133 @@ int main(void) {
     assert(co5300_height_valid(480) && co5300_height_valid(2) &&
         !co5300_height_valid(0) && !co5300_height_valid(1) &&
         !co5300_height_valid(479) && !co5300_height_valid(481));
-    static uint16_t fb[480*480];
-    static _Alignas(4) uint8_t shadow[480*480*2], snapshot[1920], wire[1920],
-        dirty[480];
+    static _Alignas(4) uint16_t fb[480*480];
+    static _Alignas(4) uint8_t shadow[480*480*2], wire[32*960], pair[1920];
+    static uint8_t dirty[480], touched[240];
     for (size_t i=0;i<1920;i++) {
-        snapshot[i]=1;
-        assert(co5300_differs(shadow,snapshot,1920));
-        snapshot[i]=0;
-        assert(!co5300_differs(shadow,snapshot,1920));
+        pair[i]=1;
+        assert(co5300_differs(shadow,pair,1920));
+        pair[i]=0;
+        assert(!co5300_differs(shadow,pair,1920));
     }
-    uint8_t expected[1920];
-    for (size_t i=0;i<960;i++) {
-        fb[i]=(uint16_t)(i+1);
-        expected[i*2]=(uint8_t)(fb[i]>>8);
-        expected[i*2+1]=(uint8_t)fb[i];
-    }
+    for (size_t i=0;i<480*480;i++) fb[i]=(uint16_t)(i*7+1);
     sc.sc_width=480; sc.sc_height=480; sc.sc_tx_width=4;
     sc.sc_fb=(uintptr_t)fb; sc.sc_rowbytes=960;
-    sc.sc_shadow=shadow;sc.sc_snapshot=snapshot;sc.sc_wire=wire;
-    sc.sc_dirty=dirty; memset(dirty,1,sizeof(dirty));
-    ncalls=0; fail_call=3;
-    assert(co5300_row(&sc,0,&worked)==EIO && worked && ncalls==3);
-    assert(calls[0].cmd==0x2a && calls[0].data[3]==0xdf && calls[0].width==1);
-    assert(calls[1].cmd==0x2b && calls[1].wire_len==8 &&
-        calls[1].wire[4]==0 && calls[1].wire[5]==0 &&
-        calls[1].wire[6]==0 && calls[1].wire[7]==1);
-    assert(calls[2].op==0x32 && calls[2].cmd==0x2c &&
-        calls[2].width==4 && calls[2].chunks==2 && calls[2].len==1920 &&
-        calls[2].wire_len==1924 &&
-        !memcmp(calls[2].wire+4,expected,sizeof(expected)));
-    assert(dirty[0] && dirty[1] &&
-        memcmp(shadow,fb,1920)!=0);
-    assert(sc.sc_first_row.valid && sc.sc_first_row.y==0 &&
-        sc.sc_first_row.rows==2 && sc.sc_first_row.nonzero==960 &&
-        sc.sc_first_row.dirty && sc.sc_first_row.different &&
-        sc.sc_first_row.result==EIO && sc.sc_first_row.raw_first[0]==1 &&
-        sc.sc_first_row.raw_last[3]==960 &&
-        sc.sc_first_row.wire_first[0]==0 &&
-        sc.sc_first_row.wire_last[7]==(uint8_t)960);
-    assert(sc.sc_first_nonzero_row.valid &&
-        sc.sc_first_nonzero_row.sample_valid &&
-        sc.sc_first_nonzero_row.sample_y==0 &&
-        sc.sc_first_nonzero_row.sample_x==0 &&
-        sc.sc_first_nonzero_row.sample_raw==1 &&
-        sc.sc_first_nonzero_row.sample_wire[0]==0 &&
-        sc.sc_first_nonzero_row.sample_wire[1]==1 &&
-        sc.sc_first_nonzero_row.raw_hash==co5300_fingerprint((const uint8_t *)fb,1920) &&
-        sc.sc_first_nonzero_row.wire_hash==co5300_fingerprint(expected,1920));
-    ncalls=0; fail_call=0;
-    assert(co5300_row(&sc,0,&worked)==0 && worked && ncalls==3 && !dirty[0] && !dirty[1]);
-    assert(calls[0].data[1]==0 && calls[0].data[3]==0xdf &&
-        calls[2].len==1920 && calls[2].wire_len==1924);
+    sc.sc_shadow=shadow;sc.sc_wire=wire;sc.sc_touched=touched;
+    sc.sc_dirty=dirty;
+    /* The first 64 rows go out in two full-width windows of 32 rows. */
+    sc.sc_height=64; memset(dirty,1,64);
     ncalls=0;
-    assert(co5300_row(&sc,0,&worked)==0 && !worked && ncalls==0);
-    assert(!memcmp(shadow,fb,1920));
-    fb[8]=0x2222; fb[480+5]=0x1234; ncalls=0;
-    assert(co5300_row(&sc,0,&worked)==0 && worked && ncalls==3 && !dirty[0] && !dirty[1]);
-    assert(calls[0].data[0]==0 && calls[0].data[1]==4 &&
-        calls[0].data[2]==0 && calls[0].data[3]==9 &&
-        calls[2].len==24 && calls[2].wire_len==28 &&
-        calls[2].wire[4]==0 && calls[2].wire[5]==5 &&
-        calls[2].wire[6]==0 && calls[2].wire[7]==6 &&
-        calls[2].wire[8]==0 && calls[2].wire[9]==7 &&
-        calls[2].wire[10]==0 && calls[2].wire[11]==8 &&
-        calls[2].wire[12]==0x22 && calls[2].wire[13]==0x22 &&
-        calls[2].wire[14]==0 && calls[2].wire[15]==10 &&
-        calls[2].wire[16]==1 && calls[2].wire[17]==0xe5 &&
-        calls[2].wire[18]==0x12 && calls[2].wire[19]==0x34 &&
-        !memcmp(shadow,fb,1920));
-    assert(sc.sc_latest_row.x==4 && sc.sc_latest_row.columns==6);
-    fb[480+479]=0x4567; ncalls=0;
-    assert(co5300_row(&sc,0,&worked)==0 && worked && ncalls==3);
-    assert(calls[0].data[1]==0xde && calls[0].data[3]==0xdf &&
-        calls[2].len==8 && calls[2].wire_len==12 &&
-        calls[2].wire[10]==0x45 && calls[2].wire[11]==0x67);
-    assert(sc.sc_latest_row.x==478 && sc.sc_latest_row.columns==2);
-    fb[480+7]=0x6abc; fail_call=3; ncalls=0;
-    assert(co5300_row(&sc,0,&worked)==EIO && worked && ncalls==3 &&
-        dirty[0] && dirty[1]);
-    assert(calls[0].data[1]==6 && calls[0].data[3]==7 &&
-        calls[2].len==8 && calls[2].wire_len==12 &&
-        memcmp(shadow,fb,1920)!=0);
-    fail_call=0; ncalls=0;
-    assert(co5300_row(&sc,0,&worked)==0 && worked && ncalls==3 &&
-        !dirty[0] && !dirty[1]);
-    assert(calls[0].data[1]==0 && calls[0].data[3]==0xdf &&
-        calls[2].len==1920 && calls[2].wire_len==1924 &&
-        !memcmp(shadow,fb,1920));
-    fb[480+6]=0xabcd; dirty[1]=1; fail_call=3; ncalls=0;
-    assert(co5300_row(&sc,0,&worked)==EIO && worked && ncalls==3 && dirty[0] && dirty[1]);
-    assert(calls[0].data[1]==0 && calls[0].data[3]==0xdf &&
-        calls[2].len==1920 && calls[2].wire_len==1924);
-    assert(memcmp(shadow,fb,1920)!=0);
-    fail_call=0; ncalls=0;
-    assert(co5300_row(&sc,0,&worked)==0 && worked && ncalls==3 && !dirty[0] && !dirty[1]);
-    fb[478*480]=0x1111; fb[479*480+479]=0x2222;
-    dirty[478]=dirty[479]=1; ncalls=0;
-    assert(co5300_row(&sc,478,&worked)==0 && worked && ncalls==3);
-    assert(calls[1].wire[4]==1 && calls[1].wire[5]==0xde &&
-        calls[1].wire[6]==1 && calls[1].wire[7]==0xdf);
-    assert(calls[2].len==1920 && !dirty[478] && !dirty[479]);
+    assert(co5300_scan(&sc,true,&worked)==0 && worked && ncalls==6);
+    for (int w=0; w<2; w++) {
+        const uint8_t rows[]={0,(uint8_t)(w*32),0,(uint8_t)(w*32+31)};
+        assert(calls[w*3].cmd==0x2a && calls[w*3].data[1]==0 &&
+            calls[w*3].data[2]==1 && calls[w*3].data[3]==0xdf);
+        assert(calls[w*3+1].cmd==0x2b && calls[w*3+1].len==4 &&
+            !memcmp(calls[w*3+1].data,rows,4));
+        assert(calls[w*3+2].op==0x32 && calls[w*3+2].cmd==0x2c &&
+            calls[w*3+2].width==4 && calls[w*3+2].len==32*960);
+        for (size_t i=0;i<32*480;i++) {
+            const uint16_t v=fb[(size_t)w*32*480+i];
+            assert(calls[w*3+2].wire[4+i*2]==(uint8_t)(v>>8) &&
+                calls[w*3+2].wire[5+i*2]==(uint8_t)v);
+        }
+    }
+    assert(!memcmp(shadow,fb,64*960) && sc.sc_rows_sent==64);
+    for (int i=0;i<64;i++) assert(dirty[i]==0);
     ncalls=0;
-    assert(co5300_row(&sc,479,&worked)==EINVAL && !worked && ncalls==0);
-    assert(co5300_row(&sc,480,&worked)==EINVAL && !worked && ncalls==0);
-    assert(sc.sc_rows_changed==18 && sc.sc_rows_sent==12 &&
+    assert(co5300_scan(&sc,true,&worked)==0 && !worked && ncalls==0);
+    /* Adjacent pairs share one window, which covers the columns of both. */
+    fb[2*480+9]^=0x101; fb[5*480+4]^=0x101; ncalls=0;
+    assert(co5300_scan(&sc,true,&worked)==0 && worked && ncalls==3);
+    assert(calls[0].data[1]==4 && calls[0].data[3]==9 &&
+        calls[1].data[1]==2 && calls[1].data[3]==5 && calls[2].len==4*6*2);
+    for (size_t row=0;row<4;row++) for (size_t x=0;x<6;x++) {
+        const uint16_t v=fb[(2+row)*480+4+x];
+        assert(calls[2].wire[4+(row*6+x)*2]==(uint8_t)(v>>8) &&
+            calls[2].wire[5+(row*6+x)*2]==(uint8_t)v);
+    }
+    /* An unchanged pair splits the window; the last row ends the last one. */
+    fb[0]^=1; fb[63*480+479]^=1; ncalls=0;
+    assert(co5300_scan(&sc,true,&worked)==0 && worked && ncalls==6);
+    assert(calls[0].data[1]==0 && calls[0].data[3]==1 &&
+        calls[1].data[1]==0 && calls[1].data[3]==1 && calls[2].len==8);
+    assert(calls[3].data[0]==1 && calls[3].data[1]==0xde &&
+        calls[3].data[3]==0xdf && calls[4].data[1]==62 &&
+        calls[4].data[3]==63 && calls[5].len==8);
+    /* A partial scan reads only touched pairs. */
+    fb[10*480]^=1; fb[20*480]^=1; touched[5]=1; ncalls=0;
+    assert(co5300_scan(&sc,false,&worked)==0 && worked && ncalls==3 &&
+        calls[1].data[1]==10 && !touched[5]);
+    ncalls=0;
+    assert(co5300_scan(&sc,false,&worked)==0 && !worked && ncalls==0);
+    /* A failure stops the scan; the retry sends the full width. */
+    for (int step=1; step<=3; step++) {
+        fb[20*480+7]^=0x10; fb[40*480]^=1; fail_call=step; ncalls=0;
+        assert(co5300_scan(&sc,true,&worked)==EIO && worked && ncalls==step);
+        assert(dirty[20] && dirty[21] && !dirty[40]);
+        fail_call=0; ncalls=0;
+        assert(co5300_scan(&sc,false,&worked)==0 && worked && ncalls==3);
+        assert(calls[0].data[1]==0 && calls[0].data[3]==0xdf &&
+            calls[1].data[1]==20 && calls[2].len==1920 && !dirty[20]);
+        ncalls=0;
+        assert(co5300_scan(&sc,true,&worked)==0 && worked && ncalls==3 &&
+            calls[1].data[1]==40);
+    }
+    assert(!memcmp(shadow,fb,64*960));
+    /* The last pair of the full panel uses row numbers above 255. */
+    sc.sc_height=480; memcpy(shadow,fb,sizeof(fb)); fb[479*480]^=1; ncalls=0;
+    assert(co5300_scan(&sc,true,&worked)==0 && worked && ncalls==3 &&
+        calls[1].data[0]==1 && calls[1].data[1]==0xde &&
+        calls[1].data[2]==1 && calls[1].data[3]==0xdf);
+    assert(sc.sc_rows_changed==64+4+4+2+3*6+2 &&
+        sc.sc_rows_sent==sc.sc_rows_changed-6 &&
         sc.sc_row_errors==6 && sc.sc_last_error==EIO);
+    /* A written page marks every pair that it holds a part of. */
+    {
+        static struct vm_page pages[113]; static struct vm_page *list[113];
+        for (size_t i=0;i<113;i++) list[i]=&pages[i];
+        sc.sc_pages=list; sc.sc_npages=113;
+        co5300_collect(&sc);
+        for (size_t i=0;i<240;i++) assert(!touched[i]);
+        pages[1].modified=true; pages[112].modified=true;
+        co5300_collect(&sc);
+        assert(!pages[1].modified && !pages[112].modified);
+        /* Page 1 holds bytes 4096 to 8191; a pair takes 1920. */
+        for (size_t i=0;i<240;i++)
+            assert(touched[i]==((i>=2 && i<=4) || i>=238));
+        memset(touched,0,sizeof(touched));
+        /* A write between the state clear and the pixel read shows once now
+         * and marks the page for the next scan. */
+        pages[1].modified=true; late_write=&fb[5*480];
+        co5300_collect(&sc);
+        assert(pages[1].modified);
+        ncalls=0;
+        assert(co5300_scan(&sc,false,&worked)==0 && worked && ncalls==3);
+        co5300_collect(&sc); ncalls=0;
+        assert(co5300_scan(&sc,false,&worked)==0 && !worked && ncalls==0);
+        sc.sc_npages=0;
+    }
+    assert(co5300_setmode(&sc.sc_gen,WSDISPLAYIO_MODE_DUMBFB) &&
+        sc.sc_mapped && sc.sc_rescan==1);
+    assert(co5300_setmode(&sc.sc_gen,WSDISPLAYIO_MODE_EMUL) && !sc.sc_mapped);
+    sc.sc_rescan=0;
     struct sysctlnode status_node={ .sysctl_data=&sc };
     assert(co5300_sysctl_status(&status_node)==0);
     char expected_status[128];
     snprintf(expected_status,sizeof(expected_status),
-        "rows_changed=18 rows_sent=12 errors=6 last_error=%d",EIO);
+        "rows_changed=%u rows_sent=%u errors=6 last_error=%d",
+        sc.sc_rows_changed,sc.sc_rows_sent,EIO);
     assert(!strcmp(status_text,expected_status));
     assert(co5300_sysctl_diagnostic(&status_node)==0 &&
-        strstr(status_text,"first=y0:nz960:d1/x1:h1:") != NULL &&
-        strstr(status_text,"x0+480:rows2:p1@y0,x0=0001/0001") != NULL &&
-        strstr(status_text,"nonzero=y0:nz960:") != NULL &&
-        strstr(status_text,"latest=y478:nz2:d1/x1:h0:") != NULL &&
+        strstr(status_text," errors=6 last=") != NULL &&
         strstr(status_text,"d0=i11:80ms/81t/81000us/c1") != NULL);
     sc.sc_delay_count=CO5300_DIAG_DELAYS;
-    sc.sc_delays[2]=(struct co5300_delay_diag){.phase='s',.command=0x11,
-        .requested_ms=120,.ticks=121,.elapsed_us=121000,.cold=false};
-    sc.sc_delays[3]=(struct co5300_delay_diag){.phase='i',.command=0x29,
-        .requested_ms=10,.ticks=11,.elapsed_us=11000,.cold=false};
+    sc.sc_delays[3]=(struct co5300_delay_diag){.phase='i',.command=0xff,
+        .requested_ms=5000,.ticks=INT_MAX,.elapsed_us=UINT64_MAX,.cold=false};
+    sc.sc_delays[0]=sc.sc_delays[1]=sc.sc_delays[2]=sc.sc_delays[3];
     assert(co5300_sysctl_diagnostic(&status_node)==0 &&
-        strstr(status_text,"first=y0:") != NULL &&
-        strstr(status_text,"nonzero=y0:") != NULL &&
-        strstr(status_text,"latest=y478:nz2:d1/x1:h0:") != NULL &&
-        strstr(status_text,"x0+480:rows2:p1@y0,x0=0001/0001") != NULL &&
-        strstr(status_text,"d3=i29:10ms/11t/11000us/c0") != NULL);
-    assert(strlen(status_text)<2048);
-    char short_row[8];
-    assert(co5300_format_row(short_row,sizeof(short_row),"nonzero",
-        &sc.sc_first_nonzero_row)==EOVERFLOW);
+        strstr(status_text,"d3=iff:5000ms/") != NULL);
     hz=1000; fake_ticks=100;
     assert(co5300_scan_ticks(fake_ticks,60)==17);
     fake_ticks=108;
@@ -439,28 +451,6 @@ int main(void) {
     assert(co5300_scan_ticks(UINT_MAX-2,60)==11);
     fake_ticks=108;
     assert(co5300_scan_ticks(100,20)==42);
-    struct co5300_softc black_sc={0};
-    uint16_t black_fb[16]={0}; uint8_t black_shadow[32]={0}, black_snap[16],
-        black_wire[16], black_dirty[4]={1,1,1,1};
-    black_sc.sc_width=4; black_sc.sc_height=4; black_sc.sc_tx_width=4;
-    black_sc.sc_fb=(uintptr_t)black_fb; black_sc.sc_rowbytes=8;
-    black_sc.sc_shadow=black_shadow; black_sc.sc_snapshot=black_snap;
-    black_sc.sc_wire=black_wire; black_sc.sc_dirty=black_dirty;
-    ncalls=0; assert(co5300_row(&black_sc,0,&worked)==0 && worked && ncalls==3);
-    assert(black_sc.sc_first_row.valid && black_sc.sc_first_row.nonzero==0 &&
-        !black_sc.sc_first_nonzero_row.valid);
-    black_fb[0]=0x2345; ncalls=0;
-    assert(co5300_row(&black_sc,0,&worked)==0 && worked && ncalls==3);
-    assert(calls[0].data[1]==0 && calls[0].data[3]==1 &&
-        calls[2].len==8 && calls[2].wire_len==12 &&
-        calls[2].wire[4]==0x23 && calls[2].wire[5]==0x45);
-    black_fb[8]=0x1234; ncalls=0;
-    assert(co5300_row(&black_sc,2,&worked)==0 && worked && ncalls==3);
-    assert(black_sc.sc_first_nonzero_row.valid &&
-        black_sc.sc_first_nonzero_row.y==0 &&
-        black_sc.sc_first_nonzero_row.sample_y==0 &&
-        black_sc.sc_first_nonzero_row.nonzero==1 &&
-        black_sc.sc_latest_row.y==2);
     assert(co5300_mmap_valid(0,8192) && co5300_mmap_valid(4096,8192));
     assert(!co5300_mmap_valid(-1,8192) && !co5300_mmap_valid(1,8192));
     assert(!co5300_mmap_valid(8192,8192));
@@ -474,10 +464,11 @@ int main(void) {
     assert(extracts==1 && maps==1);
     extract_ok=false; assert(co5300_mmap(&sc,NULL,0,3)==(paddr_t)-1);
     assert(extracts==2 && maps==1);
-    uint16_t fb3[16]={0}; uint8_t sh3[32]={0}, snap3[16], wire3[16],
-        dirty3[4]={1,1,1,1};
+    _Alignas(4) uint16_t fb3[16]={0}; _Alignas(4) uint8_t sh3[32]={0}, wire3[32];
+    uint8_t dirty3[4]={1,1,1,1}, touched3[2]={0};
+    struct vm_page page3={0}, *pages3[1]={&page3};
     sc.sc_width=4; sc.sc_height=4; sc.sc_rowbytes=8; sc.sc_tx_width=4;
-    sc.sc_fb=(uintptr_t)fb3; sc.sc_shadow=sh3; sc.sc_snapshot=snap3;
+    sc.sc_fb=(uintptr_t)fb3; sc.sc_shadow=sh3; sc.sc_touched=touched3;
     sc.sc_wire=wire3;sc.sc_dirty=dirty3;
     sc.sc_ready=true;sc.sc_stop=false;worker_sc=&sc;ncalls=0;fail_call=1;hz=1000;
     reports=0; waits=0;
@@ -486,7 +477,40 @@ int main(void) {
     sc.sc_stop=false; ncalls=0; fail_call=0; reports=0; waits=0;
     expected_wait_ticks=17;
     if (setjmp(worker_return)==0) co5300_worker(&sc);
-    assert(ncalls==6 && reports==0 && waits==1 && sc.sc_stop && exit_error==0);
+    assert(ncalls==3 && reports==0 && waits==1 && sc.sc_stop && exit_error==0);
+
+    /*
+     * While a program owns the screen, a scan reads only written pages.  It
+     * keeps the animation rate; once a second it reads all rows.
+     */
+    sc.sc_pages=pages3; sc.sc_npages=1; sc.sc_mapped=true; sc.sc_height=4;
+    fake_ticks=500; fb3[0]=0x1234; sc.sc_stop=false; ncalls=0; waits=0;
+    if (setjmp(worker_return)==0) co5300_worker(&sc);
+    assert(ncalls==0 && waits==1);
+    page3.modified=true; sc.sc_stop=false; ncalls=0;
+    if (setjmp(worker_return)==0) co5300_worker(&sc);
+    assert(ncalls==3 && !page3.modified);
+    fb3[0]=0x4321; fake_ticks=1000; sc.sc_stop=false; ncalls=0;
+    if (setjmp(worker_return)==0) co5300_worker(&sc);
+    assert(ncalls==3);
+    /* A mode change also reads all rows. */
+    fb3[0]=0x1111; fake_ticks=500; sc.sc_rescan=1; sc.sc_stop=false; ncalls=0;
+    if (setjmp(worker_return)==0) co5300_worker(&sc);
+    assert(ncalls==3 && sc.sc_rescan==0);
+    /* A full scan that fails is done again, not only its dirty rows. */
+    fb3[0]=0x2222; fb3[8]=0x3333; sc.sc_rescan=1; sc.sc_stop=false; ncalls=0;
+    fail_call=1; expected_wait_ticks=51;
+    if (setjmp(worker_return)==0) co5300_worker(&sc);
+    assert(ncalls==1 && sc.sc_rescan==1);
+    fail_call=0; expected_wait_ticks=17; sc.sc_stop=false; ncalls=0;
+    if (setjmp(worker_return)==0) co5300_worker(&sc);
+    assert(ncalls==3 && sc.sc_rescan==0 && !memcmp(sh3,fb3,sizeof(fb3)));
+    /* A console that was still for a second gets the slow rate. */
+    sc.sc_mapped=false; sc.sc_npages=0; fake_ticks=5000; sc.sc_stop=false;
+    expected_wait_ticks=200; ncalls=0;
+    if (setjmp(worker_return)==0) co5300_worker(&sc);
+    assert(ncalls==0);
+    fake_ticks=108; expected_wait_ticks=17;
 
     /* The thread resets and configures the panel before the first scan. */
     sc.sc_reset=(void *)0x77; sc.sc_init=init; sc.sc_initlen=sizeof(init);
@@ -494,7 +518,7 @@ int main(void) {
     ncalls=0; waits=0; delays=0;
     if (setjmp(worker_return)==0) co5300_thread(&sc);
     assert(!strcmp(gpio_log,"10") && config_speed==40000000 && delays==4);
-    assert(ncalls==8 && calls[0].cmd==0x11 && calls[1].cmd==0x36 &&
+    assert(ncalls==5 && calls[0].cmd==0x11 && calls[1].cmd==0x36 &&
         calls[2].cmd==0x2a && waits==1 && stops==0 && exit_error==0);
     /* Without a reset line it sends the software reset first. */
     sc.sc_reset=NULL; sc.sc_stop=false; ncalls=0; waits=0; gpio_log[0]=0;
@@ -515,7 +539,7 @@ int main(void) {
 a.work.mkdir(parents=True, exist_ok=True)
 cfile = a.work / 'co5300-test.c'
 exe = a.work / 'co5300-test'
-names = ('co5300_get_tx_width', 'co5300_height_valid', 'co5300_send', 'co5300_ticks', 'co5300_scan_ticks', 'co5300_fingerprint', 'co5300_pause', 'co5300_init_valid', 'co5300_init_sequence', 'co5300_differs', 'co5300_to_wire', 'co5300_row', 'co5300_sysctl_status', 'co5300_format_row', 'co5300_sysctl_diagnostic', 'co5300_mmap_valid', 'co5300_mmap', 'co5300_worker', 'co5300_panel_init', 'co5300_thread')
+names = ('co5300_get_tx_width', 'co5300_height_valid', 'co5300_send', 'co5300_ticks', 'co5300_scan_ticks', 'co5300_pause', 'co5300_init_valid', 'co5300_init_sequence', 'co5300_differs', 'co5300_to_wire', 'co5300_capture', 'co5300_flush', 'co5300_scan', 'co5300_sysctl_status', 'co5300_sysctl_diagnostic', 'co5300_mmap_valid', 'co5300_mmap', 'co5300_setmode', 'co5300_collect', 'co5300_worker', 'co5300_panel_init', 'co5300_thread')
 cfile.write_text(prefix + ''.join(extract(n) for n in names) + suffix)
 subprocess.run([str(cc), '-fuse-ld=lld', '-std=c11', '-Wall', '-Wextra', '-Werror',
                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all',

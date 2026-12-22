@@ -12,6 +12,7 @@
 __KERNEL_RCSID(0, "$EmberBSD$");
 
 #include <sys/param.h>
+#include <sys/atomic.h>
 #include <sys/systm.h>
 #include <sys/device.h>
 #include <sys/errno.h>
@@ -26,32 +27,21 @@ __KERNEL_RCSID(0, "$EmberBSD$");
 #include <sys/bus.h>
 #include <sys/sysctl.h>
 #include <uvm/uvm_extern.h>
+#include <uvm/uvm_page.h>
 #include <dev/fdt/fdtvar.h>
 #include <dev/spi/spivar.h>
+#include <dev/wscons/wsconsio.h>
 #include <dev/wsfb/genfbvar.h>
 
 #define CO5300_MAX_WIDTH 480
 #define CO5300_MAX_HEIGHT 480
 #define CO5300_RATE 20
 #define CO5300_ACTIVE_RATE 60
+#define CO5300_QUIET_RATE 5		/* console scans after a still second */
+#define CO5300_RUN_ROWS 32		/* rows in one pixel write */
 #define CO5300_INLINE_BYTES 64
 #define CO5300_DIAG_DELAYS 4
-
-struct co5300_row_diag {
-	bool valid, fingerprinted;
-	unsigned int y, rows;
-	unsigned int x, columns;
-	uint32_t nonzero;
-	bool dirty, different;
-	bool sample_valid;
-	unsigned int sample_x, sample_y;
-	uint16_t sample_raw;
-	uint8_t sample_wire[2];
-	uint64_t raw_hash, wire_hash;
-	uint16_t raw_first[4], raw_last[4];
-	uint8_t wire_first[8], wire_last[8];
-	int result;
-};
+#define CO5300_DIAG_TEXT 512
 
 struct co5300_delay_diag {
 	char phase;
@@ -78,18 +68,23 @@ struct co5300_softc {
 	uint32_t sc_tx_width;
 	vaddr_t sc_fb;
 	size_t sc_size, sc_alloc, sc_rowbytes;
-	uint8_t *sc_shadow, *sc_snapshot, *sc_wire, *sc_dirty;
+	uint8_t *sc_shadow, *sc_wire, *sc_dirty;
+	/* Framebuffer pages and row pairs written since their last scan. */
+	struct vm_page **sc_pages;
+	unsigned int sc_npages;
+	uint8_t *sc_touched;
 	kmutex_t sc_lock;
 	kcondvar_t sc_cv;
 	struct sysctllog *sc_sysctllog;
 	uint32_t sc_rows_changed, sc_rows_sent, sc_row_errors;
 	int sc_last_error;
-	struct co5300_row_diag sc_first_row, sc_first_nonzero_row;
-	struct co5300_row_diag sc_latest_row;
 	struct co5300_delay_diag sc_delays[CO5300_DIAG_DELAYS];
 	unsigned int sc_delay_count;
 	lwp_t *sc_thread;
 	bool sc_ready, sc_stop;
+	/* A program owns the screen, so the kernel does not draw on it. */
+	bool sc_mapped;
+	volatile unsigned int sc_rescan;
 };
 
 static int co5300_match(device_t, cfdata_t, void *);
@@ -192,18 +187,6 @@ co5300_scan_ticks(unsigned int start, unsigned int rate)
 	return elapsed >= period ? 1 : period - elapsed;
 }
 
-static uint64_t
-co5300_fingerprint(const uint8_t *data, size_t len)
-{
-	uint64_t hash = UINT64_C(14695981039346656037);
-
-	for (size_t i = 0; i < len; i++) {
-		hash ^= data[i];
-		hash *= UINT64_C(1099511628211);
-	}
-	return hash;
-}
-
 /* Keep the requested scheduler wait and its observed monotonic duration. */
 static void
 co5300_pause(struct co5300_softc *sc, unsigned int ms, char phase,
@@ -298,153 +281,135 @@ co5300_differs(const void *a, const void *b, size_t len)
 	return false;
 }
 
+/* Convert a row to big-endian pixels, two at a time. */
 static void
-co5300_to_wire(const uint8_t *source, uint8_t *wire, size_t width)
+co5300_to_wire(const uint32_t *source, uint32_t *wire, size_t width)
 {
-	for (size_t i = 0; i < width; i++) {
-		uint16_t pixel;
-		memcpy(&pixel, source + i * 2, sizeof(pixel));
-		wire[i * 2] = pixel >> 8;
-		wire[i * 2 + 1] = pixel;
+	for (size_t i = 0; i < width / 2; i++) {
+		const uint32_t pixels = source[i];
+
+		wire[i] = (pixels & 0x00ff00ffU) << 8 |
+		    (pixels >> 8 & 0x00ff00ffU);
 	}
 }
 
-/* Commit the exact snapshot only after all three commands succeed. */
-static int
-co5300_row(struct co5300_softc *sc, unsigned int y, bool *worked)
+/*
+ * Copy a changed row pair to the shadow buffer and widen the columns to send.
+ * The pair stays dirty until the panel has it.  Return whether to send it.
+ */
+static bool
+co5300_capture(struct co5300_softc *sc, unsigned int y, unsigned int *x_first,
+    unsigned int *x_last)
 {
-	uint8_t xwin[4];
-	uint8_t ywin[4] = { y >> 8, y, (y + 1) >> 8, y + 1 };
 	const size_t pair_bytes = 2 * sc->sc_rowbytes;
-	unsigned int x_first = 0, x_last = sc->sc_width - 1;
-	unsigned int span_pixels;
-	size_t transfer_bytes;
-	const void *live;
-	uint8_t *shadow;
-	struct co5300_row_diag diag;
-	bool dirty, different, capture_first, capture_nonzero, have_diff = false;
-	int error;
+	const size_t row_words = sc->sc_width / 2;
+	const void *source = (const void *)(sc->sc_fb + y * sc->sc_rowbytes);
+	const volatile uint32_t *live = source;
+	uint32_t *shadow = (void *)(sc->sc_shadow + y * sc->sc_rowbytes);
+	const bool dirty = sc->sc_dirty[y] != 0 || sc->sc_dirty[y + 1] != 0;
+	size_t first = row_words, last = 0;
 
-	if (worked == NULL)
-		return EINVAL;
-	*worked = false;
-	if ((y & 1) != 0 || y + 1 >= sc->sc_height)
-		return EINVAL;
-	shadow = sc->sc_shadow + y * sc->sc_rowbytes;
-	live = (const void *)(sc->sc_fb + y * sc->sc_rowbytes);
-	dirty = sc->sc_dirty[y] != 0 || sc->sc_dirty[y + 1] != 0;
-	if (!dirty && !co5300_differs(shadow, live, pair_bytes))
-		return 0;
-	/* Copy only a changed pair; a program can draw during this scan. */
-	memcpy(sc->sc_snapshot, live, pair_bytes);
-	different = co5300_differs(shadow, sc->sc_snapshot, pair_bytes);
-	if (!dirty && !different)
-		return 0;
-	memset(&diag, 0, sizeof(diag));
-	diag.valid = true;
-	diag.y = y;
-	diag.rows = 2;
-	diag.dirty = dirty;
-	diag.different = different;
-	mutex_enter(&sc->sc_lock);
-	capture_first = !sc->sc_first_row.valid;
-	capture_nonzero = !sc->sc_first_nonzero_row.valid;
-	mutex_exit(&sc->sc_lock);
-	memcpy(diag.raw_first, sc->sc_snapshot, sizeof(diag.raw_first));
-	memcpy(diag.raw_last, sc->sc_snapshot + pair_bytes -
-	    sizeof(diag.raw_last), sizeof(diag.raw_last));
-	for (u_int row = 0; row < 2; row++) {
-		for (u_int x = 0; x < sc->sc_width; x++) {
-			u_int i = row * sc->sc_width + x;
-			uint16_t pixel, previous;
-			memcpy(&pixel, sc->sc_snapshot + i * 2, sizeof(pixel));
-			memcpy(&previous, shadow + i * 2, sizeof(previous));
-			if (!dirty && pixel != previous) {
-				if (!have_diff) {
-					x_first = x;
-					x_last = x;
-					have_diff = true;
-				} else {
-					x_first = MIN(x_first, x);
-					x_last = MAX(x_last, x);
-				}
-			}
-			if (pixel != 0) {
-				diag.nonzero++;
-				if (!diag.sample_valid) {
-					diag.sample_valid = true;
-					diag.sample_x = x;
-					diag.sample_y = y + row;
-					diag.sample_raw = pixel;
-				}
-			}
+	if (!dirty && !co5300_differs(shadow, source, pair_bytes))
+		return false;
+	/* A program can draw during this scan, so read each word only once. */
+	for (size_t row = 0; row < 2; row++) {
+		for (size_t i = 0; i < row_words; i++, live++, shadow++) {
+			const uint32_t pixels = *live;
+
+			if (pixels == *shadow)
+				continue;
+			*shadow = pixels;
+			first = MIN(first, i);
+			last = MAX(last, i);
 		}
 	}
-	if (!dirty && !have_diff)
-		return 0;
-	if (!dirty) {
-		/* CO5300 windows use even-width extents; keep their start even too. */
-		x_first &= ~1U;
-		x_last |= 1U;
-	}
-	span_pixels = x_last - x_first + 1;
-	transfer_bytes = 2 * span_pixels * 2;
-	xwin[0] = x_first >> 8;
-	xwin[1] = x_first;
-	xwin[2] = x_last >> 8;
-	xwin[3] = x_last;
-	diag.x = x_first;
-	diag.columns = span_pixels;
+	if (dirty) {
+		first = 0;
+		last = row_words - 1;
+	} else if (first == row_words)
+		return false;
+	sc->sc_dirty[y] = sc->sc_dirty[y + 1] = 1;
+	/* A word holds two pixels, as the panel requires even extents. */
+	*x_first = MIN(*x_first, 2 * first);
+	*x_last = MAX(*x_last, 2 * last + 1);
+	return true;
+}
+
+/* Send one window from the shadow buffer; on failure its rows stay dirty. */
+static int
+co5300_flush(struct co5300_softc *sc, unsigned int y, unsigned int rows,
+    unsigned int x_first, unsigned int x_last)
+{
+	const unsigned int y_last = y + rows - 1;
+	const uint8_t xwin[4] = { x_first >> 8, x_first, x_last >> 8, x_last };
+	const uint8_t ywin[4] = { y >> 8, y, y_last >> 8, y_last };
+	const size_t columns = x_last - x_first + 1;
+	int error;
+
+	KASSERT(rows != 0 && rows <= CO5300_RUN_ROWS);
+	for (unsigned int row = 0; row < rows; row++)
+		co5300_to_wire((const void *)(sc->sc_shadow +
+		    (y + row) * sc->sc_rowbytes + x_first * 2),
+		    (void *)(sc->sc_wire + row * columns * 2), columns);
 	mutex_enter(&sc->sc_lock);
-	capture_nonzero = diag.nonzero != 0 && capture_nonzero;
-	sc->sc_rows_changed += diag.rows;
+	sc->sc_rows_changed += rows;
 	mutex_exit(&sc->sc_lock);
-	diag.fingerprinted = capture_first || capture_nonzero;
-	if (diag.fingerprinted)
-		diag.raw_hash = co5300_fingerprint(sc->sc_snapshot,
-		    pair_bytes);
-	for (u_int row = 0; row < 2; row++)
-		co5300_to_wire(sc->sc_snapshot + row * sc->sc_rowbytes +
-		    x_first * 2, sc->sc_wire + row * span_pixels * 2,
-		    span_pixels);
-	if (diag.sample_valid) {
-		diag.sample_wire[0] = diag.sample_raw >> 8;
-		diag.sample_wire[1] = diag.sample_raw;
-	}
-	memcpy(diag.wire_first, sc->sc_wire, sizeof(diag.wire_first));
-	memcpy(diag.wire_last, sc->sc_wire + transfer_bytes -
-	    sizeof(diag.wire_last), sizeof(diag.wire_last));
-	if (diag.fingerprinted)
-		diag.wire_hash = co5300_fingerprint(sc->sc_wire,
-		    transfer_bytes);
 	error = co5300_send(sc, 0x02, 0x2a, xwin, sizeof(xwin), 1);
 	if (error == 0)
 		error = co5300_send(sc, 0x02, 0x2b, ywin, sizeof(ywin), 1);
 	if (error == 0)
 		error = co5300_send(sc, sc->sc_tx_width == 1 ? 0x02 : 0x32,
-		    0x2c, sc->sc_wire, transfer_bytes, sc->sc_tx_width);
-	*worked = true;
-	if (error == 0) {
-		memcpy(shadow, sc->sc_snapshot, pair_bytes);
-		sc->sc_dirty[y] = sc->sc_dirty[y + 1] = 0;
-	} else {
-		sc->sc_dirty[y] = sc->sc_dirty[y + 1] = 1;
-	}
-	diag.result = error;
-	mutex_enter(&sc->sc_lock);
-	if (capture_first)
-		sc->sc_first_row = diag;
-	if (capture_nonzero)
-		sc->sc_first_nonzero_row = diag;
-	sc->sc_latest_row = diag;
+		    0x2c, sc->sc_wire, rows * columns * 2, sc->sc_tx_width);
 	if (error == 0)
-		sc->sc_rows_sent += diag.rows;
+		memset(sc->sc_dirty + y, 0, rows);
+	mutex_enter(&sc->sc_lock);
+	if (error == 0)
+		sc->sc_rows_sent += rows;
 	else {
-		sc->sc_row_errors += diag.rows;
+		sc->sc_row_errors += rows;
 		sc->sc_last_error = error;
 	}
 	mutex_exit(&sc->sc_lock);
 	return error;
+}
+
+/*
+ * Send the changed rows, with adjacent changed pairs in one window.  Unless
+ * the scan is full, look only at touched pairs and at pairs to send again.
+ */
+static int
+co5300_scan(struct co5300_softc *sc, bool full, bool *worked)
+{
+	unsigned int start = 0, rows = 0;
+	unsigned int x_first = sc->sc_width, x_last = 0;
+	int error;
+
+	*worked = false;
+	for (unsigned int y = 0; y < sc->sc_height; y += 2) {
+		bool changed = false;
+
+		if (full || sc->sc_touched[y / 2] || sc->sc_dirty[y] ||
+		    sc->sc_dirty[y + 1]) {
+			sc->sc_touched[y / 2] = 0;
+			changed = co5300_capture(sc, y, &x_first, &x_last);
+		}
+		if (changed) {
+			if (rows == 0)
+				start = y;
+			rows += 2;
+		}
+		if (rows != 0 && (!changed || rows == CO5300_RUN_ROWS ||
+		    y + 2 >= sc->sc_height)) {
+			*worked = true;
+			error = co5300_flush(sc, start, rows, x_first, x_last);
+			if (error != 0)
+				return error;
+			rows = 0;
+			x_first = sc->sc_width;
+			x_last = 0;
+		}
+	}
+	return 0;
 }
 
 static int
@@ -471,60 +436,20 @@ co5300_sysctl_status(SYSCTLFN_ARGS)
 }
 
 static int
-co5300_format_row(char *buf, size_t len, const char *name,
-    const struct co5300_row_diag *diag)
-{
-	int n;
-
-	if (!diag->valid) {
-		n = snprintf(buf, len, "%s=none", name);
-	} else {
-		n = snprintf(buf, len,
-		    "%s=y%u:nz%u:d%u/x%u:h%u:r%016llx:w%016llx:"
-			"x%u+%u:rows%u:p%u@y%u,x%u=%04x/%02x%02x:"
-		    "rf%04x,%04x,%04x,%04x:rl%04x,%04x,%04x,%04x:"
-		    "wf%02x%02x%02x%02x%02x%02x%02x%02x:"
-		    "wl%02x%02x%02x%02x%02x%02x%02x%02x:e%d",
-		    name, diag->y, diag->nonzero, diag->dirty, diag->different,
-		    diag->fingerprinted,
-		    (unsigned long long)diag->raw_hash,
-		    (unsigned long long)diag->wire_hash,
-		    diag->x, diag->columns,
-		    diag->rows, diag->sample_valid, diag->sample_y, diag->sample_x,
-		    diag->sample_raw,
-		    diag->sample_wire[0], diag->sample_wire[1],
-		    diag->raw_first[0], diag->raw_first[1], diag->raw_first[2],
-		    diag->raw_first[3], diag->raw_last[0], diag->raw_last[1],
-		    diag->raw_last[2], diag->raw_last[3],
-		    diag->wire_first[0], diag->wire_first[1], diag->wire_first[2],
-		    diag->wire_first[3], diag->wire_first[4], diag->wire_first[5],
-		    diag->wire_first[6], diag->wire_first[7],
-		    diag->wire_last[0], diag->wire_last[1], diag->wire_last[2],
-		    diag->wire_last[3], diag->wire_last[4], diag->wire_last[5],
-		    diag->wire_last[6], diag->wire_last[7], diag->result);
-	}
-	return n < 0 || (size_t)n >= len ? EOVERFLOW : 0;
-}
-
-static int
 co5300_sysctl_diagnostic(SYSCTLFN_ARGS)
 {
 	struct co5300_softc *sc = rnode->sysctl_data;
 	struct sysctlnode node = *rnode;
-	struct co5300_row_diag first, nonzero, latest;
 	struct co5300_delay_diag delays[CO5300_DIAG_DELAYS];
 	unsigned int delay_count;
 	uint32_t changed, sent, errors;
 	int last_error;
-	char *status, row[384];
+	char *status;
 	size_t off = 0;
 	int error;
 
-	status = kmem_alloc(2048, KM_SLEEP);
+	status = kmem_alloc(CO5300_DIAG_TEXT, KM_SLEEP);
 	mutex_enter(&sc->sc_lock);
-	first = sc->sc_first_row;
-	nonzero = sc->sc_first_nonzero_row;
-	latest = sc->sc_latest_row;
 	delay_count = sc->sc_delay_count;
 	memcpy(delays, sc->sc_delays, sizeof(delays));
 	changed = sc->sc_rows_changed;
@@ -534,27 +459,15 @@ co5300_sysctl_diagnostic(SYSCTLFN_ARGS)
 	mutex_exit(&sc->sc_lock);
 
 	#define CO_APPEND(...) do { \
-		if (off >= 2048) { error = EOVERFLOW; goto out; } \
-		int n = snprintf(status + off, 2048 - off, __VA_ARGS__); \
-		if (n < 0 || (size_t)n >= 2048 - off) { \
+		if (off >= CO5300_DIAG_TEXT) { error = EOVERFLOW; goto out; } \
+		int n = snprintf(status + off, CO5300_DIAG_TEXT - off, __VA_ARGS__); \
+		if (n < 0 || (size_t)n >= CO5300_DIAG_TEXT - off) { \
 			error = EOVERFLOW; goto out; \
 		} \
 		off += (size_t)n; \
 	} while (0)
-	CO_APPEND("rows=%u/%u errors=%u last=%d ", sent, changed, errors,
+	CO_APPEND("rows=%u/%u errors=%u last=%d", sent, changed, errors,
 	    last_error);
-	if (co5300_format_row(row, sizeof(row), "first", &first) != 0) {
-		error = EOVERFLOW; goto out;
-	}
-	CO_APPEND("%s ", row);
-	if (co5300_format_row(row, sizeof(row), "nonzero", &nonzero) != 0) {
-		error = EOVERFLOW; goto out;
-	}
-	CO_APPEND("%s ", row);
-	if (co5300_format_row(row, sizeof(row), "latest", &latest) != 0) {
-		error = EOVERFLOW; goto out;
-	}
-	CO_APPEND("%s", row);
 	for (unsigned int i = 0; i < delay_count; i++) {
 		const struct co5300_delay_diag *d = &delays[i];
 		CO_APPEND(
@@ -567,7 +480,7 @@ co5300_sysctl_diagnostic(SYSCTLFN_ARGS)
 	error = sysctl_lookup(SYSCTLFN_CALL(&node));
 	out:
 	#undef CO_APPEND
-	kmem_free(status, 2048);
+	kmem_free(status, CO5300_DIAG_TEXT);
 	return error;
 }
 
@@ -590,7 +503,7 @@ co5300_sysctl_init(struct co5300_softc *sc)
 	if (error == 0)
 		error = sysctl_createv(&sc->sc_sysctllog, 0, NULL, NULL,
 		    CTLFLAG_READONLY | CTLFLAG_PRIVATE, CTLTYPE_STRING, "diagnostic",
-		    SYSCTL_DESCR("Bounded framebuffer samples and init delays"),
+		    SYSCTL_DESCR("Refresh counters and init delays"),
 		    co5300_sysctl_diagnostic, 0, (char *)sc, 0,
 		    CTL_HW, node->sysctl_num, CTL_CREATE, CTL_EOL);
 	if (error != 0) {
@@ -627,40 +540,113 @@ co5300_ioctl(void *v, void *vs, u_long cmd, void *data, int flag, struct lwp *l)
 	return EPASSTHROUGH;
 }
 
+/* genfb also calls this to take the console back, so do not sleep or lock. */
+static bool
+co5300_setmode(struct genfb_softc *gen, int mode)
+{
+	struct co5300_softc *sc = (struct co5300_softc *)gen;
+
+	atomic_store_relaxed(&sc->sc_mapped, mode != WSDISPLAYIO_MODE_EMUL);
+	atomic_swap_uint(&sc->sc_rescan, 1);
+	return true;
+}
+
+static struct genfb_mode_callback co5300_mode_callback = {
+	.gmc_setmode = co5300_setmode,
+};
+
+/*
+ * Mark the row pairs on pages that a program wrote.  Clear the modified state
+ * before the pixels are read: a later write faults and marks the page again.
+ */
+static void
+co5300_collect(struct co5300_softc *sc)
+{
+	const size_t pair_bytes = 2 * sc->sc_rowbytes;
+	const size_t npairs = sc->sc_height / 2;
+
+	for (size_t i = 0; i < sc->sc_npages; i++) {
+		const size_t first = i * PAGE_SIZE / pair_bytes;
+		const size_t last = ((i + 1) * PAGE_SIZE - 1) / pair_bytes;
+
+		if (!pmap_is_modified(sc->sc_pages[i]))
+			continue;
+		(void)pmap_clear_modify(sc->sc_pages[i]);
+		for (size_t pair = first; pair <= last && pair < npairs; pair++)
+			sc->sc_touched[pair] = 1;
+	}
+}
+
+/* Find the pages behind the framebuffer; without them scan all rows. */
+static void
+co5300_find_pages(struct co5300_softc *sc)
+{
+	const unsigned int npages = sc->sc_alloc / PAGE_SIZE;
+
+	sc->sc_touched = kmem_zalloc(sc->sc_height / 2, KM_SLEEP);
+	sc->sc_pages = kmem_zalloc(npages * sizeof(sc->sc_pages[0]), KM_SLEEP);
+	for (unsigned int i = 0; i < npages; i++) {
+		paddr_t pa;
+
+		if (!pmap_extract(pmap_kernel(),
+		    sc->sc_fb + (vaddr_t)i * PAGE_SIZE, &pa) ||
+		    (sc->sc_pages[i] = PHYS_TO_VM_PAGE(pa)) == NULL)
+			return;
+	}
+	sc->sc_npages = npages;
+}
+
 static void
 co5300_worker(void *arg)
 {
 	struct co5300_softc *sc = arg;
 	bool reported = false;
+	unsigned int full_start = 0, active_start = 0;
 
 	mutex_enter(&sc->sc_lock);
 	while (!sc->sc_ready && !sc->sc_stop)
 		cv_wait(&sc->sc_cv, &sc->sc_lock);
 	while (!sc->sc_stop) {
 		unsigned int scan_start = (unsigned int)getticks();
+		const bool rescan = atomic_swap_uint(&sc->sc_rescan, 0) != 0;
+		const bool tracked = atomic_load_relaxed(&sc->sc_mapped) &&
+		    sc->sc_npages != 0;
+		/* Once a second also look for writes without a page fault. */
+		const bool full = !tracked || rescan ||
+		    scan_start - full_start >= (unsigned int)hz;
 		bool active = false;
 		mutex_exit(&sc->sc_lock);
 		bool failed = false;
-		for (u_int y = 0; y < sc->sc_height; y += 2) {
-			bool worked;
-			int error = co5300_row(sc, y, &worked);
-			active |= worked;
-			if (error != 0) {
-				failed = true;
-				if (!reported)
-					aprint_error_dev(sc->sc_dev,
-					    "row transfer failed: %d (retrying)\n", error);
-				reported = true;
-				break;
-			}
+		int error;
+		if (tracked)
+			co5300_collect(sc);
+		error = co5300_scan(sc, full, &active);
+		if (error == 0 && full)
+			full_start = scan_start;
+		if (error != 0) {
+			failed = true;
+			/* Rows after the failed ones were not read. */
+			if (full)
+				atomic_swap_uint(&sc->sc_rescan, 1);
+			if (!reported)
+				aprint_error_dev(sc->sc_dev,
+				    "row transfer failed: %d (retrying)\n",
+				    error);
+			reported = true;
 		}
 		if (!failed)
 			reported = false;
+		if (active)
+			active_start = scan_start;
 		mutex_enter(&sc->sc_lock);
 		if (!sc->sc_stop) {
+			/* A tracked scan of a still image only reads page state. */
+			const unsigned int rate = active || tracked ?
+			    CO5300_ACTIVE_RATE :
+			    scan_start - active_start < (unsigned int)hz ?
+			    CO5300_RATE : CO5300_QUIET_RATE;
 			int ticks = failed ? co5300_ticks(1000 / CO5300_RATE) :
-			    co5300_scan_ticks(scan_start, active ?
-			    CO5300_ACTIVE_RATE : CO5300_RATE);
+			    co5300_scan_ticks(scan_start, rate);
 			(void)cv_timedwait(&sc->sc_cv, &sc->sc_lock,
 			    ticks);
 		}
@@ -791,16 +777,18 @@ co5300_deferred(device_t self)
 		goto out_reset;
 	}
 	sc->sc_shadow = kmem_zalloc(sc->sc_size, KM_SLEEP);
-	sc->sc_snapshot = kmem_alloc(2 * sc->sc_rowbytes, KM_SLEEP);
-	sc->sc_wire = kmem_alloc(2 * sc->sc_rowbytes, KM_SLEEP);
+	sc->sc_wire = kmem_alloc(CO5300_RUN_ROWS * sc->sc_rowbytes, KM_SLEEP);
 	sc->sc_dirty = kmem_alloc(sc->sc_height, KM_SLEEP);
 	memset(sc->sc_dirty, 1, sc->sc_height);
+	co5300_find_pages(sc);
 	if (!prop_dictionary_set_uint32(props, "width", sc->sc_width) ||
 	    !prop_dictionary_set_uint32(props, "height", sc->sc_height) ||
 	    !prop_dictionary_set_uint32(props, "depth", 16) ||
 	    !prop_dictionary_set_uint32(props, "linebytes", sc->sc_rowbytes) ||
 	    !prop_dictionary_set_uint64(props, "address", 0) ||
 	    !prop_dictionary_set_uint64(props, "virtual_address", sc->sc_fb) ||
+	    !prop_dictionary_set_uint64(props, "mode_callback",
+	    (uint64_t)(uintptr_t)&co5300_mode_callback) ||
 	    !prop_dictionary_set_bool(props, "enable_shadowfb", false) ||
 	    !prop_dictionary_set_bool(props, "is_console", false)) {
 		error = ENOMEM;
@@ -838,9 +826,11 @@ out_lock:
 	mutex_destroy(&sc->sc_lock);
 out_mem:
 	prop_dictionary_remove(props, "virtual_address");
+	kmem_free(sc->sc_pages, sc->sc_alloc / PAGE_SIZE *
+	    sizeof(sc->sc_pages[0]));
+	kmem_free(sc->sc_touched, sc->sc_height / 2);
 	kmem_free(sc->sc_dirty, sc->sc_height);
-	kmem_free(sc->sc_wire, 2 * sc->sc_rowbytes);
-	kmem_free(sc->sc_snapshot, 2 * sc->sc_rowbytes);
+	kmem_free(sc->sc_wire, CO5300_RUN_ROWS * sc->sc_rowbytes);
 	kmem_free(sc->sc_shadow, sc->sc_size);
 	uvm_km_free(kernel_map, sc->sc_fb, sc->sc_alloc, UVM_KMF_WIRED);
 out_reset:

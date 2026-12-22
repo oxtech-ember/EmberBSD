@@ -40,35 +40,33 @@ ioctls. Mappings use the cacheable bus-space attribute to match the wired
 kernel RAM mapping. Executable mappings are rejected. UART remains the console.
 Drawing can start before the panel is ready. The worker thread first resets and
 configures the panel, so its settle delays do not hold up the root mount.
-The worker compares pairs of adjacent rows with a separate shadow buffer. It
-compares words in place and copies a pair only when it changed.
-Its idle cadence remains 20 scans per second. After a pair is transmitted, the
-next scan targets `ceil(hz / 60)` ticks from the previous scan's start (17 ms,
-about 59 Hz at `hz=1000`); if a scan exceeds the period, the worker still waits
-at least one scheduler tick. Scan and transfer time are therefore not added to
-a fixed delay after every pass. On a transfer error, the previous 50 ms retry
-delay after the scan is preserved.
+The worker compares pairs of adjacent rows with a shadow buffer. It compares
+words in place and copies a pair only when it changed.
 
-For a clean pair with changed pixels, the driver computes the minimum horizontal
-extent spanning changes in either row, rounds the start down and end up to an
-even-aligned two-column boundary, converts only that slice to big-endian wire
-pixels and sends both rows in one RAMWR. A one-pixel change therefore sends the
-smallest legal two-column window. A dirty pair (including initial contents and
-any failed transfer retry) still sends the full width. Both shadow rows are
-updated from the captured snapshot only after all commands succeed. Even panel
-heights are required so no unpaired final row is sent. Windows follow the
-CO5300 requirement that selected column and row extents each contain an even
-number of pixels (datasheet pp. 159, 161). The initial scan sends the full
-framebuffer.
+While the kernel draws the console, the worker reads all rows 20 times per
+second. After one second without a change it reads them 5 times per second.
+While a program owns the screen, the worker uses the modified state of the
+framebuffer pages. It clears that state before it reads the pixels, and reads
+only rows on written pages. Thus a later write marks the page again. The worker
+does this at the animation rate, because a scan of a still image reads only page
+state. Once per second, and after a mode change, it reads all rows.
+
+After a change, the next scan starts `ceil(hz / 60)` ticks after the start of
+the previous scan (17 ms at `hz=1000`). If a scan takes longer, the worker waits
+one tick. After a transfer error it waits 50 ms.
+
+Adjacent changed pairs go to the panel in one window of at most 32 rows. The
+window has the columns from the first to the last change in all its rows. A word
+of the framebuffer holds two pixels, so the column extent is always even. A pair
+that the panel did not get yet is dirty and goes out at full width. This applies
+to the initial contents and to a retry. A pair becomes clean only after all
+three commands succeed. The panel height must be even, because the CO5300 needs
+windows with an even number of columns and rows (datasheet pp. 159, 161).
 There is no atomic frame presentation: concurrent writes can tear and are
 observed again on a later scan. On a transfer error the scan stops, logs once,
-and retries the dirty full-width pair after the preserved 50 ms delay.
-The framebuffer and shadow use 2 * width * height * 2 bytes. Pair snapshot and
-wire staging add four rows plus bookkeeping; the wired framebuffer is
-page-rounded. Diagnostic row records report the pair's starting `y`, horizontal
-`x+columns` window, row count, combined nonzero count and hashes. Raw hashes
-cover the full captured pair; wire hashes and edge bytes cover the transmitted
-window. The first nonzero sample includes its actual row and column.
+and retries the dirty rows after 50 ms.
+The framebuffer and shadow use 2 * width * height * 2 bytes. The wire buffer
+adds 32 rows. The wired framebuffer is page-rounded.
 
 This driver has no detach or panel power-off operation; its worker and shared
 regulator remain active for the device lifetime. A shared supply is never
