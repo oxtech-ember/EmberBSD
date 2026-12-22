@@ -6,6 +6,12 @@ release format directly. The base image installs the release trust anchor and
 the HTTPS CA certificates before the first check. Update images set
 `certctl_init=YES` so the first boot indexes the TLS anchors before the service runs.
 
+If an archive stream ends early, the client can request the missing bytes
+up to four times during the same operation. It accepts a range only at the
+current offset with the expected total and remaining sizes. It checks the
+complete file against the signed size and SHA-256 before installation.
+A new operation starts with a fresh channel check and an empty stage.
+
 ## Service and commands
 
 `/etc/rc.d/ember_update` starts the service after LOGIN and networking. Set

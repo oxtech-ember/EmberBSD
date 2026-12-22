@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "local.h"
 #include "package.h"
@@ -23,10 +24,11 @@ struct fetchIO {
 	FILE *file;
 };
 
-int fetchTimeout;
+int fetchTimeout, fetchLastErrCode;
 static const char *snapshot;
 static const char *catalog_replacement, *withdrawal_replacement;
 static time_t archived_time;
+static int resume_case, resumes;
 
 time_t
 archived_clock(time_t *out)
@@ -47,7 +49,11 @@ fetchGetURL(const char *url, const char *flags)
 
 	const char *replacement = eu_equal(leaf, "catalog.json") ? catalog_replacement :
 	    eu_equal(leaf, "withdrawals.json") ? withdrawal_replacement : NULL;
-	if (replacement) {
+	if (eu_equal(leaf, "archive.tgz")) {
+		file = tmpfile();
+		assert(file && fputs("abc", file) >= 0);
+		rewind(file);
+	} else if (replacement) {
 		file = tmpfile();
 		assert(file && fputs(replacement, file) >= 0);
 		rewind(file);
@@ -65,6 +71,45 @@ fetchGetURL(const char *url, const char *flags)
 	fetchIO *stream = malloc(sizeof(*stream));
 	assert(stream);
 	stream->file = file;
+	return stream;
+}
+
+struct url *
+fetchParseURL(const char *url)
+{
+	assert(strstr(url, "/archive.tgz"));
+	return calloc(1, sizeof(struct url));
+}
+
+void
+fetchFreeURL(struct url *url)
+{
+	free(url);
+}
+
+fetchIO *
+fetchXGet(struct url *url, struct url_stat *st, const char *flags)
+{
+	assert(eu_equal(flags, "Ad") && url->offset == 3 && url->length == 0);
+	resumes++;
+	if (resume_case == 3 && resumes == 1) {
+		fetchLastErrCode = FETCH_TIMEOUT;
+		return NULL;
+	}
+	fetchIO *stream = malloc(sizeof(*stream));
+	assert(stream);
+	stream->file = tmpfile();
+	assert(stream->file);
+	assert(fputs(resume_case == 2 ? "xyz" : "def", stream->file) >= 0);
+	rewind(stream->file);
+	st->size = 6;
+	url->length = 3;
+	if (resume_case == 1)
+		url->offset = 0;
+	if (resume_case == 4)
+		st->size++;
+	if (resume_case == 5)
+		url->length++;
 	return stream;
 }
 
@@ -109,6 +154,30 @@ replace(struct artifact *artifact, const char *content, char sha[65])
 	artifact->sha = sha;
 }
 
+static void
+test_archive(struct delivery *d, const struct artifact *catalog)
+{
+	char path[] = "./archive.XXXXXX", digest[65];
+	struct artifact item = *catalog;
+	int fd = mkstemp(path);
+	assert(fd != -1 && close(fd) == 0 && unlink(path) == 0);
+	item.kind = "target-package";
+	item.path = "target/archive.tgz";
+	replace(&item, "abcdef", digest);
+	for (resume_case = 0; resume_case < 6; resume_case++) {
+		resumes = 0;
+		int result = eu_payload(d, &item, path, NULL, NULL);
+		assert(resumes == (resume_case == 3 ? 2 : 1));
+		if (resume_case == 0 || resume_case == 3) {
+			char actual[65];
+			assert(result == 0 && file_sha(path, actual) == 0);
+			assert(eu_equal(actual, digest) && unlink(path) == 0);
+		} else {
+			assert(result < 0 && access(path, F_OK) == -1);
+		}
+	}
+}
+
 int
 main(int argc, char **argv)
 {
@@ -130,6 +199,7 @@ main(int argc, char **argv)
 	assert(eu_snapshot(&delivery, ORIGIN, "current", argv[1]) == NULL);
 	struct artifact *cat = at_path(&delivery, CATALOG);
 	struct artifact *withdrawals = at_path(&delivery, WITHDRAWALS);
+	test_archive(&delivery, cat);
 	const struct eu_json *target = cat->target;
 	struct packages packages;
 	assert(eu_package_index(&delivery, target, &packages) == 0);

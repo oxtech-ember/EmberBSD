@@ -9,7 +9,7 @@ fi
 anchor=$(realpath "$1")
 snapshot=$(realpath "$2")
 root=$(CDPATH= cd -- "$(dirname "$0")/../../.." && pwd)
-tmp=$(mktemp -d)
+tmp=$(realpath "$(mktemp -d)")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 cd "$root"
 cc=${CC:-cc}
@@ -23,4 +23,5 @@ inc="-Icommon/lib/libemberupdate -Iusr.sbin/ember-update -DJSMN_PARENT_LINKS"
     usr.sbin/ember-update/local.c usr.sbin/ember-update/verify.c \
     usr.sbin/ember-update/package.c usr.sbin/ember-update/tests/catalog.c \
     "$tmp/delivery.o" ${LDFLAGS:-} -lcrypto -lz -o "$tmp/catalog"
+cd "$tmp"
 "$tmp/catalog" "$anchor" "$snapshot"

@@ -3,6 +3,7 @@
 #include <sys/types.h>
 
 #include <errno.h>
+#include <inttypes.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <signal.h>
@@ -33,10 +34,34 @@ valid_origin(const char *s)
 	return 1;
 }
 
+/* libfetch reports the actual offset after it parses Content-Range. */
+static fetchIO *
+resume_archive(const char *url, uint64_t received, uint64_t size)
+{
+	struct url *request = fetchParseURL(url);
+	struct url_stat st = { .size = -1 };
+	fetchIO *stream;
+
+	if (!request)
+		return NULL;
+	request->offset = (off_t)received;
+	request->length = 0;
+	stream = fetchXGet(request, &st, "Ad");
+	if (stream && (request->offset != (off_t)received || st.size != (off_t)size ||
+	    request->length != size - received)) {
+		fetchIO_close(stream);
+		stream = NULL;
+		fetchLastErrCode = 0;
+		errno = EINVAL;
+	}
+	fetchFreeURL(request);
+	return stream;
+}
+
 /* Retain metadata in memory. Stream archives to a private new file. */
 static int
 receive(const char *url, const char *path, uint64_t limit, const char *expected,
-	unsigned char **output, size_t *length)
+	unsigned char **output, size_t *length, int64_t expires)
 {
 	fetchIO *stream = NULL;
 	FILE *file = NULL;
@@ -46,7 +71,7 @@ receive(const char *url, const char *path, uint64_t limit, const char *expected,
 	size_t capacity = 0;
 	uint64_t total = 0;
 	ssize_t n;
-	unsigned len, i;
+	unsigned len, i, retries = 0;
 	int fd = -1, saved, ok = -1;
 	if (path != NULL) {
 		fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
@@ -64,8 +89,19 @@ receive(const char *url, const char *path, uint64_t limit, const char *expected,
 	/* Do not accept the unverified libfetch environment setting in a service. */
 	if (unsetenv("SSL_NO_VERIFY_PEER") < 0)
 		goto done;
-	if (!(stream = fetchGetURL(url, "Ad"))) {
-		errno = EIO;
+again:
+	errno = 0;
+	fetchLastErrCode = 0;
+	stream = total ? resume_archive(url, total, limit) : fetchGetURL(url, "Ad");
+	if (!stream) {
+		if (file && expected && total < limit && retries < 4 && !stopping &&
+		    time(NULL) < expires && (fetchLastErrCode == FETCH_TIMEOUT ||
+		    fetchLastErrCode == FETCH_NETWORK || fetchLastErrCode == FETCH_TEMP ||
+		    (fetchLastErrCode == FETCH_ABORT &&
+		    (errno == ECONNRESET || errno == ECONNABORTED))))
+			goto retry;
+		if (!errno)
+			errno = EIO;
 		goto done;
 	}
 	while ((n = fetchIO_read(stream, block, sizeof(block))) > 0) {
@@ -100,6 +136,24 @@ receive(const char *url, const char *path, uint64_t limit, const char *expected,
 		}
 		total += (uint64_t)n;
 	}
+	/*
+	 * Keep only the bytes from this request in the private open file.
+	 * A new operation must verify its own channel and start a new file.
+	 */
+	if (file && expected && total < limit && retries < 4 &&
+	    !stopping && time(NULL) < expires) {
+		fetchIO_close(stream);
+		stream = NULL;
+retry:
+		fprintf(stderr, "resuming %s at %" PRIu64 " of %" PRIu64 " bytes\n",
+		    path, total, limit);
+		sleep(1U << retries++);
+		if (stopping || time(NULL) >= expires) {
+			errno = EINTR;
+			goto done;
+		}
+		goto again;
+	}
 	if (n < 0 || EVP_DigestFinal_ex(md, digest, &len) != 1 || len != 32) {
 		errno = EIO;
 		goto done;
@@ -129,8 +183,11 @@ done:
 		}
 	} else if (fd >= 0)
 		close(fd);
-	if (ok && path)
+	if (ok && path) {
+		fprintf(stderr, "%s: received %" PRIu64 " of %" PRIu64 " bytes: %s\n",
+		    path, total, limit, strerror(saved));
 		unlink(path);
+	}
 	EVP_MD_CTX_free(md);
 	free(data);
 	errno = saved;
@@ -155,7 +212,7 @@ eu_snapshot(struct delivery *d, const char *base, const char *channel,
 	if (!d->base || !d->channel)
 		goto done;
 	snprintf(url, sizeof(url), "%s/%s.p7m", base, channel);
-	if (receive(url, NULL, EU_MAX_CMS, NULL, &buf, &n) < 0 ||
+	if (receive(url, NULL, EU_MAX_CMS, NULL, &buf, &n, 0) < 0 ||
 	    !(d->pointer = eu_cms_json(buf, n, anchor)))
 		goto done;
 	channel_error = eu_channel_error(d->pointer, channel, time(NULL), &d->ref);
@@ -166,7 +223,7 @@ eu_snapshot(struct delivery *d, const char *base, const char *channel,
 	free(buf);
 	buf = NULL;
 	snprintf(url, sizeof(url), "%s/%s", base, d->ref.path);
-	if (receive(url, NULL, (uint64_t)d->ref.size, d->ref.sha, &buf, &n) < 0 ||
+	if (receive(url, NULL, (uint64_t)d->ref.size, d->ref.sha, &buf, &n, 0) < 0 ||
 	    !(d->manifest = eu_cms_json(buf, n, anchor)) ||
 	    !eu_release(d->manifest, &d->ref, &d->release))
 		goto done;
@@ -221,5 +278,5 @@ eu_payload(const struct delivery *d, const struct artifact *a, const char *path,
 		errno = ENAMETOOLONG;
 		return -1;
 	}
-	return receive(url, path, (uint64_t)a->size, a->sha, data, n);
+	return receive(url, path, (uint64_t)a->size, a->sha, data, n, d->ref.expires);
 }
