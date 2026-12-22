@@ -3,8 +3,8 @@
 #
 # The i915 driver of Linux 6.18 (dist618/drm/i915) on the Linux 6.18 DRM core
 # layer: the working set for Arrow Lake 8086:7d67 (drm618/files.i915drm618) as a
-# kernel module.  Not part of the default module set, not connected to any
-# kernel configuration; build with
+# kernel module.  No kernel configuration connects it and nothing loads it by
+# itself.  Build it alone with
 #	nbmake-<arch> -C sys/modules/i915drm618 dependall
 # in the configuration GENERIC_ARL_DRM618.  The module needs the modules of the
 # 6.18 core (drmkms618, drmkms618_sched, drmkms618_ttm; modload them first).

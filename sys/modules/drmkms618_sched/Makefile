@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 EmberBSD contributors.
 #
-# The GPU scheduler of Linux 6.18 (drm_sched) as a loadable module.  Not part of the default module set; build with
+# The GPU scheduler of Linux 6.18 (drm_sched) as a loadable module.  Build it alone with
 #	nbmake-<arch> -C sys/modules/drmkms618_sched dependall
 # and load it after drmkms618 (the dependency says so).
 

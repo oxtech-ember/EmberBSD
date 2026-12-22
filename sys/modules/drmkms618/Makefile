@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 EmberBSD contributors.
 #
-# The Linux 6.18 DRM core as a loadable module.
-# Not part of the default module set (not listed in ../Makefile), not
-# connected to any default kernel: build with
+# The Linux 6.18 DRM core as a loadable module.  The amd64 release ships it.
+# Build it alone with
 #	nbmake-<arch> -C sys/modules/drmkms618 dependall
 # and load it into a kernel without the 5.6 core (configuration
 # GENERIC_ARL_DRM618): both cores export the same names.

@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 EmberBSD contributors.
 #
-# TTM of Linux 6.18 as a loadable module.  Not
-# part of the default module set; build with
+# TTM of Linux 6.18 as a loadable module.  Build it alone with
 #	nbmake-<arch> -C sys/modules/drmkms618_ttm dependall
 # and load it after drmkms618 (the dependency says so).
 #

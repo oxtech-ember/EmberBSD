@@ -412,6 +412,16 @@ SUBDIR+=	lm_wbsio
 SUBDIR+=	wbsio
 .endif
 
+# The Linux 6.18 DRM stack.  A kernel without the 5.6 core loads it.
+.if ${MACHINE_ARCH} == "x86_64"
+SUBDIR+=	drmkms618
+SUBDIR+=	drmkms618_sched
+SUBDIR+=	drmkms618_ttm
+SUBDIR+=	efidrm618
+SUBDIR+=	i915drm618
+SUBDIR+=	nouveau618
+.endif
+
 .if ${MACHINE_CPU} == "aarch64"
 SUBDIR+=	compat_linux
 SUBDIR+=	compat_linux32

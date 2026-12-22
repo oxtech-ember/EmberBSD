@@ -118,6 +118,12 @@
 ./usr/libdata/debug/@MODULEDIR@/drm/drm.kmod.debug			modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/drmkms				modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/drmkms/drmkms.kmod.debug		modules-base-kernel	kmod,debug
+./usr/libdata/debug/@MODULEDIR@/drmkms618				modules-base-kernel	kmod,debug
+./usr/libdata/debug/@MODULEDIR@/drmkms618/drmkms618.kmod.debug		modules-base-kernel	kmod,debug
+./usr/libdata/debug/@MODULEDIR@/drmkms618_sched				modules-base-kernel	kmod,debug
+./usr/libdata/debug/@MODULEDIR@/drmkms618_sched/drmkms618_sched.kmod.debug	modules-base-kernel	kmod,debug
+./usr/libdata/debug/@MODULEDIR@/drmkms618_ttm				modules-base-kernel	kmod,debug
+./usr/libdata/debug/@MODULEDIR@/drmkms618_ttm/drmkms618_ttm.kmod.debug	modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/drmkms_agp			modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/drmkms_agp/drmkms_agp.kmod.debug	modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/drmkms_linux			modules-base-kernel	kmod,debug
@@ -134,6 +140,8 @@
 ./usr/libdata/debug/@MODULEDIR@/dtrace_syscall_linux32/dtrace_syscall_linux32.kmod.debug	modules-base-kernel	kmod,dtrace,debug
 ./usr/libdata/debug/@MODULEDIR@/dtrace_syscall_netbsd32		modules-base-kernel	kmod,dtrace,debug
 ./usr/libdata/debug/@MODULEDIR@/dtrace_syscall_netbsd32/dtrace_syscall_netbsd32.kmod.debug	modules-base-kernel	kmod,dtrace,debug
+./usr/libdata/debug/@MODULEDIR@/efidrm618				modules-base-kernel	kmod,debug
+./usr/libdata/debug/@MODULEDIR@/efidrm618/efidrm618.kmod.debug		modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/emdtv				modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/emdtv/emdtv.kmod.debug			modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/est				modules-base-kernel	kmod,debug
@@ -164,6 +172,8 @@
 ./usr/libdata/debug/@MODULEDIR@/hpqlb/hpqlb.kmod.debug			modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/i915drm				modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/i915drm/i915drm.kmod.debug		modules-base-kernel	kmod,debug
+./usr/libdata/debug/@MODULEDIR@/i915drm618				modules-base-kernel	kmod,debug
+./usr/libdata/debug/@MODULEDIR@/i915drm618/i915drm618.kmod.debug	modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/i915drmkms			modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/i915drmkms/i915drmkms.kmod.debug	modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/ichsmb				modules-base-kernel	kmod,debug
@@ -190,6 +200,8 @@
 ./usr/libdata/debug/@MODULEDIR@/lm_wbsio/lm_wbsio.kmod.debug		modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/mt2131				modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/mt2131/mt2131.kmod.debug		modules-base-kernel	kmod,debug
+./usr/libdata/debug/@MODULEDIR@/nouveau618				modules-base-kernel	kmod,debug
+./usr/libdata/debug/@MODULEDIR@/nouveau618/nouveau618.kmod.debug	modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/nxt2k				modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/nxt2k/nxt2k.kmod.debug			modules-base-kernel	kmod,debug
 ./usr/libdata/debug/@MODULEDIR@/odcm				modules-base-kernel	kmod,debug

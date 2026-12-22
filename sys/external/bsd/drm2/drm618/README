@@ -503,8 +503,8 @@ The i915drm618 module (sys/modules/i915drm618)
 The 269 sources of files.i915drm618 and drm618_i915_module.c as a kernel module
 on the 6.18 core: nbmake-<arch> -C sys/modules/i915drm618 dependall in the
 configuration GENERIC_ARL_DRM618, needing the modules drmkms618, drmkms618_sched
-and drmkms618_ttm.  It is in no kernel configuration and not in the default
-module list of sys/modules/Makefile.  The module is partially linked, so names
+and drmkms618_ttm.  It is in no kernel configuration.  The amd64 release ships
+it, but nothing loads it by itself.  The module is partially linked, so names
 that nothing defines show up only when it is loaded; tools/unresolved618.sh
 therefore checks the module (the expected list is empty now) and the module
 loads.
