@@ -91,7 +91,10 @@ CONF
 	mkdir -p "$i" "$WORK/boot"
 	tar -xpJf "$SETS/kern-GENERIC.tar.xz" -C "$WORK/boot" ./netbsd
 	cp "$t/usr/mdec/bootx64.efi" "$WORK/boot/bootx64.efi"
-	tar -cJf "$i/boot.tar.xz" -C "$WORK/boot" ./netbsd ./bootx64.efi
+	# The installed profile predates this optional boot-set module.
+	mkdir -p "$WORK/boot/modules"
+	printf 'module fixture\n' >"$WORK/boot/modules/fixture.kmod"
+	tar -cJf "$i/boot.tar.xz" -C "$WORK/boot" ./netbsd ./bootx64.efi ./modules/fixture.kmod
 	cp "$SETS/base.tar.xz" "$SETS/etc.tar.xz" "$i/"
 	printf '#!/bin/sh\nexit 0\n' >"$i/health"
 	chmod 755 "$i/health"

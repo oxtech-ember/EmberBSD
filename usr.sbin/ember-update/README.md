@@ -139,6 +139,13 @@ leave an old consumer with an unsatisfied version requirement. Retry the
 same selection to finish the update.
 
 The device profile lives in `/etc/ember-update-profile.json`.
+For a signed OS update, the installer copies all regular `modules/NAME.kmod`
+files from the boot set to the profile's module directory. Each module
+listed in the profile is still required. A new driver can therefore be
+available on an existing machine without a profile edit. Installing it
+does not add it to `/etc/modules.conf`. A local kernel update uses only
+the modules listed in the profile.
+
 Kernel installation tools can run `ember-update kernel-mode` as an ordinary
 user to read its installation mode, `single` or `slots`. A missing or unknown
 profile returns an error. The query reads local profile data only.

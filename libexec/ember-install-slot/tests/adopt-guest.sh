@@ -185,6 +185,13 @@ stage_adopt()
 	r=/mnt/b
 	test -f $r/netbsd || fail "slot B kernel missing"
 	tar -xJOf "$in/boot.tar.xz" ./netbsd | cmp - $r/netbsd || fail "slot B kernel differs"
+	tar -xJOf "$in/boot.tar.xz" ./modules/fixture.kmod |
+	    cmp - "$r/stand/amd64/11.2/modules/fixture/fixture.kmod" ||
+	    fail "slot B lost a module absent from the old profile"
+	if [ -f "$r/etc/modules.conf" ]; then
+		! grep -q '^fixture[[:space:]]*$' "$r/etc/modules.conf" ||
+		    fail "the installer enabled an optional module"
+	fi
 	cmp "$in/profile.json" $r/etc/ember-update-profile.json || fail "profile not installed"
 	test -x $r/etc/ember-os-health || fail "health check missing"
 	cmp "$in/update.json" $r/var/db/ember-update/os-release.json || fail "os-release.json"

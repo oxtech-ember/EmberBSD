@@ -420,23 +420,84 @@ update_sets(const struct input *in, const char *root, const char *work)
 	check_parents(root, "usr/libexec/ember-os-update");
 	slot_path(service,sizeof(service),root,"usr/libexec/ember-os-update");
 	if (access(service,F_OK)==0)
-		install_run(STAGE_FFS, "obsolete-base", root, base, work, NULL);
+		install_run(STAGE_FFS, "obsolete-base", root, base, work, (const char *)NULL);
 	install_run("/bin/tar", "-xpf", base, "-C", root, "--safe-writes", "--exclude", "./etc/*",
 	    "--exclude", "./var/*", "--exclude", "./usr/pkg", "--exclude", "./usr/local",
-	    "--exclude", "./libdata/firmware", "--exclude", "./usr/libdata/firmware", NULL);
+	    "--exclude", "./libdata/firmware", "--exclude", "./usr/libdata/firmware", (const char *)NULL);
 	install_run("/bin/tar", "-xpf", base, "-C", root, "--safe-writes", "./etc/release",
-	    "./etc/mtree/set.base", NULL);
+	    "./etc/mtree/set.base", (const char *)NULL);
 	if (in->comp)
-		install_run("/bin/tar", "-xpf", comp, "-C", root, "--safe-writes", NULL);
+		install_run("/bin/tar", "-xpf", comp, "-C", root, "--safe-writes", (const char *)NULL);
 	mode_t mask = umask(IMPLIED_UMASK);
-	install_run("/bin/tar", "-xpf", baseline, "-C", old, NULL);
-	install_run("/bin/tar", "-xpf", etc, "-C", new, NULL);
+	install_run("/bin/tar", "-xpf", baseline, "-C", old, (const char *)NULL);
+	install_run("/bin/tar", "-xpf", etc, "-C", new, (const char *)NULL);
 	(void)umask(mask);
 	if (in->switching)
 		review_defaults(in, root, old, new);
 	merge_defaults(root, old, new);
 	install_file(etc, baseline, 0600, INSTALL_ATOMIC);
 	install_copy(in->dir, "update.json", root, DB "/os-release.json", 0600, INSTALL_ATOMIC);
+}
+
+static void
+copy_module(const char *src, const char *root, const char *moddir, const char *name)
+{
+	char dir[MAXPATHLEN], leaf[NAME_MAX + 1], from[MAXPATHLEN], to[MAXPATHLEN];
+
+	if (strlen(name) > NAME_MAX - 5)
+		errx(1, "module name too long");
+	snprintf(leaf, sizeof(leaf), "%s.kmod", name);
+	slot_path(from, sizeof(from), "modules", leaf);
+	slot_path(dir, sizeof(dir), moddir, name);
+	slot_path(to, sizeof(to), dir, leaf);
+	install_mkdirs(root, dir);
+	install_copy(src, from, root, to, 0444, INSTALL_ATOMIC);
+}
+
+/* A signed boot set can add drivers after the machine profile was installed. */
+static void
+additional_modules(const char *src, const char *root, const char *moddir,
+    const struct eu_json *required)
+{
+	char dir[MAXPATHLEN], name[NAME_MAX + 1];
+	struct dirent *entry;
+	struct stat st;
+	DIR *dp;
+
+	slot_path(dir, sizeof(dir), src, "modules");
+	if (lstat(dir, &st) < 0) {
+		if (errno == ENOENT && !required)
+			return;
+		err(1, "%s", dir);
+	}
+	if (!S_ISDIR(st.st_mode))
+		errx(1, "invalid boot module directory: %s", dir);
+	if ((dp = opendir(dir)) == NULL)
+		err(1, "%s", dir);
+	for (;;) {
+		errno = 0;
+		if ((entry = readdir(dp)) == NULL) {
+			if (errno)
+				err(1, "%s", dir);
+			break;
+		}
+		const char *file = entry->d_name;
+		if (!strcmp(file, ".") || !strcmp(file, ".."))
+			continue;
+		size_t len = strlen(file);
+		if (len <= 5 || len > NAME_MAX || *file == '-' ||
+		    strcmp(file + len - 5, ".kmod") ||
+		    fstatat(dirfd(dp), file, &st, AT_SYMLINK_NOFOLLOW) ||
+		    !S_ISREG(st.st_mode))
+			errx(1, "invalid boot module: %s", file);
+		memcpy(name, file, len - 5);
+		name[len - 5] = '\0';
+		install_relpath(name);
+		if (!has(required, name))
+			copy_module(src, root, moddir, name);
+	}
+	if (closedir(dp))
+		err(1, "%s", dir);
 }
 
 /* Install the shared ELF kernel and modules before the adapter prepares its boot files. */
@@ -447,7 +508,7 @@ boot_files(
 	const struct eu_json *p, *mods = install_array(s->profile, "modules");
 	const char *moddir = install_relpath(field(s->profile, "module_directory"));
 	const char *src = in->dir;
-	char tmp[MAXPATHLEN], bundle[MAXPATHLEN], path[MAXPATHLEN], a[MAXPATHLEN], b[MAXPATHLEN];
+	char tmp[MAXPATHLEN], bundle[MAXPATHLEN], path[MAXPATHLEN];
 	const char *tag = field(s->profile, "kernel");
 	FILE *f;
 	char *line = NULL;
@@ -458,7 +519,7 @@ boot_files(
 		if (mkdir(tmp, 0700))
 			err(1, "%s", tmp);
 		slot_path(bundle, sizeof(bundle), in->dir, "boot.tar.xz");
-		install_run("/bin/tar", "-xpf", bundle, "-C", tmp, NULL);
+		install_run("/bin/tar", "-xpf", bundle, "-C", tmp, (const char *)NULL);
 		src = tmp;
 	}
 	if (in->os || in->local) {
@@ -491,19 +552,12 @@ boot_files(
 		free(line);
 		check_parents(root, moddir);
 		slot_path(path, sizeof(path), root, moddir);
-		install_run("/bin/rm", "-rf", path, NULL);
-		for (p = mods; p; p = p->next) {
-			const char *m = install_component(p);
-			if (strlen(m) > NAME_MAX - 6)
-				errx(1, "module name too long");
-			slot_path(path, sizeof(path), moddir, m);
-			install_mkdirs(root, path);
-			snprintf(a, sizeof(a), "modules/%s.kmod", m);
-			snprintf(b, sizeof(b), "%s.kmod", m);
-			char dst[MAXPATHLEN];
-			slot_path(dst, sizeof(dst), path, b);
-			install_copy(src, a, root, dst, 0444, INSTALL_ATOMIC);
-		}
+		install_run("/bin/rm", "-rf", path, (const char *)NULL);
+		/* Check all file types before opening any required module. */
+		if (in->os)
+			additional_modules(src, root, moddir, mods);
+		for (p = mods; p; p = p->next)
+			copy_module(src, root, moddir, install_component(p));
 	}
 	install_loader_files(s, dest, in->os || in->local ? src : NULL, in->commit);
 }

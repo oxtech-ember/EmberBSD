@@ -59,6 +59,11 @@ Check the signed channel, release, OS descriptor, and binary package catalog.
 .It Cm apply
 Download each selected artifact and verify its size and SHA-256.
 Install the selected OS sets and package upgrades in the inactive slot.
+The installer copies the modules from the signed boot set, including new
+drivers that the installed profile does not list.
+Modules listed in the profile remain mandatory.
+The installer does not add drivers to
+.Pa /etc/modules.conf .
 Arm a single trial boot.
 A single-root profile updates packages on its running root.
 If an update breaks a version requirement, the plan must also replace
