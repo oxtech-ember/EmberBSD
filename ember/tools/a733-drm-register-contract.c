@@ -15,6 +15,11 @@ static unsigned checks;
 #define ERR_PTR(e) ((void *)(intptr_t)(e))
 #define DRM_FORMAT_XRGB8888 1
 #define DRM_FORMAT_ARGB8888 2
+#define DRM_FORMAT_YUV420 3
+#define DRM_COLOR_YCBCR_BT601 0
+#define DRM_COLOR_YCBCR_BT709 1
+#define DRM_COLOR_YCBCR_LIMITED_RANGE 0
+#define BIT(n) (1U << (n))
 #define DRM_FORMAT_MOD_LINEAR 0
 #define DRM_FORMAT_MOD_INVALID UINT64_MAX
 #define DRM_NATIVE_PLATFORM_VERSION 1
@@ -182,7 +187,11 @@ static void drm_mode_config_cleanup(struct drm_device *d){
 static int
 drm_universal_plane_init(struct drm_device *d, struct plane *p, unsigned possible, const void *funcs, const uint32_t * formats, size_t n, const uint64_t * modifiers, unsigned type, const char *name)
 {
-	CHECK(d == current->dev && p == &current->plane && possible == 1 && funcs == &a733_plane_funcs && n == 2 && formats[0] == DRM_FORMAT_XRGB8888 && formats[1] == DRM_FORMAT_ARGB8888 && modifiers[0] == 0 && modifiers[1] == UINT64_MAX && type == DRM_PLANE_TYPE_PRIMARY && !name && modes == 1);
+	CHECK(d == current->dev && p == &current->plane && possible == 1 && funcs == &a733_plane_funcs && n == 3 && formats[2] == DRM_FORMAT_YUV420 && formats[0] == DRM_FORMAT_XRGB8888 && formats[1] == DRM_FORMAT_ARGB8888 && modifiers[0] == 0 && modifiers[1] == UINT64_MAX && type == DRM_PLANE_TYPE_PRIMARY && !name && modes == 1);
+	return -operation();
+}
+static int drm_plane_create_color_properties(struct plane *p, unsigned encodings, unsigned ranges, int encoding, int range){
+	CHECK(p == &current->plane && encodings == 3 && ranges == 1 && encoding == DRM_COLOR_YCBCR_BT601 && range == DRM_COLOR_YCBCR_LIMITED_RANGE);
 	return -operation();
 }
 static void drm_plane_helper_add(struct plane *p, const void *h){
@@ -253,7 +262,7 @@ static int drm_dev_register(struct drm_device *d, unsigned flags){
 	CHECK(d->cma_pool == current->pool && d->cma_pool != NULL);
 	CHECK(!flags && d == current->dev && d->dmat == current->native.dmat && d->bus_dmat == d->dmat && d->bus_dmat32 == d->dmat && !d->dmat_subregion_p);
 	CHECK(d->native_platform.version == 1 && d->native_platform.bus_type == 2 && !strcmp(d->native_platform.compatible, "allwinner,sun60i-a733-display"));
-	CHECK(d->mode_config.funcs == &a733_mode_funcs && d->mode_config.min_width == 640 && d->mode_config.max_width == 640 && d->mode_config.min_height == 480 && d->mode_config.max_height == 480);
+	CHECK(d->mode_config.funcs == &a733_mode_funcs && d->mode_config.min_width == 16 && d->mode_config.max_width == 1920 && d->mode_config.min_height == 16 && d->mode_config.max_height == 1088);
 	CHECK(current->plane.helper == &a733_plane_helpers && current->connector.helper == &a733_connector_helpers && current->plane.state && current->crtc.state && current->connector.state);
 	int e = operation();
 	if (!e)
@@ -285,7 +294,7 @@ int
 main(void)
 {
 	struct a733_drm sc;
-	for (unsigned fail = 1; fail <= 12; fail++)
+	for (unsigned fail = 1; fail <= 13; fail++)
 		for (unsigned rel = 0; rel < 2; rel++) {
 			reset(&sc);
 			failed_step = fail;
@@ -294,7 +303,7 @@ main(void)
 			CHECK(calls == fail && !devices && queues == 1 && !modes && !registered);
 			CHECK(sc.dev == NULL && sc.queue == &sc);
 			CHECK(releases == (fail > 2 ? 1u : 0u));
-			CHECK(!vblank_bound && vblank_unbinds == (fail == 12 ? 1u : 0u));
+			CHECK(!vblank_bound && vblank_unbinds == (fail == 13 ? 1u : 0u));
 			CHECK(!sc.vblank_irq);
 			CHECK(sc.registration_started == (fail > 2));
 			CHECK(acquired == ((fail > 2 && rel) ? 1u : 0u));
@@ -309,7 +318,7 @@ main(void)
 	for (unsigned failed = 1; failed <= 3; failed++) {
 		reset(&sc);
 		reset_failure = failed;
-		CHECK(a733_register(&sc) == ENOMEM && calls == 9 && !devices && queues == 1 && !modes && !acquired && releases == 1 && put_calls == 1 && cleanups == 1);
+		CHECK(a733_register(&sc) == ENOMEM && calls == 10 && !devices && queues == 1 && !modes && !acquired && releases == 1 && put_calls == 1 && cleanups == 1);
 	}
 	for (unsigned i = 0; i < 2; i++) {
 		reset(&sc);
@@ -323,15 +332,15 @@ main(void)
 	/* A provider without the TV0 interrupt keeps polled observation. */
 	reset(&sc);
 	vblank_bind_error = EOPNOTSUPP;
-	CHECK(a733_register(&sc) == 0 && registered == 1 && calls == 12 && !vblank_bound && !sc.vblank_irq && !sc.dev->irq_enabled);
+	CHECK(a733_register(&sc) == 0 && registered == 1 && calls == 13 && !vblank_bound && !sc.vblank_irq && !sc.dev->irq_enabled);
 	CHECK(sc.dev->max_vblank_count == UINT32_MAX);
 	free(sc.dev);
 	registered = devices = queues = modes = acquired = 0;
 	reset(&sc);
 	vblank_bind_error = EBUSY;
-	CHECK(a733_register(&sc) == EBUSY && calls == 11 && !devices && !acquired && !vblank_bound && vblank_unbinds == 0);
+	CHECK(a733_register(&sc) == EBUSY && calls == 12 && !devices && !acquired && !vblank_bound && vblank_unbinds == 0);
 	reset(&sc);
-	CHECK(a733_register(&sc) == 0 && registered == 1 && devices == 1 && queues == 1 && modes == 1 && acquired == 1 && calls == 12 && sc.registration_started);
+	CHECK(a733_register(&sc) == 0 && registered == 1 && devices == 1 && queues == 1 && modes == 1 && acquired == 1 && calls == 13 && sc.registration_started);
 	CHECK(releases == 0 && cleanups == 0 && put_calls == 0);
 	CHECK(vblank_bound && sc.vblank_irq && sc.dev->irq_enabled && sc.dev->max_vblank_count == UINT32_MAX);
 	/*

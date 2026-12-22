@@ -17,6 +17,13 @@ static unsigned checks;
 #define PTR_ERR(p) ((int)(intptr_t)(p))
 #define DRM_FORMAT_XRGB8888 1
 #define DRM_FORMAT_ARGB8888 2
+#define DRM_FORMAT_YUV420 4
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+#define __arraycount(a) (sizeof(a) / sizeof((a)[0]))
+typedef unsigned int u_int;
+#include "sun60i_a733_de352.h"
+#include "sun60i_a733_de352.c"
 
 /* sun60i_a733_drm_frame.h */
 static bool
@@ -126,7 +133,8 @@ static int drm_gem_handle_create(struct drm_file *file, struct drm_gem_object *g
 	} return handle_error;
 }
 static void drm_helper_mode_fill_fb_struct(struct drm_device *d, struct drm_framebuffer *fb, const struct drm_mode_fb_cmd2 *c){
-	CHECK(d && fb && c->width == 640 && c->height == 480);
+	CHECK(d && fb && (c->pixel_format == DRM_FORMAT_YUV420 ||
+	    (c->width == 640 && c->height == 480)));
 }
 static int drm_framebuffer_init(struct drm_device *d, struct drm_framebuffer *fb, const struct drm_framebuffer_funcs *f){
 	CHECK(d && fb && f && f->destroy && f->create_handle);
@@ -250,6 +258,40 @@ main(void)
 			a733_fb_destroy(fb);
 			CHECK(!allocations && !frames && obj.base.refs == 1);
 		}
+	}
+	/* Planar video has its own size and three planes in one object. */
+	for (unsigned bad = 0; bad < 12; bad++) {
+		const uint64_t need = 115200;
+		struct map map = {1, need, {{0x100000, need}}};
+		struct drm_gem_cma_object obj = {{&dev, need, 1, {0}}, &sc, &map, need};
+		struct drm_mode_fb_cmd2 cmd = {.pixel_format = DRM_FORMAT_YUV420,
+		    .width = 320,.height = 240,.handles = {37, 37, 37},
+		    .pitches = {320, 160, 160},.offsets = {0, 76800, 96000}};
+		lookup = &obj;
+		init_error = 0;
+		lookup_calls = put_calls = 0;
+		switch (bad) {
+		case 1: cmd.handles[1] = 2; break;
+		case 2: cmd.handles[2] = 2; break;
+		case 3: cmd.handles[2] = 0; break;
+		case 4: cmd.handles[3] = 37; break;
+		case 5: cmd.modifier[1] = 1; break;
+		case 6: cmd.pitches[1] = 156; break;
+		case 7: cmd.offsets[2] = 96008; break;
+		case 8: cmd.width = 319; break;
+		case 9: cmd.offsets[0] = 16; break;
+		case 10: obj.base.size--; break;
+		case 11: cmd.offsets[2] += 16; break;
+		}
+		struct drm_framebuffer *fb = a733_fb_create(&dev, &file, &cmd);
+		if (bad == 0) {
+			CHECK(!IS_ERR(fb) && obj.base.refs == 2);
+			a733_fb_destroy(fb);
+		} else {
+			CHECK(IS_ERR(fb) && PTR_ERR(fb) == -EINVAL);
+			CHECK(lookup_calls == (bad >= 10 ? 1u : 0u));
+		}
+		CHECK(!allocations && !frames && obj.base.refs == 1);
 	}
 	for (unsigned bad = 0; bad < 15; bad++) {
 		struct drm_gem_cma_object mapped = {.base = {&dev, 16384, 1, {0}}};

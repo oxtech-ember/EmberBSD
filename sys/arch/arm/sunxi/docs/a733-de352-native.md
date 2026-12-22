@@ -119,11 +119,13 @@ scaling and backend FMT, deband, dither, gamma and SMBL processing.
 It rejects unknown RTMX and layer bits that the fixed list would overwrite.
 It does not clear an aperture or assume processing reset defaults.
 
-The route is UCH0 layer 0, physical channel 6, routing ID 8, blender port 3,
-pipe 0, DE0, DE2TCON mux value 4 (TCON_TV0). The fixed output is progressive RGB888 with
+The RGB route is UCH0 layer 0, physical channel 6, routing ID 8, blender port 3.
+The video route is VCH1 layer 0, physical channel 1, routing ID 1, blender port 1.
+Both use pipe 0, DE0 and DE2TCON mux value 4 (TCON_TV0). The fixed output is progressive RGB888 with
 one pixel per clock. The output provider selects and validates an exact
 sink timing. The DE consumer does not select or round a pixel clock.
-The DMA geometry limit is 1920 by 1080; it does not promise every such mode.
+The DMA geometry limit is 1920 by 1080, or 1088 source lines for video. It
+does not promise every such mode.
 
 The DE2TCON mux at 0x8010 uses the DE0 output endpoint ID of the vendor
 DRM device tree, not the TCON node index. TCON_TV0 (`tcon3@5730000`) has
@@ -135,7 +137,7 @@ With value 3, TV0 scanned lines, but DE0 did not report busy, frame end or
 RCQ status, and TV_DEBUG reported FIFO underflow.
 
 The [native DMA allocator](a733-de352-dma.md) prepares one XRGB8888 color-bar
-plane and a two-entry RCQ list below 4 GiB. The consumer configures only known
+plane and an RCQ list below 4 GiB. The consumer configures only known
 owned fields and preserves unrelated bits. The output order is:
 
 1. Obtain an accepted mode through the retained output owner.
@@ -143,7 +145,7 @@ owned fields and preserves unrelated bits. The output order is:
 3. Prepare the output timing and DE route.
 4. Enable DE RTMX0 and start the output provider.
 5. Recheck memory admission and publish both complete DMA maps.
-6. Write and verify the queue address and the literal list length 32.
+6. Write and verify the queue address and the literal list length 224.
 7. Clear prior RCQ flags, then request an update during observed DE busy.
 8. Observe a new RCQ finish, matching layer/address/pipe registers, and two
    distinct output vblank sequences. Recheck memory admission.
@@ -155,7 +157,7 @@ Each RCQ wait makes a final status sample before it reports expiry at
 before the single command. A finish sample still requires the owned
 register readback. RCQ flags use W1C. Output TV0 vblank uses a separate
 provider contract and W0C. A stale finish flag or one old vblank is insufficient.
-The fixed list length 32 does not establish a full 32-bit writable length field.
+The fixed list length 224 does not establish a full 32-bit writable length field.
 
 DMA publication is irreversible before the first address write attempt.
 An error or timeout after publication retains both buffers. The driver has
@@ -173,7 +175,10 @@ and queues to addresses below 4 GiB. A client must not substitute a parent tag.
 
 The first profile accepts linear XRGB8888, offset zero, one loaded DMA segment,
 and the exact admitted dimensions. The extent must cover the complete pitch
-and height. Each frame has its own immutable two-entry, 32-byte RCQ list. The
+and height. A frame with a color matrix is planar YUV420 instead. The display
+engine converts and scales it into a rectangle inside the mode. See the
+[frame format](a733-de352-format.md#yuv420-picture). Each frame has its own
+immutable RCQ list with [all changed registers](a733-de352-format.md#register-list). The
 layer high address byte remains zero. This profile does not expand the list
 length or establish the unverified length-field width.
 
@@ -197,6 +202,8 @@ If the request overlaps the field start, the proof assumes that the RCQ loads
 the address before the first fetch of that field. The BSP uses the same order.
 
 An address-only flip has distinct addresses and identical plane settings.
+Its readback covers only the addresses. All other updates read back the whole
+list, except the filter weights. The hardware does not return these weights.
 It skips the full PHY check. Set `hw.sun60ide0.verify_flips=1` to request the
 full plane and PHY checks on each flip. An uncertain edge uses the two-field
 barrier. A fast submit that follows a guarded update also uses that barrier.
@@ -475,7 +482,7 @@ the retained failure blocks later updates and preserves this record.
 
 `sun60i_a733_de352_disable_plane` uses the same retained client, queue update,
 readback, and two-vblank retirement path as a normal frame. Its immutable list
-sets the seven owned OVL words to zero. It sets BLD control to 0x001: pipe zero
+sets the layers of both routes to zero. It sets BLD control to 0x001: pipe zero
 is disabled while its fixed-color bit stays set. The output uses its background
 fill instead of channel data.
 This maintains timing output without fetching a pixel buffer. A later frame

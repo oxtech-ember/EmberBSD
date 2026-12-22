@@ -26,7 +26,14 @@ def main():
     allocation = section(text, "struct drm_gem_cma_object *\na733_drm_alloc_cma", "\nstatic bool\na733_format")
     with tempfile.TemporaryDirectory(prefix="a733-drm-admission-") as tmp:
         work = Path(tmp)
-        (work / "admission.c").write_text(mode + allocation)
+        atomic = args.source.with_name("sun60i_a733_drm_atomic.c").read_text()
+        plane = section(atomic, "/* The display engine scales video", "int\na733_drm_atomic_check")
+        (work / "admission.c").write_text(mode + allocation + plane)
+        for name in ("sun60i_a733_de352.h", "sun60i_a733_de352.c"):
+            source = (tools.parents[1] / "sys/arch/arm/sunxi" / name).read_text()
+            (work / name).write_text("".join(
+                line for line in source.splitlines(keepends=True)
+                if not line.startswith(("#include ", "__KERNEL_RCSID("))))
         command = (shlex.split(os.environ.get("CC", "cc")) +
             ["-std=c11", "-Wall", "-Wextra", "-Werror"] +
             shlex.split(os.environ.get("A733_DRM_CFLAGS", "")) +

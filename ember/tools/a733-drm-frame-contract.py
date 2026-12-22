@@ -29,7 +29,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="a733-drm-frame-") as directory:
         work = Path(directory)
         for name in ("sun60i_a733_output.h", "sun60i_a733_drm_frame.h",
-                     "sun60i_a733_drm_frame.c"):
+                     "sun60i_a733_drm_frame.c", "sun60i_a733_de352.h",
+                     "sun60i_a733_de352.c"):
             (work / name).write_text(body(source / name))
         (work / "sun60i_a733_de352_scanout.h").write_text(body(args.scanout_header))
         command = (shlex.split(os.environ.get("CC", "cc")) +

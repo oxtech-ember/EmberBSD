@@ -19,6 +19,11 @@ typedef struct dma_map {
 	bus_dma_segment_t dm_segs[1];
 } *bus_dmamap_t;
 #define __arraycount(a) (sizeof(a) / sizeof((a)[0]))
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+#define roundup(n, a) (((n) + (a) - 1) / (a) * (a))
+#define CTASSERT(x) _Static_assert(x, #x)
+#define KASSERT(x) CHECK(x)
 #define BUS_DMA_WAITOK 1
 #define BUS_DMA_NOWAIT 4
 #define BUS_DMASYNC_PREWRITE 2
@@ -163,9 +168,74 @@ static void guard_checks(void)
  g->published=false; /* Only this host fixture models reboot isolation. */
  CHECK(sun60i_a733_de352_guard_destroy(g)==0);reset();
 }
+/* Descriptor destinations, sizes and payload offsets of the fixed list. */
+static void check_list(const struct sun60i_a733_de352_dma *m)
+{
+	static const uint32_t list[14][3] = {
+		{ 0x1c1000, 28, 256 }, { 0x281000, 16, 288 },
+		{ 0x281080, 4, 320 }, { 0x121000, 48, 352 },
+		{ 0x1210d0, 48, 416 }, { 0x120800, 68, 480 },
+		{ 0x124000, 4, 576 }, { 0x124010, 4, 608 },
+		{ 0x124040, 8, 640 }, { 0x124080, 28, 672 },
+		{ 0x1240c0, 28, 704 }, { 0x124200, 128, 736 },
+		{ 0x124400, 128, 864 }, { 0x124600, 128, 992 }
+	};
+	const uint8_t *q = m->queue.cpu;
+	for (unsigned i = 0; i < 14; i++) {
+		CHECK(get32(q + i*16) == m->queue.address + list[i][2]);
+		CHECK(get32(q + i*16 + 4) == list[i][1]);
+		CHECK(get32(q + i*16 + 8) == 1);
+		CHECK(get32(q + i*16 + 12) == list[i][0]);
+	}
+	for (size_t i = 224; i < 256; i++) CHECK(q[i] == 0);
+	for (size_t i = 1120; i < m->queue.bytes; i++) CHECK(q[i] == 0);
+}
+/* A video list, then an RGB list which must clear VCH1. */
+static void video_checks(void)
+{
+	struct sun60i_a733_de352_dma *m;
+	struct dma_map external = { .dm_nsegs = 1, .dm_mapsize = 3133440,
+	    .dm_segs = {{ .ds_addr = 0x20000000, .ds_len = 3133440 }} };
+	struct sun60i_a733_de352_video v = { A733_DE352_BT709,
+	    { 2088960, 2611200 }, { 960, 960 }, 0, 0, 1280, 720 };
+	reset();
+	/* 1088 lines are valid for video only. */
+	CHECK(sun60i_a733_de352_dma_prepare_map((void *)2, &external,
+	    3133440, 1920, 1088, 1920, &v, &m) == 0);
+	CHECK(m->video && !m->disabled);
+	check_list(m);
+	const uint8_t *q = m->queue.cpu;
+	CHECK(get32(q + 256) == 0 && get32(q + 320) == 1);
+	CHECK(get32(q + 352) == 0xff000a03);
+	CHECK(get32(q + 376) == 0x20000000 && get32(q + 380) == 0x201fe000 &&
+	    get32(q + 384) == 0x2027d800);
+	CHECK(get32(q + 480) == 1 && get32(q + 576) == 1);
+	CHECK(sun60i_a733_de352_dma_destroy(m) == 0);
+	reset();
+	m = (void *)(uintptr_t)1;
+	CHECK(sun60i_a733_de352_dma_prepare_map((void *)2, &external,
+	    3133440, 1920, 1088, 7680, NULL, &m) == EINVAL);
+	v.width = 100;
+	CHECK(sun60i_a733_de352_dma_prepare_map((void *)2, &external,
+	    3133440, 1920, 1088, 1920, &v, &m) == EINVAL);
+	CHECK(m == (void *)(uintptr_t)1 && calls == 0);
+	reset();
+	external.dm_mapsize = external.dm_segs[0].ds_len = 1228800;
+	v.matrix = A733_DE352_RGB;
+	CHECK(sun60i_a733_de352_dma_prepare_map((void *)2, &external,
+	    1228800, 640, 480, 2560, &v, &m) == 0);
+	CHECK(!m->video);
+	check_list(m);
+	q = m->queue.cpu;
+	CHECK(get32(q + 320) == 3);
+	for (size_t i = 352; i < 1120; i++) CHECK(q[i] == 0);
+	CHECK(sun60i_a733_de352_dma_destroy(m) == 0);
+	reset();
+}
 int main(void)
 {
  guard_checks();
+ video_checks();
 	struct sun60i_a733_de352_dma *m;
 	reset();
 	for (int i = 1; i <= 9; i++) { fail_call=i; reject(EIO); }
@@ -189,17 +259,14 @@ int main(void)
 	CHECK(get32((uint8_t *)m->pixels.cpu + 80*4) == 0xffff00);
 	CHECK(get32((uint8_t *)m->pixels.cpu + 639*4) == 0);
 	CHECK(get32((uint8_t *)m->pixels.cpu + 479*2560) == 0xffffff);
-	CHECK(get32(m->queue.cpu) == 0x1000020);
-	CHECK(get32((uint8_t *)m->queue.cpu+4) == 28);
-	CHECK(get32((uint8_t *)m->queue.cpu+8) == 1);
-	CHECK(get32((uint8_t *)m->queue.cpu+12) == 0x1c1000);
-	CHECK(get32((uint8_t *)m->queue.cpu+16) == 0x1000040);
-	CHECK(get32((uint8_t *)m->queue.cpu+20) == 4);
-	CHECK(get32((uint8_t *)m->queue.cpu+28) == 0x281000);
-	CHECK(get32((uint8_t *)m->queue.cpu+32) == 0xff000403);
-	CHECK(get32((uint8_t *)m->queue.cpu+48) == 0x100000);
-	CHECK(get32((uint8_t *)m->queue.cpu+64) == 0x100);
-	for (size_t i=68;i<m->queue.bytes;i++) CHECK(((uint8_t *)m->queue.cpu)[i] == 0);
+	check_list(m);
+	CHECK(get32((uint8_t *)m->queue.cpu+256) == 0xff000403);
+	CHECK(get32((uint8_t *)m->queue.cpu+272) == 0x100000);
+	CHECK(get32((uint8_t *)m->queue.cpu+288) == 0x100);
+	CHECK(get32((uint8_t *)m->queue.cpu+292) == 0xff000000);
+	CHECK(get32((uint8_t *)m->queue.cpu+296) == 0x01df027f);
+	CHECK(get32((uint8_t *)m->queue.cpu+320) == 3);
+	for (size_t i=352;i<m->queue.bytes;i++) CHECK(((uint8_t *)m->queue.cpu)[i] == 0);
 	CHECK(sun60i_a733_de352_dma_publish(m) == 0);
 	CHECK(m->published && m->synchronized && syncs == 2);
 	CHECK(sun60i_a733_de352_dma_publish(m) == EBUSY && syncs == 2);
@@ -221,10 +288,10 @@ int main(void)
 	/* A sleepable prepare must work under simulated NOWAIT pressure. */
 	memory_pressure = true;
 	CHECK(sun60i_a733_de352_dma_prepare_map((void *)2, &external,
-	    1228800, 640, 480, 2560, &m) == 0);
+	    1228800, 640, 480, 2560, NULL, &m) == 0);
 	CHECK(calls == 5 && !m->published && syncs == 0);
 	CHECK(sun60i_a733_de352_dma_destroy(m) == 0);
-	CHECK(sun60i_a733_de352_dma_prepare_disabled((void *)2, &m) == 0);
+	CHECK(sun60i_a733_de352_dma_prepare_disabled((void *)2, 640, 480, &m) == 0);
 	CHECK(calls == 10 && !m->published && syncs == 0);
 	CHECK(sun60i_a733_de352_dma_destroy(m) == 0);
 	reset();
@@ -232,7 +299,7 @@ int main(void)
 		fail_call = i;
 		m = (void *)(uintptr_t)1;
 		CHECK(sun60i_a733_de352_dma_prepare_map((void *)2, &external,
-		    1228800, 640, 480, 2560, &m) == EIO);
+		    1228800, 640, 480, 2560, NULL, &m) == EIO);
 		CHECK(m == (void *)(uintptr_t)1);
 		CHECK(memcmp(&external, &original, sizeof(external)) == 0);
 		reset();
@@ -254,22 +321,22 @@ int main(void)
 		}
 		m = (void *)(uintptr_t)1;
 		CHECK(sun60i_a733_de352_dma_prepare_map((void *)2, &external,
-		    extent, 640, 480, pitch, &m) != 0);
+		    extent, 640, 480, pitch, NULL, &m) != 0);
 		CHECK(m == (void *)(uintptr_t)1 && calls == 0);
 		reset();
 	}
 	external = original;
 	address_override = original.dm_segs[0].ds_addr;
 	CHECK(sun60i_a733_de352_dma_prepare_map((void *)2, &external,
-	    1228800, 640, 480, 2560, &m) == EEXIST);
+	    1228800, 640, 480, 2560, NULL, &m) == EEXIST);
 	reset();
 	CHECK(sun60i_a733_de352_dma_prepare_map((void *)2, &external,
-	    1228800, 640, 480, 2560, &m) == 0);
+	    1228800, 640, 480, 2560, NULL, &m) == 0);
 	CHECK(m->external_pixels && m->pixel_tag == (void *)2 &&
 	    m->pixels.map == &external && m->pixels.cpu == NULL);
 	CHECK(allocations == 1 && maps == 1 && loads == 1 && syncs == 0);
 	CHECK(m->layer.address_high_byte == 0 &&
-	    get32((uint8_t *)m->queue.cpu + 48) == 0x20000000);
+	    get32((uint8_t *)m->queue.cpu + 272) == 0x20000000);
 	CHECK(sun60i_a733_de352_dma_retire(m) == EINVAL);
 	CHECK(sun60i_a733_de352_dma_publish(m) == 0);
 	CHECK(syncs == 2 && posts == 0);
@@ -279,13 +346,15 @@ int main(void)
 	CHECK(posts == 2 && memcmp(&external, &original, sizeof(external)) == 0);
 	reset();
 	/* A disabled list references queue memory only, never pixel storage. */
-	CHECK(sun60i_a733_de352_dma_prepare_disabled(NULL, &m) == EINVAL);
-	CHECK(sun60i_a733_de352_dma_prepare_disabled((void *)(uintptr_t)2, NULL) == EINVAL);
-	CHECK(sun60i_a733_de352_dma_prepare_disabled((void *)(uintptr_t)2, &m) == 0);
+	CHECK(sun60i_a733_de352_dma_prepare_disabled((void *)2, 0, 480, &m) == EINVAL);
+	CHECK(sun60i_a733_de352_dma_prepare_disabled((void *)2, 640, 0, &m) == EINVAL);
+	CHECK(sun60i_a733_de352_dma_prepare_disabled(NULL, 640, 480, &m) == EINVAL);
+	CHECK(sun60i_a733_de352_dma_prepare_disabled((void *)(uintptr_t)2, 640, 480, NULL) == EINVAL);
+	CHECK(sun60i_a733_de352_dma_prepare_disabled((void *)(uintptr_t)2, 640, 480, &m) == 0);
 	CHECK(m->disabled && m->pixels.map == NULL && !m->pixels.loaded);
 	CHECK(m->layer.attribute == 0 && m->layer.address_low == 0);
-	CHECK(get32((uint8_t *)m->queue.cpu + 32) == 0);
-	CHECK(get32((uint8_t *)m->queue.cpu + 64) == 0x001);
+	CHECK(get32((uint8_t *)m->queue.cpu + 256) == 0);
+	CHECK(get32((uint8_t *)m->queue.cpu + 288) == 0x001);
 	CHECK(allocations == 1 && loads == 1 && syncs == 0);
 	CHECK(sun60i_a733_de352_dma_publish(m) == 0 && syncs == 1);
 	CHECK(sun60i_a733_de352_dma_destroy(m) == EBUSY);
@@ -294,7 +363,7 @@ int main(void)
 	for (int i = 1; i <= 5; i++) {
 		fail_call = i;
 		m = (void *)(uintptr_t)1;
-		CHECK(sun60i_a733_de352_dma_prepare_disabled((void *)(uintptr_t)2, &m) == EIO);
+		CHECK(sun60i_a733_de352_dma_prepare_disabled((void *)(uintptr_t)2, 640, 480, &m) == EIO);
 		CHECK(m == (void *)(uintptr_t)1);
 		reset();
 	}

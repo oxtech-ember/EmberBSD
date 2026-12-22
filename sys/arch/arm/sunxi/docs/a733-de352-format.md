@@ -1,12 +1,12 @@
-# A733 DE3.52 RGB and RCQ data format
+# A733 DE3.52 frame and RCQ data format
 
-`sun60i_a733_de352.c` encodes one linear progressive XRGB8888 layer and
-RCQ descriptors. It performs no I/O. It does not allocate DMA memory, map a
+`sun60i_a733_de352.c` encodes one linear progressive XRGB8888 layer or
+one scaled planar YUV420 picture, and the RCQ descriptors. It performs no I/O. It does not allocate DMA memory, map a
 display aperture, submit a list, or establish scanout readiness. The
 [native DMA preparer](a733-de352-dma.md) uses these encoders. Native DE
 submission and output integration remain separate steps.
 
-## One layer
+## RGB layer
 
 The RGB input has width, height, byte pitch, a device-visible DMA address,
 and the number of mapped bytes. The format is fixed to XRGB8888: B, G, R,
@@ -42,6 +42,52 @@ address-high bytes and all unrelated fields. This encoder does not disable
 other layers, compression, scaling, CSC, backend or output-format blocks.
 It does not authorize enabling the attribute before those prerequisites.
 
+## YUV420 picture
+
+`sun60i_a733_de352_video_list` encodes three 8-bit planes, limited range, with
+BT.601 or BT.709 coefficients. The picture goes through video channel 1
+(VCH1), its scaler and its color conversion. The width and height are even.
+The source is at most 1920 by 1088. The luma pitch and the plane offsets are
+multiples of 16 bytes. The chroma pitch is a multiple of 8 bytes. The output
+rectangle can be at any position on the screen. The hardware enlarges the
+picture or reduces it to not less than one half in each direction.
+
+| Block | Registers from the DE base | Encoding |
+| --- | --- | --- |
+| Layer | `0x121000` | `0xff000a03`: planar YUV420 code 10 of the video formats; size, three pitches, three addresses |
+| Window | `0x1210e8` | Source size; high address bytes and coarse steps are zero |
+| Color | `0x120800` | Enable, input offsets 64, 512, 512, nine coefficients with 17 fractional bits |
+| Scaler | `0x124000` | Enable, separate chroma planes, output size |
+| Luma, chroma | `0x124080`, `0x1240c0` | Source size, steps and phases with 19 fractional bits above bit zero |
+| Filters | `0x124200`, `0x124400`, `0x124600` | 32 phases, four signed byte weights with the sum 64 |
+
+The scaler operates also at a ratio of one, because it enlarges the chroma
+planes. The filter is a tent. Its half width is the horizontal ratio, from one
+to two source samples. The vertical filter has two taps and is linear. The
+chroma phases agree with samples that are cosited in a line and centered
+between two lines.
+
+`sun60i_a733_de352_video_rate_ok` checks the source rate. The scaler reads the
+source lines while the screen shows the output lines. The 400 MHz display
+clock with a reserve of 10 percent must supply all source pixels:
+`width * height * pixel_clock <= 0.9 * 400 MHz * htotal * out_height`.
+
+## Register list
+
+`sun60i_a733_de352_blocks` names 14 register blocks with 167 words. Each frame
+has a list of all blocks. The list for RGB disables the layer, color
+conversion and scaler of VCH1. The list for video disables the UCH0 layer.
+Therefore a frame does not depend on the kind of the previous frame, and the
+hardware changes the path at one field. The blender route selects port 3
+(UCH0) or port 1 (VCH1) for pipe 0. The pipe size and position give the
+rectangle. The rest of the screen shows the black background.
+
+The hardware skips a block without the dirty flag. Before publication the
+submitter compares the new list with the loaded list and clears this flag for
+equal blocks. The RGB layer and the pipe control always load. A flip between
+video frames thus loads three blocks. A full list is too long for the vertical
+blank and costs one more field.
+
 ## RCQ descriptor
 
 Each descriptor is 16 bytes, in explicit little-endian word order:
@@ -70,7 +116,8 @@ zero-fill a final unused descriptor. It must allocate, map and synchronize the f
 list and every source block. C bitfield layout and host byte order are not
 part of this interface.
 
-All three functions leave their outputs unchanged on validation failure.
+The encoders of RGB layers, descriptors and list sizes leave their outputs
+unchanged on validation failure. Discard a video list after an error.
 No encoded pointer, dimension or descriptor is a resource-ownership token.
 
 ## Submission boundary
@@ -101,6 +148,9 @@ hardware facts are pinned to Orange Pi BSP revision
   define UCH0, layer fields and the 40-bit address layout.
 - [Channel format mapping](https://github.com/orangepi-xunlong/linux-orangepi/blob/2ac08e8c7cdc28abbdc5c9a9dd812f887ae9c79f/bsp/drivers/drm/sunxi_device/hardware/lowlevel_de/de_channel.c)
   defines the XRGB8888 hardware code.
+- [Scaler layout](https://github.com/orangepi-xunlong/linux-orangepi/blob/2ac08e8c7cdc28abbdc5c9a9dd812f887ae9c79f/bsp/drivers/drm/sunxi_device/hardware/lowlevel_de/scaler/de_scaler_type.h)
+  defines the VSU8 fields. The filter weights and color coefficients here are
+  independent calculations.
 - [RCQ layout](https://github.com/orangepi-xunlong/linux-orangepi/blob/2ac08e8c7cdc28abbdc5c9a9dd812f887ae9c79f/bsp/drivers/drm/sunxi_device/hardware/lowlevel_de/de_base.h)
   and [DE allocation/mode selection](https://github.com/orangepi-xunlong/linux-orangepi/blob/2ac08e8c7cdc28abbdc5c9a9dd812f887ae9c79f/bsp/drivers/drm/sunxi_device/hardware/lowlevel_de/sunxi_de.c)
   define descriptor fields, block alignment, even list count and RCQ mode.

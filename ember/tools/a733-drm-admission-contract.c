@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 static unsigned checks, creates, handles, put_calls, probes, probe_calls, frees, locks;
 #define CHECK(x) do { checks++; if (!(x)) { fprintf(stderr,"%d: %s\n",__LINE__,#x); abort(); } } while (0)
 #define DRM_MODE_FLAG_PHSYNC 1
@@ -27,6 +28,34 @@ typedef struct { int held; } kmutex_t;
 #define PTR_ERR(x) ((int)(intptr_t)(x))
 #define roundup(n, a) (((n) + (a) - 1) / (a) * (a))
 #define IS_ERR(x) ((uintptr_t)(x) >= (uintptr_t)-4095)
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+#define __arraycount(a) (sizeof(a) / sizeof((a)[0]))
+typedef unsigned int u_int;
+#include "sun60i_a733_de352.h"
+#include "sun60i_a733_de352.c"
+#define DRM_FORMAT_XRGB8888 1
+#define DRM_FORMAT_ARGB8888 2
+#define DRM_COLOR_YCBCR_LIMITED_RANGE 0
+#define DRM_COLOR_YCBCR_FULL_RANGE 1
+struct drm_format {
+	uint32_t format;
+};
+struct drm_framebuffer {
+	const struct drm_format *format;
+	uint32_t width, height;
+};
+struct drm_plane_state {
+	struct drm_framebuffer *fb;
+	uint32_t src_w, src_h, crtc_w, crtc_h;
+	int32_t crtc_x, crtc_y;
+	int color_range;
+};
+static bool
+sun60i_a733_drm_format_ok(uint32_t format)
+{
+	return format == DRM_FORMAT_XRGB8888 || format == DRM_FORMAT_ARGB8888;
+}
 struct sun60i_a733_output_mode {
 	uint32_t pixel_clock_hz, hdisplay, hsync_start, hsync_end, htotal,
 	         vdisplay, vsync_start, vsync_end, vtotal;
@@ -117,9 +146,71 @@ static void drm_gem_object_put_unlocked(struct drm_gem_object *obj){
 }
 #include "admission.c"
 
+/* 1920x1080 video in a 1280x720 rectangle on a 1920x1080 screen. */
+static void
+video_admission(void)
+{
+	const struct sun60i_a733_output_mode mode = {
+		.pixel_clock_hz = 148500000, .hdisplay = 1920, .htotal = 2200,
+		.vdisplay = 1080
+	};
+	struct drm_framebuffer fb = { NULL, 1920, 1088 };
+	const struct drm_plane_state good = {
+		.fb = &fb, .src_w = 1920u << 16, .src_h = 1080u << 16,
+		.crtc_w = 1280, .crtc_h = 720, .crtc_x = 0, .crtc_y = 152
+	};
+	struct drm_plane_state p = good;
+
+	CHECK(a733_video_ok(&p, &mode));
+	p.crtc_x = 640;
+	p.crtc_y = 360;
+	CHECK(a733_video_ok(&p, &mode));
+	p = good;
+	p.crtc_w = 960;
+	p.crtc_h = 540;
+	CHECK(a733_video_ok(&p, &mode));
+#define REJECT(change) do { p = good; change; \
+	CHECK(!a733_video_ok(&p, &mode)); } while (0)
+	REJECT(p.src_w += 1);
+	REJECT(p.src_w -= 1u << 16);
+	REJECT(p.src_h -= 1u << 16);
+	REJECT(p.src_w = 14u << 16);
+	REJECT(p.src_h = 1090u << 16);
+	REJECT(p.crtc_x = -1);
+	REJECT(p.crtc_y = -1);
+	REJECT(p.crtc_x = 641);
+	REJECT(p.crtc_y = 361);
+	REJECT(p.crtc_w = 1922);
+	REJECT(p.crtc_h = 1082);
+	REJECT(p.crtc_w = 959);
+	REJECT(p.crtc_h = 539);
+	REJECT(p.color_range = DRM_COLOR_YCBCR_FULL_RANGE);
+#undef REJECT
+	/* The scaler cannot read the source fast enough for this mode. */
+	const struct sun60i_a733_output_mode fast = {
+		.pixel_clock_hz = 594000000, .hdisplay = 1920, .htotal = 2200,
+		.vdisplay = 1080
+	};
+	p = good;
+	p.crtc_w = 960;
+	p.crtc_h = 540;
+	CHECK(!a733_video_ok(&p, &fast));
+	/* RGB still needs the exact mode size. */
+	static const struct drm_format xrgb = {DRM_FORMAT_XRGB8888};
+	struct drm_framebuffer full = { &xrgb, 1920, 1080 };
+	p = (struct drm_plane_state){
+		.fb = &full, .src_w = 1920u << 16, .src_h = 1080u << 16,
+		.crtc_w = 1920, .crtc_h = 1080
+	};
+	CHECK(a733_rgb_ok(&p, &mode));
+	p.crtc_w = 1280;
+	CHECK(!a733_rgb_ok(&p, &mode));
+}
+
 int
 main(void)
 {
+	video_admission();
 	struct sun60i_a733_output_mode n = {27000000, 720, 732, 796, 864, 576, 581, 586, 625, false, false};
 	struct drm_display_mode m = {27000, 720, 732, 796, 864, 576, 581, 586, 625, 0, 0, 10}, bad;
 	CHECK(a733_drm_mode_matches(&n, &m));
@@ -193,6 +284,11 @@ main(void)
 		CHECK(d.size == sizes[i].size && allocated == sizes[i].size);
 		object.base.refs = 0;
 	}
+	/* One 8 bpp buffer holds the three planes of video. */
+	struct drm_mode_create_dumb yuv = {.width = 1920,.height = 1632,.bpp = 8};
+	CHECK(a733_dumb_create(&file, &dev, &yuv) == 0);
+	CHECK(yuv.pitch == 1920 && yuv.size == 3133440 && allocated == yuv.size);
+	object.base.refs = 0;
 	struct drm_mode_create_dumb a = {.width = 720,.height = 576,.bpp = 32};
 	unsigned before = creates;
 	const unsigned invalid[] = {0, 1921, UINT32_MAX};
@@ -204,6 +300,9 @@ main(void)
 	a.height = 0;
 	CHECK(a733_dumb_create(&file, &dev, &a) == -EINVAL);
 	a.height = 1081;
+	CHECK(a733_dumb_create(&file, &dev, &a) == -EINVAL);
+	a.height = 1088 * 3 / 2 + 1;
+	a.bpp = 8;
 	CHECK(a733_dumb_create(&file, &dev, &a) == -EINVAL);
 	a.height = 576;
 	a.bpp = 16;

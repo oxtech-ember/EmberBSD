@@ -70,6 +70,25 @@ a733_submit_frame(struct a733_drm *sc, const struct a733_drm_fb *fb,
 	    done);
 }
 
+/* The source starts at the top left corner. It can omit decoder padding. */
+static void
+a733_video(const struct drm_plane_state *plane,
+    struct sun60i_a733_drm_frame *frame)
+{
+	const struct drm_framebuffer *fb = plane->fb;
+
+	frame->width = plane->src_w >> 16;
+	frame->height = plane->src_h >> 16;
+	frame->video = (struct sun60i_a733_de352_video) {
+		.matrix = plane->color_encoding == DRM_COLOR_YCBCR_BT601 ?
+		    A733_DE352_BT601 : A733_DE352_BT709,
+		.offset = { fb->offsets[1], fb->offsets[2] },
+		.pitch = { fb->pitches[1], fb->pitches[2] },
+		.x = plane->crtc_x, .y = plane->crtc_y,
+		.width = plane->crtc_w, .height = plane->crtc_h,
+	};
+}
+
 void
 a733_drm_work(struct work *work, void *cookie)
 {
@@ -109,7 +128,7 @@ a733_drm_work(struct work *work, void *cookie)
 		else {
 			struct a733_drm_fb * const fb =
 			    container_of(plane->fb, struct a733_drm_fb, base);
-			const struct sun60i_a733_drm_frame frame = {
+			struct sun60i_a733_drm_frame frame = {
 				.format = plane->fb->format->format,
 				.modifier = plane->fb->modifier,
 				.width = plane->fb->width,
@@ -117,6 +136,9 @@ a733_drm_work(struct work *work, void *cookie)
 				.pitch = plane->fb->pitches[0],
 				.offset = plane->fb->offsets[0],
 			};
+
+			if (frame.format == DRM_FORMAT_YUV420)
+				a733_video(plane, &frame);
 
 			error = a733_submit_frame(sc, fb, &frame, vblank_ref,
 			    &done);
@@ -271,6 +293,40 @@ fail:
 	return error;
 }
 
+/* The display engine scales video into a rectangle on a black screen. */
+static bool
+a733_video_ok(const struct drm_plane_state *plane,
+    const struct sun60i_a733_output_mode *mode)
+{
+	const uint32_t width = plane->src_w >> 16, height = plane->src_h >> 16;
+
+	return ((plane->src_w | plane->src_h) & 0x1ffff) == 0 &&
+	    width >= 16 && width <= plane->fb->width &&
+	    height >= 16 && height <= plane->fb->height &&
+	    plane->crtc_x >= 0 && plane->crtc_y >= 0 &&
+	    plane->crtc_w >= 16 && plane->crtc_h >= 16 &&
+	    plane->crtc_w <= mode->hdisplay && plane->crtc_h <= mode->vdisplay &&
+	    (uint32_t)plane->crtc_x <= mode->hdisplay - plane->crtc_w &&
+	    (uint32_t)plane->crtc_y <= mode->vdisplay - plane->crtc_h &&
+	    width <= 2 * plane->crtc_w && height <= 2 * plane->crtc_h &&
+	    plane->color_range == DRM_COLOR_YCBCR_LIMITED_RANGE &&
+	    sun60i_a733_de352_video_rate_ok(width, height, plane->crtc_h,
+	    mode->pixel_clock_hz, mode->htotal);
+}
+
+static bool
+a733_rgb_ok(const struct drm_plane_state *plane,
+    const struct sun60i_a733_output_mode *mode)
+{
+	return plane->src_w == (mode->hdisplay << 16) &&
+	    plane->src_h == (mode->vdisplay << 16) &&
+	    plane->crtc_x == 0 && plane->crtc_y == 0 &&
+	    plane->crtc_w == mode->hdisplay && plane->crtc_h == mode->vdisplay &&
+	    plane->fb->width == mode->hdisplay &&
+	    plane->fb->height == mode->vdisplay &&
+	    sun60i_a733_drm_format_ok(plane->fb->format->format);
+}
+
 int
 a733_drm_atomic_check(struct drm_device *dev, struct drm_atomic_state *state)
 {
@@ -312,13 +368,9 @@ a733_drm_atomic_check(struct drm_device *dev, struct drm_atomic_state *state)
 	if (plane->fb == NULL || plane->crtc != &sc->crtc)
 		return -EOPNOTSUPP;
 	if (plane->src_x != 0 || plane->src_y != 0 ||
-	    plane->src_w != (mode->hdisplay << 16) ||
-	    plane->src_h != (mode->vdisplay << 16) ||
-	    plane->crtc_x != 0 || plane->crtc_y != 0 ||
-	    plane->crtc_w != mode->hdisplay || plane->crtc_h != mode->vdisplay ||
 	    plane->rotation != DRM_MODE_ROTATE_0 ||
-	    plane->fb->width != mode->hdisplay || plane->fb->height != mode->vdisplay ||
-	    !sun60i_a733_drm_format_ok(plane->fb->format->format) ||
+	    !(plane->fb->format->format == DRM_FORMAT_YUV420 ?
+	    a733_video_ok(plane, mode) : a733_rgb_ok(plane, mode)) ||
 	    plane->fb->modifier != DRM_FORMAT_MOD_LINEAR || plane->fb->offsets[0] != 0)
 		return -EINVAL;
 	return drm_atomic_helper_check(dev, state);

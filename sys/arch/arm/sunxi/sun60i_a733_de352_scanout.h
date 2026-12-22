@@ -5,6 +5,7 @@
 #define _SUN60I_A733_DE352_SCANOUT_H
 
 #include <sys/bus.h>
+#include <arm/sunxi/sun60i_a733_de352.h>
 #include <arm/sunxi/sun60i_a733_output.h>
 
 struct sun60i_a733_de352_client;
@@ -21,6 +22,7 @@ struct sun60i_a733_de352_frame {
 	bus_dmamap_t map;
 	size_t bytes;
 	uint32_t width, height, pitch;
+	struct sun60i_a733_de352_video video;
 	void *cookie;
 	int (*retain)(void *);
 	void (*release)(void *);
@@ -34,8 +36,9 @@ struct sun60i_a733_de352_completion {
 };
 
 /*
- * The first profile accepts linear XRGB8888, offset zero, one loaded DMA
- * segment, the exact cached mode, and addresses below 4 GiB. The dmat is a
+ * A frame is linear XRGB8888 with the exact cached mode size, or planar
+ * YUV420 that the hardware scales into a rectangle on a black screen. Both
+ * start at offset zero of one loaded DMA segment below 4 GiB. The dmat is a
  * stable native subregion tag. It stays valid for the retained boot lifetime.
  * The caller must not substitute a parent tag or unload a retained map.
  * get_state performs no display I/O. Before successful explicit stage 1 it

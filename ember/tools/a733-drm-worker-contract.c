@@ -13,6 +13,16 @@ static unsigned checks;
 #define KM_SLEEP 0
 #define DRM_FORMAT_XRGB8888 1
 #define DRM_FORMAT_ARGB8888 2
+#define DRM_FORMAT_YUV420 3
+#define DRM_COLOR_YCBCR_BT601 0
+#define DRM_COLOR_YCBCR_BT709 1
+#define DRM_COLOR_YCBCR_LIMITED_RANGE 0
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+#define __arraycount(a) (sizeof(a) / sizeof((a)[0]))
+typedef unsigned int u_int;
+#include "sun60i_a733_de352.h"
+#include "sun60i_a733_de352.c"
 
 /* sun60i_a733_drm_frame.h */
 static bool
@@ -59,8 +69,9 @@ struct drm_plane_state {
 	struct drm_framebuffer *fb;
 	struct drm_crtc *crtc;
 	struct dma_fence *fence;
-	uint32_t src_x, src_y, src_w, src_h, crtc_x, crtc_y, crtc_w, crtc_h,
-	         rotation;
+	uint32_t src_x, src_y, src_w, src_h, crtc_w, crtc_h, rotation;
+	int32_t crtc_x, crtc_y;
+	int color_encoding, color_range;
 };
 struct drm_crtc_state {
 	bool enable, active;
@@ -82,7 +93,7 @@ struct drm_device {
 	bool event_lock;
 };
 struct sun60i_a733_output_mode {
-	uint32_t hdisplay, vdisplay;
+	uint32_t hdisplay, vdisplay, pixel_clock_hz, htotal;
 };
 struct sun60i_a733_de352_state {
 	struct sun60i_a733_output_mode mode;
@@ -93,6 +104,7 @@ struct sun60i_a733_de352_completion {
 struct sun60i_a733_drm_frame {
 	uint32_t format, width, height, pitch, offset;
 	uint64_t modifier;
+	struct sun60i_a733_de352_video video;
 };
 struct drm_gem_cma_object {
 	unsigned refs;
@@ -216,7 +228,15 @@ static int
 sun60i_a733_drm_frame_submit(void *client, const struct sun60i_a733_de352_state *native, struct drm_gem_cma_object *object, const struct sun60i_a733_drm_frame *f, struct sun60i_a733_de352_completion *done)
 {
 	CHECK(!current->lock && !modeset_lock && client == current->client && native == &current->native);
-	CHECK(object && f->format == DRM_FORMAT_XRGB8888 && f->width == 640 && f->height == 480 && f->pitch == 2560 && f->offset == 0 && f->modifier == 0);
+	if (f->format == DRM_FORMAT_YUV420)
+		CHECK(object && f->width == 320 && f->height == 240 &&
+		    f->pitch == 336 && f->video.matrix == A733_DE352_BT601 &&
+		    f->video.offset[0] == 80640 && f->video.offset[1] == 100800 &&
+		    f->video.pitch[0] == 168 && f->video.pitch[1] == 168 &&
+		    f->video.x == 0 && f->video.y == 0 &&
+		    f->video.width == 640 && f->video.height == 480);
+	else
+		CHECK(object && f->format == DRM_FORMAT_XRGB8888 && f->width == 640 && f->height == 480 && f->pitch == 2560 && f->offset == 0 && f->modifier == 0);
 	submitted++;
 	step('S');
 	if (!fail_before_pointer) {
@@ -433,7 +453,7 @@ reset(struct a733_drm *sc, struct drm_device *dev, struct drm_atomic_state *stat
 	};
 	sc->dev = dev;
 	sc->native.mode = (struct sun60i_a733_output_mode){
-		640, 480
+		640, 480, 27000000, 858
 	};
 	sc->queue = sc;
 	sc->client = dev;
@@ -632,6 +652,26 @@ main(void)
 		}
 		CHECK(a733_drm_atomic_check(&dev, &state) == expected);
 		CHECK(!queued && !submitted && !sc.busy && !allocations);
+	}
+	/* Video: the source omits decoder padding and fills the screen. */
+	static const struct drm_format planar = {DRM_FORMAT_YUV420};
+	for (unsigned bad = 0; bad < 2; bad++) {
+		reset(&sc, &dev, &state, &fb, &object);
+		fb.base = (struct drm_framebuffer){&planar, 0, 336, 240,
+		    {336, 168, 168}, {0, 80640, 100800}};
+		state.plane.src_w = 320u << 16;
+		state.plane.src_h = 240u << 16;
+		state.plane.color_encoding = DRM_COLOR_YCBCR_BT601;
+		if (bad) {
+			state.plane.src_w = 336u << 16;
+			state.plane.crtc_w = 160;
+			CHECK(a733_drm_atomic_check(&dev, &state) == -EINVAL);
+			continue;
+		}
+		CHECK(a733_drm_atomic_check(&dev, &state) == 0);
+		CHECK(a733_drm_atomic_commit(&dev, &state, true) == 0);
+		run_worker();
+		CHECK(submitted == 1 && !sc.fault && !sc.busy);
 	}
 	reset(&sc, &dev, &state, &fb, &object);
 	state.async_update = true;

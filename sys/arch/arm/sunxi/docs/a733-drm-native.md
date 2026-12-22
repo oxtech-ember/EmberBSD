@@ -18,7 +18,8 @@ The complete padded image must fit the object, map and segment.
 The profile accepts linear XRGB8888 or ARGB8888 at offset zero.
 It requires the exact admitted width and height.
 The pitch must cover all pixels and have 64-byte alignment.
-The bridge rejects scaling, foreign tags and out-of-range DMA spans.
+It also accepts linear planar YUV420 for [video](#video).
+The bridge rejects foreign tags and out-of-range DMA spans.
 It leaves the completion output unchanged on failure.
 
 ## Synchronization and ownership
@@ -115,7 +116,8 @@ mode changes remain separate contracts. HPD notification alone does not qualify 
 The frontend accepts linear XRGB8888 or ARGB8888 at offset zero.
 It ignores alpha. The only plane has a black background, so premultiplied
 colors stay correct.
-It rejects scaling, rotation, alternate modes and noncontiguous imports.
+It also accepts [YUV420 video](#video).
+It rejects RGB scaling, rotation, alternate modes and noncontiguous imports.
 It accepts a detached primary plane while the CRTC remains active.
 Inactive CRTCs and DPMS off use the retained stop sequence below.
 They do not release the native hardware claims.
@@ -128,6 +130,24 @@ The frame bridge then checks the current implicit writer under its reservation l
 It installs the separate pending READ fence before native submission.
 
 A page-flip event is sent only after successful native submission.
+
+## Video
+
+The primary plane accepts `DRM_FORMAT_YUV420`. The display engine converts the
+colors and scales the picture. No GPU pass or CPU conversion is necessary.
+One buffer object holds the three planes. A dumb buffer with 8 bits per pixel
+and a height of 3/2 of the picture supplies this storage.
+
+`SRC_W` and `SRC_H` are even and can be less than the framebuffer size, for
+example to hide 8 lines of decoder padding. `SRC_X` and `SRC_Y` are zero.
+`CRTC_X`, `CRTC_Y`, `CRTC_W` and `CRTC_H` select a rectangle inside the mode.
+The rest of the screen is black. The atomic check applies the ratio and rate
+limits of the [frame format](a733-de352-format.md#yuv420-picture).
+
+`COLOR_ENCODING` selects BT.601 (the default) or BT.709. `COLOR_RANGE` is
+always limited range. After a change between RGB and video, a new
+rectangle or new colors, the driver reads back all changed registers. A flip to
+a picture with the same geometry is an address-only flip, as for RGB.
 
 ## Vblank counter
 

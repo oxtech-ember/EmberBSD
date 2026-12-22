@@ -75,6 +75,40 @@ static const struct drm_framebuffer_funcs a733_fb_funcs = {
 	.create_handle = a733_fb_handle,
 };
 
+/* Return the bytes that the layout needs, or zero if it is not supported. */
+static uint64_t
+a733_fb_bytes(const struct a733_drm *sc, const struct drm_mode_fb_cmd2 *cmd)
+{
+	const bool yuv = cmd->pixel_format == DRM_FORMAT_YUV420;
+	struct sun60i_a733_de352_video video = {
+		.offset = { cmd->offsets[1], cmd->offsets[2] },
+		.pitch = { cmd->pitches[1], cmd->pitches[2] },
+	};
+
+	if (cmd->offsets[0] != 0 || cmd->modifier[0] != DRM_FORMAT_MOD_LINEAR ||
+	    cmd->flags & ~DRM_MODE_FB_MODIFIERS)
+		return 0;
+	for (u_int i = 1; i < 4; i++) {
+		if (yuv && i < 3) {
+			/* All planes are in one buffer object. */
+			if (cmd->handles[i] != cmd->handles[0] || cmd->modifier[i])
+				return 0;
+		} else if (cmd->handles[i] || cmd->pitches[i] ||
+		    cmd->offsets[i] || cmd->modifier[i])
+			return 0;
+	}
+	if (yuv)
+		return sun60i_a733_de352_video_bytes(cmd->width, cmd->height,
+		    cmd->pitches[0], &video);
+	if (!sun60i_a733_drm_format_ok(cmd->pixel_format) ||
+	    cmd->width != sc->native.mode.hdisplay ||
+	    cmd->height != sc->native.mode.vdisplay ||
+	    cmd->pitches[0] < (uint64_t)cmd->width * 4 ||
+	    (cmd->pitches[0] & 63) != 0)
+		return 0;
+	return (uint64_t)cmd->pitches[0] * cmd->height;
+}
+
 static struct drm_framebuffer *
 a733_fb_create(struct drm_device *dev, struct drm_file *file,
     const struct drm_mode_fb_cmd2 *cmd)
@@ -86,17 +120,9 @@ a733_fb_create(struct drm_device *dev, struct drm_file *file,
 	uint64_t bytes, address;
 	int error;
 
-	if (!sun60i_a733_drm_format_ok(cmd->pixel_format) ||
-	    cmd->width != sc->native.mode.hdisplay ||
-	    cmd->height != sc->native.mode.vdisplay ||
-	    cmd->offsets[0] != 0 || cmd->modifier[0] != DRM_FORMAT_MOD_LINEAR ||
-	    cmd->flags & ~DRM_MODE_FB_MODIFIERS ||
-	    cmd->pitches[0] < (uint64_t) cmd->width * 4 || (cmd->pitches[0] & 63) != 0)
+	bytes = a733_fb_bytes(sc, cmd);
+	if (bytes == 0)
 		return ERR_PTR(-EINVAL);
-	for (u_int i = 1; i < 4; i++)
-		if (cmd->handles[i] || cmd->pitches[i] ||
-		    cmd->offsets[i] || cmd->modifier[i])
-			return ERR_PTR(-EINVAL);
 	gem = drm_gem_object_lookup(file, cmd->handles[0]);
 	if (gem == NULL)
 		return ERR_PTR(-ENOENT);
@@ -104,9 +130,8 @@ a733_fb_create(struct drm_device *dev, struct drm_file *file,
 	if (gem->dev != dev)
 		goto fail;
 	obj = to_drm_gem_cma_obj(gem);
-	bytes = (uint64_t) cmd->pitches[0] * cmd->height;
 	if (obj->dmat != sc->native.dmat || obj->dmamap == NULL ||
-	    obj->dmamap->dm_nsegs != 1 || bytes == 0 || bytes > gem->size ||
+	    obj->dmamap->dm_nsegs != 1 || bytes > gem->size ||
 	    bytes > obj->dmasize || bytes > obj->dmamap->dm_mapsize ||
 	    bytes > obj->dmamap->dm_segs[0].ds_len)
 		goto fail;
@@ -155,10 +180,13 @@ a733_dumb_create(struct drm_file *file, struct drm_device *dev,
 	uint64_t pitch, size;
 	int error;
 
-	if (args->bpp != 32 || args->width == 0 || args->width > 1920 ||
-	    args->height == 0 || args->height > 1080 || args->flags != 0)
+	/* Eight bits per pixel hold the luma and both chroma planes of video. */
+	if ((args->bpp != 32 && args->bpp != 8) || args->width == 0 ||
+	    args->width > 1920 || args->height == 0 ||
+	    args->height > (args->bpp == 32 ? 1080 : 1088 * 3 / 2) ||
+	    args->flags != 0)
 		return -EINVAL;
-	pitch = ((uint64_t)args->width * 4 + 63) & ~UINT64_C(63);
+	pitch = ((uint64_t)args->width * (args->bpp / 8) + 63) & ~UINT64_C(63);
 	size = roundup(pitch * args->height, PAGE_SIZE);
 	obj = a733_drm_alloc_cma(sc, size);
 	if (obj == NULL)
@@ -176,7 +204,7 @@ static bool
 a733_format(struct drm_plane *plane, uint32_t format, uint64_t modifier)
 {
 	(void)plane;
-	return sun60i_a733_drm_format_ok(format) &&
+	return sun60i_a733_drm_scanout_ok(format) &&
 	    modifier == DRM_FORMAT_MOD_LINEAR;
 }
 
@@ -418,7 +446,7 @@ static int
 a733_register(struct a733_drm *sc)
 {
 	static const uint32_t formats[] = {
-		DRM_FORMAT_XRGB8888, DRM_FORMAT_ARGB8888
+		DRM_FORMAT_XRGB8888, DRM_FORMAT_ARGB8888, DRM_FORMAT_YUV420
 	};
 	static const uint64_t modifiers[] = {
 		DRM_FORMAT_MOD_LINEAR, DRM_FORMAT_MOD_INVALID
@@ -464,12 +492,20 @@ a733_register(struct a733_drm *sc)
 	    sizeof(dev->native_platform.compatible));
 	drm_mode_config_init(dev);
 	dev->mode_config.funcs = &a733_mode_funcs;
-	dev->mode_config.min_width = sc->native.mode.hdisplay;
-	dev->mode_config.max_width = sc->native.mode.hdisplay;
-	dev->mode_config.min_height = sc->native.mode.vdisplay;
-	dev->mode_config.max_height = sc->native.mode.vdisplay;
+	/* Video sources have their own size. RGB buffers have the mode size. */
+	dev->mode_config.min_width = 16;
+	dev->mode_config.max_width = 1920;
+	dev->mode_config.min_height = 16;
+	dev->mode_config.max_height = 1088;
 	error = -drm_universal_plane_init(dev, &sc->plane, 1, &a733_plane_funcs,
 	    formats, __arraycount(formats), modifiers, DRM_PLANE_TYPE_PRIMARY, NULL);
+	if (error != 0)
+		goto mode;
+	/* The defaults are the zero values of a reset plane state. */
+	error = -drm_plane_create_color_properties(&sc->plane,
+	    BIT(DRM_COLOR_YCBCR_BT601) | BIT(DRM_COLOR_YCBCR_BT709),
+	    BIT(DRM_COLOR_YCBCR_LIMITED_RANGE), DRM_COLOR_YCBCR_BT601,
+	    DRM_COLOR_YCBCR_LIMITED_RANGE);
 	if (error != 0)
 		goto mode;
 	drm_plane_helper_add(&sc->plane, &a733_plane_helpers);

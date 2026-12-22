@@ -15,8 +15,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #define DE352_DMA_PAGE 4096
 #define DE352_DMA_LIMIT (UINT64_C(1) << 32)
 #define DE352_DMA_QUEUE_BYTES 4096
-#define DE352_DMA_LAYER_OFFSET 32
-#define DE352_DMA_BLEND_OFFSET 64
+#define DE352_DMA_PAYLOAD_OFFSET 256
 
 static void
 de352_buffer_free(bus_dma_tag_t tag, struct sun60i_a733_de352_buffer *b)
@@ -108,38 +107,32 @@ sun60i_a733_de352_dma_destroy(struct sun60i_a733_de352_dma *m)
 static int
 de352_queue_encode(struct sun60i_a733_de352_dma *m)
 {
-	struct sun60i_a733_de352_rcq_block block;
-	uint32_t words[7];
-	uint8_t *p;
-	int error;
+	uint8_t * const cpu = m->queue.cpu;
+	const uint32_t *words = m->words;
+	uint32_t offset = DE352_DMA_PAYLOAD_OFFSET;
 
-	words[0] = m->layer.attribute;
-	words[1] = m->layer.size;
-	words[2] = m->layer.coordinate;
-	words[3] = m->layer.pitch;
-	words[4] = m->layer.address_low;
-	words[5] = m->layer.bottom_low;
-	words[6] = m->layer.fill_color;
-	p = (uint8_t *)m->queue.cpu + DE352_DMA_LAYER_OFFSET;
-	for (u_int i = 0; i < __arraycount(words); i++)
-		de352_put32(p + i * 4, words[i]);
-	/* The native submitter must first establish exclusive pipe ownership. */
-	de352_put32((uint8_t *)m->queue.cpu + DE352_DMA_BLEND_OFFSET,
-	    m->disabled ? 0x001 : 0x100);
-	block = (struct sun60i_a733_de352_rcq_block) {
-		.dma = m->queue.address + DE352_DMA_LAYER_OFFSET,
-		.bytes = sizeof(words), .destination = 0x1c1000, .dirty = true
-	};
-	error = sun60i_a733_de352_rcq_encode(&block, m->queue.cpu);
-	if (error != 0)
-		return error;
-	block.dma = m->queue.address + DE352_DMA_BLEND_OFFSET;
-	block.bytes = 4;
-	block.destination = 0x281000;
-	error = sun60i_a733_de352_rcq_encode(&block,
-	    (uint8_t *)m->queue.cpu + A733_DE352_RCQ_DESCRIPTOR_BYTES);
-	if (error != 0)
-		return error;
+	CTASSERT(A733_DE352_LIST_BYTES <= DE352_DMA_PAYLOAD_OFFSET);
+	for (u_int i = 0; i < A733_DE352_BLOCKS; i++) {
+		const struct sun60i_a733_de352_block *b =
+		    &sun60i_a733_de352_blocks[i];
+		const struct sun60i_a733_de352_rcq_block block = {
+			.dma = m->queue.address + offset,
+			.bytes = b->words * 4, .destination = b->reg,
+			.dirty = true
+		};
+		int error;
+
+		for (u_int word = 0; word < b->words; word++)
+			de352_put32(cpu + offset + word * 4, *words++);
+		error = sun60i_a733_de352_rcq_encode(&block,
+		    cpu + i * A733_DE352_RCQ_DESCRIPTOR_BYTES);
+		if (error != 0)
+			return error;
+		/* Each payload starts on a 32-byte boundary. */
+		offset = roundup(offset + block.bytes, 32);
+	}
+	KASSERT(words == &m->words[A733_DE352_WORDS]);
+	KASSERT(offset <= DE352_DMA_QUEUE_BYTES);
 	return 0;
 }
 
@@ -194,6 +187,7 @@ sun60i_a733_de352_dma_prepare(bus_dma_tag_t parent, uint32_t width,
 	error = sun60i_a733_de352_rgb_encode(&rgb, &m->layer);
 	if (error != 0)
 		goto fail;
+	sun60i_a733_de352_rgb_list(&m->layer, width, height, m->words);
 	for (uint32_t y = 0; y < height; y++) {
 		p = (uint8_t *)m->pixels.cpu + (size_t)y * m->pitch;
 		for (uint32_t x = 0; x < width; x++)
@@ -207,6 +201,29 @@ sun60i_a733_de352_dma_prepare(bus_dma_tag_t parent, uint32_t width,
 fail:
 	(void)sun60i_a733_de352_dma_destroy(m);
 	return error;
+}
+
+int
+sun60i_a733_de352_dma_delta(struct sun60i_a733_de352_dma *m,
+    const struct sun60i_a733_de352_dma *loaded)
+{
+	u_int first = 0;
+
+	if (m == NULL || loaded == NULL || !m->queue.loaded)
+		return EINVAL;
+	if (m->published)
+		return EBUSY;
+	for (u_int i = 0; i < A733_DE352_BLOCKS; i++) {
+		const u_int words = sun60i_a733_de352_blocks[i].words;
+		const bool dirty = i < 2 || memcmp(&m->words[first],
+		    &loaded->words[first], words * sizeof(m->words[0])) != 0;
+
+		/* Word 2 of a descriptor holds the dirty flag. */
+		de352_put32((uint8_t *)m->queue.cpu +
+		    i * A733_DE352_RCQ_DESCRIPTOR_BYTES + 8, dirty);
+		first += words;
+	}
+	return 0;
 }
 
 int
@@ -229,20 +246,24 @@ sun60i_a733_de352_dma_publish(struct sun60i_a733_de352_dma *m)
 
 static int
 de352_dma_prepare_map(bus_dma_tag_t parent, bus_dmamap_t map,
-    size_t bytes, uint32_t width, uint32_t height, uint32_t pitch, bool disabled,
+    size_t bytes, uint32_t width, uint32_t height, uint32_t pitch,
+    const struct sun60i_a733_de352_video *video, bool disabled,
     struct sun60i_a733_de352_dma **out)
 {
 	struct sun60i_a733_de352_dma *m;
 	struct sun60i_a733_de352_rgb_words words = { 0 };
 	struct sun60i_a733_de352_rgb rgb;
+	uint32_t *list;
 	uint64_t address = 0;
-	int error;
+	const bool yuv = video != NULL && video->matrix != A733_DE352_RGB;
+	int error = 0;
 
 	if (parent == NULL || out == NULL)
 		return EINVAL;
 	if (!disabled) {
 		if (map == NULL || bytes == 0 ||
-		    width == 0 || width > 1920 || height == 0 || height > 1080 ||
+		    width == 0 || width > 1920 || height == 0 ||
+		    height > (yuv ? 1088 : 1080) ||
 		    map->dm_nsegs != 1 || bytes > map->dm_mapsize ||
 		    bytes > map->dm_segs[0].ds_len)
 			return EINVAL;
@@ -253,12 +274,24 @@ de352_dma_prepare_map(bus_dma_tag_t parent, bus_dmamap_t map,
 			.width = width, .height = height, .pitch = pitch,
 			.dma = address, .mapped_bytes = bytes
 		};
-		error = sun60i_a733_de352_rgb_encode(&rgb, &words);
-		if (error != 0)
-			return error;
-	}
+	} else if (width == 0 || height == 0)
+		return EINVAL;
 	/* The caller prepares the unpublished list in sleepable context. */
 	m = kmem_zalloc(sizeof(*m), KM_SLEEP);
+	list = m->words;
+	if (disabled)
+		sun60i_a733_de352_rgb_list(NULL, width, height, list);
+	else if (yuv)
+		error = sun60i_a733_de352_video_list(&rgb, video, list);
+	else {
+		error = sun60i_a733_de352_rgb_encode(&rgb, &words);
+		if (error == 0)
+			sun60i_a733_de352_rgb_list(&words, width, height, list);
+	}
+	if (error != 0) {
+		kmem_free(m, sizeof(*m));
+		return error;
+	}
 	error = bus_dmatag_subregion(parent, 0, DE352_DMA_LIMIT - 1,
 	    &m->tag, BUS_DMA_WAITOK);
 	if (error != 0) {
@@ -267,6 +300,7 @@ de352_dma_prepare_map(bus_dma_tag_t parent, bus_dmamap_t map,
 	}
 	m->external_pixels = true;
 	m->disabled = disabled;
+	m->video = yuv;
 	m->pixel_tag = parent;
 	m->pixels.map = map;
 	m->pixels.bytes = bytes;
@@ -299,17 +333,19 @@ fail:
 int
 sun60i_a733_de352_dma_prepare_map(bus_dma_tag_t parent, bus_dmamap_t map,
     size_t bytes, uint32_t width, uint32_t height, uint32_t pitch,
+    const struct sun60i_a733_de352_video *video,
     struct sun60i_a733_de352_dma **out)
 {
 	return de352_dma_prepare_map(parent, map, bytes, width, height, pitch,
-	    false, out);
+	    video, false, out);
 }
 
 int
 sun60i_a733_de352_dma_prepare_disabled(bus_dma_tag_t parent,
-    struct sun60i_a733_de352_dma **out)
+    uint32_t width, uint32_t height, struct sun60i_a733_de352_dma **out)
 {
-	return de352_dma_prepare_map(parent, NULL, 0, 0, 0, 0, true, out);
+	return de352_dma_prepare_map(parent, NULL, 0, width, height, 0, NULL, true,
+	    out);
 }
 
 int

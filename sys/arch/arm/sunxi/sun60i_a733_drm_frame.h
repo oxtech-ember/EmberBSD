@@ -5,6 +5,7 @@
 #define _SUN60I_A733_DRM_FRAME_H
 
 #include <drm/drm_fourcc.h>
+#include <arm/sunxi/sun60i_a733_de352.h>
 
 struct drm_gem_cma_object;
 struct sun60i_a733_de352_client;
@@ -14,6 +15,8 @@ struct sun60i_a733_de352_completion;
 struct sun60i_a733_drm_frame {
 	uint32_t format, width, height, pitch, offset;
 	uint64_t modifier;
+	/* Used only for YUV420. */
+	struct sun60i_a733_de352_video video;
 };
 
 /*
@@ -25,6 +28,14 @@ sun60i_a733_drm_format_ok(uint32_t format)
 {
 
 	return format == DRM_FORMAT_XRGB8888 || format == DRM_FORMAT_ARGB8888;
+}
+
+/* The scanout formats: full-screen RGB and scaled planar video. */
+static inline bool
+sun60i_a733_drm_scanout_ok(uint32_t format)
+{
+
+	return sun60i_a733_drm_format_ok(format) || format == DRM_FORMAT_YUV420;
 }
 
 /*

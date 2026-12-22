@@ -24,6 +24,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix="a733-drm-worker-") as tmp:
         work = Path(tmp)
         (work / "worker.c").write_text(text)
+        for name in ("sun60i_a733_de352.h", "sun60i_a733_de352.c"):
+            source = (tools.parents[1] / "sys/arch/arm/sunxi" / name).read_text()
+            (work / name).write_text("".join(
+                line for line in source.splitlines(keepends=True)
+                if not line.startswith(("#include ", "__KERNEL_RCSID("))))
         command = (shlex.split(os.environ.get("CC", "cc")) +
             ["-std=c11", "-Wall", "-Wextra", "-Werror"] +
             shlex.split(os.environ.get("A733_DRM_CFLAGS", "")) +

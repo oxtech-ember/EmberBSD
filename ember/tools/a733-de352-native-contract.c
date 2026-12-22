@@ -8,7 +8,6 @@
 #include <stddef.h>
 #include <time.h>
 #include "display-memory-regs.h"
-#define CTASSERT(x) _Static_assert(x, #x)
 
 typedef size_t bus_size_t;
 typedef unsigned bus_space_handle_t;
@@ -30,7 +29,6 @@ struct fdt_attach_args { int faa_phandle; bus_space_tag_t faa_bst; bus_dma_tag_t
 #define mutex_spin_exit mutex_exit
 #define ONCE_DECL(n) int n
 #define RUN_ONCE(p, fn) do { if (!*(p)) { CHECK((fn)() == 0); *(p) = 1; } } while (0)
-#define KASSERT(x) CHECK(x)
 #define container_of(p,t,m) ((t *)((char *)(p) - offsetof(t,m)))
 #define BUS_SPACE_BARRIER_READ 1
 #define BUS_SPACE_BARRIER_WRITE 2
@@ -58,6 +56,7 @@ static bool no_busy, no_finish, no_copy, no_vblank, same_sequence, bad_w1c;
 static bool delay_rcq_finish, rcq_finish_pending, suppress_rcq_finish;
 static uint64_t lab_finish_delay;
 static unsigned rcq_requests, timeout_reads;
+static unsigned blocks_loaded;
 static int read_fault_region, write_fault, memory_calls, memory_fault_call;
 static uint32_t read_fault_reg, run_readback_reg;
 static unsigned run_read_fault, run_read_count;
@@ -401,8 +400,15 @@ workqueue_enqueue(struct workqueue *queue, struct work *work, void *cpu)
 }
 #include "sun60i_a733_de352_fdt.c"
 
+static bool log_reads;
+static uint32_t read_log[8];
+static unsigned read_count;
 static int bus_space_peek_4(bus_space_tag_t tag,bus_space_handle_t h,bus_size_t off,uint32_t *out)
 {
+ if(log_reads&&h==1){
+  if(read_count<__arraycount(read_log))read_log[read_count]=(uint32_t)off;
+  read_count++;
+ }
  (void)tag;reads++;CHECK((off&3)==0);
  if (h == 1 &&
      ((struct sun60i_de352_softc *)active_softc)->update_trace.timeout.attempted) {
@@ -487,13 +493,18 @@ static int bus_space_poke_4(bus_space_tag_t tag,bus_space_handle_t h,bus_size_t 
  if(off==0x8110){
   rcq_requests++;
   CHECK(irq_masked&&started&&dma->published&&(de[0x8104/4]&0x10)&&value==1);
-  CHECK(de[0x8114/4]==dma->queue.address&&de[0x8118/4]==0&&de[0x811c/4]==32);
+  CHECK(de[0x8114/4]==dma->queue.address&&de[0x8118/4]==0&&de[0x811c/4]==224);
   de[off/4]=0;
   if(no_finish)return 0;
-  if(!no_copy)for(unsigned i=0;i<2;i++){
+  blocks_loaded=0;
+  if(!no_copy)for(unsigned i=0;i<de[0x811c/4]/16;i++){
    uint8_t *d=(uint8_t *)dma->queue.cpu+i*16;
    uint32_t src=get32(d),n=get32(d+4)&0xffffff,dst=get32(d+12);
+   CHECK(src%32==0&&get32(d+8)<=1);
    CHECK(src>=dma->queue.address&&src+n<=dma->queue.address+dma->queue.bytes&&dst+n<=sizeof(de));
+   /* The hardware skips a block without the dirty flag. */
+   if(get32(d+8)==0)continue;
+   blocks_loaded++;
    for(unsigned j=0;j<n;j+=4)de[(dst+j)/4]=get32((uint8_t *)dma->queue.cpu+(src-dma->queue.address)+j);
   }
   if(corrupt_copy_reg)de[corrupt_copy_reg/4]^=1;
@@ -556,7 +567,7 @@ static int frame_retain(void *arg)
   struct sun60i_a733_de352_state state;
   struct sun60i_a733_de352_completion result;
   struct sun60i_a733_de352_frame frame={sc->dma->tag,&f->map,2880*480,
-   720,480,2880,f,frame_retain,sc->active.info.release};
+   720,480,2880,{0},f,frame_retain,sc->active.info.release};
   CHECK(sun60i_a733_de352_get_state(1,&state)==0);
   CHECK(sun60i_a733_de352_release(&sc->client)==EBUSY);
   CHECK(sun60i_a733_de352_submit(&sc->client,&frame,&result)==EBUSY);
@@ -575,7 +586,7 @@ static struct sun60i_a733_de352_frame frame_input(struct frame_fixture *f,
  memset(f,0,sizeof(*f));f->map.dm_nsegs=1;f->map.dm_mapsize=2880*480;
  f->map.dm_segs[0]=(bus_dma_segment_t){address,2880*480};
  return (struct sun60i_a733_de352_frame){tag,&f->map,2880*480,
-  720,480,2880,f,frame_retain,frame_release};
+  720,480,2880,{0},f,frame_retain,frame_release};
 }
 static void
 replacement_wait_checks(void)
@@ -865,6 +876,7 @@ post_phase_checks(void)
  init(&sc);CHECK(de352_run(&sc)==0);
  sc.edge.armed=true;sc.edge.ticket=11;sc.edge.blank_ns=656000;
  sc.edge.queue=de[0x8114/4];sc.edge.address=de[0x1c1010/4];
+ sc.edge.address_reg=0x1c1010;
  sc.edge.posted_ns=de352_now();
  de352_edge_irq(&sc,42,NULL);
  sc.edge.verified_ns=de352_now();
@@ -911,18 +923,25 @@ flip_test_irq(uint64_t seq)
 }
 
 static void
+apply_words(const uint32_t *words)
+{
+	for (unsigned i = 0; i < A733_DE352_BLOCKS; i++)
+		for (unsigned j = 0; j < sun60i_a733_de352_blocks[i].words; j++)
+			de[sun60i_a733_de352_blocks[i].reg / 4 + j] = *words++;
+}
+
+static void
 address_flip_checks(void)
 {
 	struct sun60i_de352_softc sc;
 	struct sun60i_a733_de352_dma old, next;
-	uint32_t words[RCQ_COPY_WORDS];
 	static const uint64_t irqs[] = {40, 41};
 
 	init(&sc);
 	CHECK(de352_run(&sc) == 0);
 	old = *sc.dma;
 	next = old;
-	next.layer.address_low ^= 0x1000;
+	next.words[A733_DE352_RGB_ADDRESS] ^= 0x1000;
 	sc.active = (struct de352_frame){ .dma = &old, .held = true, .fast = true };
 	sc.pending = (struct de352_frame){ .dma = &next, .held = true, .fast = true };
 	sc.bsp_vblank = sc.field_probe = true;
@@ -931,12 +950,13 @@ address_flip_checks(void)
 	CHECK(de352_address_flip(&sc, &next));
 	CHECK(!de352_address_flip(&sc, NULL));
 	CHECK(!de352_address_flip(&sc, &old));
-	next.layer.pitch++;
+	next.words[3]++;
 	CHECK(!de352_address_flip(&sc, &next));
-	next.layer.pitch--;
-	next.layer.address_low = old.layer.address_low;
+	next.words[3]--;
+	next.words[A733_DE352_RGB_ADDRESS] =
+	    old.words[A733_DE352_RGB_ADDRESS];
 	CHECK(!de352_address_flip(&sc, &next));
-	next.layer.address_low ^= 0x1000;
+	next.words[A733_DE352_RGB_ADDRESS] ^= 0x1000;
 	next.disabled = true;
 	CHECK(!de352_address_flip(&sc, &next));
 	next.disabled = false;
@@ -947,10 +967,7 @@ address_flip_checks(void)
 	CHECK(!de352_address_flip(&sc, &next));
 	sc.pending.fast = true;
 
-	de352_rcq_words(&next, words);
-	for (u_int i = 0; i < RCQ_COPY_WORDS - 1; i++)
-		de[(0x1c1000 / 4) + i] = words[i];
-	de[0x281000 / 4] = words[RCQ_COPY_WORDS - 1];
+	apply_words(next.words);
 	read_fault_region = 1;
 	read_fault_reg = 0x281000;
 	CHECK(de352_verify_dma(&sc, &next, false, NULL) == 0);
@@ -960,7 +977,7 @@ address_flip_checks(void)
 	sc.verify_each_flip = false;
 	CHECK(de352_verify_dma(&sc, &next, true, NULL) == EIO);
 	read_fault_region = 0;
-	de[0x1c1010 / 4] = old.layer.address_low;
+	de[0x1c1010 / 4] = old.words[A733_DE352_RGB_ADDRESS];
 	CHECK(de352_verify_dma(&sc, &next, false, NULL) == EIO);
 
 	sc.mode.htotal = 1688;
@@ -1025,6 +1042,7 @@ irq_ticket_checks(void)
 	e->blank_ns = 650000;
 	e->queue = de[0x8114 / 4];
 	e->address = de[0x1c1010 / 4];
+	e->address_reg = 0x1c1010;
 	de[0x8104 / 4] = 4;
 	de352_edge_irq(&sc, 42, &window);
 	r = &e->history.row[0];
@@ -1255,6 +1273,7 @@ static void scanout_checks(void)
   CHECK(edge->history.count == before);
   edge->ticket = 12;
   edge->address = de[0x1c1010/4];
+  edge->address_reg = 0x1c1010;
   edge->queue = de[0x8114/4];
   edge->armed = true;
   edge->posted_ns = tick;
@@ -1351,7 +1370,7 @@ static void scanout_checks(void)
    CHECK(timeout->old_words[4] != timeout->new_words[4]);
    CHECK(timeout->observed[0] == 0x10 && timeout->observed[1] == 0);
    CHECK(timeout->observed[2] == timeout->new_queue);
-   CHECK(timeout->observed[3] == 0 && timeout->observed[4] == 32);
+   CHECK(timeout->observed[3] == 0 && timeout->observed[4] == 224);
    CHECK(memcmp(&timeout->observed[5],
        fault == 7 ? timeout->old_words : timeout->new_words,
        sizeof(timeout->old_words)) == 0);
@@ -1566,6 +1585,96 @@ output_stop_checks(void)
   reboot_fixture(&sc);
  }
  stop_error=0;
+}
+
+/* A 320x240 planar frame, scaled to 640x480 at (40,0) on 720x480. */
+static struct sun60i_a733_de352_frame
+video_input(struct frame_fixture *f, bus_dma_tag_t tag, uint64_t address)
+{
+ struct sun60i_a733_de352_frame frame=frame_input(f,tag,address);
+ f->map.dm_mapsize=f->map.dm_segs[0].ds_len=frame.bytes=115200;
+ frame.width=320;frame.height=240;frame.pitch=320;
+ frame.video=(struct sun60i_a733_de352_video){A733_DE352_BT601,
+  {76800,96000},{160,160},40,0,640,480};
+ return frame;
+}
+
+static void
+video_update_checks(void)
+{
+ struct sun60i_de352_softc sc;
+ struct sun60i_a733_de352_state state;
+ struct sun60i_a733_de352_client *client;
+ struct sun60i_a733_de352_completion done;
+ struct frame_fixture f[3],bad;
+ struct sun60i_a733_de352_frame rgb,v[2],out;
+ struct sun60i_a733_de352_dma old,next;
+ init(&sc);de352_provider=&sc;CHECK(de352_run(&sc)==0);sc.stage=1;
+ CHECK(sun60i_a733_de352_get_state(1,&state)==0);
+ CHECK(sun60i_a733_de352_acquire(1,&sc,&client)==0);
+ rgb=frame_input(&f[0],state.dmat,0x20000000);
+ v[0]=video_input(&f[1],state.dmat,0x21000000);
+ v[1]=video_input(&f[2],state.dmat,0x22000000);
+ /* Rectangles outside of the mode change nothing. */
+ for(unsigned i=0;i<4;i++){
+  out=video_input(&bad,state.dmat,0x23000000);
+  if(i==0)out.video.x=81;
+  if(i==1)out.video.y=1;
+  if(i==2)out.video.width=722;
+  if(i==3)out.video.height=482;
+  int before=writes;
+  CHECK(sun60i_a733_de352_submit(client,&out,&done)==EINVAL);
+  CHECK(writes==before&&bad.retains==0&&sc.result==0);
+ }
+ CHECK(sun60i_a733_de352_submit(client,&rgb,&done)==0);
+ CHECK(de[0x1c1010/4]==0x20000000&&de[0x281080/4]==3&&de[0x121000/4]==0);
+ old=*sc.active.dma;
+ CHECK(sun60i_a733_de352_submit(client,&v[0],&done)==0);
+ CHECK(sc.active.dma->video&&f[0].held==0&&f[1].held==1);
+ CHECK(sc.edge.address_reg==0x121018&&sc.edge.address==0x21000000);
+ CHECK(de[0x1c1000/4]==0&&de[0x281080/4]==1&&de[0x28100c/4]==40);
+ CHECK(de[0x121000/4]==0xff000a03&&de[0x121018/4]==0x21000000&&
+     de[0x12101c/4]==0x21012c00&&de[0x121020/4]==0x21017700);
+ CHECK(de[0x120800/4]==1&&de[0x124000/4]==1);
+ /* RGB to video is never an address-only flip. */
+ next=*sc.active.dma;
+ sc.bsp_vblank=sc.field_probe=true;
+ sc.active.fast=true;
+ sc.pending=(struct de352_frame){.dma=&next,.held=true,.fast=true};
+ struct sun60i_a733_de352_dma *video=sc.active.dma;
+ sc.active.dma=&old;
+ mutex_enter(&sc.lock);
+ CHECK(!de352_address_flip(&sc,&next));
+ sc.active.dma=video;
+ /* Video to video may change the three plane addresses only. */
+ next.words[A733_DE352_VIDEO_ADDRESS]+=0x1000000;
+ next.words[A733_DE352_VIDEO_ADDRESS+1]+=0x1000000;
+ next.words[A733_DE352_VIDEO_ADDRESS+2]+=0x1000000;
+ CHECK(de352_address_flip(&sc,&next));
+ next.words[A733_DE352_W_PIPE+3]++;
+ CHECK(!de352_address_flip(&sc,&next));
+ next.words[A733_DE352_W_PIPE+3]--;
+ apply_words(next.words);
+ log_reads=true;read_count=0;
+ CHECK(de352_verify_dma(&sc,&next,false,NULL)==0);
+ log_reads=false;
+ CHECK(read_count==3&&read_log[0]==0x121018&&read_log[1]==0x12101c&&
+     read_log[2]==0x121020);
+ apply_words(video->words);
+ sc.pending=(struct de352_frame){0};
+ sc.active.fast=false;
+ mutex_exit(&sc.lock);
+ sc.bsp_vblank=sc.field_probe=false;
+ CHECK(sun60i_a733_de352_submit(client,&v[1],&done)==0);
+ CHECK(de[0x121018/4]==0x22000000&&f[1].held==0&&f[2].held==1);
+ /* The RGB layer, the pipe control and the new video addresses. */
+ CHECK(blocks_loaded==3);
+ rgb=frame_input(&f[0],state.dmat,0x20000000);
+ CHECK(sun60i_a733_de352_submit(client,&rgb,&done)==0);
+ CHECK(sc.edge.address_reg==0x1c1010&&f[2].held==0&&f[0].held==1);
+ CHECK(de[0x1c1010/4]==0x20000000&&de[0x281080/4]==3);
+ CHECK(de[0x121000/4]==0&&de[0x120800/4]==0&&de[0x124000/4]==0);
+ reboot_fixture(&sc);
 }
 
 static void
@@ -1900,7 +2009,7 @@ submit_trace_timeout(struct sun60i_de352_softc *sc, uint32_t phase)
 	CHECK(t->version == 1 && t->valid == 3 && t->phase == phase);
 	CHECK(t->result == ETIMEDOUT && t->rcq.request_samples > 0);
 	CHECK(t->regs_valid == 0x3ff && t->regs[1] == de[0x8104 / 4]);
-	CHECK(t->regs[7] == 32 && t->sample_error == 0 && output_samples == 1);
+	CHECK(t->regs[7] == 224 && t->sample_error == 0 && output_samples == 1);
 	CHECK(t->sample.version == 1 && t->sample.words[7] == 74);
 	CHECK(de352_sysctl_submit_trace(&node, NULL) == 0);
 	CHECK(de352_sysctl_submit_trace(&node, sc) == EROFS);
@@ -1985,6 +2094,6 @@ int main(void)
  init(&sc);read_fault_region=3;read_fault_reg=0x414;CHECK(de352_run(&sc)==EIO&&sc.memory.valid==1&&sc.memory.iommu[0][0]==0&&sc.memory.nsi[0][0]==0);
  init(&sc);de352_provider=&sc;struct sysctlnode n={&sc.stage,sizeof(sc.stage)};u_int stage=2;CHECK(de352_sysctl(&n,&stage)==EINVAL&&writes==0);stage=1;CHECK(de352_sysctl(&n,&stage)==0&&sc.result==0);CHECK(de352_sysctl(&n,&stage)==0&&sc.result==0);reboot_fixture(&sc);
  managed_checks();
- scanout_checks();plane_disable_checks();output_stop_checks();no_sink_checks();
+ scanout_checks();video_update_checks();plane_disable_checks();output_stop_checks();no_sink_checks();
  printf("A733 DE3.52 native coordinator: %u checks passed\n",checks);return 0;
 }

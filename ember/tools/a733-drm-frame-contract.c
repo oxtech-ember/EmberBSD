@@ -20,10 +20,13 @@ static unsigned checks;
 #define KASSERT(x) CHECK(x)
 #define CTASSERT(x) _Static_assert(x, #x)
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+#define __arraycount(a) (sizeof(a) / sizeof((a)[0]))
 #define container_of(p, t, m) ((t *)((char *)(p) - offsetof(t, m)))
 #define GFP_KERNEL 0
 #define DRM_FORMAT_XRGB8888 UINT32_C(0x34325258)
 #define DRM_FORMAT_ARGB8888 UINT32_C(0x34325241)
+#define DRM_FORMAT_YUV420 UINT32_C(0x32315559)
 #define DRM_FORMAT_MOD_LINEAR UINT64_C(0)
 typedef unsigned int u_int;
 typedef void *bus_dma_tag_t;
@@ -73,7 +76,8 @@ struct drm_gem_cma_object {
 	size_t dmasize;
 };
 #include "sun60i_a733_output.h"
-
+#include "sun60i_a733_de352.h"
+#include "sun60i_a733_de352.c"
 #include "sun60i_a733_de352_scanout.h"
 #include "sun60i_a733_drm_frame.h"
 struct sun60i_a733_de352_client {
@@ -336,7 +340,7 @@ reset(void)
 	    .dmat = &tag,
 	    .max_dma_address = UINT32_MAX};
 	desc = (struct sun60i_a733_drm_frame){
-	    DRM_FORMAT_XRGB8888, 640, 480, 2560, 0, 0};
+	    DRM_FORMAT_XRGB8888, 640, 480, 2560, 0, 0, {0}};
 	lock_error = reserve_error = provider_mode = wait_mode = 0;
 	fail_alloc = false;
 	provider_calls = waits = locks = 0;
@@ -525,6 +529,36 @@ main(void)
 	retire_active();
 	clear_readers();
 	CHECK(object.base.refs == 1 && allocations == frees);
+	/* A 320x240 video source has its own size and planes. */
+	const struct sun60i_a733_de352_video video = {A733_DE352_BT709,
+	    {76800, 96000}, {160, 160}, 0, 0, 640, 480};
+	for (unsigned bad = 0; bad < 7; bad++) {
+		reset();
+		desc = (struct sun60i_a733_drm_frame){DRM_FORMAT_YUV420,
+		    320, 240, 320, 0, 0, video};
+		map.dm_mapsize = map.dm_segs[0].ds_len = 115200;
+		object.base.size = object.dmasize = 115200;
+		if (bad == 1) desc.video.matrix = A733_DE352_RGB;
+		if (bad == 2) desc.format = DRM_FORMAT_XRGB8888;
+		if (bad == 3) desc.width = 319;
+		if (bad == 4) desc.video.pitch[1] = 156;
+		if (bad == 5) object.base.size--;
+		if (bad == 6) desc.offset = 16;
+		if (bad == 0) {
+			CHECK(sun60i_a733_drm_frame_submit(&client, &state,
+			    &object, &desc, &done) == 0);
+			CHECK(active.width == 320 && active.height == 240 &&
+			    active.pitch == 320 && active.bytes == 115200);
+			CHECK(memcmp(&active.video, &video, sizeof(video)) == 0);
+			retire_active();
+			clear_readers();
+		} else {
+			CHECK(sun60i_a733_drm_frame_submit(&client, &state,
+			    &object, &desc, &done) != 0);
+			CHECK(!provider_calls && !locks);
+		}
+		CHECK(object.base.refs == 1 && allocations == frees);
+	}
 	reset();
 	CHECK(fast_calls == 0);
 	CHECK(sun60i_a733_drm_frame_direct(&client, &state, &object, &desc,

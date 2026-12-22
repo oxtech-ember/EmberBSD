@@ -113,21 +113,30 @@ scanout_frame(const struct sun60i_a733_de352_state *state,
     struct sun60i_a733_de352_frame *frame)
 {
 	uint64_t address, bytes;
+	const bool yuv = in != NULL && in->format == DRM_FORMAT_YUV420;
 
 	if (state == NULL || obj == NULL || in == NULL || frame == NULL ||
 	    obj->base.resv == NULL || state->dmat == NULL ||
 	    obj->dmat != state->dmat || obj->dmamap == NULL)
 		return EINVAL;
 	if (state->max_dma_address != UINT32_MAX ||
-	    !sun60i_a733_drm_format_ok(in->format) ||
+	    !sun60i_a733_drm_scanout_ok(in->format) ||
 	    in->modifier != DRM_FORMAT_MOD_LINEAR || in->offset != 0)
 		return EOPNOTSUPP;
-	if (in->width == 0 || in->width > 1920 || in->height == 0 ||
+	if (yuv != (in->video.matrix != A733_DE352_RGB))
+		return EINVAL;
+	if (yuv) {
+		bytes = sun60i_a733_de352_video_bytes(in->width, in->height,
+		    in->pitch, &in->video);
+		if (bytes == 0)
+			return EINVAL;
+	} else if (in->width == 0 || in->width > 1920 || in->height == 0 ||
 	    in->height > 1080 || in->width != state->mode.hdisplay ||
 	    in->height != state->mode.vdisplay ||
 	    in->pitch < (uint64_t)in->width * 4 || (in->pitch & 63) != 0)
 		return EINVAL;
-	bytes = (uint64_t)in->pitch * in->height;
+	else
+		bytes = (uint64_t)in->pitch * in->height;
 	if (obj->dmamap->dm_nsegs != 1 || bytes > obj->base.size ||
 	    bytes > obj->dmasize || bytes > obj->dmamap->dm_mapsize ||
 	    bytes > obj->dmamap->dm_segs[0].ds_len)
@@ -140,6 +149,7 @@ scanout_frame(const struct sun60i_a733_de352_state *state,
 		.dmat = obj->dmat, .map = obj->dmamap,
 		.bytes = MIN(obj->base.size, obj->dmasize),
 		.width = in->width, .height = in->height, .pitch = in->pitch,
+		.video = in->video,
 	};
 	return 0;
 }

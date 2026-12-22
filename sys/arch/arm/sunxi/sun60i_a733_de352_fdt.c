@@ -209,7 +209,7 @@ struct de352_edge {
 	struct workqueue *worker;
 	struct work work;
 	bool scheduled;
-	uint32_t address, queue, previous_address;
+	uint32_t address_reg, address, queue, previous_address;
 	uint64_t previous_idle_sequence;
 	uint64_t blank_ns;
 	uint64_t ticket, posted_ns, verified_ns;
@@ -360,7 +360,8 @@ de352_sample_edge(struct sun60i_de352_softc *sc, struct de352_edge_sample *s)
 {
 	return bus_space_peek_4(sc->bst, sc->bsh, 0x8104, &s->first) == 0 &&
 	    bus_space_peek_4(sc->bst, sc->bsh, 0x8114, &s->queue) == 0 &&
-	    bus_space_peek_4(sc->bst, sc->bsh, 0x1c1010, &s->address) == 0 &&
+	    bus_space_peek_4(sc->bst, sc->bsh, sc->edge.address_reg,
+	    &s->address) == 0 &&
 	    bus_space_peek_4(sc->bst, sc->bsh, 0x80d0, &s->offline) == 0 &&
 	    bus_space_peek_4(sc->bst, sc->bsh, 0x8104, &s->last) == 0;
 }
@@ -569,7 +570,7 @@ de352_confirm_irq(struct sun60i_de352_softc *sc, struct de352_edge_record *r,
 	if ((s.first & 0x14) != 4)
 		return;
 	s.queue = bus_space_read_4(sc->bst, sc->bsh, 0x8114);
-	s.address = bus_space_read_4(sc->bst, sc->bsh, 0x1c1010);
+	s.address = bus_space_read_4(sc->bst, sc->bsh, e->address_reg);
 	s.offline = bus_space_read_4(sc->bst, sc->bsh, 0x80d0);
 	s.last = bus_space_read_4(sc->bst, sc->bsh, 0x8104);
 	if ((s.last & 0x14) != 4 ||
@@ -1236,6 +1237,7 @@ de352_idle(struct sun60i_de352_softc *sc)
 		{ 0x2810b0, 0x11111 },
 		{ 0x105000, 1 }, { 0x105100, 1 },
 		{ 0x105400, 1 }, { 0x125400, 1 }, { 0x1e5400, 1 },
+		{ 0x120800, 1 }, { 0x124000, 0x40000001 },
 		{ 0x1c0800, 1 }, { 0x1c4000, 0x40000001 },
 		{ 0x1c5400, 1 }, { 0x285000, 1 },
 		{ 0x287000, 0x11111 }, { 0x288000, 1 },
@@ -1287,7 +1289,9 @@ de352_configure(struct sun60i_de352_softc *sc)
 	const struct { uint32_t reg, mask, value; } fields[] = {
 		{ 0x8050, 0xffff, 0x2000 },
 		{ 0x8080, 0xffff0000, 0x08000000 },
-		{ 0x802c, 0xf, 0 }, { 0x8030, 0xf000, 0x8000 },
+		/* VCH1 is port 1 and UCH0 is port 3 of the blender. */
+		{ 0x8028, 0xf0, 0 }, { 0x802c, 0xf, 0 },
+		{ 0x8030, 0xf0f0, 0x8010 },
 		{ 0x8010, 0xf, DE352_TV0_MUX },
 		{ 0x8108, 0x1fff1fff, w->size },
 		{ 0x8100, 0x302d0, 0 },
@@ -1466,17 +1470,19 @@ de352_vblank(struct sun60i_de352_softc *sc)
 	return ETIMEDOUT;
 }
 
+static u_int
+de352_address_word(const struct sun60i_a733_de352_dma *dma)
+{
+	return dma->video ? A733_DE352_VIDEO_ADDRESS : A733_DE352_RGB_ADDRESS;
+}
+
 static void
 de352_rcq_words(const struct sun60i_a733_de352_dma *dma,
     uint32_t words[RCQ_COPY_WORDS])
 {
-	const uint32_t list[RCQ_COPY_WORDS] = {
-		dma->layer.attribute, dma->layer.size, dma->layer.coordinate,
-		dma->layer.pitch, dma->layer.address_low, dma->layer.bottom_low,
-		dma->layer.fill_color, dma->disabled ? 0x001 : 0x100
-	};
-
-	memcpy(words, list, sizeof(list));
+	/* The RGB layer and the blender pipe enable come first in the list. */
+	CTASSERT(A733_DE352_W_PIPE == RCQ_COPY_WORDS - 1);
+	memcpy(words, dma->words, RCQ_COPY_WORDS * sizeof(words[0]));
 }
 
 /*
@@ -1488,7 +1494,8 @@ static bool
 de352_address_flip(struct sun60i_de352_softc *sc,
     const struct sun60i_a733_de352_dma *dma)
 {
-	uint32_t old[RCQ_COPY_WORDS], next[RCQ_COPY_WORDS];
+	const uint32_t *old, *next;
+	u_int first, end;
 
 	if (!sc->bsp_vblank || !sc->field_probe || sc->verify_each_flip ||
 	    sc->output_stopped || dma == NULL || dma->disabled ||
@@ -1496,12 +1503,16 @@ de352_address_flip(struct sun60i_de352_softc *sc,
 	    !sc->active.held || !sc->pending.held || !sc->active.fast ||
 	    !sc->pending.fast || sc->pending.dma != dma)
 		return false;
-	de352_rcq_words(sc->active.dma, old);
-	de352_rcq_words(dma, next);
-	if (old[4] == next[4])
+	if (sc->active.dma->video != dma->video)
 		return false;
-	old[4] = next[4];
-	return memcmp(old, next, sizeof(old)) == 0;
+	old = sc->active.dma->words;
+	next = dma->words;
+	first = de352_address_word(dma);
+	end = first + (dma->video ? 3 : 1);
+	return old[first] != next[first] &&
+	    memcmp(old, next, first * sizeof(old[0])) == 0 &&
+	    memcmp(old + end, next + end,
+	    (A733_DE352_WORDS - end) * sizeof(old[0])) == 0;
 }
 
 /* The last poll read succeeded and the display resources are retained. */
@@ -1551,6 +1562,12 @@ de352_prepare_dma(struct sun60i_de352_softc *sc,
 		t->phase = ST_PUBLISH;
 	if (!initial)
 		sc->update_trace.submit_phase = ST_PUBLISH;
+	if (!initial) {
+		error = sun60i_a733_de352_dma_delta(dma,
+		    sc->active.dma != NULL ? sc->active.dma : sc->dma);
+		if (error != 0)
+			return error;
+	}
 	/* Retain both maps before even the first attempted pointer write. */
 	error = sun60i_a733_de352_dma_publish(dma);
 	if (error != 0)
@@ -1563,18 +1580,19 @@ de352_prepare_dma(struct sun60i_de352_softc *sc,
 	if (error == 0)
 		error = de352_field(sc, 0x8118, 0xff, 0);
 	if (error == 0)
-		/* Admit only initial zero -> 32, or an owned 32-byte replacement. */
+		/* Admit only an empty queue or a list of this driver. */
 		error = de352_read(sc, 0x811c, &value);
-	if (error == 0 && value != (initial ? 0 : 32))
+	if (error == 0 && value != (initial ? 0 : A733_DE352_LIST_BYTES))
 		error = EOPNOTSUPP;
 	if (error == 0)
-		error = bus_space_poke_4(sc->bst, sc->bsh, 0x811c, 32);
+		error = bus_space_poke_4(sc->bst, sc->bsh, 0x811c,
+		    A733_DE352_LIST_BYTES);
 	if (error != 0)
 		return error;
 	bus_space_barrier(sc->bst, sc->bsh, 0x8114, 12,
 	    BUS_SPACE_BARRIER_READ | BUS_SPACE_BARRIER_WRITE);
 	error = de352_read(sc, 0x811c, &value);
-	if (error != 0 || value != 32)
+	if (error != 0 || value != A733_DE352_LIST_BYTES)
 		return error != 0 ? error : EIO;
 	if (t != NULL)
 		t->phase = ST_ACK;
@@ -1602,9 +1620,10 @@ de352_prepare_dma(struct sun60i_de352_softc *sc,
 		    UINT64_C(1000000000) * sc->mode.htotal *
 		    (sc->mode.vtotal - sc->mode.vdisplay) / sc->mode.pixel_clock_hz : 0;
 		edge->posted_ns = edge->verified_ns = 0;
-		edge->address = dma->layer.address_low;
-		edge->previous_address = sc->active.dma != NULL ?
-		    sc->active.dma->layer.address_low : sc->dma->layer.address_low;
+		edge->address_reg = dma->video ? 0x121018 : 0x1c1010;
+		edge->address = dma->words[de352_address_word(dma)];
+		edge->previous_address = (sc->active.dma != NULL ?
+		    sc->active.dma : sc->dma)->words[de352_address_word(dma)];
 		edge->previous_idle_sequence = 0;
 		edge->queue = (uint32_t)dma->queue.address;
 		edge->armed = true;
@@ -1618,30 +1637,41 @@ de352_verify_dma(struct sun60i_de352_softc *sc,
     struct sun60i_a733_de352_dma *dma, bool initial,
     struct de352_submit_trace *t)
 {
-	uint32_t words[RCQ_COPY_WORDS], value;
 	const bool address_only = !initial && de352_address_flip(sc, dma);
-	const u_int first = address_only ? 4 : 0;
-	const u_int end = address_only ? 5 : __arraycount(words);
+	const u_int address = de352_address_word(dma);
+	const uint32_t *words = dma->words;
+	uint32_t value;
+	u_int word = 0;
 	int error;
 
-	de352_rcq_words(dma, words);
 	if (t != NULL)
 		t->phase = ST_COPY;
 	if (!initial)
 		sc->update_trace.submit_phase = ST_COPY;
 	/* Confirm the changed address even when FINISH and TV0 are timely. */
-	for (u_int i = first; i < end; i++) {
-		const uint32_t reg = i == __arraycount(words) - 1 ?
-		    0x281000 : 0x1c1000 + 4 * i;
-		if (!initial) {
-			sc->update_trace.reg = reg;
-			sc->update_trace.expected = words[i];
+	for (u_int i = 0; i < A733_DE352_BLOCKS; i++) {
+		const struct sun60i_a733_de352_block *b =
+		    &sun60i_a733_de352_blocks[i];
+
+		for (u_int j = 0; j < b->words; j++, word++) {
+			const uint32_t reg = b->reg + 4 * j;
+
+			/* The hardware does not return the filter weights. */
+			if (word >= A733_DE352_W_LUMA_H)
+				break;
+			if (address_only && (word < address ||
+			    word >= address + (dma->video ? 3 : 1)))
+				continue;
+			if (!initial) {
+				sc->update_trace.reg = reg;
+				sc->update_trace.expected = words[word];
+			}
+			error = de352_read(sc, reg, &value);
+			if (!initial && error == 0)
+				sc->update_trace.observed = value;
+			if (error != 0 || value != words[word])
+				return error != 0 ? error : EIO;
 		}
-		error = de352_read(sc, reg, &value);
-		if (!initial && error == 0)
-			sc->update_trace.observed = value;
-		if (error != 0 || value != words[i])
-			return error != 0 ? error : EIO;
 	}
 	if (!initial)
 		sc->update_trace.submit_phase = ST_DONE;
@@ -2470,7 +2500,8 @@ de352_replace_ready(struct sun60i_de352_softc *sc)
 	const struct { uint32_t reg, mask, value; } fields[] = {
 		{ 0x8110, UINT32_MAX, 0 },
 		{ 0x8114, UINT32_MAX, (uint32_t)old->queue.address },
-		{ 0x8118, 0xff, 0 }, { 0x811c, UINT32_MAX, 32 },
+		{ 0x8118, 0xff, 0 },
+		{ 0x811c, UINT32_MAX, A733_DE352_LIST_BYTES },
 		{ 0x1c1080, 0xff, 0 }, { 0x8100, 1, 1 }
 	};
 	uint32_t value;
@@ -2816,6 +2847,23 @@ de352_flip_alias(const struct de352_frame *a, const struct de352_frame *b)
 	    (uint64_t)a->dma->pixels.address + a->dma->pixels.bytes;
 }
 
+static bool
+de352_frame_fits(const struct sun60i_a733_de352_frame *frame,
+    const struct sun60i_a733_output_mode *mode)
+{
+	const struct sun60i_a733_de352_video *v = &frame->video;
+
+	if (v->matrix == A733_DE352_RGB)
+		return frame->width == mode->hdisplay &&
+		    frame->height == mode->vdisplay;
+	return v->width <= mode->hdisplay &&
+	    v->x <= mode->hdisplay - v->width &&
+	    v->height <= mode->vdisplay &&
+	    v->y <= mode->vdisplay - v->height &&
+	    sun60i_a733_de352_video_rate_ok(frame->width, frame->height,
+	    v->height, mode->pixel_clock_hz, mode->htotal);
+}
+
 static int
 de352_update(struct sun60i_a733_de352_client *client,
     const struct sun60i_a733_de352_frame *frame,
@@ -2843,8 +2891,7 @@ de352_update(struct sun60i_a733_de352_client *client,
 	if (error == 0 && (client->owner == NULL || client->busy))
 		error = EBUSY;
 	if (error == 0 && frame != NULL && (next.info.dmat != state.dmat ||
-	    next.info.width != state.mode.hdisplay ||
-	    next.info.height != state.mode.vdisplay))
+	    !de352_frame_fits(&next.info, &state.mode)))
 		error = EINVAL;
 	if (error != 0) {
 		mutex_exit(&sc->lock);
@@ -2873,9 +2920,10 @@ de352_update(struct sun60i_a733_de352_client *client,
 		next.held = true;
 		error = sun60i_a733_de352_dma_prepare_map(state.dmat, next.info.map,
 		    next.info.bytes, next.info.width, next.info.height,
-		    next.info.pitch, &next.dma);
+		    next.info.pitch, &next.info.video, &next.dma);
 	} else if (frame == NULL)
-		error = sun60i_a733_de352_dma_prepare_disabled(state.dmat, &next.dma);
+		error = sun60i_a733_de352_dma_prepare_disabled(state.dmat,
+		    state.mode.hdisplay, state.mode.vdisplay, &next.dma);
 	mutex_enter(&sc->lock);
 	/* A guarded update may repeat the visible buffer. */
 	if (error == 0 && next.fast && de352_flip_alias(&next, &sc->active))
