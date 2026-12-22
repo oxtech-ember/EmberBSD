@@ -45,11 +45,14 @@
 #define ESPSPI_CS_KEEP_ACTIVE	__BIT(30)
 #define ESPSPI_DMA_CONF		0x30
 #define ESPSPI_DMA_BASE		(__BIT(19) | __BIT(20))
+#define ESPSPI_DMA_TX_ENABLE	__BIT(28)
 #define ESPSPI_RX_FIFO_RESET	__BIT(29)
 #define ESPSPI_TX_FIFO_RESET	__BIT(30)
+#define ESPSPI_DMA_FIFO_RESET	__BIT(31)
 #define ESPSPI_INT_ENA		0x34
 #define ESPSPI_INT_CLR		0x38
 #define ESPSPI_INT_RAW		0x3c
+#define ESPSPI_DMA_UNDERFLOW	__BIT(1)
 #define ESPSPI_TRANS_DONE	__BIT(12)
 #define ESPSPI_W0		0x98
 #define ESPSPI_SLAVE		0xe0
@@ -58,6 +61,8 @@
 #define ESPSPI_CLK_ENABLE	(__BIT(0) | __BIT(1))
 #define ESPSPI_REG_SIZE		0xec
 #define ESPSPI_FIFO_SIZE		64
+/* DLEN counts bits in an 18-bit field. */
+#define ESPSPI_DMA_MAX		32768
 
 #define ESPSPI2_CLKRST		0x6c
 #define ESPSPI3_CLKRST		0x70

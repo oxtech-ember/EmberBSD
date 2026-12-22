@@ -3,8 +3,9 @@
  * SPDX-FileCopyrightText: 2026 EmberBSD contributors
  * SPDX-License-Identifier: Apache-2.0
  *
- * ESP32-S31 GPSPI PIO controller. Peripheral sequencing follows ESP-IDF
- * v6.1 spi_ll.h (fff9895c82d744c7237be8847347bdd1b07c6643).
+ * ESP32-S31 GPSPI controller: PIO for short transfers, DMA for long writes.
+ * Peripheral sequencing follows ESP-IDF v6.1 spi_ll.h
+ * (fff9895c82d744c7237be8847347bdd1b07c6643).
  * The FDT/SPI integration is specific to EmberBSD, not an IDF application.
  */
 #include <sys/cdefs.h>
@@ -12,7 +13,10 @@ __KERNEL_RCSID(0, "$EmberBSD$");
 
 #include <sys/param.h>
 #include <sys/bus.h>
+#include <sys/condvar.h>
 #include <sys/device.h>
+#include <sys/intr.h>
+#include <sys/kernel.h>
 #include <sys/kmem.h>
 #include <sys/mutex.h>
 #include <sys/sysctl.h>
@@ -24,6 +28,10 @@ __KERNEL_RCSID(0, "$EmberBSD$");
 #include <dev/fdt/syscon.h>
 #include <dev/spi/spivar.h>
 #include <riscv/espressif/esp_spireg.h>
+
+/* Below this size the setup and the wakeup cost more than the PIO loop. */
+#define ESPSPI_DMA_MIN 256
+#define ESPSPI_DMA_SEGS (ESPSPI_DMA_MAX / PAGE_SIZE + 1)
 
 #define ESPSPI_TRACE_COMMANDS 24
 #define ESPSPI_TRACE_SAMPLE 8
@@ -72,6 +80,14 @@ struct esp_spi_softc {
 	uint32_t sc_clock;
 	uint32_t sc_user;
 	uint32_t sc_misc;
+	/* Transmit DMA; all transfers use PIO while sc_dma is NULL. */
+	bus_dma_tag_t sc_dmat;
+	bus_dmamap_t sc_dmamap;
+	struct fdtbus_dma *sc_dma;
+	void *sc_ih;
+	kmutex_t sc_dma_lock;
+	kcondvar_t sc_dma_cv;
+	bool sc_dma_done;
 	struct sysctllog *sc_sysctllog;
 	kmutex_t sc_trace_lock;
 	u_int sc_trace_sequence, sc_trace_command_count;
@@ -361,6 +377,58 @@ esp_spi_reset(struct esp_spi_softc *sc)
 	ESPSPI_WRITE(sc, ESPSPI_MISC, sc->sc_misc);
 }
 
+/* Completion comes from the SPI controller, after the last bit is out. */
+static void
+esp_spi_dma_callback(void *arg)
+{
+}
+
+static int
+esp_spi_intr(void *arg)
+{
+	struct esp_spi_softc *sc = arg;
+
+	if ((ESPSPI_READ(sc, ESPSPI_INT_RAW) & ESPSPI_TRANS_DONE) == 0)
+		return 0;
+	/* The waiter reads and clears the raw status. */
+	ESPSPI_WRITE(sc, ESPSPI_INT_ENA, 0);
+	mutex_enter(&sc->sc_dma_lock);
+	sc->sc_dma_done = true;
+	cv_signal(&sc->sc_dma_cv);
+	mutex_exit(&sc->sc_dma_lock);
+	return 1;
+}
+
+static void
+esp_spi_dma_attach(struct esp_spi_softc *sc, int phandle, bus_dma_tag_t dmat)
+{
+	struct fdtbus_dma *dma;
+
+	if (!of_hasprop(phandle, "dmas"))
+		return;
+	sc->sc_dmat = dmat;
+	if (bus_dmamap_create(dmat, ESPSPI_DMA_MAX, ESPSPI_DMA_SEGS,
+	    ESPSPI_DMA_MAX, 0, BUS_DMA_WAITOK, &sc->sc_dmamap) != 0)
+		return;
+	mutex_init(&sc->sc_dma_lock, MUTEX_DEFAULT, IPL_VM);
+	cv_init(&sc->sc_dma_cv, "espspi");
+	dma = fdtbus_dma_get(phandle, "tx", esp_spi_dma_callback, sc);
+	if (dma != NULL)
+		sc->sc_ih = fdtbus_intr_establish_xname(phandle, 0, IPL_VM,
+		    FDT_INTR_MPSAFE, esp_spi_intr, sc,
+		    device_xname(sc->sc_dev));
+	if (sc->sc_ih == NULL) {
+		aprint_error_dev(sc->sc_dev, "no transmit DMA, using PIO\n");
+		if (dma != NULL)
+			fdtbus_dma_put(dma);
+		cv_destroy(&sc->sc_dma_cv);
+		mutex_destroy(&sc->sc_dma_lock);
+		bus_dmamap_destroy(dmat, sc->sc_dmamap);
+		return;
+	}
+	sc->sc_dma = dma;
+}
+
 static void
 esp_spi_attach(device_t parent, device_t self, void *aux)
 {
@@ -404,7 +472,8 @@ esp_spi_attach(device_t parent, device_t self, void *aux)
 	sc->sc_spi.sct_transfer = esp_spi_transfer;
 	sc->sc_spi.sct_caps = SPI_CAP_DUAL_TX | SPI_CAP_QUAD_TX |
 	    SPI_CAP_3WIRE;
-	aprint_normal(": GPSPI PIO, XTAL %u Hz\n", sc->sc_source_hz);
+	aprint_normal(": GPSPI, XTAL %u Hz\n", sc->sc_source_hz);
+	esp_spi_dma_attach(sc, phandle, faa->faa_dmat);
 	esp_spi_sysctl_init(sc);
 	spibus_attach(self, &sc->sc_spi);
 }
@@ -629,6 +698,100 @@ esp_spi_block(struct esp_spi_softc *sc, const uint8_t *tx, uint8_t *rx,
 	return error;
 }
 
+static bool
+esp_spi_can_dma(const struct esp_spi_softc *sc, const struct spi_chunk *chunk)
+{
+	return sc->sc_dma != NULL && !cold && chunk->chunk_rptr == NULL &&
+	    chunk->chunk_wptr != NULL && chunk->chunk_wresid >= ESPSPI_DMA_MIN &&
+	    ((uintptr_t)chunk->chunk_wptr & 3) == 0;
+}
+
+/* Send one write of at most ESPSPI_DMA_MAX bytes and sleep until it is out. */
+static int
+esp_spi_dma_write(struct esp_spi_softc *sc, const uint8_t *tx, u_int count,
+    u_int width, bool more)
+{
+	uint32_t ctrl = ESPSPI_READ(sc, ESPSPI_CTRL) &
+	    ~ESPSPI_CTRL_DATA_MODE_MASK;
+	uint32_t user = sc->sc_user | ESPSPI_USR_MOSI;
+	const int timeout = mstohz(100 + 2 * count * 8 /
+	    MAX(1, sc->sc_speed / 1000));
+	struct fdtbus_dma_req req;
+	int error, halted;
+
+	if (width == 2) {
+		user |= ESPSPI_FWRITE_DUAL;
+		ctrl |= ESPSPI_FREAD_DUAL;
+	} else if (width == 4) {
+		user |= ESPSPI_FWRITE_QUAD;
+		ctrl |= ESPSPI_FREAD_QUAD;
+	}
+	error = bus_dmamap_load(sc->sc_dmat, sc->sc_dmamap, __UNCONST(tx),
+	    count, NULL, BUS_DMA_WAITOK | BUS_DMA_WRITE);
+	if (error != 0)
+		return error;
+	bus_dmamap_sync(sc->sc_dmat, sc->sc_dmamap, 0, count,
+	    BUS_DMASYNC_PREWRITE);
+
+	ESPSPI_WRITE(sc, ESPSPI_DMA_CONF, ESPSPI_DMA_BASE |
+	    ESPSPI_DMA_FIFO_RESET | ESPSPI_TX_FIFO_RESET |
+	    ESPSPI_RX_FIFO_RESET);
+	ESPSPI_WRITE(sc, ESPSPI_DMA_CONF, ESPSPI_DMA_BASE |
+	    ESPSPI_DMA_TX_ENABLE);
+	ESPSPI_WRITE(sc, ESPSPI_CTRL, ctrl);
+	ESPSPI_WRITE(sc, ESPSPI_USER, user);
+	ESPSPI_WRITE(sc, ESPSPI_DLEN, count * 8 - 1);
+	ESPSPI_WRITE(sc, ESPSPI_MISC, sc->sc_misc |
+	    (more ? ESPSPI_CS_KEEP_ACTIVE : 0));
+	ESPSPI_WRITE(sc, ESPSPI_INT_CLR, UINT32_MAX);
+	ESPSPI_WRITE(sc, ESPSPI_CMD, ESPSPI_UPDATE);
+	error = esp_spi_wait(sc, ESPSPI_CMD, ESPSPI_UPDATE, false, 1000);
+	if (error != 0)
+		goto out;
+
+	memset(&req, 0, sizeof(req));
+	req.dreq_segs = sc->sc_dmamap->dm_segs;
+	req.dreq_nsegs = sc->sc_dmamap->dm_nsegs;
+	req.dreq_dir = FDT_DMA_WRITE;
+	error = fdtbus_dma_transfer(sc->sc_dma, &req);
+	if (error != 0)
+		goto out;
+
+	mutex_enter(&sc->sc_dma_lock);
+	sc->sc_dma_done = false;
+	ESPSPI_WRITE(sc, ESPSPI_INT_ENA, ESPSPI_TRANS_DONE);
+	ESPSPI_WRITE(sc, ESPSPI_CMD, ESPSPI_USR);
+	while (!sc->sc_dma_done && error == 0)
+		error = cv_timedwait(&sc->sc_dma_cv, &sc->sc_dma_lock, timeout);
+	/* The interrupt can come between the timeout and the lock. */
+	if (sc->sc_dma_done)
+		error = 0;
+	mutex_exit(&sc->sc_dma_lock);
+	ESPSPI_WRITE(sc, ESPSPI_INT_ENA, 0);
+	if (error == EWOULDBLOCK)
+		error = ETIMEDOUT;
+	else if (ESPSPI_READ(sc, ESPSPI_INT_RAW) & ESPSPI_DMA_UNDERFLOW)
+		error = EIO;
+	/* Stop the requests from this side before the channel stops. */
+	ESPSPI_WRITE(sc, ESPSPI_DMA_CONF, ESPSPI_DMA_BASE);
+	halted = fdtbus_dma_halt_checked(sc->sc_dma);
+	if (halted != 0) {
+		/*
+		 * The controller did not confirm the stop, so it can still read
+		 * this memory.  Keep the map loaded and do not use DMA again.
+		 */
+		aprint_error_dev(sc->sc_dev, "DMA stop failed, using PIO\n");
+		sc->sc_dma = NULL;
+		return error != 0 ? error : halted;
+	}
+out:
+	ESPSPI_WRITE(sc, ESPSPI_DMA_CONF, ESPSPI_DMA_BASE);
+	bus_dmamap_sync(sc->sc_dmat, sc->sc_dmamap, 0, count,
+	    BUS_DMASYNC_POSTWRITE);
+	bus_dmamap_unload(sc->sc_dmat, sc->sc_dmamap);
+	return error;
+}
+
 static int
 esp_spi_transfer(void *cookie, struct spi_transfer *st)
 {
@@ -691,7 +854,21 @@ esp_spi_transfer(void *cookie, struct spi_transfer *st)
 		memset(&trace.first_block, 0, sizeof(trace.first_block));
 		memset(&trace.last_block, 0, sizeof(trace.last_block));
 		u_int block_index = 0;
-		while (chunk->chunk_wresid > 0) {
+		while (error == 0 && (st->st_flags & SPI_XFER_3WIRE) == 0 &&
+		    esp_spi_can_dma(sc, chunk)) {
+			const u_int count = MIN(chunk->chunk_wresid,
+			    ESPSPI_DMA_MAX) & ~3U;
+
+			error = esp_spi_dma_write(sc, chunk->chunk_wptr, count,
+			    chunk->chunk_bus_width, chunk != last ||
+			    chunk->chunk_wresid > count);
+			if (error != 0)
+				break;
+			chunk->chunk_wresid -= count;
+			chunk->chunk_rresid -= count;
+			chunk->chunk_wptr += count;
+		}
+		while (error == 0 && chunk->chunk_wresid > 0) {
 			u_int count = MIN(chunk->chunk_wresid, ESPSPI_FIFO_SIZE);
 			bool more = chunk != last || chunk->chunk_wresid > count;
 			bool capture_block = trace_init || (trace_pixel &&

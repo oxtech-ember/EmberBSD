@@ -32,7 +32,7 @@ attach	espsystimer at fdt
 file	arch/riscv/espressif/esp_systimer.c	espsystimer
 
 # ESP32-S31 general-purpose SPI, including half-duplex dual/quad writes.
-device	espspi: fdt_clock, fdt_pinctrl, fdt_spi, fdt_syscon, spibus
+device	espspi: fdt_clock, fdt_dma, fdt_pinctrl, fdt_spi, fdt_syscon, spibus
 attach	espspi at fdt
 file	arch/riscv/espressif/esp_spi.c		espspi
 

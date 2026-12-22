@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
-"""Run real ESP SPI PIO functions with a simulated register bank."""
+"""Run real ESP SPI PIO and DMA functions with a simulated register bank."""
 import argparse
 import os
 from pathlib import Path
@@ -60,7 +60,24 @@ typedef unsigned int bus_size_t;
 #define ESPSPI_TRACE_COMMANDS 24
 #define ESPSPI_TRACE_SAMPLE 8
 #define ESPSPI_TRACE_TEXT_SIZE 16384
-typedef int kmutex_t;
+typedef int kmutex_t; typedef int kcondvar_t; typedef int bus_dma_tag_t;
+#define MAX(a,b) ((a) > (b) ? (a) : (b))
+#define ESPSPI_DMA_MIN 256
+#define PAGE_SIZE 4096
+#define __UNCONST(a) ((void *)(uintptr_t)(a))
+#define BUS_DMA_WAITOK 1
+#define BUS_DMA_WRITE 2
+#define BUS_DMASYNC_PREWRITE 1
+#define BUS_DMASYNC_POSTWRITE 2
+#ifndef EWOULDBLOCK
+#error "no EWOULDBLOCK"
+#endif
+typedef struct { uintptr_t ds_addr, ds_len; } bus_dma_segment_t;
+struct dmamap { int dm_nsegs; bus_dma_segment_t dm_segs[1]; };
+typedef struct dmamap *bus_dmamap_t;
+enum fdtbus_dma_dir { FDT_DMA_READ, FDT_DMA_WRITE };
+struct fdtbus_dma_req { bus_dma_segment_t *dreq_segs; int dreq_nsegs; enum fdtbus_dma_dir dreq_dir; };
+struct fdtbus_dma { int unused; };
 struct esp_spi_trace_block { u_int block,count,width; uint32_t ctrl,user,misc,dlen;
     uint32_t dma_before_reset,dma_asserted,dma_released;
     uint32_t raw_before_clear,raw_after_clear,raw_done;
@@ -81,7 +98,7 @@ struct sysctlnode { void *sysctl_data; size_t sysctl_size; };
 #define SYSCTLFN_ARGS struct sysctlnode *rnode
 #define SYSCTLFN_CALL(node) node
 #define KM_SLEEP 0
-struct esp_spi_softc { void *sc_syscon; struct spi_controller sc_spi; unsigned int sc_clkrst,sc_source_hz,sc_speed; uint32_t sc_clock,sc_user,sc_misc; kmutex_t sc_trace_lock; u_int sc_trace_sequence,sc_trace_command_count; struct esp_spi_trace_chunk sc_trace_commands[ESPSPI_TRACE_COMMANDS],sc_trace_pixel,sc_trace_latest; struct esp_spi_trace_block sc_trace_error_block; bool sc_trace_error_block_valid; int sc_trace_last_error; };
+struct esp_spi_softc { void *sc_syscon; struct spi_controller sc_spi; unsigned int sc_clkrst,sc_source_hz,sc_speed; uint32_t sc_clock,sc_user,sc_misc; kmutex_t sc_trace_lock; u_int sc_trace_sequence,sc_trace_command_count; struct esp_spi_trace_chunk sc_trace_commands[ESPSPI_TRACE_COMMANDS],sc_trace_pixel,sc_trace_latest; struct esp_spi_trace_block sc_trace_error_block; bool sc_trace_error_block_valid; int sc_trace_last_error; bus_dma_tag_t sc_dmat; bus_dmamap_t sc_dmamap; struct fdtbus_dma *sc_dma; kmutex_t sc_dma_lock; kcondvar_t sc_dma_cv; bool sc_dma_done; };
 static uint32_t regs[64], sysreg;
 static unsigned int clocks, done_count, reset_count, writes, ctrl_writes, lockdepth;
 static uint32_t last_ctrl;
@@ -111,6 +128,49 @@ static void *kmem_alloc(size_t n,int flags) { (void)flags; return malloc(n); }
 static void kmem_free(void *p,size_t n) { (void)n; free(p); }
 '''
 model = r'''
+static int cold;
+static int hz = 1000;
+static struct esp_spi_softc *dma_sc;
+static bool dma_loaded, dma_running, dma_underflow, dma_hang, dma_late;
+static int dma_load_error, dma_start_error, dma_halt_error;
+static unsigned int dma_starts, dma_halts, dma_syncs; static int dma_timeout;
+static size_t dma_len[8]; static const uint8_t *dma_addr[8];
+static int mstohz(int ms) { return ms * hz / 1000; }
+static int bus_dmamap_load(bus_dma_tag_t t, bus_dmamap_t m, void *p, size_t n, void *proc, int flags) {
+    (void)t; (void)proc; assert(!dma_loaded && n<=ESPSPI_DMA_MAX && flags==(BUS_DMA_WAITOK|BUS_DMA_WRITE));
+    if (dma_load_error) return dma_load_error;
+    m->dm_nsegs=1; m->dm_segs[0].ds_addr=(uintptr_t)p; m->dm_segs[0].ds_len=n; dma_loaded=true; return 0;
+}
+static void bus_dmamap_sync(bus_dma_tag_t t, bus_dmamap_t m, size_t off, size_t n, int op) {
+    (void)t; assert(dma_loaded && off==0 && n==m->dm_segs[0].ds_len);
+    /* The memory must stay untouched by the CPU side while the channel runs. */
+    assert(!dma_running && (op==BUS_DMASYNC_PREWRITE || op==BUS_DMASYNC_POSTWRITE)); dma_syncs++;
+}
+static void bus_dmamap_unload(bus_dma_tag_t t, bus_dmamap_t m) { (void)t; (void)m; assert(dma_loaded && !dma_running); dma_loaded=false; }
+static int fdtbus_dma_transfer(struct fdtbus_dma *d, struct fdtbus_dma_req *req) {
+    assert(d!=NULL && dma_loaded && !dma_running && req->dreq_dir==FDT_DMA_WRITE && req->dreq_nsegs==1);
+    /* The controller must be ready, and not started, when data arrives. */
+    assert(regs[ESPSPI_DMA_CONF/4]==(ESPSPI_DMA_BASE|ESPSPI_DMA_TX_ENABLE));
+    assert((regs[ESPSPI_CMD/4]&ESPSPI_USR)==0);
+    if (dma_start_error) return dma_start_error;
+    assert(dma_starts<8); dma_addr[dma_starts]=(const uint8_t *)req->dreq_segs[0].ds_addr;
+    dma_len[dma_starts++]=req->dreq_segs[0].ds_len; dma_running=true; return 0;
+}
+static int fdtbus_dma_halt_checked(struct fdtbus_dma *d) {
+    assert(d!=NULL && dma_running && (regs[ESPSPI_DMA_CONF/4]&ESPSPI_DMA_TX_ENABLE)==0);
+    dma_halts++; if (dma_halt_error) return dma_halt_error; dma_running=false; return 0;
+}
+static void cv_signal(kcondvar_t *c) { (*c)++; }
+static int esp_spi_intr(void *);
+static int cv_timedwait(kcondvar_t *c, kmutex_t *m, int ticks) {
+    (void)c; assert(*m==1 && regs[ESPSPI_INT_ENA/4]==ESPSPI_TRANS_DONE); dma_timeout=ticks;
+    if (dma_hang) { regs[ESPSPI_INT_RAW/4]=0; return EWOULDBLOCK; }
+    if (dma_late) { mutex_exit(m); assert(esp_spi_intr(dma_sc)==1); mutex_enter(m); return EWOULDBLOCK; }
+    if (dma_underflow) regs[ESPSPI_INT_RAW/4]|=ESPSPI_DMA_UNDERFLOW;
+    mutex_exit(m); assert(esp_spi_intr(dma_sc)==1); mutex_enter(m); return 0;
+}
+#define device_xname(d) "espspi0"
+#define aprint_error_dev(...) ((void)0)
 static uint32_t rd(struct esp_spi_softc *sc, unsigned int reg) {
     (void)sc;
     if (reg == ESPSPI_CMD && (regs[reg/4] & ESPSPI_UPDATE) && !fail_update)
@@ -328,6 +388,55 @@ int main(void) {
     assert(esp_spi_configure(&sc,0,SPI_MODE_0,20000000)==0);
     a=chunk(3,NULL,rx,1); st=(struct spi_transfer){.st_chunks=&a}; before=writes; clear_events();
     assert(esp_spi_transfer(&sc,&st)==0 && st.error==EINVAL && st.completions==1 && writes==before && clocks==0);
+
+    /* Long aligned writes use DMA; the command and a short tail use PIO. */
+    static struct fdtbus_dma dma; static struct dmamap dmamap;
+    static _Alignas(4) uint8_t pix[40003];
+    for (unsigned int i=0;i<sizeof(pix);i++) pix[i]=(uint8_t)(i*13);
+    struct esp_spi_softc dsc={ .sc_source_hz=40000000,.sc_spi.sct_nslaves=1,
+        .sc_dma=&dma,.sc_dmamap=&dmamap }; dma_sc=&dsc;
+    assert(esp_spi_configure(&dsc,0,SPI_MODE_0,40000000)==0);
+#define PIXELS(n) (a=chunk(4,command,NULL,1), b=chunk((n),pix,NULL,4), a.chunk_next=&b, \
+        st=(struct spi_transfer){.st_chunks=&a}, clear_events(), \
+        dma_starts=dma_halts=dma_syncs=0, esp_spi_transfer(&dsc,&st))
+    assert(PIXELS(sizeof(pix))==0 && st.error==0 && st.completions==1);
+    assert(dma_starts==2 && dma_halts==2 && dma_syncs==4 && !dma_loaded);
+    assert(dma_addr[0]==pix && dma_len[0]==32768 && dma_addr[1]==pix+32768 &&
+        dma_len[1]==40000-32768 && clocks==4);
+    assert(events[1].dlen==32768*8-1 && (events[1].misc&ESPSPI_CS_KEEP_ACTIVE) &&
+        (events[1].user&ESPSPI_FWRITE_QUAD) && (events[1].user&ESPSPI_USR_MOSI) &&
+        (events[1].ctrl&fread_mask)==fread_quad);
+    assert((events[2].misc&ESPSPI_CS_KEEP_ACTIVE) && events[3].dlen==23 &&
+        !(events[3].misc&ESPSPI_CS_KEEP_ACTIVE) && !memcmp(events[3].bytes,pix+40000,3));
+    assert(regs[ESPSPI_DMA_CONF/4]==ESPSPI_DMA_BASE && regs[ESPSPI_INT_ENA/4]==0);
+    assert(b.chunk_wresid==0 && b.chunk_rresid==0);
+    /* The limit covers the wire time of a slow bus. */
+    assert(PIXELS(256)==0 && st.error==0 && dma_starts==1 && dma_timeout>=100 &&
+        !(events[1].misc&ESPSPI_CS_KEEP_ACTIVE));
+    assert(PIXELS(252)==0 && st.error==0 && dma_starts==0 && clocks==5);
+    a=chunk(256,pix+1,NULL,4); st=(struct spi_transfer){.st_chunks=&a}; clear_events();
+    assert(esp_spi_transfer(&dsc,&st)==0 && st.error==0 && dma_starts==0 && clocks==4);
+    cold=1; assert(PIXELS(256)==0 && st.error==0 && dma_starts==0); cold=0;
+    /* Each failure ends the transfer once and leaves DMA usable. */
+    dma_load_error=ENOMEM; assert(PIXELS(256)==0 && st.error==ENOMEM && dma_starts==0); dma_load_error=0;
+    dma_start_error=EBUSY; assert(PIXELS(256)==0 && st.error==EBUSY && !dma_loaded); dma_start_error=0;
+    dma_underflow=true; assert(PIXELS(256)==0 && st.error==EIO && !dma_loaded && dma_halts==1); dma_underflow=false;
+    before=reset_count; dma_hang=true;
+    assert(PIXELS(256)==0 && st.error==ETIMEDOUT && !dma_loaded && dma_halts==1 &&
+        reset_count==before+1 && st.completions==1 && b.chunk_wresid==256);
+    dma_hang=false;
+    assert(PIXELS(256)==0 && st.error==0 && dma_starts==1);
+    /* A completion that races with the timeout is a success. */
+    dma_late=true; assert(PIXELS(256)==0 && st.error==0 && dma_starts==1); dma_late=false;
+    /* Shared data lines need the FIFO path. */
+    a=chunk(256,pix,NULL,1); st=(struct spi_transfer){.st_chunks=&a,.st_flags=SPI_XFER_3WIRE};
+    clear_events(); dma_starts=0;
+    assert(esp_spi_transfer(&dsc,&st)==0 && st.error==0 && dma_starts==0 &&
+        clocks==4 && (events[0].user&ESPSPI_SIO));
+    /* If the channel does not stop, keep the mapping and use PIO from then on. */
+    dma_halt_error=EBUSY; assert(PIXELS(256)==0 && st.error==EBUSY && dma_loaded && dsc.sc_dma==NULL); dma_halt_error=0;
+    assert(PIXELS(256)==0 && st.error==0 && dma_starts==0 && clocks==5);
+    regs[ESPSPI_INT_RAW/4]=0; assert(esp_spi_intr(&dsc)==0);
     puts("PASS actual ESP SPI clock, tails, CS, width, timeout and retry with mocked MMIO");
     return 0;
 }
@@ -335,7 +444,7 @@ int main(void) {
 a.work.mkdir(parents=True, exist_ok=True)
 cfile = a.work / 'esp-spi-fixture.c'
 exe = a.work / 'esp-spi-fixture'
-cfile.write_text(prefix + '\n' + reg + '\n' + model + '\n' + '\n'.join(extract(x) for x in ('esp_spi_trace_hash', 'esp_spi_uptime_us', 'esp_spi_trace_time_start', 'esp_spi_trace_time_end', 'esp_spi_sysctl_trace', 'esp_spi_reset', 'esp_spi_clock', 'esp_spi_configure', 'esp_spi_wait', 'esp_spi_trace_init', 'esp_spi_block', 'esp_spi_transfer')) + suffix)
+cfile.write_text(prefix + '\n' + reg + '\n' + model + '\n' + '\n'.join(extract(x) for x in ('esp_spi_trace_hash', 'esp_spi_uptime_us', 'esp_spi_trace_time_start', 'esp_spi_trace_time_end', 'esp_spi_sysctl_trace', 'esp_spi_reset', 'esp_spi_clock', 'esp_spi_configure', 'esp_spi_wait', 'esp_spi_trace_init', 'esp_spi_block', 'esp_spi_intr', 'esp_spi_can_dma', 'esp_spi_dma_write', 'esp_spi_transfer')) + suffix)
 compile = [str(cc), '-fuse-ld=lld', '-std=c11', '-Wall', '-Werror', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all']
 if a.timeout_errno is not None:
     compile.append(f'-DESPSPI_TEST_ETIMEDOUT={a.timeout_errno}')

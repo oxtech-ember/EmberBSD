@@ -147,6 +147,10 @@
 	status = "okay";
 };
 
+&axi_gdma {
+	status = "okay";
+};
+
 &i2s0 {
 	status = "okay";
 	dmas = <&ahb_gdma 1>, <&ahb_gdma 1>;
@@ -248,6 +252,8 @@
 
 &spi2 {
 	status = "okay";
+	dmas = <&axi_gdma 1 1>;
+	dma-names = "tx";
 	pinctrl-names = "default";
 	pinctrl-0 = <&lcd_pins>;
 

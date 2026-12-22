@@ -14,12 +14,16 @@ The FDT node requires:
 - `pinctrl-0` routing the selected clock, data and chip-select signals;
 - normal SPI child address cells and `spi-max-frequency` properties.
 
+For transmit DMA, the node also has `dmas` with the name `tx` and the controller
+interrupt. Without `dmas`, or if a DMA resource is not available, all transfers
+use the FIFO.
+
 The driver selects XTAL with upstream divisors of one. Clock/reset
 registers are changed under the shared syscon lock. It supports SPI
 modes 0–3, single-line transmit/receive and dual/quad transmit. GPSPI2
 has six hardware chip selects; GPSPI3 has three. Receive is limited to
 10 MHz until GPIO input timing compensation is implemented and checked.
-Multi-line receive, DMA and interrupts are not implemented.
+Multi-line receive and receive DMA are not implemented.
 
 Reset configures the S31 data-line idle levels to high for MISO, MOSI,
 HOLD and WP, matching ESP-IDF's `SPI_LL_MOSI_FREE_LEVEL` initialization.
@@ -34,8 +38,17 @@ chip select asserted between phases. The GPIO matrix must route the MOSI
 signal as both output and input; the CO5300 board pinctrl does so. SIO
 transfers do not permit full-duplex or dual/quad chunks.
 
-Transfers use the 64-byte PIO FIFO. Chip select remains asserted across
-FIFO blocks and chunks, including changes from a single-line command
+A write of 256 bytes or more from a 4-byte aligned buffer uses DMA when the
+node has it. One DMA operation has at most 32 KiB. The calling thread sleeps
+until the controller sent the last bit. These transfers use the 64-byte PIO FIFO:
+
+- all reads, and writes that are shorter or not aligned;
+- the last one to three bytes of a DMA write;
+- 3-wire transfers;
+- all transfers after an error in which the DMA channel did not stop.
+
+Chip select remains asserted across
+FIFO blocks, DMA operations and chunks, including changes from a single-line command
 to a quad data phase. UPDATE and completion waits are bounded. Timeout
 resets only the affected controller, restores its configuration and
 completes the transfer once with its unconsumed residuals preserved.
@@ -67,7 +80,7 @@ Host regression (actual driver functions with modeled registers):
     --source "$OS_SOURCE" --host-prefix "$HOST_PREFIX" --work "$TEST_OUTPUT"
 ```
 
-The test covers divider bounds, FIFO tails, mixed widths, chip select,
+The test covers divider bounds, FIFO tails, DMA writes and their failures, mixed widths, chip select,
 receive, timeout/reset/retry and completion. It does not establish
 physical pin timing, peripheral operation or kernel ABI compatibility;
 those require a target kernel build and execution on hardware.

@@ -30,6 +30,8 @@ simpleamp* at fdt? pass 4     # NS4150B speaker amplifier
 ausoc* at fdt?                # Simple SoC audio card
 audio* at audiobus?
 
+# Panel writes use the AXI DMA provider.
+espaxigdma* at fdt? pass 2
 cofb* at spi? slave 0
 wsdisplay* at wsemuldisplaydev?
 options WSEMUL_VT100

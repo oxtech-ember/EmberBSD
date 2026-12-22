@@ -105,6 +105,8 @@
 		spi2: spi@2038f000 {
 			compatible = "espressif,esp32s31-spi2";
 			reg = <0x2038f000 0x1000>;
+			interrupt-parent = <&intmtx>;
+			interrupts = <4 4>;
 			espressif,syscon = <&hp_clkrst>;
 			clocks = <&xtal_40m>;
 			clock-names = "xtal";

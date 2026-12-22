@@ -10,5 +10,4 @@
 	smartsens,pclk-delay-ns = <0>;
 };
 
-&axi_gdma { status = "okay"; };
 &camera_dvp { status = "okay"; };
