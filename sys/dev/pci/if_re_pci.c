@@ -300,6 +300,7 @@ re_pci_attach(device_t parent, device_t self, void *aux)
 	}
 	intrstr = pci_intr_string(pc, psc->sc_pihp[0], intrbuf,
 	    sizeof(intrbuf));
+	pci_intr_setattr(pc, &psc->sc_pihp[0], PCI_INTR_MPSAFE, true);
 	psc->sc_ih = pci_intr_establish_xname(pc, psc->sc_pihp[0], IPL_NET,
 	    re_intr, sc, device_xname(sc->sc_dev));
 	if (psc->sc_ih == NULL) {
@@ -309,7 +310,6 @@ re_pci_attach(device_t parent, device_t self, void *aux)
 		aprint_error("\n");
 		return;
 	}
-	pci_intr_setattr(pc, psc->sc_ih, PCI_INTR_MPSAFE, true);
 	aprint_normal_dev(self, "interrupting at %s\n", intrstr);
 
 	re_attach(sc);
