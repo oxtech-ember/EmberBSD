@@ -366,7 +366,7 @@ vfp_attach(struct cpu_info *ci)
 		if (f0 & ARM_MVFR0_ROUNDING_MASK) {
 			vfp_fpscr_changable |= VFP_FPSCR_RMODE;
 		}
-		if (f1 & ARM_MVFR0_EXCEPT_MASK) {
+		if (f0 & ARM_MVFR0_EXCEPT_MASK) {
 			vfp_fpscr_changable |= VFP_FPSCR_ESUM;
 		}
 		// If hardware supports propagation of NaNs, select it.
