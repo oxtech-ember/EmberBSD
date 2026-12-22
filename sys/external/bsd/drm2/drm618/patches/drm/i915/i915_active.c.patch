@@ -34,7 +34,16 @@
  }
  
  #if IS_ENABLED(CONFIG_DRM_I915_DEBUG_GEM) && IS_ENABLED(CONFIG_DEBUG_OBJECTS)
-@@ -890,7 +890,7 @@
+@@ -875,6 +875,8 @@
+ 
+ 			RCU_INIT_POINTER(node->base.fence, NULL);
+ 			node->base.cb.func = node_retire;
++			/* EmberBSD: the slab is not zeroed and the flag is read before the callback is queued */
++			node->base.cb.fcb_onqueue = false;
+ 			node->timeline = idx;
+ 			node->ref = ref;
+ 		}
+@@ -890,7 +892,7 @@
  			 * for our tracking of the pending barrier.
  			 */
  			RCU_INIT_POINTER(node->base.fence, ERR_PTR(-EAGAIN));
@@ -43,7 +52,7 @@
  			__i915_active_acquire(ref);
  		}
  		GEM_BUG_ON(rcu_access_pointer(node->base.fence) != ERR_PTR(-EAGAIN));
-@@ -992,7 +992,12 @@
+@@ -992,7 +994,12 @@
  	llist_for_each_safe(node, next, node) {
  		/* serialise with reuse_idle_barrier */
  		smp_store_mb(*ll_to_fence_slot(node), &rq->fence);
@@ -57,7 +66,7 @@
  	}
  	spin_unlock_irqrestore(&rq->lock, flags);
  }
-@@ -1092,10 +1097,15 @@
+@@ -1092,10 +1099,15 @@
  	 * itself -- remembering that it needs to wait on A before executing.
  	 */
  	if (prev) {

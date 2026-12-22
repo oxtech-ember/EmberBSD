@@ -875,6 +875,8 @@ int i915_active_acquire_preallocate_barrier(struct i915_active *ref,
 
 			RCU_INIT_POINTER(node->base.fence, NULL);
 			node->base.cb.func = node_retire;
+			/* EmberBSD: the slab is not zeroed and the flag is read before the callback is queued */
+			node->base.cb.fcb_onqueue = false;
 			node->timeline = idx;
 			node->ref = ref;
 		}
