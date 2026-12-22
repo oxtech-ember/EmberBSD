@@ -20,6 +20,9 @@
 #include <dev/wscons/wsmousevar.h>
 #include "cst9220_frame.h"
 
+/* The controller misses commands that follow a mode change too soon. */
+#define CST_MODE_SETTLE_MS 10
+#define CST_INFO_SETTLE_MS 20
 #define CST_REPORT 0xd000
 #define CST_INFO_MODE 0xd101
 #define CST_NORMAL_MODE 0xd109
@@ -96,7 +99,7 @@ cst_identify(struct cst9220_softc *sc, uint16_t *project)
 
 	for (unsigned int i = 0; i < 3; i++) {
 		if (cst_command(sc, CST_PROTOCOL_PROBE) == 0) {
-			kpause("cstmode", false, cst9220_settle_ticks(1, hz), NULL);
+			kpause("cstmode", false, cst9220_settle_ticks(CST_MODE_SETTLE_MS, hz), NULL);
 			if (cst_io(sc, true, CST_MODE_STATUS, mode,
 			           sizeof(mode)) == 0 &&
 			    mode[1] == 0x1e) {
@@ -104,16 +107,16 @@ cst_identify(struct cst9220_softc *sc, uint16_t *project)
 				break;
 			}
 		}
-		kpause("cstmode", false, cst9220_settle_ticks(1, hz), NULL);
+		kpause("cstmode", false, cst9220_settle_ticks(CST_MODE_SETTLE_MS, hz), NULL);
 	}
 	if (command_mode && (error = cst_command(sc, CST_NORMAL_MODE)) != 0)
 		return error;
 	if (command_mode)
-		kpause("cstmode", false, cst9220_settle_ticks(1, hz), NULL);
+		kpause("cstmode", false, cst9220_settle_ticks(CST_MODE_SETTLE_MS, hz), NULL);
 	error = cst_command(sc, CST_INFO_MODE);
 	if (error != 0)
 		goto fail;
-	kpause("cstinfo", false, cst9220_settle_ticks(10, hz), NULL);
+	kpause("cstinfo", false, cst9220_settle_ticks(CST_INFO_SETTLE_MS, hz), NULL);
 	/* D224 is optional on older firmware; do not infer identity from a
 	 * failed probe. */
 	if (command_mode &&
