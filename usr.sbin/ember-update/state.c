@@ -15,6 +15,7 @@
 #include "verify.h"
 
 struct eu_json *ui;
+bool preview;
 
 const char *
 text_field(const struct eu_json *o, const char *key)
@@ -119,7 +120,7 @@ report(const char *status, const char *error)
 {
 	eu_put(ui, "status", eu_text(status));
 	eu_put(ui, "last_error", eu_text(error));
-	if (eu_save(STATE, ui, 0644) < 0)
+	if (!preview && eu_save(STATE, ui, 0644) < 0)
 		err(1, "write %s", STATE);
 }
 

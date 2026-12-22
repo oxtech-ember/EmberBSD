@@ -83,6 +83,7 @@ struct seen {
 };
 static struct seen *seen;
 struct eu_json *ui;
+bool preview;
 volatile sig_atomic_t stopping;
 
 const char *
@@ -169,6 +170,7 @@ void
 read_policy(struct policy *p)
 {
 	seen->policies++;
+	p->os = true;
 	p->channel = strdup("current");
 	p->window = strdup("ask");
 }
@@ -223,14 +225,14 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	seen->release_reboot = reboot;
 }
 void
-prepare(const struct slots *s, const char *dir, const char *expected, bool local,
+prepare(const struct slots *s, const char *dir, const char *expected, enum install_kind kind,
 	int64_t generation, bool reboot, const struct request *request,
 	const char *os_channel)
 {
 	(void)s;
 	(void)dir;
 	(void)expected;
-	(void)local;
+	(void)kind;
 	(void)generation;
 	(void)request;
 	(void)os_channel;
@@ -322,6 +324,17 @@ main(void)
 	assert(seen->releases == 1 && !seen->apply && !seen->release_reboot);
 	assert(seen->reconciles == 0);
 
+	assert(run(0, 3, "switch-profile", "/root/profile.json") == 0);
+	assert(seen->releases == 1 && seen->apply && !seen->release_reboot);
+	assert(run(0, 4, "switch-profile", "-n", "/root/profile.json") == 0);
+	assert(seen->releases == 1 && !seen->apply && !seen->release_reboot);
+	assert(seen->reconciles == 0);
+	assert(run(0, 6, "switch-profile", "-n", "-r", "/root/review", "/root/p") == 0);
+	assert(seen->releases == 1 && !seen->apply && !seen->reconciles);
+	assert(run(0, 5, "switch-profile", "-r", "relative", "/root/p") == 2);
+	assert(run(0, 3, "switch-profile", "relative") == 2);
+	assert(run(0, 3, "switch-profile", "-n") == 2);
+	assert(run(0, 2, "check-profile") == 2);
 	assert(run(0, 3, "apply-kernel", "/tmp/kernel") == 0);
 	assert(seen->prepares == 1 && !seen->prepare_reboot && seen->releases == 0);
 

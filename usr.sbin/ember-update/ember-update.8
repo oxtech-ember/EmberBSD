@@ -19,6 +19,11 @@
 .Cm apply-kernel
 .Ar directory
 .Nm
+.Cm switch-profile
+.Op Fl n
+.Op Fl r Ar review
+.Ar profile
+.Nm
 .Cm adopt
 .Op Fl fn
 .Op Fl b Ar arg
@@ -79,6 +84,26 @@ Stage the local kernel from the specified directory in the inactive slot.
 The OS installer verifies the kernel files.
 The resulting kernel receipt holds automatic OS changes.
 Package updates remain available.
+.It Cm switch-profile
+Select a different signed OS profile on a shared-data EFI system.
+Supply an absolute path to a root-owned profile.
+Keep the device, storage, target and health settings unchanged.
+The new generation must exceed the installed, observed and rejected generations.
+Use
+.Fl n
+to check the signed descriptor and local inputs without installing the sets.
+Use
+.Fl r
+to supply a root-owned JSON object that selects reviewed configuration replacements.
+Each key is a relative path under
+.Pa etc/ .
+Its value contains the SHA-256 strings
+.Cm local
+and
+.Cm release .
+The installer verifies both files before it replaces a default on the inactive root.
+The command arms one trial.
+It does not restart the system.
 .El
 .Pp
 Set

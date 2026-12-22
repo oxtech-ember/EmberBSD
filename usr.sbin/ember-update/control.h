@@ -18,14 +18,20 @@
 #define INCOMING DATABASE "/incoming"
 #define PROFILE "/etc/ember-update-profile.json"
 #define ANCHOR "/etc/openssl/emberbsd-release-root.pem"
+#ifndef ORIGIN
 #define ORIGIN "https://emberbsd-pkg.oxteam.me"
+#endif
 #define HEALTH "/etc/ember-os-health"
 #define BOOT "/usr/libexec/ember-os-slot"
-#define INSTALL "/usr/libexec/ember-install-slot"
+#ifndef EMBER_LIBEXECDIR
+#define EMBER_LIBEXECDIR "/usr/libexec"
+#endif
+#define INSTALL EMBER_LIBEXECDIR "/ember-install-slot"
 #define PLAN "emberbsd.install-plan.v1"
 #define CUSTOM "emberbsd.local-kernel.v1"
 
 extern struct eu_json *ui;
+extern bool preview;
 extern volatile sig_atomic_t stopping;
 struct request {
 	const char *root, *pin;
@@ -44,7 +50,9 @@ struct adoption {
 	size_t count;
 	bool check_only;
 };
+enum install_kind { PLAN_SETS, LOCAL_KERNEL, SIGNED_PROFILE };
 struct hardware {
+	const char *transition, *review;
 	const struct adoption *adopt;
 	struct eu_json *profile, *receipt;
 	const struct eu_json *target;
@@ -77,7 +85,7 @@ void load_hardware(struct hardware *);
 void slot_status(struct slots *);
 bool reconcile(const struct slots *, const struct hardware *, bool);
 void slot_healthy(void);
-void prepare(const struct slots *, const char *, const char *, bool, int64_t, bool,
+void prepare(const struct slots *, const char *, const char *, enum install_kind, int64_t, bool,
 	     const struct request *, const char *);
 bool daily_due(const char *, const char *, const char *, time_t);
 void daily_checked(const char *, const char *, const char *, time_t);

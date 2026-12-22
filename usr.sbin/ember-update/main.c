@@ -25,12 +25,14 @@ usage(FILE *f)
 		   "kernel-mode\n"
 		   "       ember-update install PKGPATH [--pkgname FULLNAME]\n"
 		   "       ember-update apply-kernel DIRECTORY\n"
+		   "       ember-update switch-profile [-n] [-r REVIEW] PROFILE\n"
 		   "       ember-update adopt [-fn] [-b ARG] [-c CARRY] [-k KERNEL] "
 		   "[-s SIZE] -H HEALTH PROFILE\n");
 }
 
 static volatile sig_atomic_t worker;
 static const struct adoption *adoption;
+static const char *review;
 
 static void
 stop(int signo)
@@ -74,7 +76,8 @@ cycle(const char *op, const char *directory, bool immediate,
 	struct policy policy;
 	struct hardware hw;
 	struct slots s;
-	if (mkdir(DATABASE, 0755) < 0 && errno != EEXIST)
+	preview = eu_equal(op, "check-profile");
+	if (!preview && mkdir(DATABASE, 0755) < 0 && errno != EEXIST)
 		err(1, "%s", DATABASE);
 	trusted(DATABASE, true);
 	int lock = take_lock("/var/run/ember-update.lock");
@@ -102,10 +105,21 @@ cycle(const char *op, const char *directory, bool immediate,
 		slot_status(&s);
 	else
 		memset(&s, 0, sizeof(s));
-	bool mutate = strcmp(op, "check") != 0, boot = eu_equal(op, "boot");
+	bool switching = eu_equal(op, "switch-profile") || eu_equal(op, "check-profile");
+	bool mutate = !eu_equal(op, "check") && !eu_equal(op, "check-profile");
+	bool boot = eu_equal(op, "boot");
 	bool automatic = eu_equal(op, "auto");
 	bool reboot = reboot_policy(op, immediate, policy.window, time(NULL));
-	if (!mutate && (!eu_equal(s.running, s.confirmed) || s.next[0])) {
+	if (switching) {
+		struct eu_json *pending = read_record(ATTEMPT, true);
+		if (hw.single || !eu_equal(s.running, s.confirmed) || s.next[0] ||
+		    !policy.os || (pending && !eu_equal(text_field(pending, "phase"), "failed")))
+			fail("profile switch requires an idle confirmed OS slot");
+		eu_json_free(pending);
+		hw.transition = directory;
+		hw.review = review;
+		release_cycle(&s, &hw, &policy, mutate, false, false, NULL);
+	} else if (!mutate && (!eu_equal(s.running, s.confirmed) || s.next[0])) {
 		/* A check can publish slot state without changing a boot marker. */
 		eu_put(ui, "reboot_required", eu_bool(s.next[0] != 0));
 		report(!eu_equal(s.running, s.confirmed) ? "trial" : "ready", NULL);
@@ -116,7 +130,7 @@ cycle(const char *op, const char *directory, bool immediate,
 			release_cycle(&s, &hw, &policy, mutate, false, automatic, request);
 	} else if (!mutate || !reconcile(&s, &hw, reboot)) {
 		if (directory)
-			prepare(&s, directory, NULL, true, 0, reboot, NULL, NULL);
+			prepare(&s, directory, NULL, LOCAL_KERNEL, 0, reboot, NULL, NULL);
 		else if (!boot)
 			release_cycle(&s, &hw, &policy, mutate, reboot, automatic, request);
 	} else if (request) {
@@ -292,15 +306,32 @@ main(int argc, char **argv)
 		return watch();
 	if (argc == 2 && eu_equal(op, "booted"))
 		return booted();
-	bool local = eu_equal(op, "apply-kernel");
-	if (!(now || (local && argc == 3) ||
+	bool switching = eu_equal(op, "switch-profile");
+	if (switching && argc >= 4 && eu_equal(argv[2], "-n")) {
+		op = "check-profile";
+		argv++;
+		argc--;
+	}
+	if (switching && argc == 5 && eu_equal(argv[2], "-r") && argv[3][0] == '/') {
+		review = argv[3];
+		argv += 2;
+		argc -= 2;
+	}
+	bool local = eu_equal(op, "apply-kernel") || switching;
+	if (!(now || (local && argc == 3 && (!switching || argv[2][0] == '/')) ||
 	      (argc == 2 && (eu_equal(op, "apply") || eu_equal(op, "check") ||
 			     eu_equal(op, "boot"))))) {
 		usage(stderr);
 		return 2;
 	}
 	int ret = cycle(op, local ? argv[2] : NULL, now, NULL);
-	if (!eu_equal(op, "boot")) {
+	if (preview) {
+		if (puts("available") == EOF || fflush(stdout) < 0)
+			err(1, "output");
+	} else if (switching) {
+		if (puts(ret == 4 ? "ready" : "idle") == EOF || fflush(stdout) < 0)
+			err(1, "output");
+	} else if (!eu_equal(op, "boot")) {
 		struct eu_json *j = load_ui();
 		printf("%s\n", text_field(j, "status"));
 		eu_json_free(j);

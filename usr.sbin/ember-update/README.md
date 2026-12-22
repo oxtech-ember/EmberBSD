@@ -251,6 +251,33 @@ is `ember-install-slot packages DIR` for a single-root profile.
 kernel receipt in `local-kernel.json` names the SHA-256 of the installed ELF.
 It holds automatic OS upgrades until the owner installs a stock kernel.
 
+### Switch to a signed profile
+
+Use `ember-update switch-profile [-n] [-r REVIEW] PROFILE` on a confirmed EFI
+workstation with shared data. Use absolute paths. Root must own the files
+and their parent directories. Only root can have write access.
+Start with the installed profile. Change only `profile`, `kernel`,
+`module_directory` and `modules`. Keep the architecture and all device
+settings. The destination needs a newer signed OS generation in the
+configured channel. Keep the old release available for other clients.
+
+Use `-n` to check the signed release, descriptor, floors and local inputs.
+This check does not download the sets or simulate the merge.
+If both the site and the release changed a default, review the two files.
+To select the signed version in the new root, pass a JSON object with
+one entry per reviewed path. For example, for `etc/rc.d/service` use
+`{"etc/rc.d/service":{"local":"<local SHA-256>","release":"<signed file SHA-256>"}}`.
+Use lowercase hexadecimal digests. The installer checks the snapshot,
+the new default and the file metadata. Other paths use the normal merge.
+
+The installer stages only the OS. It writes the new profile and its observed
+generation to the inactive root. It clears the local kernel receipt there.
+The controller arms one trial without a restart. Check the slot status before
+you restart, including after any error during firmware operations.
+The original root retains its profile and a separate record of the attempted
+generation. A failed trial needs a newer release for that destination.
+After confirmation, use the usual signed OS update commands.
+
 The boot adapter implements `ember-os-slot status`, `arm SLOT`, `cancel SLOT`,
 and `confirm SLOT`. Status includes `running`, `confirmed`, `next`, `trial`, and
 `prepared`. A preparation identifies a slot and SHA-256. The trial boot flag

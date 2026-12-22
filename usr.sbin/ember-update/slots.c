@@ -277,7 +277,7 @@ reconcile(const struct slots *s, const struct hardware *h, bool reboot)
 }
 
 void
-prepare(const struct slots *s, const char *dir, const char *expected, bool local,
+prepare(const struct slots *s, const char *dir, const char *expected, enum install_kind kind,
 	int64_t generation, bool reboot, const struct request *request,
 	const char *os_channel)
 {
@@ -292,10 +292,13 @@ prepare(const struct slots *s, const char *dir, const char *expected, bool local
 	}
 	eu_json_free(old);
 	trusted(INSTALL, false);
+	if (kind == SIGNED_PROFILE)
+		trusted(EMBER_LIBEXECDIR "/ember-stage-ffs", false);
 	checkpoint();
 	report("preparing", NULL);
-	const char *args[] = {INSTALL, local ? "prepare-kernel" : "prepare", other, dir,
-			      NULL};
+	const char *method = kind == LOCAL_KERNEL ? "prepare-kernel" :
+	    kind == SIGNED_PROFILE ? "prepare-profile" : "prepare";
+	const char *args[] = {INSTALL, method, other, dir, NULL};
 	if (eu_run(args, NULL, 0) < 0)
 		fail("installation into the inactive slot failed");
 	struct slots result;
@@ -313,6 +316,24 @@ prepare(const struct slots *s, const char *dir, const char *expected, bool local
 	eu_put(a, "profile", eu_text(text_field(profile, "profile")));
 	eu_json_free(profile);
 	eu_put(a, "phase", eu_text("prepared"));
+	struct eu_json *tried = NULL;
+	char tried_path[256];
+	if (kind == SIGNED_PROFILE) {
+		struct eu_json *plan = read_record(INCOMING "/plan.json", false);
+		const char *name = text_field(plan, "profile");
+		if (!eu_slug(name) || generation < 1 ||
+		    snprintf(tried_path, sizeof(tried_path), DATABASE "/tried-%s.json",
+			name) >= (int)sizeof(tried_path))
+			fail("invalid destination profile");
+		tried = eu_new(EU_OBJECT);
+		eu_put(tried, "profile", eu_text(name));
+		eu_put(tried, "generation", eu_int(generation));
+		/* The original controller must not reject its own OS on rollback. */
+		eu_put(a, "switch_profile", eu_text(name));
+		eu_put(a, "switch_generation", eu_int(generation));
+		eu_json_free(plan);
+		generation = 0;
+	}
 	eu_put(a, "os_generation", eu_int(generation));
 	if (request) {
 		eu_put(a, "requested_root", eu_text(request->root));
@@ -326,10 +347,14 @@ prepare(const struct slots *s, const char *dir, const char *expected, bool local
 	if (!eu_equal(after.next, other) || !eu_equal(after.running, s->running) ||
 	    !eu_equal(after.confirmed, s->running) ||
 	    !eu_equal(after.prepared, other) || !eu_equal(after.digest, result.digest))
-		fail("boot loader did not arm the prepared plan");
+		fail("check firmware state before restarting: arm readback failed");
+	/* The prepared attempt covers recovery until the trial is durable. */
+	if (tried && eu_save(tried_path, tried, 0600) < 0)
+		fail("slot armed: cannot record profile trial");
+	eu_json_free(tried);
 	eu_put(a, "phase", eu_text("armed"));
 	if (eu_save(ATTEMPT, a, 0600) < 0)
-		fail("cannot record armed slot");
+		fail("slot armed: cannot record armed slot");
 	if (os_channel)
 		daily_checked(OS_SCHEDULE, os_channel, text_field(a, "profile"),
 			      time(NULL));

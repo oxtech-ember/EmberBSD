@@ -9,6 +9,9 @@
 #include <string.h>
 #include <time.h>
 #include "control.h"
+#include "transition.h"
+
+static int trials;
 
 #define HASH "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 #define BAD "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -125,6 +128,8 @@ read_record(const char *path, bool optional)
 		return schedule ? json(schedule) : NULL;
 	if (!strcmp(path, INSTALLED))
 		return json(installed);
+	if (!strcmp(path, INCOMING "/plan.json"))
+		return json("{\"profile\":\"destination\"}");
 	if (!strcmp(path, PROFILE))
 		return json("{\"profile\":\"board\"}");
 	if (strstr(path, "ember-update.boot")) {
@@ -151,6 +156,9 @@ mock_save(const char *path, const struct eu_json *j, unsigned mode)
 		free(recorded);
 		recorded = tmp;
 		attempt = recorded;
+	} else if (!strcmp(path, DATABASE "/tried-destination.json")) {
+		assert(arms && attempt && int_field(j, "generation") == 7);
+		trials++;
 	} else if (!strcmp(path, DATABASE "/os-schedule.json")) {
 		struct eu_json *saved = json(attempt);
 		assert(eu_equal(text_field(saved, "phase"), "armed"));
@@ -211,9 +219,37 @@ static const char unarmed[] =
 static const char persisted[] =
     "{\"slot\":\"B\",\"sha256\":\"" HASH "\",\"boot\":\"" BOOTID
     "\",\"profile\":\"board\",\"phase\":\"armed\",\"os_generation\":5}";
+static void
+test_transition(void)
+{
+#define SAMPLE(a, b, c, d, e)								\
+	"{\"storage\":\"ffs\",\"adapter\":\"efiboot\",\"profile\":\"" a		\
+	"\",\"kernel\":\"(" b ")\",\"module_directory\":\"stand/" c		\
+	"/modules\",\"modules\":[" d "],\"shared_data\":{\"label\":\"" e "\"}}"
+	struct eu_json *old = json(SAMPLE("old", "OLD", "amd64/11.1", "\"one\"", "data"));
+	const char *cases[] = {
+	    SAMPLE("new", "GENERIC", "amd64/11.2", "\"one\",\"two\"", "data"),
+	    SAMPLE("old", "GENERIC", "amd64/11.2", "\"one\"", "data"),
+	    SAMPLE("new", "GENERIC", "amd64/11.2", "\"one\"", "other"),
+	    SAMPLE("new", "GENERIC", "aarch64/11.2", "\"one\"", "data"),
+	    SAMPLE("new", "GENERIC", "amd64/../etc", "\"one\"", "data"),
+	    SAMPLE("new", "GENERIC", "amd64/11.2", "\"one\",\"one\"", "data"),
+	    SAMPLE("new", "GENERIC", "amd64/11.2", "\"../two\"", "data"),
+	    SAMPLE("new", "GENERIC", "amd64/11.2", "", "data")
+	};
+#undef SAMPLE
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		struct eu_json *candidate = json(cases[i]);
+		assert(eu_profile_transition(old, candidate) == (i == 0));
+		eu_json_free(candidate);
+	}
+	eu_json_free(old);
+}
+
 int
 main(void)
 {
+	test_transition();
 	struct hardware hw = {
 	    .name = "board", .commit = COMMIT, .generation = 5, .target = json(TARGET)};
 	struct slots s;
@@ -299,7 +335,7 @@ main(void)
 	slot_status(&s);
 	fail_install = true;
 	if (!setjmp(on_error)) {
-		prepare(&s, INCOMING, HASH, false, 6, true, NULL, "current");
+		prepare(&s, INCOMING, HASH, PLAN_SETS, 6, true, NULL, "current");
 		assert(0);
 	}
 	assert(failed == 6 && daily_due(OS_SCHEDULE, "current", "board", time(NULL)));
@@ -307,16 +343,36 @@ main(void)
 	fail_install = false;
 	fail_attempt = true;
 	if (!setjmp(on_error)) {
-		prepare(&s, INCOMING, HASH, false, 6, true, NULL, "current");
+		prepare(&s, INCOMING, HASH, PLAN_SETS, 6, true, NULL, "current");
 		assert(0);
 	}
 	assert(failed == 7 && daily_due(OS_SCHEDULE, "current", "board", time(NULL)));
 	assert(!attempt && arms == 0 && restarts == 1);
 	fail_attempt = false;
 	scheduled_reboot = true;
-	prepare(&s, INCOMING, HASH, false, 6, true, NULL, "current");
+	prepare(&s, INCOMING, HASH, PLAN_SETS, 6, true, NULL, "current");
 	assert(!daily_due(OS_SCHEDULE, "current", "board", time(NULL)));
 	assert(arms == 1 && restarts == 2);
 	free(schedule);
+	schedule = NULL;
+	attempt = NULL;
+	status = unarmed;
+	after = armed;
+	slot_status(&s);
+	fail_attempt = true;
+	if (!setjmp(on_error)) {
+		prepare(&s, INCOMING, HASH, SIGNED_PROFILE, 7, false, NULL, NULL);
+		assert(0);
+	}
+	assert(!trials && !attempt && arms == 1);
+	fail_attempt = false;
+	prepare(&s, INCOMING, HASH, SIGNED_PROFILE, 7, false, NULL, NULL);
+	assert(trials == 1 && arms == 2 && restarts == 2);
+	struct eu_json *value = json(attempt);
+	assert(int_field(value, "switch_generation") == 7);
+	assert(int_field(value, "os_generation") == 0);
+	assert(eu_equal(text_field(value, "switch_profile"), "destination"));
+	eu_json_free(value);
+	free(recorded);
 	return 0;
 }

@@ -13,11 +13,12 @@
 #include "package.h"
 #include "store.h"
 #include "verify.h"
+#include "transition.h"
 
 static void
 persist(const char *name, struct eu_json *doc)
 {
-	if (eu_save(name, doc, 0600) < 0)
+	if (!preview && eu_save(name, doc, 0600) < 0)
 		fail("cannot store signed release floor");
 	eu_json_free(doc);
 }
@@ -45,11 +46,59 @@ channel_floor(const struct delivery *d)
 	persist(path, seen);
 }
 
+/* A different profile must start above every floor of the current one. */
+static void
+switch_floor(const struct hardware *h, int64_t generation)
+{
+	const char *files[] = {DATABASE "/os-seen.json", DATABASE "/os-bad.json"};
+	const char *from = text_field(h->receipt, "profile");
+	char path[PATH_MAX];
+	if (snprintf(path, sizeof(path), DATABASE "/tried-%s.json", h->name) >=
+	    (int)sizeof(path))
+		fail("profile name is too long");
+	struct eu_json *tried = read_record(path, true);
+	if (tried && (!eu_equal(text_field(tried, "profile"), h->name) ||
+	    int_field(tried, "generation") < 1 || generation <= int_field(tried, "generation")))
+		fail("profile generation already tried from this root");
+	eu_json_free(tried);
+	/* Recover a trial if the previous controller stopped after EFI arm. */
+	struct eu_json *attempt = read_record(ATTEMPT, true);
+	if (attempt && eu_get(attempt, "switch_profile") &&
+	    eu_equal(h->name, text_field(attempt, "switch_profile")) &&
+	    generation <= int_field(attempt, "switch_generation"))
+		fail("profile generation already attempted from this root");
+	eu_json_free(attempt);
+	if (generation <= h->generation)
+		fail("profile switch needs a newer signed OS");
+	for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
+		struct eu_json *v = read_record(files[i], true);
+		if (!v)
+			continue;
+		int64_t last = int_field(v, "generation");
+		if (!eu_equal(from, text_field(v, "profile")) || last < 0 ||
+		    (i == 0 && !eu_hash(text_field(v, "sha256"), 64)) ||
+		    generation <= last)
+			fail("profile switch conflicts with a previous OS generation");
+		eu_json_free(v);
+	}
+}
+
+static void
+seen_path(const struct hardware *h, char *path, size_t n)
+{
+	if (snprintf(path, n, DATABASE "/os-seen%s%s.json",
+	    h->transition ? "-" : "", h->transition ? h->name : "") >= (int)n)
+		fail("OS profile name is too long");
+}
+
 static int64_t
 os_floor(const struct hardware *h, const struct artifact *head,
 	 const struct os_update *u)
 {
-	const char *path = DATABASE "/os-seen.json";
+	char path[PATH_MAX];
+	if (h->transition)
+		switch_floor(h, u->generation);
+	seen_path(h, path, sizeof(path));
 	struct eu_json *seen = read_record(path, true);
 	char commitment[65], input[(OS_ROLES + 1) * 64 + 1];
 	char *end = input;
@@ -86,6 +135,8 @@ os_floor(const struct hardware *h, const struct artifact *head,
 	eu_put(seen, "generation", eu_int(u->generation));
 	eu_put(seen, "sha256", eu_text(commitment));
 	persist(path, seen);
+	if (h->transition)
+		return h->generation;
 	struct eu_json *bad = read_record(DATABASE "/os-bad.json", true);
 	int64_t floor = h->generation;
 	if (bad) {
@@ -97,6 +148,28 @@ os_floor(const struct hardware *h, const struct artifact *head,
 		eu_json_free(bad);
 	}
 	return floor;
+}
+
+/* Pin each reviewed file on both sides. A review cannot specify new data. */
+static struct eu_json *
+read_review(const char *file)
+{
+	struct eu_json *review = file ? read_record(file, false) : eu_new(EU_OBJECT);
+	if (file && !review->child)
+		fail("empty configuration review");
+	for (const struct eu_json *p = review->child; p; p = p->next) {
+		char path[PATH_MAX], digest[65];
+		if (strncmp(p->key, "etc/", 4) || strstr(p->key, "//") ||
+		    strstr(p->key, "/.") || !eu_fields(p, "local release") ||
+		    !eu_hash(text_field(p, "local"), 64) ||
+		    !eu_hash(text_field(p, "release"), 64) ||
+		    snprintf(path, sizeof(path), "/%s", p->key) >= (int)sizeof(path))
+			fail("invalid configuration review");
+		trusted(path, false);
+		if (file_sha(path, digest) < 0 || !eu_equal(digest, text_field(p, "local")))
+			fail("a reviewed configuration file has changed");
+	}
+	return review;
 }
 
 static void
@@ -207,8 +280,24 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	struct checks checks = schedule_checks(policy, h, automatic, request != NULL,
 					       time(NULL));
 	bool shared = eu_get(h->profile, "shared_data") != NULL;
-	if (h->adopt) {
-		/* An adoption installs the signed OS and no application packages. */
+	struct hardware dest;
+	struct eu_json *next_profile = NULL, *review = NULL;
+	if (h->transition) {
+		if (automatic || request || reboot || h->adopt || !policy->os)
+			fail("invalid profile switch operation");
+		next_profile = read_record(h->transition, false);
+		review = read_review(h->review);
+		const char *name = text_field(next_profile, "profile");
+		if (!eu_slug(name) || strlen(name) > 128 ||
+		    !eu_profile_transition(h->profile, next_profile))
+			fail("profile switch would change device settings");
+		dest = *h;
+		dest.name = name;
+		dest.profile = next_profile;
+		h = &dest;
+	}
+	if (h->adopt || h->transition) {
+		/* A profile change installs only a verified OS. */
 		checks.os = true;
 		checks.packages = false;
 		checks.package_schedule = NULL;
@@ -307,7 +396,7 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	eu_put(ui, "available", available);
 	eu_put(ui, "checked_at", eu_int(time(NULL)));
 	eu_put(ui, "release_id", eu_text(d.ref.id));
-	if (h->adopt && !head)
+	if ((h->adopt || h->transition) && !head)
 		fail("no signed OS update is available for this profile");
 	if (!head && !pkgs.updates) {
 		report("idle", NULL);
@@ -321,6 +410,16 @@ release_cycle(const struct slots *s, const struct hardware *h,
 		fail("cannot register staging cleanup");
 	if (mkdir(INCOMING, 0700) < 0)
 		fail("cannot create download stage");
+	if (h->transition) {
+		char path[PATH_MAX];
+		seen_path(h, path, sizeof(path));
+		struct eu_json *seen = read_record(path, false);
+		if (eu_save(INCOMING "/profile.json", next_profile, 0644) < 0 ||
+		    eu_save(INCOMING "/review.json", review, 0600) < 0 ||
+		    eu_save(INCOMING "/os-seen.json", seen, 0600) < 0)
+			fail("cannot stage the new profile and signed OS floor");
+		eu_json_free(seen);
+	}
 	struct eu_json *plan = make_plan(h, &os, head, &pkgs);
 	if (eu_save(INCOMING "/plan.json", plan, 0600) < 0)
 		fail("cannot save verified install plan");
@@ -373,11 +472,18 @@ release_cycle(const struct slots *s, const struct hardware *h,
 				fail("cannot identify the requested package in the "
 				     "prepared plan");
 		}
-		prepare(s, INCOMING, digest, false, head ? os.generation : 0, reboot,
+		prepare(s, INCOMING, digest, h->transition ? SIGNED_PROFILE : PLAN_SETS,
+			head ? os.generation : 0, reboot,
 			request ? &exact : NULL, automatic && head ? policy->channel : NULL);
 	}
-	clean_stage();
+	/* A cleanup error must not turn an armed trial into a failed install. */
+	if (h->transition)
+		drop_stage();
+	else
+		clean_stage();
 done:
+	eu_json_free(next_profile);
+	eu_json_free(review);
 	if (checks.package_schedule)
 		daily_checked(checks.package_schedule, policy->channel, h->name,
 			      time(NULL));

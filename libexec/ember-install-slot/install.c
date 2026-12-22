@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* Populate only the inactive FFS root. The controller owns the signed plan. */
 #include <sys/param.h>
+#include <sys/extattr.h>
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -20,14 +21,18 @@
 #include <unistd.h>
 
 #include "install.h"
-#include "profile.h"
+#include "transition.h"
 
 #define DB "var/db/ember-update"
 #define PLAN "emberbsd.install-plan.v1"
 #define LOCAL "emberbsd.local-kernel.v1"
 #define STAGE_PARENT "/var/tmp"
 #define STAGE_PREFIX STAGE_PARENT "/ember-slot."
-#define SELF "/usr/libexec/ember-install-slot"
+#ifndef EMBER_LIBEXECDIR
+#define EMBER_LIBEXECDIR "/usr/libexec"
+#endif
+#define SELF EMBER_LIBEXECDIR "/ember-install-slot"
+#define STAGE_FFS EMBER_LIBEXECDIR "/ember-stage-ffs"
 #define ROOTDB "/usr/pkg/pkgdb"
 
 void
@@ -119,7 +124,7 @@ hash_file(const char *dir, const char *leaf, char *sha)
 		errx(1, "cannot hash regular file %s", path);
 }
 
-static const struct eu_json *
+static struct eu_json *
 read_json(const char *dir, const char *leaf)
 {
 	char path[MAXPATHLEN];
@@ -345,6 +350,57 @@ install_check_kernel(const char *dir, const char *name, const char *commit, cons
 	close(fd);
 }
 
+static bool
+has_attributes(const char *path)
+{
+	const int ns[] = {EXTATTR_NAMESPACE_USER, EXTATTR_NAMESPACE_SYSTEM};
+	for (size_t i = 0; i < __arraycount(ns); i++) {
+		ssize_t n = extattr_list_file(path, ns[i], NULL, 0);
+		if (n > 0 || (n < 0 && errno != EOPNOTSUPP))
+			return true;
+	}
+	return false;
+}
+
+/*
+ * A site can explicitly select a signed replacement for a reviewed,
+ * locally modified default. Never modify the running system, accept a
+ * different digest or change a file's type, links, owner or permissions.
+ */
+static void
+review_defaults(const struct input *in, const char *root, const char *old, const char *new)
+{
+	const char *dir[] = {root, new, old};
+	struct eu_json *review = read_json(in->dir, "review.json");
+
+	if (review->type != EU_OBJECT)
+		errx(1, "expected a configuration review");
+	for (const struct eu_json *p = review->child; p; p = p->next) {
+		const char *leaf = install_relpath(p->key);
+		char path[MAXPATHLEN], sum[65];
+		mode_t mode = 0;
+		if (strncmp(leaf, "etc/", 4))
+			errx(1, "review requires an etc path");
+		for (size_t j = 0; j < __arraycount(dir); j++) {
+			struct stat st;
+			check_parents(dir[j], leaf);
+			slot_path(path, sizeof(path), dir[j], leaf);
+			if (lstat(path, &st) || !S_ISREG(st.st_mode) || st.st_uid ||
+			    st.st_gid || st.st_nlink != 1 || (st.st_mode & 07022) ||
+			    st.st_flags || (j && st.st_mode != mode) || has_attributes(path))
+				errx(1, "unsafe reviewed configuration: %s", leaf);
+			mode = st.st_mode;
+			if (j < 2) {
+				hash_file(dir[j], leaf, sum);
+				if (strcmp(sum, field(p, j ? "release" : "local")))
+					errx(1, "configuration review differs: %s", leaf);
+			}
+		}
+		install_copy(new, leaf, root, leaf, mode & 0777, INSTALL_ATOMIC);
+	}
+	eu_json_free(review);
+}
+
 static void
 update_sets(const struct input *in, const char *root, const char *work)
 {
@@ -364,7 +420,7 @@ update_sets(const struct input *in, const char *root, const char *work)
 	check_parents(root, "usr/libexec/ember-os-update");
 	slot_path(service,sizeof(service),root,"usr/libexec/ember-os-update");
 	if (access(service,F_OK)==0)
-		install_run("/usr/libexec/ember-stage-ffs","obsolete-base",root,base,work,NULL);
+		install_run(STAGE_FFS, "obsolete-base", root, base, work, NULL);
 	install_run("/bin/tar", "-xpf", base, "-C", root, "--safe-writes", "--exclude", "./etc/*",
 	    "--exclude", "./var/*", "--exclude", "./usr/pkg", "--exclude", "./usr/local",
 	    "--exclude", "./libdata/firmware", "--exclude", "./usr/libdata/firmware", NULL);
@@ -376,6 +432,8 @@ update_sets(const struct input *in, const char *root, const char *work)
 	install_run("/bin/tar", "-xpf", baseline, "-C", old, NULL);
 	install_run("/bin/tar", "-xpf", etc, "-C", new, NULL);
 	(void)umask(mask);
+	if (in->switching)
+		review_defaults(in, root, old, new);
 	merge_defaults(root, old, new);
 	install_file(etc, baseline, 0600, INSTALL_ATOMIC);
 	install_copy(in->dir, "update.json", root, DB "/os-release.json", 0600, INSTALL_ATOMIC);
@@ -404,6 +462,17 @@ boot_files(
 		src = tmp;
 	}
 	if (in->os || in->local) {
+		char ident[MAXPATHLEN];
+		if (in->switching) {
+			/* The validated directory is stand/ARCH/MAJOR.MINOR/modules. */
+			const char *version = strchr(moddir + 6, '/') + 1;
+			int length = (int)strcspn(version, "/");
+			int n = snprintf(ident, sizeof(ident), "NetBSD %.*s %s #",
+			    length, version, tag);
+			if (n < 0 || (size_t)n >= sizeof(ident))
+				errx(1, "kernel identity too long");
+			tag = ident;
+		}
 		install_check_kernel(src, "netbsd", in->commit, tag, 0);
 		install_copy(src, "netbsd", root, "netbsd", 0555, INSTALL_ATOMIC);
 		slot_path(path, sizeof(path), root, "etc/modules.conf");
@@ -704,6 +773,25 @@ check_mount(const struct slot *s, int dest, const char *root, const char *pkg)
 		errx(1, "the inactive slot must be disarmed before installation");
 }
 
+/* Only the inactive root may take the new OS identity. */
+static void
+switch_profile(const struct input *in, const char *root)
+{
+	char path[MAXPATHLEN];
+
+	install_copy(in->dir, "profile.json", root, "etc/ember-update-profile.json",
+	    0644, INSTALL_ATOMIC);
+	install_copy(in->dir, "os-seen.json", root, DB "/os-seen.json", 0600,
+	    INSTALL_ATOMIC);
+	/* The new generation exceeds both old floors. The old slot retains them. */
+	const char *old[] = {DB "/os-bad.json", DB "/local-kernel.json"};
+	for (size_t i = 0; i < __arraycount(old); i++) {
+		slot_path(path, sizeof(path), root, old[i]);
+		if (unlink(path) && errno != ENOENT)
+			err(1, "%s", path);
+	}
+}
+
 static void
 populate(const struct slot *s, int dest, const struct input *in, const char *root, bool pkg_only)
 {
@@ -746,6 +834,8 @@ populate(const struct slot *s, int dest, const struct input *in, const char *roo
 	else
 		packages(in, root);
 	fstab(s, root, dest, pkg, next);
+	if (in->switching)
+		switch_profile(in, root);
 	if (in->local) {
 		hash_file(root, "netbsd", sha);
 		slot_path(path, sizeof(path), root, DB "/local-kernel.json");
@@ -866,7 +956,7 @@ main(int argc, char **argv)
 	bool pkg_only = argc == 6 && !strcmp(argv[1], "populate-packages");
 	bool mounted = argc == 6 && (!strcmp(argv[1], "populate") || pkg_only);
 	if (geteuid() != 0 || (!mounted && argc != 4))
-		errx(1, "usage: ember-install-slot packages DIRECTORY | prepare|prepare-kernel A|B DIRECTORY");
+		errx(1, "usage: ember-install-slot packages DIRECTORY | prepare|prepare-kernel|prepare-profile A|B DIRECTORY");
 	pos = mounted ? 3 : 1;
 	dest = slot_id(argv[pos + 1]);
 	if (!realpath(argv[pos + 2], dir))
@@ -874,7 +964,29 @@ main(int argc, char **argv)
 	if (!mounted)
 		slot_lock();
 	slot_layout(&s);
-	install_load_input(&in, &s, argv[pos], dir);
+	int switching = !strcmp(argv[pos], "prepare-profile");
+	if (switching) {
+		install_trusted_input(dir, "profile.json");
+		install_trusted_input(dir, "review.json");
+		install_trusted_input(dir, "os-seen.json");
+		struct eu_json *next = read_json(dir, "profile.json");
+		if (!eu_profile_transition(s.profile, next))
+			errx(1, "profile switch would change device settings");
+		/* slot_layout has already validated the unchanged physical layout. */
+		s.profile = next;
+	}
+	install_load_input(&in, &s, switching ? "prepare" : argv[pos], dir);
+	if (switching) {
+		struct eu_json *seen = read_json(dir, "os-seen.json");
+		const struct eu_json *gen = eu_get(seen, "generation");
+		if (!in.os || in.packages || pkg_only ||
+		    strcmp(field(seen, "profile"), field(s.profile, "profile")) ||
+		    !slot_hash(field(seen, "sha256")) || !gen || gen->type != EU_INTEGER ||
+		    gen->integer != eu_get(in.os, "generation")->integer)
+			errx(1, "profile switch requires a matching OS-only plan");
+		eu_json_free(seen);
+		in.switching = 1;
+	}
 	if (mounted) {
 		populate(&s, dest, &in, argv[2], pkg_only);
 		return 0;
@@ -894,7 +1006,7 @@ main(int argc, char **argv)
 	if (!mkdtemp(work))
 		err(1, "create slot work directory");
 	slot_begin_prepare(&s, dest);
-	install_run("/usr/libexec/ember-stage-ffs", work, s.device[dest],
+	install_run(STAGE_FFS, work, s.device[dest],
 	    !in.os && !in.local ? "packages" : "full", argv[pos], argv[pos + 1], dir,
 	    eu_get(s.profile, "shared_data") ? "shared" : (const char *)NULL, (const char *)NULL);
 	slot_receipt(&s, dest, in.digest);

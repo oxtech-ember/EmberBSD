@@ -5,7 +5,7 @@
 struct input {
 	const struct eu_json *plan, *os, *packages;
 	const char *dir, *commit;
-	int local, comp;
+	int local, comp, switching;
 	char digest[65];
 };
 struct pkg_change {

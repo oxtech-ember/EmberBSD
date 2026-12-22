@@ -74,7 +74,7 @@ fi
 
 case "$#:${7-}" in 6:|7:shared) ;; *) exit 2 ;; esac
 layout=${7-}
-case "$3:$4" in packages:prepare|full:prepare|full:prepare-kernel) ;; *) exit 2 ;; esac
+case "$3:$4" in packages:prepare|full:prepare|full:prepare-kernel|full:prepare-profile) ;; *) exit 2 ;; esac
 case "$5" in A|B) ;; *) exit 2 ;; esac
 work=$1
 device=$2
@@ -225,7 +225,12 @@ if [ -z "$copied" ]; then
 fi
 umount "$snap"
 change_snapshot -u "$fst"
-/usr/libexec/ember-install-slot populate "$root" "$@"
+# Use the matching installer for a profile switch on an older system.
+installer=/usr/libexec/ember-install-slot
+if [ "$1" = prepare-profile ]; then
+	case "$0" in /*) installer=${0%/*}/ember-install-slot ;; *) exit 2 ;; esac
+fi
+"$installer" populate "$root" "$@"
 chroot "$root" /bin/sh -ec '
     for dir in /boot /tmp /var/run /var/tmp; do test -d "$dir"; done
     test -x /usr/sbin/ember-update
