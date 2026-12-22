@@ -4,7 +4,7 @@
 set -eu
 src=$1 out=$2 stage=$3 target=$4 config=$5 kernel_obj=$6 make=$7 jobs=$8
 shift 8
-modules=$1 lyra_dtb=$2 boot_set=$3 llvm_source=$4 selected=$5
+modules=$1 lyra_dtb=$2 boot_set=$3 llvm_source=$4 selected=$5 check_modules=$6
 
 fail() { echo "$*" >&2; exit 1; }
 run_make() {
@@ -84,5 +84,13 @@ for module in $modules; do
             fail "$module must be a regular build output"
     fi
     cp "$module_obj/$module.kmod" "$stage/"
+done
+# A compile check only: the objects stay apart and nothing is published.
+for module in $check_modules; do
+    cd "$src/sys/modules/$module"
+    check_obj="MAKEOBJDIR=\${.CURDIR:C,^$src,$out/obj/module-check,}"
+    run_make "$check_obj" obj
+    run_make "$check_obj" -j"$jobs" EMBER_KERNEL_CONFIG="$config" \
+        EMBER_KERNEL_OBJDIR="$kernel_obj" dependall
 done
 printf '%s\n' "$registered" > "$stage/.registered"

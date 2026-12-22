@@ -9,6 +9,7 @@ fail() { echo "$*" >&2; exit 1; }
 out=$1
 # EMBER_KERNEL_TARGET names the SDK target of the kernel.
 target=${EMBER_KERNEL_TARGET:-aarch64}
+check_modules=
 lyra_dtb=rk3506b-luckfox-lyra-zero-w.dtb
 case "$target" in
 aarch64)
@@ -24,10 +25,14 @@ amd64)
     # The two DRM cores export overlapping symbols. Build one display stack
     # and clear the other when reusing an output directory across profiles.
     drm618_modules='drmkms618 drmkms618_sched drmkms618_ttm efidrm618 nouveau618'
+    # The DRM 6.18 modules that this configuration does not install are still
+    # compiled, so that a change elsewhere in the tree cannot break them unseen.
     case ${2:-$default_config} in
     GENERIC_ARL_DRM618|GENERIC_ARL_DRM618_DEBUG)
-        modules="$drm618_modules usbverbose" ;;
-    *) modules='efidrm usbverbose' ;;
+        modules="$drm618_modules usbverbose"
+        check_modules=i915drm618 ;;
+    *) modules='efidrm usbverbose'
+        check_modules="$drm618_modules i915drm618" ;;
     esac ;;
 *) fail 'EMBER_KERNEL_TARGET must be aarch64, amd64 or earmv7hf' ;;
 esac
@@ -411,7 +416,7 @@ selected="EMBER_BYACC_SOURCE=$byacc_source EMBER_HEIMDAL_SOURCE=$heimdal_source"
 run_native_os --log "$out/build.log" --append-log --shell -- \
     "$src/ember/tools/kernel-artifacts.sh" "$src" "$out" "$stage" "$target" \
     "$config" "$kernel_obj" "$make" "$jobs" "$modules" "$lyra_dtb" \
-    "$boot_set" "$llvm_source" "$selected"
+    "$boot_set" "$llvm_source" "$selected" "$check_modules"
 if [ "$target" = aarch64 ]; then
     run_artifact_check "$out/dtb-modes.log" \
         "$src/ember/tools/a733-boot-modes-contract.py" "$stage"

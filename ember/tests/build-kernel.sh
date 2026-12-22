@@ -235,7 +235,7 @@ SCRIPT
 : > "$work/src/tools/Makefile"
 : > "$work/src/share/mk/bsd.own.mk"
 cp "$repo/share/mk/bsd.sys.mk" "$work/src/share/mk/"
-for module in bcm2712btcom bcmexpgpio rp1wmcodec rpi5button efidrm if_iwx ivpu usbverbose drmkms618 drmkms618_sched drmkms618_ttm efidrm618 nouveau618; do
+for module in bcm2712btcom bcmexpgpio rp1wmcodec rpi5button efidrm if_iwx ivpu usbverbose drmkms618 drmkms618_sched drmkms618_ttm efidrm618 nouveau618 i915drm618; do
     mkdir -p "$work/src/sys/modules/$module"
 done
 cat > "$work/bin/uname" <<'SH'
@@ -1228,6 +1228,8 @@ test -s "$TEST_OUT/efidrm.kmod"
 for module in $drm618_modules; do
     test ! -e "$TEST_OUT/$module.kmod"
 done
+# A configuration without DRM 6.18 compiles its modules apart from the objects.
+grep -q '^nbmake .*MAKEOBJDIR=.*/obj/module-check,}.*EMBER_KERNEL_CONFIG=GENERIC_ARL_TOUCHPAD_HZ1000 .*dependall' "$TEST_LOG"
 if FAIL_AT=module EMBER_KERNEL_TARGET=amd64 sh "$work/src/ember/build-kernel.sh" \
     "$TEST_OUT" GENERIC_ARL_DRM618 > "$work/run.log" 2>&1; then
     echo 'published an incomplete DRM 6.18 build' >&2
