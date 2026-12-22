@@ -94,6 +94,8 @@ enum sunxi_wdt_type {
 static const struct device_compatible_entry compat_data[] = {
 	{ .compat = "allwinner,sun4i-a10-wdt",	.value = WDT_SUN4I },
 	{ .compat = "allwinner,sun6i-a31-wdt",	.value = WDT_SUN6I },
+	/* The vendor tree of the A133 uses this name for the same registers. */
+	{ .compat = "allwinner,sun50i-wdt",	.value = WDT_SUN6I },
 	{ .compat = "allwinner,sun20i-d1-wdt",	.value = WDT_SUN20I },
 	{ .compat = "allwinner,sun55i-a523-wdt",	.value = WDT_SUN55I },
 	DEVICE_COMPAT_EOL
@@ -294,6 +296,19 @@ sunxi_wdt_attach(device_t parent, device_t self, void *aux)
 
 		/* Disable watchdog IRQs */
 		WDT_WRITE(sc, SUN6I_WDT_IRQ_EN_REG, 0);
+
+		/* A trial boot keeps the timer that the boot loader armed. */
+		if (OF_getproplen(OF_finddevice("/chosen"),
+		    "emberbsd,trial-watchdog") == 0) {
+			mode = WDT_READ(sc, SUN6I_WDT_MODE_REG);
+			cfg = WDT_READ(sc, SUN6I_WDT_CFG_REG);
+			handoff = (mode & SUN6I_WDT_MODE_EN) != 0 &&
+			    __SHIFTOUT(cfg, SUN6I_WDT_CFG_CONFIG) ==
+			    SUN6I_WDT_CFG_CONFIG_SYS;
+			if (!handoff)
+				aprint_error_dev(self,
+				    "trial watchdog is not armed for reset\n");
+		}
 		break;
 	case WDT_SUN20I:
 		sc->sc_smw.smw_setmode = sun20i_wdt_setmode;
