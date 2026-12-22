@@ -31,6 +31,20 @@ Do not retry with the consumed cookie. A null cookie succeeds without work.
 Registration and removal must run outside the host interrupt callback.
 The registry holds `sc_mtx` while invoking handlers; those callbacks should defer work.
 
+## Deferred card service
+
+The card interrupt is a level. The host source is masked when it fires.
+The card task acknowledges it after the handlers return.
+A handler that only queues work returns while the card still asserts the line.
+The host would then take the same interrupt again, many times.
+
+Such a handler calls `sdmmc_intr_hold(cookie)`. The host source stays masked.
+The deferred service calls `sdmmc_intr_release(cookie)` when it is complete.
+It must first make the card stop asserting the interrupt, for example with a card mask.
+The host can then drop a latched status through `card_intr_clear`.
+It does this only when the releasing handler is the only one on the card.
+A later card interrupt is taken. Removal of a handler also removes its hold.
+
 ## Card service and transfer completion
 
 A host can mask the card signal while the SD/MMC task runs the function handlers.

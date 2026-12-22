@@ -20,7 +20,7 @@ header = (root / "sys/dev/sdmmc/sdmmcvar.h").read_text()
 
 
 def function(name):
-    match = re.search(r"(?m)^(?:static )?(?:void\s*\*?|int)\n" + name + r"\(", source)
+    match = re.search(r"(?m)^(?:static )?(?:void\s*\*?|int|bool)\n" + name + r"\(", source)
     if match is None:
         raise SystemExit("Missing production function: " + name)
     end = source.index("\n}", match.end()) + 2
@@ -33,6 +33,8 @@ if not a.direct_only:
              "sdmmc_intr_enable_checked", "sdmmc_intr_disable_checked",
              "sdmmc_intr_enable", "sdmmc_intr_disable",
              "sdmmc_intr_establish_checked", "sdmmc_intr_establish",
+             "sdmmc_intr_held_locked", "sdmmc_intr_hold",
+             "sdmmc_intr_release", "sdmmc_intr_task",
              "sdmmc_intr_disestablish_checked", "sdmmc_intr_disestablish"]
     declaration = re.search(r"(?ms)^struct sdmmc_intr_handler \{.*?^\};", source)
     if declaration is None:

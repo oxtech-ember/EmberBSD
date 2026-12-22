@@ -51,6 +51,7 @@ struct sdmmc_intr_handler {
 	int (*ih_fun)(void *);
 	void *ih_arg;
 	bool ih_owns_master;
+	bool ih_held;		/* the card interrupt stays masked for it */
 	TAILQ_ENTRY(sdmmc_intr_handler) entry;
 };
 
@@ -1008,9 +1009,10 @@ sdmmc_intr_establish_checked(device_t dev, int (*fun)(void *), void *arg,
 		sdmmc_chip_card_enable_intr(sc->sc_sct, sc->sc_sch, 1);
 	}
 	TAILQ_INSERT_TAIL(&sc->sc_intrq, ih, entry);
+	/* The handler can run once the lock is free and can use the cookie. */
+	*cookiep = ih;
 	mutex_exit(&sc->sc_mtx);
 
-	*cookiep = ih;
 	return 0;
 }
 
@@ -1022,6 +1024,63 @@ sdmmc_intr_establish(device_t dev, int (*fun)(void *), void *arg,
 
 	(void)sdmmc_intr_establish_checked(dev, fun, arg, name, &cookie);
 	return cookie;
+}
+
+static bool
+sdmmc_intr_held_locked(struct sdmmc_softc *sc)
+{
+	struct sdmmc_intr_handler *ih;
+
+	KASSERT(mutex_owned(&sc->sc_mtx));
+
+	TAILQ_FOREACH(ih, &sc->sc_intrq, entry) {
+		if (ih->ih_held)
+			return true;
+	}
+	return false;
+}
+
+/*
+ * A handler that only defers the card service calls this from the
+ * handler.  The card keeps its interrupt line until that service runs,
+ * so the host source stays masked until sdmmc_intr_release().
+ */
+void
+sdmmc_intr_hold(void *cookie)
+{
+	struct sdmmc_intr_handler *ih = cookie;
+
+	KASSERT(mutex_owned(&ih->ih_softc->sc_mtx));
+
+	ih->ih_held = true;
+}
+
+/*
+ * The deferred service ran.  Call this while the card does not assert the
+ * interrupt: the host can then drop the status that it latched during the
+ * service.  An interrupt that the card raises later is taken.
+ */
+void
+sdmmc_intr_release(void *cookie)
+{
+	struct sdmmc_intr_handler *ih = cookie;
+	struct sdmmc_softc *sc = ih->ih_softc;
+	bool ack = false;
+
+	mutex_enter(&sc->sc_mtx);
+	if (ih->ih_held) {
+		ih->ih_held = false;
+		ack = !sdmmc_intr_held_locked(sc);
+		/* Another function can have raised a shared line. */
+		if (ack && sc->sc_sct->card_intr_clear != NULL &&
+		    TAILQ_FIRST(&sc->sc_intrq) == ih &&
+		    TAILQ_NEXT(ih, entry) == NULL)
+			sdmmc_chip_card_intr_clear(sc->sc_sct, sc->sc_sch);
+	}
+	mutex_exit(&sc->sc_mtx);
+
+	if (ack)
+		sdmmc_chip_card_intr_ack(sc->sc_sct, sc->sc_sch);
 }
 
 /*
@@ -1046,8 +1105,11 @@ sdmmc_intr_disestablish_checked(void *cookie)
 			sdmmc_chip_card_enable_intr(sc->sc_sct, sc->sc_sch, 0);
 		if (ih->ih_owns_master)
 			error = sdmmc_intr_update_locked(sc->sc_fn0, false, NULL);
-	} else if (ih->ih_owns_master) {
-		TAILQ_FIRST(&sc->sc_intrq)->ih_owns_master = true;
+	} else {
+		if (ih->ih_owns_master)
+			TAILQ_FIRST(&sc->sc_intrq)->ih_owns_master = true;
+		if (ih->ih_held && !sdmmc_intr_held_locked(sc))
+			sdmmc_chip_card_intr_ack(sc->sc_sct, sc->sc_sch);
 	}
 	mutex_exit(&sc->sc_mtx);
 
@@ -1084,15 +1146,18 @@ sdmmc_intr_task(void *arg)
 {
 	struct sdmmc_softc *sc = (struct sdmmc_softc *)arg;
 	struct sdmmc_intr_handler *ih;
+	bool held;
 
 	mutex_enter(&sc->sc_mtx);
 	TAILQ_FOREACH(ih, &sc->sc_intrq, entry) {
 		/* XXX examine return value and do evcount stuff*/
 		(void)(*ih->ih_fun)(ih->ih_arg);
 	}
+	held = sdmmc_intr_held_locked(sc);
 	mutex_exit(&sc->sc_mtx);
 
-	sdmmc_chip_card_intr_ack(sc->sc_sct, sc->sc_sch);
+	if (!held)
+		sdmmc_chip_card_intr_ack(sc->sc_sct, sc->sc_sch);
 }
 
 int

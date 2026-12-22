@@ -370,6 +370,8 @@ int	sdmmc_intr_disable_checked(struct sdmmc_function *);
 int	sdmmc_intr_establish_checked(device_t, int (*)(void *), void *,
 	    const char *, void **);
 int	sdmmc_intr_disestablish_checked(void *);
+void	sdmmc_intr_hold(void *);
+void	sdmmc_intr_release(void *);
 void	*sdmmc_intr_establish(device_t, int (*)(void *), void *, const char *);
 void	sdmmc_intr_disestablish(void *);
 void	sdmmc_intr_task(void *);

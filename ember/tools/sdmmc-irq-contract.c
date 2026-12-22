@@ -33,7 +33,11 @@ struct sdmmc_function {
 };
 struct sdmmc_intr_handler;
 TAILQ_HEAD(test_intr_head, sdmmc_intr_handler);
-struct sdmmcchip_functions { void (*card_enable_intr)(void *, int); };
+struct sdmmcchip_functions {
+	void (*card_enable_intr)(void *, int);
+	void (*card_intr_ack)(void *);
+	void (*card_intr_clear)(void *);
+};
 struct model {
 	uint8_t ien;
 	unsigned commands, reads, writes, host_calls, live, allocations, fail_alloc;
@@ -41,6 +45,8 @@ struct model {
 	int command_error, command_error2, select_error;
 	uint32_t status, status2;
 	bool host_enabled, ignore_write, require_lock;
+	/* The host card source: acknowledge unmasks, clear drops status. */
+	unsigned acks, clears;
 };
 struct sdmmc_softc {
 	device_t sc_dev;
@@ -67,6 +73,8 @@ static _Thread_local kmutex_t *held_mutex;
 #define device_printf(dev, ...) ((void)(dev))
 #define sdmmc_chip_card_enable_intr(sct, sch, value) \
     ((sct)->card_enable_intr((sch), (value)))
+#define sdmmc_chip_card_intr_ack(sct, sch) ((sct)->card_intr_ack((sch)))
+#define sdmmc_chip_card_intr_clear(sct, sch) ((sct)->card_intr_clear((sch)))
 
 void
 mutex_enter(kmutex_t *lock)
@@ -136,6 +144,24 @@ host_enable(void *cookie, int enabled)
 
 	m->host_calls++;
 	m->host_enabled = enabled != 0;
+}
+
+static void
+host_ack(void *cookie)
+{
+	struct model *m = cookie;
+
+	m->acks++;
+}
+
+static void
+host_clear(void *cookie)
+{
+	struct model *m = cookie;
+
+	/* The status must be dropped before the source is unmasked. */
+	assert(m->acks == m->clears);
+	m->clears++;
 }
 
 #ifndef TEST_DIRECT_ONLY
@@ -209,6 +235,8 @@ setup(struct fixture *f)
 	f->sc.sc_dev = &f->dev;
 	f->sc.sc_fn0 = &f->fn0;
 	f->chip.card_enable_intr = host_enable;
+	f->chip.card_intr_ack = host_ack;
+	f->chip.card_intr_clear = host_clear;
 	f->sc.sc_sct = &f->chip;
 	f->sc.sc_sch = &f->model;
 	f->sc.model = &f->model;
@@ -320,6 +348,74 @@ function_contract(void)
 	puts("checked IEN updates preserve foreign bits and caller locks: PASS");
 }
 
+struct deferred {
+	void *cookie;
+	unsigned calls;
+	bool hold;
+};
+
+static int
+deferring_handler(void *arg)
+{
+	struct deferred *d = arg;
+
+	d->calls++;
+	if (d->hold)
+		sdmmc_intr_hold(d->cookie);
+	return 1;
+}
+
+static void
+hold_contract(void)
+{
+	struct fixture f;
+	struct deferred one = { .hold = false }, two = { .hold = false };
+
+	setup(&f);
+	assert(sdmmc_intr_establish_checked(&f.dev, deferring_handler, &one,
+	    "one", &one.cookie) == 0);
+	/* A handler that serves the card itself: acknowledged by the task. */
+	sdmmc_intr_task(&f.sc);
+	assert(one.calls == 1 && f.model.acks == 1 && f.model.clears == 0);
+	/* A release without a hold changes nothing. */
+	sdmmc_intr_release(one.cookie);
+	assert(f.model.acks == 1 && f.model.clears == 0);
+	/* A deferring handler: no acknowledge until its service ran. */
+	f.model.acks = 0;
+	one.hold = true;
+	sdmmc_intr_task(&f.sc);
+	assert(one.calls == 2 && f.model.acks == 0 && f.model.clears == 0);
+	sdmmc_intr_release(one.cookie);
+	assert(f.model.acks == 1 && f.model.clears == 1);
+	sdmmc_intr_release(one.cookie);
+	assert(f.model.acks == 1 && f.model.clears == 1);
+	/* A shared line: the last holder lets it in and status is kept. */
+	f.model.acks = f.model.clears = 0;
+	assert(sdmmc_intr_establish_checked(&f.dev, deferring_handler, &two,
+	    "two", &two.cookie) == 0);
+	two.hold = true;
+	sdmmc_intr_task(&f.sc);
+	sdmmc_intr_release(one.cookie);
+	assert(f.model.acks == 0);
+	sdmmc_intr_release(two.cookie);
+	assert(f.model.acks == 1 && f.model.clears == 0);
+	/* Removal of the holder must not leave the source masked. */
+	f.model.acks = 0;
+	one.hold = false;
+	sdmmc_intr_task(&f.sc);
+	assert(f.model.acks == 0);
+	assert(sdmmc_intr_disestablish_checked(two.cookie) == 0);
+	assert(f.model.acks == 1 && f.model.clears == 0);
+	/* The last handler goes: the source is disabled, not acknowledged. */
+	f.model.acks = 0;
+	one.hold = true;
+	sdmmc_intr_task(&f.sc);
+	assert(sdmmc_intr_disestablish_checked(one.cookie) == 0);
+	assert(f.model.acks == 0 && !f.model.host_enabled);
+	finish(&f);
+	puts("deferred card service holds the source until it releases: PASS");
+}
+
 static void
 registry_contract(void)
 {
@@ -384,6 +480,7 @@ main(void)
 #ifndef TEST_DIRECT_ONLY
 	function_contract();
 	registry_contract();
+	hold_contract();
 #endif
 	return 0;
 }

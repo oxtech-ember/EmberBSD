@@ -57,6 +57,8 @@ struct sdmmc_chip_functions {
 	/* card interrupt */
 	void		(*card_enable_intr)(sdmmc_chipset_handle_t, int);
 	void		(*card_intr_ack)(sdmmc_chipset_handle_t);
+	/* Optional: drop the latched card status while the line is idle. */
+	void		(*card_intr_clear)(sdmmc_chipset_handle_t);
 
 	/* UHS functions */
 	int		(*signal_voltage)(sdmmc_chipset_handle_t, int);
@@ -98,6 +100,8 @@ struct sdmmc_chip_functions {
 	((tag)->card_enable_intr((handle), (enable)))
 #define sdmmc_chip_card_intr_ack(tag, handle)				\
 	((tag)->card_intr_ack((handle)))
+#define sdmmc_chip_card_intr_clear(tag, handle)				\
+	((tag)->card_intr_clear((handle)))
 /* UHS functions */
 #define sdmmc_chip_signal_voltage(tag, handle, voltage)			\
 	((tag)->signal_voltage ? (tag)->signal_voltage((handle), (voltage)) : EINVAL)
