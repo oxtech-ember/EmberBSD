@@ -34,6 +34,8 @@ struct fdt_opp_info {
 	bool		(*opp_supported)(const int, const int);
 	/* Optional: the voltage property to read instead of opp-microvolt. */
 	const char *	(*opp_microvolt)(const int);
+	/* Optional: leave the boot loader's rate until userland sets one. */
+	bool		opp_keep_boot_rate;
 };
 
 #define	_FDT_OPP_REGISTER(name)		\
@@ -46,11 +48,12 @@ static const struct fdt_opp_info __CONCAT(_name,_oppinfo) = {		\
 };									\
 _FDT_OPP_REGISTER(_name)
 
-#define	FDT_OPP_MICROVOLT(_name, _compat, _suppfn, _uvfn)		\
+#define	FDT_OPP_MICROVOLT(_name, _compat, _suppfn, _uvfn, _keep)	\
 static const struct fdt_opp_info __CONCAT(_name,_oppinfo) = {		\
 	.opp_compat = (_compat),					\
 	.opp_supported = (_suppfn),					\
-	.opp_microvolt = (_uvfn)					\
+	.opp_microvolt = (_uvfn),					\
+	.opp_keep_boot_rate = (_keep)					\
 };									\
 _FDT_OPP_REGISTER(_name)
 

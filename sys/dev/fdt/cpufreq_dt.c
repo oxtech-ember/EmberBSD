@@ -72,6 +72,7 @@ struct cpufreq_dt_softc {
 
 	u_int			sc_freq_target;
 	bool			sc_freq_throttle;
+	bool			sc_keep_boot_rate;
 
 	u_int			sc_busy;
 
@@ -275,6 +276,23 @@ cpufreq_dt_sysctl_helper(SYSCTLFN_ARGS)
 	return error;
 }
 
+static int
+cpufreq_dt_sysctl_voltage(SYSCTLFN_ARGS)
+{
+	struct cpufreq_dt_softc * const sc = rnode->sysctl_data;
+	struct sysctlnode node;
+	u_int uv;
+	int error, value;
+
+	error = fdtbus_regulator_get_voltage(sc->sc_supply, &uv);
+	if (error != 0)
+		return error;
+	value = uv;
+	node = *rnode;
+	node.sysctl_data = &value;
+	return sysctl_lookup(SYSCTLFN_CALL(&node));
+}
+
 static struct cpu_info *
 cpufreq_dt_cpu_lookup(cpuid_t mpidr)
 {
@@ -368,6 +386,16 @@ cpufreq_dt_init_sysctl(struct cpufreq_dt_softc *sc)
 	if (error)
 		goto sysctl_failed;
 	sc->sc_node_available = node->sysctl_num;
+
+	if (sc->sc_supply != NULL) {
+		error = sysctl_createv(&cpufreq_log, 0, &cpunode, &node,
+		    0, CTLTYPE_INT, "voltage",
+		    SYSCTL_DESCR("CPU supply voltage, uV"),
+		    cpufreq_dt_sysctl_voltage, 0, (void *)sc, 0,
+		    CTL_CREATE, CTL_EOL);
+		if (error)
+			goto sysctl_failed;
+	}
 
 	error = sysctl_createv(&cpufreq_log, 0, &cpunode, &node,
 	    0, CTLTYPE_STRUCT, "cpus", SYSCTL_DESCR("CPU indices in this domain"),
@@ -490,6 +518,8 @@ cpufreq_dt_parse_opp_v2(struct cpufreq_dt_softc *sc)
 
 	if (opp_info != NULL && opp_info->opp_microvolt != NULL)
 		uv_prop = opp_info->opp_microvolt(opp_table);
+	if (opp_info != NULL)
+		sc->sc_keep_boot_rate = opp_info->opp_keep_boot_rate;
 
 	sc->sc_opp = kmem_zalloc(sizeof(*sc->sc_opp) * sc->sc_nopp, KM_SLEEP);
 	index = sc->sc_nopp - 1;
@@ -611,7 +641,22 @@ cpufreq_dt_init(device_t self)
 
 	cpufreq_dt_init_sysctl(sc);
 
-	if (sc->sc_nopp > 0) {
+	if (sc->sc_nopp > 0 && sc->sc_keep_boot_rate) {
+		const u_int boot_khz = clk_get_rate(sc->sc_clk) / 1000;
+		ssize_t n;
+
+		/*
+		 * Throttling restores this point: the highest one that is
+		 * not above the boot rate.
+		 */
+		for (n = 0; n < sc->sc_nopp - 1; n++)
+			if (sc->sc_opp[n].freq_khz <= boot_khz)
+				break;
+		sc->sc_freq_target = sc->sc_opp[n].freq_khz / 1000;
+		aprint_normal_dev(sc->sc_dev,
+		    "boot rate kept: %u MHz, points up to %u MHz\n",
+		    boot_khz / 1000, sc->sc_opp[0].freq_khz / 1000);
+	} else if (sc->sc_nopp > 0) {
 		struct cpufreq_dt_opp * const opp = &sc->sc_opp[0];
 
 		aprint_normal_dev(sc->sc_dev, "rate: %u.%03u MHz, %u uV\n",

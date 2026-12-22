@@ -9,6 +9,10 @@
  * class are not used.  Points above 1008 MHz also need a known class and
  * calibrated thermal sensors.  A chip with an unknown speed code uses the
  * "a3" column, which has the highest voltages up to 1008 MHz.
+ *
+ * A boot keeps the rate and the voltage that the boot loader set.  Userland
+ * selects another point with machdep.cpufreq.  A power cycle returns to the
+ * boot rate.
  */
 
 #include <sys/cdefs.h>
@@ -73,4 +77,4 @@ a133_cpufreq_opp_microvolt(const int opp_table)
 }
 
 FDT_OPP_MICROVOLT(sun50i_a133, "allwinner,sun50i-operating-points",
-    a133_cpufreq_opp_supported, a133_cpufreq_opp_microvolt);
+    a133_cpufreq_opp_supported, a133_cpufreq_opp_microvolt, true);
