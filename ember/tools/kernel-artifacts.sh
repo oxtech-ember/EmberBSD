@@ -5,6 +5,7 @@ set -eu
 src=$1 out=$2 stage=$3 target=$4 config=$5 kernel_obj=$6 make=$7 jobs=$8
 shift 8
 modules=$1 lyra_dtb=$2 boot_set=$3 llvm_source=$4 selected=$5 check_modules=$6
+debug_config=${7:-} debug_obj=${8:-}
 
 fail() { echo "$*" >&2; exit 1; }
 run_make() {
@@ -84,6 +85,32 @@ for module in $modules; do
             fail "$module must be a regular build output"
     fi
     cp "$module_obj/$module.kmod" "$stage/"
+done
+# The debug kernel loads only modules built with its options. Their objects
+# stay apart from the modules of the main kernel.
+if [ -n "$debug_config" ]; then
+    mkdir -p "$stage/netbsd.debug/modules"
+    cp "$debug_obj/netbsd" "$stage/netbsd.debug/kernel"
+fi
+for module in ${debug_config:+$modules}; do
+    cd "$src/sys/modules/$module"
+    debug_objdir="MAKEOBJDIR=\${.CURDIR:C,^$src,$out/obj/module-debug,}"
+    run_make "$debug_objdir" obj
+    run_make "$debug_objdir" -j"$jobs" EMBER_KERNEL_CONFIG="$debug_config" \
+        EMBER_KERNEL_OBJDIR="$debug_obj" dependall
+    module_values=$(run_make "$debug_objdir" -V REPRO_EXTERNAL_SOURCE_VARS -V .OBJDIR \
+        EMBER_KERNEL_CONFIG="$debug_config" EMBER_KERNEL_OBJDIR="$debug_obj" $selected)
+    case $module_values in *"$newline"*) ;; *) fail "missing $module debug object directory";; esac
+    registered="$registered ${module_values%%"$newline"*}"
+    module_obj=$(CDPATH= cd -- "${module_values#*"$newline"}" && pwd -P) ||
+        fail "cannot identify $module debug object directory"
+    case "$module_obj/" in
+    "$out/obj/module-debug/"*) ;;
+    *) fail "$module debug objects must come from this build";;
+    esac
+    [ -f "$module_obj/$module.kmod" ] && [ ! -L "$module_obj/$module.kmod" ] ||
+        fail "$module debug module must be a regular build output"
+    cp "$module_obj/$module.kmod" "$stage/netbsd.debug/modules/"
 done
 # A compile check only: the objects stay apart and nothing is published.
 for module in $check_modules; do

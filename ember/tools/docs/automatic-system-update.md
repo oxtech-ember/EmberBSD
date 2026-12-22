@@ -108,6 +108,19 @@ It brings the command and the installer that renames the panel module.
 The command takes a root-owned file with the `slots` object of the new profile.
 Its signed generation must be higher than the installed one.
 
+### Debug kernel
+
+A kernel configuration with a `_DEBUG` companion ships both kernels in one boot set.
+`MSI_VECTOR_17HX_DRM618` has `MSI_VECTOR_17HX_DRM618_DEBUG`.
+The two kernels and their modules come from one commit.
+The installer puts them in `/netbsd.debug/kernel` and `/netbsd.debug/modules` of the new root.
+It removes the debug kernel of the previous build first.
+On an EFI profile, it adds a second entry to the menu of that slot and sets a wait of three seconds.
+The first entry stays the default and boots the main kernel.
+Choose the second entry at the loader to run the debug kernel. It loads only its own modules.
+The installed installer must know the debug kernel. An older one ignores it.
+`ember-update` accepts the debug kernel of the installed revision. It does not hold updates for it.
+
 The `boot-set` directory contains `boot.tar.xz` and `receipt.json`.
 Keep the receipt with the producer output and verify the archive again before preparing the release.
 Use the archive as the `boot` role with the qualified OS sets and EFI loader for the same source commit.

@@ -334,10 +334,14 @@ if [ "${FAIL_AT:-}" = interrupt ]; then
     "$TEST_PYTHON" -c "import time; time.sleep(60)"
 fi
 config=
+debug_config=
 machine=
 previous=
 for argument do
-    case $argument in kernel=*) config=${argument#kernel=};; esac
+    case $argument in kernel=*)
+        if [ -z "$config" ]; then config=${argument#kernel=}
+        else debug_config=${argument#kernel=}; fi;;
+    esac
     [ "$previous" != -m ] || machine=$argument
     previous=$argument
 done
@@ -370,6 +374,20 @@ struct.pack_into("<HH", header, 16, 2, 62)
 Path(sys.argv[1]).write_bytes(header + ("(" + sys.argv[2] + ")\0" + sys.argv[3] + "\0").encode())
 PY
 fi
+if [ -n "$debug_config" ] && [ "${TEST_BOOT_SET:-no}" = yes ]; then
+    mkdir -p "$TEST_OUT/obj/kernels/$debug_config"
+    "$TEST_PYTHON" - "$TEST_OUT/obj/kernels/$debug_config/netbsd" \
+        "${TEST_DEBUG_TAG:-$debug_config}" "$BUILDINFO" <<'PY'
+from pathlib import Path
+import struct
+import sys
+
+header = bytearray(64)
+header[:6] = b"\x7fELF\x02\x01"
+struct.pack_into("<HH", header, 16, 2, 62)
+Path(sys.argv[1]).write_bytes(header + ("(" + sys.argv[2] + ")\0" + sys.argv[3] + "\0").encode())
+PY
+fi
 # evbarm makes a raw image. ARMv7 also makes a legacy U-Boot image.
 case " $* " in *" -a earmv7hf "*) printf uboot > "$TEST_OUT/obj/kernels/$config/netbsd.ub";; esac
 [ "$machine" != evbarm ] || printf image > "$TEST_OUT/obj/kernels/$config/netbsd.img"
@@ -380,6 +398,8 @@ set -eu
 echo "nbmake $*" >> "$TEST_LOG"
 dir=$PWD
 query=no
+objects=modules
+case "$*" in *MAKEOBJDIR=*module-debug*) objects=module-debug;; esac
 while [ $# -gt 0 ]; do
     case $1 in
     -C) dir=$2; shift;;
@@ -402,7 +422,7 @@ while [ $# -gt 0 ]; do
             */sys/modules/*) echo "${TEST_MODULE_SOURCE:-}";;
             esac;;
         '${TOOL_DTC}') echo "${TEST_SETS_TOOLS:-$TEST_OUT/tools}/bin/nbdtc";;
-        .OBJDIR) echo "$TEST_OUT/obj/modules/${dir##*/}";;
+        .OBJDIR) echo "$TEST_OUT/obj/$objects/${dir##*/}";;
         esac
         query=yes
         shift;;
@@ -412,8 +432,8 @@ done
 [ "$query" = no ] || exit 0
 case "$dir" in */sys/modules/*)
     [ "${FAIL_AT:-}" != module ]
-    mkdir -p "$TEST_OUT/obj/modules/${dir##*/}"
-    file="$TEST_OUT/obj/modules/${dir##*/}/${dir##*/}.kmod"
+    mkdir -p "$TEST_OUT/obj/$objects/${dir##*/}"
+    file="$TEST_OUT/obj/$objects/${dir##*/}/${dir##*/}.kmod"
     if [ "${TEST_BOOT_SET:-no}" = yes ]; then
         "$TEST_PYTHON" - "$file" "${dir##*/}" "${TEST_BOOT_BAD_MODULE:-}" <<'PY'
 from pathlib import Path
@@ -423,7 +443,7 @@ import sys
 header = bytearray(64)
 header[:6] = b"\x7fELF\x02\x01"
 struct.pack_into("<HH", header, 16, 1, 183 if sys.argv[2] == sys.argv[3] else 62)
-Path(sys.argv[1]).write_bytes(header + sys.argv[2].encode())
+Path(sys.argv[1]).write_bytes(header + (sys.argv[2] + " " + Path(sys.argv[1]).parent.parent.name).encode())
 PY
     else
         printf module > "$file"
@@ -1259,8 +1279,32 @@ modules/nouveau618.kmod
 modules/i915drm618.kmod
 modules/if_iwx.kmod
 modules/usbverbose.kmod
-modules/ivpu.kmod'
+modules/ivpu.kmod
+netbsd.debug/kernel
+netbsd.debug/modules/drmkms618.kmod
+netbsd.debug/modules/drmkms618_sched.kmod
+netbsd.debug/modules/drmkms618_ttm.kmod
+netbsd.debug/modules/efidrm618.kmod
+netbsd.debug/modules/nouveau618.kmod
+netbsd.debug/modules/i915drm618.kmod
+netbsd.debug/modules/if_iwx.kmod
+netbsd.debug/modules/usbverbose.kmod
+netbsd.debug/modules/ivpu.kmod'
+# The debug members are the debug build, not copies of the main one.
+mkdir "$work/boot-extract-618"
+tar -xpf "$work/amd64-release-618/boot-set/boot.tar.xz" -C "$work/boot-extract-618"
+grep -q '(MSI_VECTOR_17HX_DRM618_DEBUG)' "$work/boot-extract-618/netbsd.debug/kernel"
+! grep -q '(MSI_VECTOR_17HX_DRM618)' "$work/boot-extract-618/netbsd.debug/kernel"
+! cmp -s "$work/boot-extract-618/modules/if_iwx.kmod" \
+    "$work/boot-extract-618/netbsd.debug/modules/if_iwx.kmod"
 "$TEST_PYTHON" "$repo/ember/tools/boot-set.py" "$work/amd64-release-618/boot-set" "$commit"
+# A debug kernel of another configuration does not enter the set.
+if TEST_DEBUG_TAG=MSI_VECTOR_17HX_DRM618 TEST_OUT="$work/bad-debug" TEST_BOOT_SET=yes \
+    EMBER_KERNEL_TARGET=amd64 EMBER_KERNEL_BOOT_SET=msi-vector-17hx-amd64-drm618 \
+    sh "$work/src/ember/build-kernel.sh" "$work/bad-debug" MSI_VECTOR_17HX_DRM618 > "$work/run.log" 2>&1; then
+    echo 'accepted a debug kernel without the debug configuration' >&2; exit 1
+fi
+test ! -e "$work/bad-debug/boot-set"
 if build_boot_set "$work/foreign-618" MSI_VECTOR_17HX_DRM618; then
     echo 'accepted the DRM 6.18 kernel for the DRM 5.6 profile' >&2; exit 1
 fi

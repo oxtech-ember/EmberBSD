@@ -34,6 +34,10 @@
 #define SELF EMBER_LIBEXECDIR "/ember-install-slot"
 #define STAGE_FFS EMBER_LIBEXECDIR "/ember-stage-ffs"
 #define ROOTDB "/usr/pkg/pkgdb"
+/* The second kernel of a boot set, with its own modules. */
+#define DEBUG_DIR "netbsd.debug"
+#define DEBUG_KERNEL DEBUG_DIR "/kernel"
+#define DEBUG_MODULES DEBUG_DIR "/modules"
 
 void
 install_run(const char *program, ...)
@@ -461,14 +465,15 @@ update_sets(const struct input *in, const char *root, const char *work)
 }
 
 static void
-copy_module(const char *src, const char *root, const char *moddir, const char *name)
+copy_module(const char *src, const char *from_dir, const char *root, const char *moddir,
+    const char *name)
 {
 	char dir[MAXPATHLEN], leaf[NAME_MAX + 1], from[MAXPATHLEN], to[MAXPATHLEN];
 
 	if (strlen(name) > NAME_MAX - 5)
 		errx(1, "module name too long");
 	snprintf(leaf, sizeof(leaf), "%s.kmod", name);
-	slot_path(from, sizeof(from), "modules", leaf);
+	slot_path(from, sizeof(from), from_dir, leaf);
 	slot_path(dir, sizeof(dir), moddir, name);
 	slot_path(to, sizeof(to), dir, leaf);
 	install_mkdirs(root, dir);
@@ -477,7 +482,7 @@ copy_module(const char *src, const char *root, const char *moddir, const char *n
 
 /* A signed boot set can add drivers after the machine profile was installed. */
 static void
-additional_modules(const char *src, const char *root, const char *moddir,
+additional_modules(const char *src, const char *from_dir, const char *root, const char *moddir,
     const struct eu_json *required)
 {
 	char dir[MAXPATHLEN], name[NAME_MAX + 1];
@@ -485,7 +490,7 @@ additional_modules(const char *src, const char *root, const char *moddir,
 	struct stat st;
 	DIR *dp;
 
-	slot_path(dir, sizeof(dir), src, "modules");
+	slot_path(dir, sizeof(dir), src, from_dir);
 	if (lstat(dir, &st) < 0) {
 		if (errno == ENOENT && !required)
 			return;
@@ -515,10 +520,67 @@ additional_modules(const char *src, const char *root, const char *moddir,
 		name[len - 5] = '\0';
 		install_relpath(name);
 		if (!has(required, name))
-			copy_module(src, root, moddir, name);
+			copy_module(src, from_dir, root, moddir, name);
 	}
 	if (closedir(dp))
 		err(1, "%s", dir);
+}
+
+/* "(NAME)" of a profile, or of its debug companion, as the built kernel says it. */
+static void
+kernel_tag(char *buf, size_t cap, const char *tag, const char *moddir, int switching, int debug)
+{
+	char named[MAXPATHLEN];
+	int n;
+
+	if (!debug)
+		n = snprintf(named, sizeof(named), "%s", tag);
+	else
+		n = snprintf(named, sizeof(named), "%.*s_DEBUG)", (int)strlen(tag) - 1, tag);
+	if (n < 0 || (size_t)n >= sizeof(named))
+		errx(1, "kernel identity too long");
+	if (switching) {
+		/* The validated directory is stand/ARCH/MAJOR.MINOR/modules. */
+		const char *version = strchr(moddir + 6, '/') + 1;
+		int length = (int)strcspn(version, "/");
+		n = snprintf(buf, cap, "NetBSD %.*s %s #", length, version, named);
+	} else
+		n = snprintf(buf, cap, "%s", named);
+	if (n < 0 || (size_t)n >= cap)
+		errx(1, "kernel identity too long");
+}
+
+/*
+ * The debug kernel belongs to the build of the main kernel.  Remove the one of
+ * the previous build, then install the one of this boot set, if it has one.
+ */
+static void
+debug_files(const struct input *in, const char *src, const char *root,
+    const struct eu_json *mods, const char *profile_tag, const char *moddir)
+{
+	char path[MAXPATHLEN], tag[MAXPATHLEN];
+	const struct eu_json *p;
+	struct stat st;
+
+	slot_path(path, sizeof(path), root, DEBUG_DIR);
+	install_run("/bin/rm", "-rf", path, (const char *)NULL);
+	slot_path(path, sizeof(path), src, DEBUG_DIR);
+	if (lstat(path, &st) < 0) {
+		if (errno != ENOENT)
+			err(1, "%s", path);
+		return;
+	}
+	if (!S_ISDIR(st.st_mode) || !in->os)
+		errx(1, "invalid debug kernel directory: %s", path);
+	kernel_tag(tag, sizeof(tag), profile_tag, moddir, in->switching, 1);
+	check_parents(src, DEBUG_KERNEL);
+	install_check_kernel(src, DEBUG_KERNEL, in->commit, tag, 0);
+	install_mkdirs(root, DEBUG_MODULES);
+	install_copy(src, DEBUG_KERNEL, root, DEBUG_KERNEL, 0555, INSTALL_ATOMIC);
+	check_parents(src, DEBUG_MODULES "/module");
+	additional_modules(src, DEBUG_MODULES, root, DEBUG_MODULES, mods);
+	for (p = mods; p; p = p->next)
+		copy_module(src, DEBUG_MODULES, root, DEBUG_MODULES, install_component(p));
 }
 
 /* Install the shared ELF kernel and modules before the adapter prepares its boot files. */
@@ -547,17 +609,8 @@ boot_files(
 	}
 	if (in->os || in->local) {
 		char ident[MAXPATHLEN];
-		if (in->switching) {
-			/* The validated directory is stand/ARCH/MAJOR.MINOR/modules. */
-			const char *version = strchr(moddir + 6, '/') + 1;
-			int length = (int)strcspn(version, "/");
-			int n = snprintf(ident, sizeof(ident), "NetBSD %.*s %s #",
-			    length, version, tag);
-			if (n < 0 || (size_t)n >= sizeof(ident))
-				errx(1, "kernel identity too long");
-			tag = ident;
-		}
-		install_check_kernel(src, "netbsd", in->commit, tag, 0);
+		kernel_tag(ident, sizeof(ident), tag, moddir, in->switching, 0);
+		install_check_kernel(src, "netbsd", in->commit, ident, 0);
 		install_copy(src, "netbsd", root, "netbsd", 0555, INSTALL_ATOMIC);
 		if (in->switching) {
 			/* The DRM 5.6 and 6.18 panel drivers have different names. */
@@ -588,9 +641,10 @@ boot_files(
 		install_run("/bin/rm", "-rf", path, (const char *)NULL);
 		/* Check all file types before opening any required module. */
 		if (in->os)
-			additional_modules(src, root, moddir, mods);
+			additional_modules(src, "modules", root, moddir, mods);
 		for (p = mods; p; p = p->next)
-			copy_module(src, root, moddir, install_component(p));
+			copy_module(src, "modules", root, moddir, install_component(p));
+		debug_files(in, src, root, mods, tag, moddir);
 	}
 	install_loader_files(s, dest, in->os || in->local ? src : NULL, in->commit);
 }
@@ -913,6 +967,15 @@ populate(const struct slot *s, int dest, const struct input *in, const char *roo
 	if (in->os)
 		update_sets(in, root, work);
 	boot_files(s, in, root, dest, work);
+	if (s->efi) {
+		/* A package plan keeps the kernels of the running root. */
+		struct stat debug;
+		slot_path(path, sizeof(path), root, DEBUG_KERNEL);
+		int has_debug = !lstat(path, &debug);
+		if (!has_debug && errno != ENOENT)
+			err(1, "%s", path);
+		install_sync_debug_menu(s->markers, dest, has_debug);
+	}
 	if (pkg && in->os && in->packages)
 		errx(1, "this profile needs separate OS and application plans");
 	if (pkg && in->packages)

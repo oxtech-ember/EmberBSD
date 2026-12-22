@@ -110,6 +110,13 @@ if [ -n "$boot_set" ]; then
     }
     check_release_source
 fi
+# A release boot set also carries the debug kernel of its configuration, so
+# that the two kernels of a machine always come from one commit.
+debug_config=
+debug_obj=
+if [ -n "$boot_set" ] && [ -f "$conf_dir/${config}_DEBUG" ]; then
+    debug_config=${config}_DEBUG
+fi
 if [ -n "$sets_objects$sets_tools$sets_routing" ]; then
     [ -n "$sets_objects" ] && [ -n "$sets_tools" ] && [ -n "$sets_routing" ] ||
         fail 'set all of EMBER_KERNEL_SETS_OBJECTS, EMBER_KERNEL_SETS_TOOLS and EMBER_KERNEL_SETS_ROUTING together'
@@ -179,6 +186,7 @@ stage=
 success=no
 clear_outputs() {
     rm -f "$out/netbsd-$config" "$out/netbsd-$config.img"
+    rm -rf "$out/netbsd.debug"
     if [ "$target" = aarch64 ]; then
         rm -f "$out/bcm2837-rpi-zero-2-w.dtb" "$out/sun60i-a733-orangepi-zero4.dtb" \
             "$out/sun60i-a733-orangepi-zero3w.dtb" \
@@ -388,6 +396,12 @@ esac
 set -- "$@" -V "EMBER_HOST_BFD_CONFIG=$EMBER_HOST_BFD_CONFIG"
 if [ -n "$zlib_source" ]; then set -- "$@" -V "EMBER_ZLIB_SOURCE=$zlib_source"; fi
 set -- "$@" -V "BUILDINFO=$buildinfo"
+# The debug kernel is built by the same tools and from the same source.
+debug_kernels=
+if [ -n "$debug_config" ]; then
+    debug_obj="$out/obj/kernels/$debug_config"
+    debug_kernels="kernel=$debug_config"
+fi
 # newvers.mk does not track BUILDINFO or MKREPRO_TIMESTAMP under -u. Remember
 # the values accepted by the previous successful kernel build and invalidate
 # only the version object when they change (or its outputs are missing).
@@ -409,7 +423,7 @@ if [ ! -f "$version_record" ] || [ "$previous_version" != "$current_version" ] |
     [ ! -f "$kernel_obj/vers.c" ] || [ ! -f "$kernel_obj/vers.o" ]; then
     rm -f "$kernel_obj/vers.c" "$kernel_obj/vers.o"
 fi
-(cd "$src"; run_native_os --log "$out/build.log" --append-log --build-sh -- "$@" tools "kernel=$config_arg")
+(cd "$src"; run_native_os --log "$out/build.log" --append-log --build-sh -- "$@" tools "kernel=$config_arg" $debug_kernels)
 printf '%s\n%s' "$repro_timestamp" "$buildinfo" > "$version_record.new"
 mv -f "$version_record.new" "$version_record"
 fi
@@ -421,6 +435,10 @@ if [ "$sets_postprocess" != yes ]; then make="$out/tools/bin/nbmake-$machine"; f
 if [ -n "$boot_set" ]; then
     [ -f "$kernel_obj/netbsd" ] && [ ! -L "$kernel_obj/netbsd" ] ||
         fail 'boot set kernel must be a regular build output'
+    if [ -n "$debug_config" ]; then
+        [ -f "$debug_obj/netbsd" ] && [ ! -L "$debug_obj/netbsd" ] ||
+            fail 'boot set debug kernel must be a regular build output'
+    fi
 fi
 cp "$kernel_obj/netbsd" "$stage/netbsd-$config"
 [ "$kernel_image" = no ] || cp "$kernel_obj/netbsd.img" "$stage/netbsd-$config.img"
@@ -430,7 +448,8 @@ selected="EMBER_BYACC_SOURCE=$byacc_source EMBER_HEIMDAL_SOURCE=$heimdal_source"
 run_native_os --log "$out/build.log" --append-log --shell -- \
     "$src/ember/tools/kernel-artifacts.sh" "$src" "$out" "$stage" "$target" \
     "$config" "$kernel_obj" "$make" "$jobs" "$modules" "$lyra_dtb" \
-    "$boot_set" "$llvm_source" "$selected" "$check_modules"
+    "$boot_set" "$llvm_source" "$selected" "$check_modules" \
+    "$debug_config" "$debug_obj"
 if [ "$target" = aarch64 ]; then
     run_artifact_check "$out/dtb-modes.log" \
         "$src/ember/tools/a733-boot-modes-contract.py" "$stage"
@@ -442,7 +461,7 @@ run_artifact_check "$out/shared-sources.log" \
     "$src/ember/tools/shared-sources.py" check-kernel "$src/ember/shared-sources.json" \
     "$config" $registered
 set +f
-cp "$stage/"* "$out/"
+cp -R "$stage/"* "$out/"
 if [ -n "$boot_set" ]; then
     check_release_source
     "$python" -B -c 'import runpy, sys; runpy.run_path(sys.argv[1])["publish"](*sys.argv[2:])' \

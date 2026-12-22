@@ -18,12 +18,15 @@ import tarfile
 PROFILES = ("msi-vector-17hx-amd64", "msi-vector-17hx-amd64-drm618")
 ARCHIVE = "boot.tar.xz"
 RECEIPT = "receipt.json"
+# The debug kernel and its modules, as the installed root holds them.
+DEBUG = "netbsd.debug"
 
 
 def profile(name):
     if name not in PROFILES:
         raise ValueError("unknown MSI boot set profile")
     root = Path(__file__).resolve().parents[1]
+    source = root.parent
     with (root / "image" / "os-profiles" / f"{name}.json").open() as stream:
         slots = json.load(stream)["slots"]
     modules = slots["modules"]
@@ -38,6 +41,10 @@ def profile(name):
         or len(set(modules)) != len(modules)
     ):
         raise ValueError("invalid MSI boot set profile")
+    # A configuration with a _DEBUG companion ships both, from one commit.
+    debug = f"{slots['kernel'][1:-1]}_DEBUG"
+    if (source / "sys" / "arch" / "amd64" / "conf" / debug).is_file():
+        slots["debug_kernel"] = f"({debug})"
     return slots
 
 
@@ -54,7 +61,10 @@ def measure(path):
 
 
 def archive_names(slots):
-    return ["netbsd", *(f"modules/{name}.kmod" for name in slots["modules"])]
+    names = ["netbsd", *(f"modules/{name}.kmod" for name in slots["modules"])]
+    if "debug_kernel" in slots:
+        names += [f"{DEBUG}/kernel", *(f"{DEBUG}/modules/{name}.kmod" for name in slots["modules"])]
+    return names
 
 
 def check_elf(path, kind, markers):
@@ -77,17 +87,21 @@ def publish(stage, output, commit, timestamp, name):
     stage = Path(stage)
     output = Path(output)
     tag = slots["kernel"]
-    files = {
-        name: stage / (f"netbsd-{tag[1:-1]}" if name == "netbsd" else Path(name).name)
-        for name in archive_names(slots)
-    }
-    if set(files.values()) != set(stage.iterdir()):
+    kernels = {"netbsd": tag}
+    if "debug_kernel" in slots:
+        kernels[f"{DEBUG}/kernel"] = slots["debug_kernel"]
+    files = {name: stage / name for name in archive_names(slots)}
+    files["netbsd"] = stage / f"netbsd-{tag[1:-1]}"
+    for name in slots["modules"]:
+        files[f"modules/{name}.kmod"] = stage / f"{name}.kmod"
+    present = {path for path in stage.rglob("*") if path.is_symlink() or not path.is_dir()}
+    if set(files.values()) != present:
         raise ValueError("boot set inputs differ from the release profile")
 
     records = {}
     for name, path in files.items():
-        kernel = name == "netbsd"
-        check_elf(path, 2 if kernel else 1, (tag.encode("ascii"), build_id) if kernel else None)
+        kernel = kernels.get(name)
+        check_elf(path, 2 if kernel else 1, (kernel.encode("ascii"), build_id) if kernel else None)
         records[name] = measure(path)
 
     staged = stage / "boot-set"
@@ -95,7 +109,7 @@ def publish(stage, output, commit, timestamp, name):
     with tarfile.open(staged / ARCHIVE, "w:xz", format=tarfile.USTAR_FORMAT, preset=3) as archive:
         for name, path in files.items():
             member = tarfile.TarInfo(name)
-            member.mode = 0o555 if name == "netbsd" else 0o444
+            member.mode = 0o555 if name in kernels else 0o444
             member.mtime = int(timestamp)
             member.size = records[name]["size"]
             with path.open("rb") as stream:

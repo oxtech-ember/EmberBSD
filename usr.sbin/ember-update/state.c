@@ -306,8 +306,13 @@ load_hardware(struct hardware *h)
 		    tag[strlen(tag) - 1] != ')' || eu_run(sysctl, &version, 4096) < 0)
 			fail("cannot compare the running kernel configuration");
 		version[strcspn(version, "\n")] = 0;
-		if (!strstr(version, tag))
+		/* The debug kernel of a release is the same revision with checks. */
+		char *debug;
+		if (asprintf(&debug, "%.*s_DEBUG)", (int)strlen(tag) - 1, tag) < 0)
+			fail("cannot compare the running kernel configuration");
+		if (!strstr(version, tag) && !strstr(version, debug))
 			h->custom = true;
+		free(debug);
 		free(version);
 		free(build);
 		free(want);
