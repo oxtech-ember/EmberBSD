@@ -41,7 +41,9 @@ kernel RAM mapping. Executable mappings are rejected. UART remains the console.
 Drawing can start before the panel is ready. The worker thread first resets and
 configures the panel, so its settle delays do not hold up the root mount.
 The worker compares pairs of adjacent rows with a shadow buffer. It compares
-words in place and copies a pair only when it changed.
+words in place and copies a pair only when it changed. The shadow buffer has the
+byte order of the panel. Thus a window of the full width goes out directly from
+it. The worker first collects the pixels of a narrower window in a wire buffer.
 
 While the kernel draws the console, the worker reads all rows 20 times per
 second. After one second without a change it reads them 5 times per second.
@@ -49,32 +51,49 @@ While a program owns the screen, the worker uses the modified state of the
 framebuffer pages. It clears that state before it reads the pixels, and reads
 only rows on written pages. Thus a later write marks the page again. The worker
 does this at the animation rate, because a scan of a still image reads only page
-state. Once per second, and after a mode change, it reads all rows.
+state. It sends these rows at full width directly from the framebuffer and does
+not compare or update the shadow buffer. This uses more time on the bus for a
+narrow object, but much less processor time: the shadow buffer does not fit in
+the cache, and a wire buffer does.
 
-After a change, the next scan starts `ceil(hz / 60)` ticks after the start of
-the previous scan (17 ms at `hz=1000`). If a scan takes longer, the worker waits
-one tick. After a transfer error it waits 50 ms.
+After a second without a change, the worker compares all rows with the shadow
+buffer, sends the different ones and updates the shadow buffer. It also sends
+the rows of the direct scans once more, because the shadow buffer is older than
+the panel there. It repeats the comparison once per second to find writes
+without a page fault. After a mode change it sends all rows.
 
-Adjacent changed pairs go to the panel in one window of at most 32 rows. The
-window has the columns from the first to the last change in all its rows. A word
-of the framebuffer holds two pixels, so the column extent is always even. A pair
-that the panel did not get yet is dirty and goes out at full width. This applies
-to the initial contents and to a retry. A pair becomes clean only after all
-three commands succeed. The panel height must be even, because the CO5300 needs
+After a change, the next scan starts `ceil(hz / 63)` ticks after the start of
+the previous scan. This is 16 ms at `hz=1000`, the period of the animations in
+the EmberBSD QML runtime: with a longer period two of their frames sometimes go
+into one scan. If a scan takes longer, the worker waits one tick. After a
+transfer error it waits 50 ms.
+
+A second thread sends the windows. The worker prepares the next window in one
+wire buffer while the panel gets the previous one from the other buffer.
+
+Adjacent changed pairs go to the panel in one window of at most 32 rows. After
+a comparison the window has the columns from the first to the last change in all
+its rows. A word of the framebuffer holds two pixels, so the column extent is
+always even. A pair that the panel did not get yet is dirty and goes out at full
+width. This applies to the initial contents and to a retry. A pair becomes clean
+only after all three commands succeed. The panel height must be even, because the CO5300 needs
 windows with an even number of columns and rows (datasheet pp. 159, 161).
 There is no atomic frame presentation: concurrent writes can tear and are
 observed again on a later scan. On a transfer error the scan stops, logs once,
-and retries the dirty rows after 50 ms.
-The framebuffer and shadow use 2 * width * height * 2 bytes. The wire buffer
-adds 32 rows. The wired framebuffer is page-rounded.
+and retries the dirty rows after 50 ms. The window prepared at that moment does
+not go out and stays dirty too.
+The framebuffer and shadow use 2 * width * height * 2 bytes. Each of the two
+wire buffers adds 32 rows. The wired framebuffer is page-rounded.
 
-This driver has no detach or panel power-off operation; its worker and shared
+This driver has no detach or panel power-off operation; its threads and shared
 regulator remain active for the device lifetime. A shared supply is never
 disabled by an error cleanup. On genfb attachment failure its backing memory
 is retained, because genfb has no unwind API and may retain references to it.
-The implementation has host-function tests and
-an RV32 compile; panel signalling, full graphics operation, memory use and
-refresh rate remain to be checked on actual hardware.
+
+Host tests cover the driver functions. On an ESP-Mosaico board with a 40 MHz bus
+a program that draws the full 480x480 screen all the time gets 34 pictures per
+second on the panel. The bus itself takes 23 ms for each picture. The datasheet
+limits the clock of the four-line interface to 50 MHz.
 
 The protocol opcodes follow Espressif's Apache-2.0
 [CO5300 SPI implementation](https://github.com/espressif/esp-iot-solution/blob/8eee17c20da66048faa20c683ffeb80bfa85d723/components/display/lcd/esp_lcd_co5300/esp_lcd_co5300_spi.c).
