@@ -36,6 +36,7 @@
 __KERNEL_RCSID(0, "$NetBSD: cpu_acpi.c,v 1.18 2025/01/30 00:43:56 jmcneill Exp $");
 
 #include <sys/param.h>
+#include <sys/atomic.h>
 #include <sys/bus.h>
 #include <sys/cpu.h>
 #include <sys/device.h>
@@ -352,6 +353,15 @@ cpu_acpi_lpi_idle(void)
 	int n;
 
 	DISABLE_INTERRUPT();
+
+	/*
+	 * An interrupt taken since the idle loop looked may have found
+	 * work.  From here on one stays pending and ends the wait.
+	 */
+	if (atomic_load_relaxed(&ci->ci_want_resched)) {
+		ENABLE_INTERRUPT();
+		return;
+	}
 
 	microuptime(&start);
 	for (n = ci->ci_nlpi - 1; n >= 0; n--) {

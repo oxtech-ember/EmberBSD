@@ -34,6 +34,7 @@
 __KERNEL_RCSID(0, "$NetBSD: idle_machdep.c,v 1.6 2021/02/17 06:54:23 skrll Exp $");
 
 #include <sys/param.h>
+#include <sys/atomic.h>
 #include <sys/cpu.h>
 
 #include <arm/locore.h>
@@ -44,7 +45,13 @@ cpu_idle(void)
 
 	if (cpu_do_powersave) {
 		IRQdisable;
-		cpu_sleep(0);
+		/*
+		 * An interrupt taken since the idle loop looked may have
+		 * found work.  From here on one stays pending and ends
+		 * the sleep.
+		 */
+		if (!atomic_load_relaxed(&curcpu()->ci_want_resched))
+			cpu_sleep(0);
 		IRQenable;
 	}
 }
