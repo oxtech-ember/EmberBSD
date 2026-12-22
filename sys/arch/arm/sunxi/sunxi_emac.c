@@ -1582,13 +1582,9 @@ sunxi_emac_attach(device_t parent, device_t self, void *aux)
 	mii->mii_writereg = sunxi_emac_mii_writereg;
 	mii->mii_statchg = sunxi_emac_mii_statchg;
 	if (sc->direct_clk) {
-		uint32_t got;
-		int rst;
-
-		rst = sunxi_emac_reset(sc);
+		if (sunxi_emac_reset(sc) != 0)
+			aprint_error_dev(self, "cannot reset the MAC\n");
 		WR4(sc, EMAC_BASIC_CTL_0, 0x11);
-		got = RD4(sc, EMAC_BASIC_CTL_0);
-		aprint_error_dev(self, "mac rst %d ctl0 %08x\n", rst, got);
 	}
 	mii_attach(self, mii, 0xffffffff, sc->phy_id, MII_OFFSET_ANY,
 	    MIIF_DOPAUSE);
