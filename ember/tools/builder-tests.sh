@@ -54,6 +54,7 @@ py ember/image/test-workstation-profiles.py
 run ember/tests/build-kernel.sh "$sh" ember/tests/build-kernel.sh
 run ember/tests/drm2-build-bug.sh "$sh" ember/tests/drm2-build-bug.sh
 run ember/tests/install-kernel.sh "$sh" ember/tests/install-kernel.sh
+run ember/tests/makefs-rdev.sh "$sh" ember/tests/makefs-rdev.sh
 run ember/tests/objdir-queries.sh "$sh" ember/tests/objdir-queries.sh "$make"
 py ember/tests/release-params-repro.py --make "$make"
 py ember/tests/runtime-helper-sets.py --make "$make" --awk "$awk"

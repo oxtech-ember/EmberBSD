@@ -744,8 +744,12 @@ ffs_build_dinode2(struct ufs2_dinode *dinp, dirbuf_t *dbufp, fsnode *cur,
 		dinp->di_size = dbufp->size;
 	} else if (S_ISBLK(cur->type) || S_ISCHR(cur->type)) {
 		dinp->di_size = 0;	/* a device */
-		dinp->di_rdev =
-		    ufs_rw64(cur->inode->st.st_rdev, fsopts->needswap);
+		/*
+		 * A build host can have a signed 32-bit dev_t.  Do not
+		 * sign-extend the number of a dialout node.
+		 */
+		dinp->di_rdev = ufs_rw64((uint32_t)cur->inode->st.st_rdev,
+		    fsopts->needswap);
 	} else if (S_ISLNK(cur->type)) {	/* symlink */
 		slen = strlen(cur->symlink);
 		if (slen < UFS2_MAXSYMLINKLEN) {	/* short link */

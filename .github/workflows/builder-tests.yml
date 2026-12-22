@@ -13,6 +13,7 @@ name: Builder tests
       - 'share/mk/**'
       - 'sys/arch/*/conf/**'
       - 'sys/modules/**/Makefile'
+      - 'usr.sbin/makefs/**'
       - 'build.sh'
   pull_request:
     paths:
@@ -23,6 +24,7 @@ name: Builder tests
       - 'share/mk/**'
       - 'sys/arch/*/conf/**'
       - 'sys/modules/**/Makefile'
+      - 'usr.sbin/makefs/**'
       - 'build.sh'
   workflow_dispatch:
 
