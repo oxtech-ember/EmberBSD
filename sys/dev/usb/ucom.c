@@ -208,7 +208,8 @@ struct ucom_softc {
 	    UCOM_OPENING,
 	    UCOM_OPEN
 	}			sc_state;
-	bool			sc_closing;	/* software is closing */
+	unsigned		sc_closing;	/* nodes cancelled, not yet closed */
+	bool			sc_cleaning;	/* a node is closing the tty */
 	bool			sc_dying;	/* hardware is gone */
 	struct ucom_cnstate	*sc_cn;		/* console state */
 
@@ -703,7 +704,8 @@ ucom_attach(device_t parent, device_t self, void *aux)
 	sc->sc_mcr = 0;
 	sc->sc_tx_stopped = 0;
 	sc->sc_swflags = 0;
-	sc->sc_closing = false;
+	sc->sc_closing = 0;
+	sc->sc_cleaning = false;
 	sc->sc_dying = false;
 	sc->sc_cn = NULL;
 	sc->sc_state = UCOM_DEAD;
@@ -1027,9 +1029,6 @@ ucomopen(dev_t dev, int flag, int mode, struct lwp *l)
 	 */
 	bool firstopen = (state == UCOM_ATTACHED);
 	if (firstopen) {
-		KASSERT(!ISSET(tp->t_state, TS_ISOPEN));
-		KASSERT(tp->t_wopen == 0);
-
 		tp->t_dev = dev;
 		sc->sc_state = UCOM_OPENING;
 		mutex_exit(&sc->sc_lock);
@@ -1211,6 +1210,9 @@ bad:
 		mutex_enter(&sc->sc_lock);
 		KASSERT(sc->sc_state == UCOM_OPENING);
 		sc->sc_state = UCOM_ATTACHED;
+		/* ttyclose() also cleared the cancel of a closing node. */
+		if (sc->sc_closing != 0)
+			ttycancel(tp);
 		cv_broadcast(&sc->sc_statecv);
 		mutex_exit(&sc->sc_lock);
 	}
@@ -1223,7 +1225,11 @@ bad:
  *	Called on revoke or last close.  Must interrupt any pending I/O
  *	operations and make them fail promptly; once they have all
  *	finished (except possibly new opens), ucomclose will be called.
- *	We set sc_closing to block new opens until ucomclose runs.
+ *	We count in sc_closing to block new opens until ucomclose runs.
+ *
+ *	The dialin, dialout and call unit nodes of a port are separate
+ *	devices with one tty.  Two of them can be closing at once, for
+ *	example when detach revokes one and a reader of another exits.
  */
 int
 ucomcancel(dev_t dev, int flag, int mode, struct lwp *l)
@@ -1253,7 +1259,7 @@ ucomcancel(dev_t dev, int flag, int mode, struct lwp *l)
 	 * and notice it's time to fail.
 	 */
 	mutex_enter(&sc->sc_lock);
-	sc->sc_closing = true;
+	sc->sc_closing++;
 	cv_broadcast(&sc->sc_statecv);
 	mutex_exit(&sc->sc_lock);
 
@@ -1271,8 +1277,9 @@ ucomcancel(dev_t dev, int flag, int mode, struct lwp *l)
  * ucomclose(dev, flag, mode, l)
  *
  *	Called after ucomcancel, when all prior operations on the /dev
- *	node have completed.  Only new opens may be in progress at this
- *	point, but they will block until sc_closing is set to false.
+ *	node have completed.  Operations on the other nodes of the port
+ *	may still be in progress.  New opens block until sc_closing
+ *	drops to zero.
  */
 int
 ucomclose(dev_t dev, int flag, int mode, struct lwp *l)
@@ -1297,19 +1304,22 @@ ucomclose(dev_t dev, int flag, int mode, struct lwp *l)
 		return 0;
 
 	/*
-	 * Close the tty, causing anyone waiting for it to wake, and
-	 * hang up the phone.
+	 * Clean up one node at a time.  A first open on another node
+	 * still sets up the port: ucomcancel has interrupted it, so
+	 * wait until it has given up.
 	 */
-	ucom_cleanup(sc, flag);
+	mutex_enter(&sc->sc_lock);
+	while (sc->sc_state == UCOM_OPENING || sc->sc_cleaning)
+		cv_wait(&sc->sc_statecv, &sc->sc_lock);
+	sc->sc_cleaning = true;
+	mutex_exit(&sc->sc_lock);
 
 	/*
-	 * ttyclose should have cleared TS_ISOPEN and interrupted all
-	 * pending opens, which should have completed by now.
+	 * Close the tty, causing anyone waiting for it to wake, and
+	 * hang up the phone.  A waiter from another node may not have
+	 * run yet, so t_wopen need not be zero here.
 	 */
-	ttylock(tp);
-	KASSERT(!ISSET(tp->t_state, TS_ISOPEN));
-	KASSERT(tp->t_wopen == 0);
-	ttyunlock(tp);
+	ucom_cleanup(sc, flag);
 
 	/*
 	 * Close any device-specific state.
@@ -1320,18 +1330,27 @@ ucomclose(dev_t dev, int flag, int mode, struct lwp *l)
 	}
 
 	/*
-	 * We're now closed.  Can reopen after this point, so resume
-	 * transfers, mark us no longer closing, and notify anyone
-	 * waiting in open.  The state may be OPEN or ATTACHED at this
+	 * This node is now closed.  Can reopen after the last one, so
+	 * resume transfers, drop its count, and notify anyone waiting
+	 * in open or close.  The state may be OPEN or ATTACHED at this
 	 * point -- OPEN if the device was already open when we closed
 	 * it, ATTACHED if we interrupted it in the process of opening.
 	 */
 	mutex_enter(&sc->sc_lock);
 	KASSERTMSG(sc->sc_state == UCOM_ATTACHED || sc->sc_state == UCOM_OPEN,
 	    "%s sc=%p state=%d", device_xname(sc->sc_dev), sc, sc->sc_state);
-	KASSERT(sc->sc_closing);
+	KASSERT(sc->sc_closing != 0);
+	KASSERT(sc->sc_cleaning);
 	sc->sc_state = UCOM_ATTACHED;
-	sc->sc_closing = false;
+	sc->sc_closing--;
+	sc->sc_cleaning = false;
+	/*
+	 * ttyclose() also cleared the cancel of the other closing
+	 * nodes.  Set it again, or their I/O goes back to sleep and
+	 * their close waits for it forever.
+	 */
+	if (sc->sc_closing != 0)
+		ttycancel(tp);
 	cv_broadcast(&sc->sc_statecv);
 	mutex_exit(&sc->sc_lock);
 
