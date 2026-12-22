@@ -125,6 +125,24 @@ hdaudio_pci_match(device_t parent, cfdata_t match, void *opaque)
 	return 0;
 }
 
+/*
+ * NVIDIA controllers can take an MSI vector and never send the message:
+ * no block of a stream completes and audio_drain() times out.  Use INTx
+ * for them, as Linux does.  MSI remains if INTx has no mapping.
+ */
+static int
+hdaudio_pci_intr_alloc(struct hdaudio_pci_softc *sc,
+    const struct pci_attach_args *pa)
+{
+	int counts[PCI_INTR_TYPE_SIZE] = { [PCI_INTR_TYPE_INTX] = 1 };
+
+	if (HDAUDIO_PCI_IS_NVIDIA(sc) &&
+	    pci_intr_alloc(pa, &sc->sc_pihp, counts, PCI_INTR_TYPE_INTX) == 0)
+		return 0;
+
+	return pci_intr_alloc(pa, &sc->sc_pihp, NULL, 0);
+}
+
 static void
 hdaudio_pci_attach(device_t parent, device_t self, void *opaque)
 {
@@ -169,7 +187,7 @@ hdaudio_pci_attach(device_t parent, device_t self, void *opaque)
 		sc->sc_hdaudio.sc_dmat = pa->pa_dmat;
 
 	/* Map interrupt and establish handler */
-	if (pci_intr_alloc(pa, &sc->sc_pihp, NULL, 0)) {
+	if (hdaudio_pci_intr_alloc(sc, pa) != 0) {
 		aprint_error_dev(self, "couldn't map interrupt\n");
 		return;
 	}
