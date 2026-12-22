@@ -22,7 +22,13 @@ struct axppmic_ctrl {
 struct axppmic_config { int unused; };
 static const struct axppmic_config axp803_config = {0};
 struct axppmic_softc { const struct axppmic_config *sc_conf; };
-struct axpreg_softc { device_t sc_dev; i2c_tag_t sc_i2c; i2c_addr_t sc_addr; const struct axppmic_ctrl *sc_ctrl; };
+struct axpreg_softc { device_t sc_dev; i2c_tag_t sc_i2c; i2c_addr_t sc_addr; const struct axppmic_ctrl *sc_ctrl; u_int sc_ramp; };
+#ifndef howmany
+#define howmany(x, y) (((x) + (y) - 1) / (y))
+#endif
+#define __SHIFTOUT(v,m) ((v) & (m))
+#define AXPPMIC_RAMP_MARGIN 4
+#define AXPPMIC_RAMP_SETTLE_US 20
 struct fake_device { void *private; device_t parent; };
 struct fake_bus { uint8_t reg[256]; int locked, reads, writes, acquires, acquire_fail, read_fail, write_fail, poll_done, poll_bad, frozen, slow_read; uint8_t written; long ns; };
 static struct fake_bus *current;
@@ -83,6 +89,17 @@ int main(void) {
  { static const struct axppmic_config other = {0};
    memset(&b,0,sizeof(b)); b.reg[0x23]=0x2c; ctrl.c_name="dcdc4"; parent.sc_conf=&other;
    CHECK(axpreg_set_voltage(&dev,950000,950000)==0 && b.writes==1 && b.reg[0x23]==45);
+ }
+ /* A described ramp makes a raise wait; a lower voltage does not. */
+ {
+  struct axppmic_ctrl cpu={"dcdc2",500,1300,10,70,20,5,0,0x21,0x7f};
+  sc.sc_ctrl=&cpu;sc.sc_ramp=2500;parent.sc_conf=&axp803_config;
+  memset(&b,0,sizeof(b));b.reg[0x21]=40;
+  CHECK(axpreg_set_voltage(&dev,1100000,1100000)==0 && b.reg[0x21]==60 && b.ns==340000 && !b.locked);
+  CHECK(axpreg_set_voltage(&dev,900000,900000)==0 && b.reg[0x21]==40 && b.ns==340000 && !b.locked);
+  CHECK(axpreg_set_voltage(&dev,937000,940000)==0 && b.reg[0x21]==44 && b.ns==424000 && !b.locked);
+  sc.sc_ramp=0;
+  CHECK(axpreg_set_voltage(&dev,1100000,1100000)==0 && b.ns==424000);
  }
  puts("AXP803 DCDC4 exact preparation: PASS");return 0;
 }

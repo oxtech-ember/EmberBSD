@@ -486,6 +486,7 @@ struct axpreg_softc {
 	i2c_tag_t	sc_i2c;
 	i2c_addr_t	sc_addr;
 	const struct axppmic_ctrl *sc_ctrl;
+	u_int		sc_ramp;	/* uV per us, 0 if not described */
 };
 
 struct axpreg_attach_args {
@@ -591,6 +592,9 @@ axppmic_write(i2c_tag_t tag, i2c_addr_t addr, uint8_t reg, uint8_t val, int flag
 {
 	return iic_smbus_write_byte(tag, addr, reg, val, flags);
 }
+
+#define	AXPPMIC_RAMP_MARGIN	4
+#define	AXPPMIC_RAMP_SETTLE_US	20
 
 /* Fixed AXP803 GPU rail: qualify DVM before writing and bound completion. */
 static int
@@ -1427,20 +1431,6 @@ axpreg_enable(device_t dev, bool enable)
 }
 
 static int
-axpreg_set_voltage(device_t dev, u_int min_uvol, u_int max_uvol)
-{
-	struct axpreg_softc *sc = device_private(dev);
-	const struct axppmic_ctrl *c = sc->sc_ctrl;
-	const struct axppmic_softc *parent = device_private(device_parent(dev));
-
-	if (parent->sc_conf == &axp803_config && strcmp(c->c_name, "dcdc4") == 0 &&
-	    min_uvol == 950000 && max_uvol == 950000)
-		return axppmic_axp803_dcdc4_950(sc->sc_i2c, sc->sc_addr);
-	return axppmic_set_voltage(sc->sc_i2c, sc->sc_addr, c,
-	    min_uvol / 1000, max_uvol / 1000);
-}
-
-static int
 axpreg_get_voltage(device_t dev, u_int *puvol)
 {
 	struct axpreg_softc *sc = device_private(dev);
@@ -1454,6 +1444,34 @@ axpreg_get_voltage(device_t dev, u_int *puvol)
 
 	*puvol = vol * 1000;
 	return 0;
+}
+
+static int
+axpreg_set_voltage(device_t dev, u_int min_uvol, u_int max_uvol)
+{
+	struct axpreg_softc *sc = device_private(dev);
+	const struct axppmic_ctrl *c = sc->sc_ctrl;
+	const struct axppmic_softc *parent = device_private(device_parent(dev));
+
+	if (parent->sc_conf == &axp803_config && strcmp(c->c_name, "dcdc4") == 0 &&
+	    min_uvol == 950000 && max_uvol == 950000)
+		return axppmic_axp803_dcdc4_950(sc->sc_i2c, sc->sc_addr);
+
+	u_int old_uvol = 0;
+	const bool ramp = sc->sc_ramp != 0 &&
+	    axpreg_get_voltage(dev, &old_uvol) == 0;
+	const int error = axppmic_set_voltage(sc->sc_i2c, sc->sc_addr, c,
+	    min_uvol / 1000, max_uvol / 1000);
+
+	/*
+	 * A caller may raise a clock next: wait until the rail is there.
+	 * The PMIC ramp setting is not read, so allow a slower ramp than
+	 * the device tree describes.
+	 */
+	if (error == 0 && ramp && max_uvol > old_uvol)
+		delay(howmany(max_uvol - old_uvol, sc->sc_ramp) *
+		    AXPPMIC_RAMP_MARGIN + AXPPMIC_RAMP_SETTLE_US);
+	return error;
 }
 
 static struct fdtbus_regulator_controller_func axpreg_funcs = {
@@ -1484,6 +1502,9 @@ axpreg_attach(device_t parent, device_t self, void *aux)
 	sc->sc_i2c = aaa->reg_i2c;
 	sc->sc_addr = aaa->reg_addr;
 	sc->sc_ctrl = aaa->reg_ctrl;
+	if (of_getprop_uint32(phandle, "regulator-ramp-delay",
+	    &sc->sc_ramp) != 0)
+		sc->sc_ramp = 0;
 
 	fdtbus_register_regulator_controller(self, phandle,
 	    &axpreg_funcs);
