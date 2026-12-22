@@ -1,17 +1,26 @@
-# ESP32-S31 AXI GDMA receive controller
+# ESP32-S31 AXI GDMA controller
 
 The `espressif,esp32s31-axi-gdma` FDT controller has one register range,
-`espressif,syscon` referencing the S31 HP clock/reset syscon, three RX
-interrupts in channel order, `dma-controller`, and `#dma-cells = <1>`. Its
-single DMA specifier cell is the hardware peripheral trigger selector, not a
-fixed channel. A free RX channel is reserved for each acquisition; CAM0 uses
-selector 0. The provider owns the AXI GDMA clock and address-window registers.
+`espressif,syscon` referencing the S31 HP clock/reset syscon, three receive
+and then three transmit interrupts in channel order, `dma-controller`, and
+`#dma-cells = <2>`. The first cell is the hardware peripheral trigger, not a
+fixed channel. The second cell is 0 to receive or 1 to transmit. A free channel
+of that direction is reserved for each acquisition. CAM0 uses trigger 0, SPI2
+uses trigger 1 and SPI3 uses trigger 2. The provider owns the AXI GDMA clock
+and address-window registers.
 
-This first implementation accepts one-shot device-to-memory transfers only.
-It supports at most 1024 descriptors per request, requires each supplied bus
-segment address and size to be 64-byte aligned, and rejects unsupported
-transfer options. The caller owns the bus-dma map for the destination and must
-perform the appropriate preread/postread synchronization around a transfer.
+The interrupt controller has few lines and does not take them back. Thus a
+channel gets its interrupt line and descriptor memory with its first user, and
+keeps them.
+
+The controller accepts one-shot transfers between a device and memory. A
+receive request has at most 1024 descriptors, and each bus segment address and
+size must be 64-byte aligned. A transmit request has at most 64 descriptors and
+needs 4-byte alignment. Unsupported transfer options are rejected. The caller
+owns the bus-dma map for the memory and must do the applicable synchronization
+before and after a transfer.
+A transmit completion means that the channel read all data. The peripheral can
+still hold a part of it, so use the peripheral status to find the end.
 After the callback, query `fdtbus_dma_result` from deferred thread context;
 the result remains available until the next transfer or halt. A completed
 transfer must be queried or halted before reusing its channel. Error results

@@ -85,8 +85,10 @@
 			reg = <0x20348000 0x1000>;
 			espressif,syscon = <&hp_clkrst>;
 			interrupt-parent = <&intmtx>;
-			interrupts = <48 4>, <49 4>, <50 4>;
-			#dma-cells = <1>;
+			interrupts = <48 4>, <49 4>, <50 4>,
+			    <51 4>, <52 4>, <53 4>;
+			/* Peripheral trigger; 0 to receive or 1 to transmit. */
+			#dma-cells = <2>;
 			dma-controller;
 			status = "disabled";
 		};
@@ -95,7 +97,7 @@
 			compatible = "espressif,esp32s31-dvp";
 			reg = <0x20396000 0x1000>;
 			espressif,syscon = <&hp_clkrst>;
-			dmas = <&axi_gdma 0>;
+			dmas = <&axi_gdma 0 0>;
 			dma-names = "rx";
 			status = "disabled";
 		};

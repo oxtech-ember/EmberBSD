@@ -11,12 +11,15 @@
 #include "esp_axi_gdma_desc.h"
 
 /*
- * Construct a bounded RX chain.  Validate the whole input before writing
- * descriptors, so rejected transfers do not leave a partially valid chain.
+ * Construct a bounded chain.  A transmit descriptor also carries its valid
+ * length, and the last one marks the end of the frame.  Validate the whole
+ * input before writing descriptors, so rejected transfers do not leave a
+ * partially valid chain.
  */
 int
 esp_axi_gdma_desc_build(struct esp_axi_gdma_desc *desc, size_t capacity,
-    uint64_t base, const bus_dma_segment_t *segs, size_t nsegs, size_t *used)
+    uint64_t base, const bus_dma_segment_t *segs, size_t nsegs, bool write,
+    size_t *used)
 {
 	uint64_t addr, len;
 	size_t i, n, count;
@@ -49,6 +52,11 @@ esp_axi_gdma_desc_build(struct esp_axi_gdma_desc *desc, size_t capacity,
 			    ESP_AXI_GDMA_DESC_MAX_BYTES : (uint32_t)len;
 
 			desc[n].control = size | ESP_AXI_GDMA_DESC_OWNER;
+			if (write)
+				desc[n].control |=
+				    size << ESP_AXI_GDMA_DESC_LENGTH_SHIFT;
+			if (write && n + 1 == count)
+				desc[n].control |= ESP_AXI_GDMA_DESC_SUC_EOF;
 			desc[n].address = (uint32_t)addr;
 			desc[n].next = n + 1 == count ? 0 :
 			    (uint32_t)(base + (n + 1) * sizeof(*desc));

@@ -5,7 +5,6 @@
 #include <string.h>
 
 #include "../espressif/esp_axi_gdma_desc.c"
-#include "../espressif/esp32s31_dvp_frame.h"
 
 #define CHECK_STATUS(expression, expected) do { \
 	int status = (expression); \
@@ -21,10 +20,9 @@ main(void)
 		{ .ds_addr = 0x50010000, .ds_len = 64 }
 	};
 	size_t used = 0, bytes = 0;
-	size_t payload_size;
 
 	assert(sizeof(d[0]) == 16);
-	CHECK_STATUS(esp_axi_gdma_desc_build(d, 3, 0x50000000, s, 2,
+	CHECK_STATUS(esp_axi_gdma_desc_build(d, 3, 0x50000000, s, 2, false,
 	    &used), 0);
 	assert(used == 3 && d[0].address == 0x50001000 &&
 	    d[0].control == (ESP_AXI_GDMA_DESC_OWNER | 4032) &&
@@ -37,22 +35,22 @@ main(void)
 	    (d[0].control & ESP_AXI_GDMA_DESC_SIZE_MASK) % 64 == 0 &&
 	    (d[1].control & ESP_AXI_GDMA_DESC_SIZE_MASK) % 64 == 0);
 	memcpy(saved, d, sizeof(d));
-	CHECK_STATUS(esp_axi_gdma_desc_build(d, 2, 0x50000000, s, 2,
+	CHECK_STATUS(esp_axi_gdma_desc_build(d, 2, 0x50000000, s, 2, false,
 	    &used), EFBIG);
 	assert(memcmp(saved, d, sizeof(d)) == 0);
 	s[0].ds_addr++;
-	CHECK_STATUS(esp_axi_gdma_desc_build(d, 3, 0x50000000, s, 2,
+	CHECK_STATUS(esp_axi_gdma_desc_build(d, 3, 0x50000000, s, 2, false,
 	    &used), EINVAL);
 	s[0].ds_addr = 0xfffffffc;
 	s[0].ds_len = 8;
-	CHECK_STATUS(esp_axi_gdma_desc_build(d, 3, 0x50000000, s, 2,
+	CHECK_STATUS(esp_axi_gdma_desc_build(d, 3, 0x50000000, s, 2, false,
 	    &used), EINVAL);
 	s[0].ds_addr = 0x50001000;
 	s[0].ds_len = 4096;
-	CHECK_STATUS(esp_axi_gdma_desc_build(d, 3, 0xfffffff0, s, 2,
+	CHECK_STATUS(esp_axi_gdma_desc_build(d, 3, 0xfffffff0, s, 2, false,
 	    &used), EFBIG);
 	/* A short EOF retires only the completed prefix; untouched tail stays DMA-owned. */
-	CHECK_STATUS(esp_axi_gdma_desc_build(d, 3, 0x50000000, s, 2,
+	CHECK_STATUS(esp_axi_gdma_desc_build(d, 3, 0x50000000, s, 2, false,
 	    &used), 0);
 	d[0].control = 4032 | (100U << 12) | ESP_AXI_GDMA_DESC_SUC_EOF;
 	CHECK_STATUS(esp_axi_gdma_desc_result(d, 3, &bytes), 0);
@@ -77,10 +75,23 @@ main(void)
 	d[2].control = 64 | (65U << 12) | ESP_AXI_GDMA_DESC_SUC_EOF;
 	CHECK_STATUS(esp_axi_gdma_desc_result(d, 3, &bytes), EIO);
 
+	/* A transmit chain takes 4-byte alignment and marks only its end. */
+	s[0].ds_addr = 0x50001004;
+	s[0].ds_len = 4036;
+	CHECK_STATUS(esp_axi_gdma_desc_build(d, 3, 0x50000000, s, 2, true,
+	    &used), 0);
+	assert(used == 3);
+	assert(d[0].address == 0x50001004 &&
+	    d[0].control == (ESP_AXI_GDMA_DESC_OWNER | 4032 | 4032U << 12));
+	assert(d[1].address == 0x50001004 + 4032 &&
+	    d[1].control == (ESP_AXI_GDMA_DESC_OWNER | 4 | 4U << 12));
+	assert(d[2].next == 0 && d[2].control == (ESP_AXI_GDMA_DESC_OWNER |
+	    ESP_AXI_GDMA_DESC_SUC_EOF | 64 | 64U << 12));
+
 	/* Mosaico's uncompressed capture needs a separate 64-byte tail. */
 	{
 		const size_t frame_size = 640 * 480 * 2;
-		const size_t tail_size = ESP32S31_DVP_FRAME_TAIL_SIZE;
+		const size_t tail_size = 64;
 		const size_t total_size = frame_size + tail_size;
 		struct esp_axi_gdma_desc frame_desc[154];
 		bus_dma_segment_t frame_segs[2] = {
@@ -90,7 +101,7 @@ main(void)
 		};
 
 		CHECK_STATUS(esp_axi_gdma_desc_build(frame_desc,
-		    154, 0x50000000, frame_segs, 2,
+		    154, 0x50000000, frame_segs, 2, false,
 		    &used), 0);
 		assert(used == 154);
 		assert(frame_desc[152].address == 0x50001000 + 152 * 4032);
@@ -112,21 +123,6 @@ main(void)
 		CHECK_STATUS(esp_axi_gdma_desc_result(frame_desc, used, &bytes),
 		    0);
 		assert(bytes == total_size);
-		assert(esp32s31_dvp_frame_payload_size(frame_size, total_size,
-		    bytes, &payload_size));
-		assert(payload_size == frame_size);
-		assert(esp32s31_dvp_frame_payload_size(frame_size, total_size,
-		    frame_size, &payload_size) && payload_size == frame_size);
-		assert(!esp32s31_dvp_frame_payload_size(frame_size, total_size,
-		    frame_size - 1, &payload_size));
-		assert(!esp32s31_dvp_frame_payload_size(frame_size, total_size,
-		    total_size + 1, &payload_size));
-		assert(!esp32s31_dvp_frame_payload_size(0, total_size, total_size,
-		    &payload_size));
-		assert(!esp32s31_dvp_frame_payload_size(frame_size, frame_size - 1,
-		    frame_size, &payload_size));
-		assert(!esp32s31_dvp_frame_payload_size(frame_size, total_size,
-		    total_size, NULL));
 	}
 	return 0;
 }

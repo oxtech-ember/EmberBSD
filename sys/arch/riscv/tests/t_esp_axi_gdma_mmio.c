@@ -20,6 +20,8 @@
 #define BUS_DMASYNC_POSTREAD 4
 #define BUS_DMASYNC_POSTWRITE 8
 #define SOFTINT_SERIAL 1
+#define IPL_VM 1
+#define FDT_INTR_MPSAFE 1
 #define SOFTINT_MPSAFE 2
 #define device_private(d) (d)
 #define mutex_enter(p) ((void)(p))
@@ -32,6 +34,8 @@ static void panic(const char *fmt, ...) { (void)fmt; abort(); }
 typedef int bus_space_tag_t;
 typedef int bus_space_handle_t;
 typedef int bus_dma_tag_t;
+typedef uint64_t bus_addr_t;
+typedef uint64_t bus_size_t;
 typedef int kmutex_t;
 struct syscon;
 struct dma_map { bus_dma_segment_t dm_segs[1]; };
@@ -51,6 +55,7 @@ struct fdtbus_dma_req {
 };
 struct fdtbus_dma_result { int dres_error; size_t dres_bytes; };
 static int esp_axi_gdma_transfer(device_t, void *, struct fdtbus_dma_req *);
+static int esp_axi_gdma_intr(void *);
 
 static uint32_t regs[512];
 static unsigned int pre, post, scheduled;
@@ -88,8 +93,11 @@ bus_space_write_4(int tag, int handle, size_t off, uint32_t value)
 	(void)tag;
 	(void)handle;
 	regs[off / 4] = value;
+	/* Receive and transmit channels use different STOP and PARK bits. */
 	if (off == 0x20 && value == (1U << 1) && park_on_stop)
 		regs[off / 4] |= 1U << 4;
+	if (off == 0x138 + 0x68 + 0x20 && value == (1U << 0) && park_on_stop)
+		regs[off / 4] |= 1U << 3;
 }
 
 static void
@@ -114,6 +122,21 @@ softint_establish(int flags, void (*fn)(void *), void *arg)
 	(void)fn;
 	return arg;
 }
+static unsigned int intrs, intr_index;
+static bool intr_ok = true;
+static void *
+fdtbus_intr_establish_xname(int phandle, unsigned int index, int ipl,
+    int flags, int (*fn)(void *), void *arg, const char *name)
+{
+	(void)phandle;
+	(void)ipl;
+	(void)flags;
+	(void)fn;
+	(void)name;
+	intrs++;
+	intr_index = index;
+	return intr_ok ? arg : NULL;
+}
 static uint32_t
 be32dec(const void *p)
 {
@@ -132,7 +155,22 @@ callback(void *p)
 		    callback_req) == EBUSY);
 }
 
+struct esp_axi_gdma_channel;
+static int esp_axi_gdma_alloc(struct esp_axi_gdma_channel *);
+
 /* INCLUDE_PRODUCTION */
+
+static unsigned int allocs;
+static int alloc_error;
+static struct esp_axi_gdma_desc alloc_desc;
+static int
+esp_axi_gdma_alloc(struct esp_axi_gdma_channel *ch)
+{
+	allocs++;
+	if (alloc_error == 0)
+		ch->descs = &alloc_desc;
+	return alloc_error;
+}
 
 int
 main(void)
@@ -145,8 +183,10 @@ main(void)
 	struct fdtbus_dma_req req = { .dreq_segs = &seg, .dreq_nsegs = 1,
 	    .dreq_dir = FDT_DMA_READ };
 	struct fdtbus_dma_result result;
-	const unsigned char camera[4] = { 0, 0, 0, 0 };
-	const unsigned char spi[4] = { 0, 0, 0, 1 };
+	const unsigned char camera[8] = { 0 };
+	const unsigned char spi[8] = { 0, 0, 0, 1, 0, 0, 0, 1 };
+	const unsigned char spi_rx[8] = { 0, 0, 0, 1 };
+	const unsigned char wrong[8] = { 0, 0, 0, 1, 0, 0, 0, 2 };
 	unsigned int i;
 
 	ch->sc = &sc;
@@ -154,6 +194,7 @@ main(void)
 	ch->softih = &sc;
 	ch->callback = callback;
 	ch->descs = desc;
+	ch->maxdesc = GDMA_MAX_DESC;
 	ch->map = &map;
 	callback_dev = &sc;
 	callback_priv = ch;
@@ -209,6 +250,7 @@ main(void)
 	ch->softih = &sc;
 	ch->callback = callback;
 	ch->descs = desc;
+	ch->maxdesc = GDMA_MAX_DESC;
 	ch->map = &map;
 	seg.ds_addr = 0x50010000;
 	seg.ds_len = 8192;
@@ -227,14 +269,76 @@ main(void)
 	assert(esp_axi_gdma_halt_checked(&sc, ch) == 0 && !ch->broken);
 	assert(!ch->desc_synced && post == pre);
 
-	/* A peripheral trigger cannot be leased by two channels. */
+	/* A transmit channel has its own registers and link bits. */
 	memset(&sc, 0, sizeof(sc));
-	for (i = 0; i < GDMA_CHANNELS; i++) {
+	memset(regs, 0, sizeof(regs));
+	ch = &sc.chan[GDMA_CHANNELS + 1];
+	ch->sc = &sc;
+	ch->claimed = true;
+	ch->write = true;
+	ch->base = 0x138 + 0x68;
+	ch->trigger = 1;
+	ch->softih = &sc;
+	ch->callback = callback;
+	ch->descs = desc;
+	ch->maxdesc = GDMA_MAX_TX_DESC;
+	ch->map = &map;
+	seg.ds_addr = 0x50010004;
+	seg.ds_len = 4040;
+	assert(esp_axi_gdma_transfer(&sc, ch, &req) == ENOTSUP);
+	req.dreq_dir = FDT_DMA_WRITE;
+	assert(esp_axi_gdma_transfer(&sc, ch, &req) == 0 && ch->ndesc == 2);
+	for (i = 0; i < 0x138 / 4; i++)
+		assert(regs[i] == 0);
+	assert(regs[(0x1a0 + 0x20) / 4] == __BIT(1) &&
+	    regs[(0x1a0 + 0x24) / 4] == 0x50000000 &&
+	    regs[(0x1a0 + 0x44) / 4] == 1 &&
+	    (regs[(0x1a0 + 0x10) / 4] & __BIT(3)) != 0);
+	/* Bit 10 reports a descriptor switch, which is not an error. */
+	regs[(0x1a0 + GDMA_INT_STATUS) / 4] = GDMA_INT_SUCCESS | __BIT(10);
+	assert(esp_axi_gdma_intr(ch) == 1);
+	assert(esp_axi_gdma_result(&sc, ch, &result) == 0 &&
+	    result.dres_error == 0 && result.dres_bytes == 4040);
+	assert(esp_axi_gdma_halt_checked(&sc, ch) == 0 && !ch->desc_synced);
+	assert(esp_axi_gdma_transfer(&sc, ch, &req) == 0);
+	regs[(0x1a0 + GDMA_INT_STATUS) / 4] = __BIT(2);
+	assert(esp_axi_gdma_intr(ch) == 1);
+	assert(esp_axi_gdma_result(&sc, ch, &result) == 0 &&
+	    result.dres_error == EIO);
+	assert(esp_axi_gdma_halt_checked(&sc, ch) == 0);
+	seg.ds_addr += 2;
+	assert(esp_axi_gdma_transfer(&sc, ch, &req) == EINVAL);
+
+	/* A trigger has one user for each direction. */
+	memset(&sc, 0, sizeof(sc));
+	for (i = 0; i < 2 * GDMA_CHANNELS; i++) {
 		sc.chan[i].sc = &sc;
 		sc.chan[i].index = i;
+		sc.chan[i].write = i >= GDMA_CHANNELS;
 	}
-	assert(esp_axi_gdma_acquire(&sc, camera, 4, callback, NULL) != NULL);
+	assert(intrs == 0);
+	alloc_error = ENOMEM;
+	assert(esp_axi_gdma_acquire(&sc, camera, 8, callback, NULL) == NULL &&
+	    !sc.chan[0].claimed && intrs == 0);
+	alloc_error = 0;
 	assert(esp_axi_gdma_acquire(&sc, camera, 4, callback, NULL) == NULL);
-	assert(esp_axi_gdma_acquire(&sc, spi, 4, callback, NULL) != NULL);
+	assert(esp_axi_gdma_acquire(&sc, wrong, 8, callback, NULL) == NULL);
+	assert(esp_axi_gdma_acquire(&sc, camera, 8, callback, NULL) ==
+	    &sc.chan[0]);
+	assert(esp_axi_gdma_acquire(&sc, camera, 8, callback, NULL) == NULL);
+	/* The first user gets the interrupt and descriptors; they stay. */
+	assert(intrs == 1 && intr_index == 0 && allocs == 2);
+	intr_ok = false;
+	assert(esp_axi_gdma_acquire(&sc, spi, 8, callback, NULL) == NULL &&
+	    !sc.chan[GDMA_CHANNELS].claimed);
+	intr_ok = true;
+	assert(esp_axi_gdma_acquire(&sc, spi, 8, callback, NULL) ==
+	    &sc.chan[GDMA_CHANNELS] && intrs == 3 &&
+	    intr_index == GDMA_CHANNELS);
+	sc.chan[GDMA_CHANNELS].claimed = false;
+	assert(esp_axi_gdma_acquire(&sc, spi, 8, callback, NULL) != NULL &&
+	    intrs == 3 && allocs == 3);
+	assert(esp_axi_gdma_acquire(&sc, spi_rx, 8, callback, NULL) ==
+	    &sc.chan[1]);
 	return 0;
 }
