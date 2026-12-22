@@ -4,7 +4,7 @@
 """Exercise actual FDT policy parsing and shared admission with a host model."""
 import os, re, shlex, subprocess, sys
 from pathlib import Path
-root, out = map(Path, sys.argv[1:]); out.mkdir(parents=True, exist_ok=False)
+root, out = (Path(a).resolve() for a in sys.argv[1:]); out.mkdir(parents=True, exist_ok=False)
 s = (root / "sys/dev/sdmmc/if_rtw88_sdio.c").read_text()
 m = re.search(r"^rtwsdio_fdt_profile\(.*?^\}", s, re.M | re.S)
 if not m: raise SystemExit("missing FDT policy reader")

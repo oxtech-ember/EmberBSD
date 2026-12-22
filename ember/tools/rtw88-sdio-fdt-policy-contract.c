@@ -43,7 +43,9 @@ static int OF_getprop(int node,const char *p,void *out,int n)
  if(i==0)memcpy(out,domain,n);else { uint32_t v=i==1?channels:package_id;uint8_t *b=out;
  b[0]=v>>24;b[1]=v>>16;b[2]=v>>8;b[3]=v; } return n;
 }
-static uint32_t be32dec(const void *p)
+/* A BSD host has be32dec() in <sys/endian.h>; keep the model's own name. */
+#define be32dec(p) model_be32dec(p)
+static uint32_t model_be32dec(const void *p)
 { const uint8_t *b=p;return ((uint32_t)b[0]<<24)|((uint32_t)b[1]<<16)|((uint32_t)b[2]<<8)|b[3]; }
 #include "profile-fdt.inc"
 int main(void)
