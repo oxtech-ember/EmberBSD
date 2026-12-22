@@ -27,7 +27,10 @@ typedef int kcondvar_t;
 #define MAX(a, b)	((a) > (b) ? (a) : (b))
 #define KASSERT(x)	assert(x)
 #define KERNEL_LOCKED_P()	true
+/* A BSD host has it in sys/cdefs.h already. */
+#ifndef __UNCONST
 #define __UNCONST(x)	((void *)(uintptr_t)(x))
+#endif
 #define I2C_OP_READ_WITH_STOP	1
 #define I2C_OP_WRITE_WITH_STOP	2
 #define WSMOUSE_INPUT_ABSOLUTE_X	1
