@@ -50,6 +50,8 @@ fixture(void *fdt, int size, const char *compat)
 	assert(twi >= 0);
 	assert(fdt_setprop_string(fdt, twi, "compatible",
 	    "allwinner,sun50i-twi") == 0);
+	assert(fdt_setprop_u32(fdt, twi, "pinctrl-0", 0x3f) == 0);
+	assert(fdt_setprop_string(fdt, twi, "pinctrl-names", "default") == 0);
 	soc = fdt_path_offset(fdt, "/soc@03000000");
 	twi = fdt_add_subnode(fdt, soc, "twi@0x05002c00");
 	assert(twi >= 0);
@@ -89,6 +91,9 @@ main(void)
 	twi = fdt_path_offset(fdt, "/soc@03000000/s_twi@0x07081400");
 	assert(fdt_node_check_compatible(fdt, twi,
 	    "allwinner,sun6i-a31-i2c") == 0);
+	/* R_PIO cannot apply the vendor group; the firmware route stays. */
+	assert(fdt_getprop(fdt, twi, "pinctrl-0", NULL) == NULL);
+	assert(fdt_getprop(fdt, twi, "pinctrl-names", NULL) == NULL);
 	cells = fdt_getprop(fdt, twi, "clocks", &len);
 	assert(cells != NULL && len == 4);
 	provider = fdt_node_offset_by_phandle(fdt, fdt32_to_cpu(*cells));
@@ -118,6 +123,11 @@ main(void)
 	assert(cells != NULL && len == 4 && fdt32_to_cpu(*cells) == 0x5d);
 	assert(fdt_getprop(fdt, provider, "ember,ys-m33-reset", &len) != NULL &&
 	    len == 0);
+	/* The INT line: PL10 on R_PIO, falling edge until the chip says. */
+	cells = fdt_getprop(fdt, provider, "interrupts-extended", &len);
+	assert(cells != NULL && len == 16);
+	assert(fdt32_to_cpu(cells[0]) == 104 && fdt32_to_cpu(cells[1]) == 0 &&
+	    fdt32_to_cpu(cells[2]) == 10 && fdt32_to_cpu(cells[3]) == 2);
 	mmc = fdt_path_offset(fdt, "/soc@03000000/sdmmc@04022000");
 	assert(fdt_node_check_compatible(fdt, mmc,
 	    "allwinner,sun50i-a100-emmc") == 0);
@@ -162,6 +172,7 @@ main(void)
 	provider = fdt_path_offset(fdt,
 	    "/soc@03000000/twi@0x05002c00/goodix_ts@5d");
 	assert(fdt_getprop(fdt, provider, "ember,ys-m33-reset", NULL) == NULL);
+	assert(fdt_getprop(fdt, provider, "interrupts-extended", NULL) == NULL);
 	fixture(fdt, 16384, "allwinner,a133");
 	twi = fdt_path_offset(fdt, "/soc@03000000/twi@0x05002c00");
 	assert(fdt_del_node(fdt, twi) == 0);

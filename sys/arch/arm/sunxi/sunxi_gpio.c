@@ -141,6 +141,9 @@ static const struct device_compatible_entry compat_data[] = {
 	  .data = &sun50i_a100_padconf },
 	{ .compat = "allwinner,sun50i-a100-r-pinctrl",
 	  .data = &sun50i_a100_r_padconf },
+	/* The name the A133 vendor device trees use. */
+	{ .compat = "allwinner,sun50iw10p1-r-pinctrl",
+	  .data = &sun50i_a100_r_padconf },
 #endif
 #ifdef SOC_SUN60I_A733
 	{ .compat = "allwinner,sun60iw2-pinctrl",
@@ -606,6 +609,40 @@ sunxi_fdt_intr_disestablish(device_t dev, void *ih)
 	sunxi_intr_disable(sc, eint);
 }
 
+static void
+sunxi_intr_set_enabled(struct sunxi_gpio_softc *sc,
+    const struct sunxi_gpio_eint *eint, bool enabled)
+{
+	uint32_t val;
+
+	mutex_enter(&sc->sc_lock);
+	val = GPIO_READ(sc, SUNXI_GPIO_INT_CTL(eint->eint_bank));
+	if (enabled)
+		val |= __BIT(eint->eint_num);
+	else
+		val &= ~__BIT(eint->eint_num);
+	GPIO_WRITE(sc, SUNXI_GPIO_INT_CTL(eint->eint_bank), val);
+	mutex_exit(&sc->sc_lock);
+}
+
+/*
+ * A masked pin still latches its status, and the handler can run when
+ * another pin of the bank interrupts.  Handlers must allow that.
+ */
+static void
+sunxi_fdt_intr_mask(device_t dev, void *ih)
+{
+
+	sunxi_intr_set_enabled(device_private(dev), ih, false);
+}
+
+static void
+sunxi_fdt_intr_unmask(device_t dev, void *ih)
+{
+
+	sunxi_intr_set_enabled(device_private(dev), ih, true);
+}
+
 static bool
 sunxi_fdt_intrstr(device_t dev, u_int *specifier, char *buf, size_t buflen)
 {
@@ -633,6 +670,8 @@ static struct fdtbus_interrupt_controller_func sunxi_gpio_intrfuncs = {
 	.establish = sunxi_fdt_intr_establish,
 	.disestablish = sunxi_fdt_intr_disestablish,
 	.intrstr = sunxi_fdt_intrstr,
+	.mask = sunxi_fdt_intr_mask,
+	.unmask = sunxi_fdt_intr_unmask,
 };
 
 static void *
@@ -1054,7 +1093,10 @@ sunxi_gpio_attach(device_t parent, device_t self, void *aux)
 		const struct sunxi_gpio_pins *pin_def = &sc->sc_padconf->pins[i];
 		if (pin_def->eint_func == 0)
 			continue;
-		GPIO_WRITE(sc, SUNXI_GPIO_INT_CTL(pin_def->eint_bank), __BIT(pin_def->eint_num));
+		const uint32_t ctl =
+		    GPIO_READ(sc, SUNXI_GPIO_INT_CTL(pin_def->eint_bank));
+		GPIO_WRITE(sc, SUNXI_GPIO_INT_CTL(pin_def->eint_bank),
+		    ctl & ~__BIT(pin_def->eint_num));
 		GPIO_WRITE(sc, SUNXI_GPIO_INT_STATUS(pin_def->eint_bank), __BIT(pin_def->eint_num));
 
 		if (sc->sc_eint_bank_max < pin_def->eint_bank)

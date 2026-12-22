@@ -14,6 +14,7 @@ struct gt9xx_contact {
 	uint16_t x, y;
 };
 size_t gt9xx_report_size(unsigned int, unsigned int);
+bool gt9xx_trigger_rising(uint8_t);
 int gt9110_decode_config(const uint8_t *, size_t, uint16_t *, uint16_t *,
     unsigned int *);
 int gt9xx_decode_frame(const uint8_t *, size_t, uint16_t, uint16_t,

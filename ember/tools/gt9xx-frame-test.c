@@ -20,6 +20,10 @@ main(void)
 	assert(gt9xx_report_size(11, 10) == 0);
 	assert(gt9xx_report_size(1, 0) == 0);
 	assert(gt9xx_report_size(1, 11) == 0);
+	/* Module_Switch1: rising, falling, low level, high level. */
+	assert(gt9xx_trigger_rising(0) && !gt9xx_trigger_rising(1));
+	assert(!gt9xx_trigger_rising(2) && gt9xx_trigger_rising(3));
+	assert(!gt9xx_trigger_rising(0x35) && gt9xx_trigger_rising(0x34));
 	assert(gt9110_decode_config(cfg, 7, &x, &y, &contacts) == 0 &&
 	    x == 3839 && y == 2189 && contacts == 10);
 	assert(gt9110_decode_config(cfg, 6, &x, &y, &contacts) == -1);

@@ -10,6 +10,18 @@ gt9xx_report_size(unsigned int count, unsigned int limit)
 	return (1 + count * 8);
 }
 
+/*
+ * Module_Switch1 (0x804d) bits 1:0, as in Linux goodix.c: rising edge,
+ * falling edge, low level, high level.  A level mode is taken at its
+ * leading edge, so that a slow reader cannot cause an interrupt storm.
+ */
+bool
+gt9xx_trigger_rising(uint8_t mode)
+{
+
+	return (mode & 3) == 0 || (mode & 3) == 3;
+}
+
 /* Register layout: Linux goodix.c, goodix_read_config(), GT9110 variant. */
 int
 gt9110_decode_config(const uint8_t *cfg, size_t len, uint16_t *maxx,

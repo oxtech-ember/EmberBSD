@@ -27,9 +27,10 @@
 /*
  * Pins of the Allwinner A100 and A133.
  *
- * The function numbers are the ones a running A133 board uses. Pin
- * interrupts are not described: the pins route them through function 6,
- * and nothing here needs them yet.
+ * The function numbers are the ones a running A133 board uses.  Pins
+ * route their interrupts through function 6.  Only the PL interrupts are
+ * described (one bank, as in Linux pinctrl-sun50i-a100-r.c): nothing
+ * needs the interrupts of the other ports yet.
  */
 
 #include <sys/cdefs.h>
@@ -198,18 +199,18 @@ static const struct sunxi_gpio_pins a100_pins[] = {
 };
 
 static const struct sunxi_gpio_pins a100_r_pins[] = {
-	{ "PL0",  0, 0,  { "gpio_in", "gpio_out", "s_i2c0" } },
-	{ "PL1",  0, 1,  { "gpio_in", "gpio_out", "s_i2c0" } },
-	{ "PL2",  0, 2,  { "gpio_in", "gpio_out", "s_uart" } },
-	{ "PL3",  0, 3,  { "gpio_in", "gpio_out", "s_uart" } },
-	{ "PL4",  0, 4,  { "gpio_in", "gpio_out" } },
-	{ "PL5",  0, 5,  { "gpio_in", "gpio_out" } },
-	{ "PL6",  0, 6,  { "gpio_in", "gpio_out" } },
-	{ "PL7",  0, 7,  { "gpio_in", "gpio_out" } },
-	{ "PL8",  0, 8,  { "gpio_in", "gpio_out", NULL, "s_i2c1" } },
-	{ "PL9",  0, 9,  { "gpio_in", "gpio_out", NULL, "s_i2c1" } },
-	{ "PL10", 0, 10, { "gpio_in", "gpio_out" } },
-	{ "PL11", 0, 11, { "gpio_in", "gpio_out", NULL, "s_cir" } },
+	{ "PL0", 0, 0,  { "gpio_in", "gpio_out", "s_i2c0", NULL, NULL, NULL, "irq" }, 6, 0 },
+	{ "PL1", 0, 1,  { "gpio_in", "gpio_out", "s_i2c0", NULL, NULL, NULL, "irq" }, 6, 1 },
+	{ "PL2", 0, 2,  { "gpio_in", "gpio_out", "s_uart", NULL, NULL, NULL, "irq" }, 6, 2 },
+	{ "PL3", 0, 3,  { "gpio_in", "gpio_out", "s_uart", NULL, NULL, NULL, "irq" }, 6, 3 },
+	{ "PL4", 0, 4,  { "gpio_in", "gpio_out", NULL, NULL, NULL, NULL, "irq" }, 6, 4 },
+	{ "PL5", 0, 5,  { "gpio_in", "gpio_out", NULL, NULL, NULL, NULL, "irq" }, 6, 5 },
+	{ "PL6", 0, 6,  { "gpio_in", "gpio_out", NULL, NULL, NULL, NULL, "irq" }, 6, 6 },
+	{ "PL7", 0, 7,  { "gpio_in", "gpio_out", NULL, NULL, NULL, NULL, "irq" }, 6, 7 },
+	{ "PL8", 0, 8,  { "gpio_in", "gpio_out", NULL, "s_i2c1", NULL, NULL, "irq" }, 6, 8 },
+	{ "PL9", 0, 9,  { "gpio_in", "gpio_out", NULL, "s_i2c1", NULL, NULL, "irq" }, 6, 9 },
+	{ "PL10",0, 10, { "gpio_in", "gpio_out", NULL, NULL, NULL, NULL, "irq" }, 6, 10 },
+	{ "PL11",0, 11, { "gpio_in", "gpio_out", NULL, "s_cir", NULL, NULL, "irq" }, 6, 11 },
 };
 
 const struct sunxi_gpio_padconf sun50i_a100_padconf = {

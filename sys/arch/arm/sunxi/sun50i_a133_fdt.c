@@ -205,6 +205,7 @@ static int
 a133_touch_reset(void *fdt)
 {
 	const fdt32_t *gpio;
+	fdt32_t cells[4];
 	uint32_t pio, rpio;
 	int node, len, error;
 
@@ -212,6 +213,10 @@ a133_touch_reset(void *fdt)
 	if (node < 0)
 		return 0;
 	error = fdt_delprop(fdt, node, "ember,ys-m33-reset");
+	if (error != 0 && error != -FDT_ERR_NOTFOUND)
+		return error;
+	node = fdt_path_offset(fdt, TOUCH);
+	error = fdt_delprop(fdt, node, "interrupts-extended");
 	if (error != 0 && error != -FDT_ERR_NOTFOUND)
 		return error;
 	node = fdt_path_offset(fdt, SOC "/pinctrl@07022000");
@@ -231,7 +236,14 @@ a133_touch_reset(void *fdt)
 	if (gpio == NULL || len != 28 || fdt32_to_cpu(gpio[0]) != rpio ||
 	    fdt32_to_cpu(gpio[1]) != 11 || fdt32_to_cpu(gpio[2]) != 10)
 		return 0;
-	return fdt_setprop(fdt, node, "ember,ys-m33-reset", NULL, 0);
+	/* INT is PL10: port 0 of R_PIO.  The driver sets the polarity. */
+	cells[0] = cpu_to_fdt32(rpio);
+	cells[1] = cpu_to_fdt32(0);
+	cells[2] = cpu_to_fdt32(10);
+	cells[3] = cpu_to_fdt32(2);
+	A133_SET(TOUCH, "interrupts-extended", cells, sizeof(cells));
+	A133_SET(TOUCH, "ember,ys-m33-reset", NULL, 0);
+	return 0;
 }
 
 /* Preserve the YS-M33 panel-108 scanout initialized by the vendor loader. */
@@ -1320,6 +1332,15 @@ sun50i_a133_fdt_fixup(void *fdt)
 		cells[0] = cpu_to_fdt32(hosc);
 		A133_SET(SOC "/s_twi@0x07081400", "clocks", cells,
 		    sizeof(cells[0]));
+		/* The vendor pin group would only fail to apply on R_PIO. */
+		node = fdt_path_offset(fdt, SOC "/s_twi@0x07081400");
+		error = fdt_delprop(fdt, node, "pinctrl-0");
+		if (error != 0 && error != -FDT_ERR_NOTFOUND)
+			return error;
+		node = fdt_path_offset(fdt, SOC "/s_twi@0x07081400");
+		error = fdt_delprop(fdt, node, "pinctrl-names");
+		if (error != 0 && error != -FDT_ERR_NOTFOUND)
+			return error;
 	}
 	/* Translate the optional touch bus without changing its children. */
 	if (fdt_path_offset(fdt, SOC "/twi@0x05002c00") >= 0) {

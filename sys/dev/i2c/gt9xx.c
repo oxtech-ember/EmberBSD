@@ -9,6 +9,9 @@
 #include <sys/proc.h>
 #include <sys/bus.h>
 #include <sys/kmem.h>
+#include <sys/mutex.h>
+#include <sys/condvar.h>
+#include <sys/xcall.h>
 
 #include <dev/i2c/i2cvar.h>
 #ifndef _MODULE
@@ -20,8 +23,20 @@
 #include "gt9xx_frame.h"
 
 #ifdef FDT
+#include <dev/fdt/fdtvar.h>
 #include "gt9xx_fdt.h"
 #endif
+
+/*
+ * The thread reads the chip when the INT line says so.  It polls when the
+ * board describes no line, and while the line has not yet proven itself.
+ */
+#define GT9XX_POLL_MS		20	/* no line, or a finger on the glass */
+#define GT9XX_IDLE_MS		100	/* unproven line, nothing touches */
+#define GT9XX_BACKSTOP_MS	100	/* proven line, lost release or error */
+#define GT9XX_RECHECK_MS	10	/* INT came before the report */
+#define GT9XX_RECHECKS		2
+#define GT9XX_UNPROVEN_FRAMES	5	/* polled frames before we complain */
 
 struct gt9xx_softc {
 	device_t sc_dev, sc_mouse;
@@ -31,6 +46,16 @@ struct gt9xx_softc {
 	bool sc_ready, sc_enabled, sc_dying, sc_pressed;
 	uint16_t sc_maxx, sc_maxy, sc_x, sc_y;
 	unsigned int sc_contacts;
+	/* sc_lock covers sc_pending, sc_irq, sc_busy and sc_dying. */
+	kmutex_t sc_lock;
+	kcondvar_t sc_cv, sc_idle;
+	bool sc_pending, sc_irq, sc_busy;
+	/* The rest changes under the kernel lock only. */
+	bool sc_suspended, sc_proven, sc_retry, sc_warned;
+	unsigned int sc_recheck, sc_polled;
+	int sc_trigger;		/* Goodix INT trigger mode, or -1: no line */
+	int sc_phandle;
+	void *sc_ih;
 };
 
 static int gt9xx_match(device_t, cfdata_t, void *);
@@ -41,6 +66,8 @@ static int gt9xx_enable(void *);
 static void gt9xx_disable(void *);
 static int gt9xx_ioctl(void *, u_long, void *, int, struct lwp *);
 static void gt9xx_poll(void *);
+static bool gt9xx_suspend(device_t, const pmf_qual_t *);
+static bool gt9xx_resume(device_t, const pmf_qual_t *);
 
 CFATTACH_DECL2_NEW(gt9xx, sizeof(struct gt9xx_softc), gt9xx_match,
     gt9xx_attach, gt9xx_detach, NULL, NULL, gt9xx_childdet);
@@ -106,47 +133,229 @@ gt9xx_report(struct gt9xx_softc *sc, bool pressed, uint16_t x, uint16_t y)
 	sc->sc_y = y;
 }
 
+static bool
+gt9xx_active(const struct gt9xx_softc *sc)
+{
+
+	return sc->sc_enabled && !sc->sc_suspended && sc->sc_mouse != NULL;
+}
+
 static void
-gt9xx_poll(void *arg)
+gt9xx_wake(struct gt9xx_softc *sc, bool dying)
+{
+
+	mutex_enter(&sc->sc_lock);
+	sc->sc_pending = true;
+	if (dying)
+		sc->sc_dying = true;
+	cv_signal(&sc->sc_cv);
+	mutex_exit(&sc->sc_lock);
+}
+
+#ifdef FDT
+/* Interrupt context: no I2C here, the thread reads the chip. */
+static int
+gt9xx_intr(void *arg)
 {
 	struct gt9xx_softc *sc = arg;
+
+	mutex_enter(&sc->sc_lock);
+	sc->sc_pending = sc->sc_irq = true;
+	cv_signal(&sc->sc_cv);
+	mutex_exit(&sc->sc_lock);
+	return 1;
+}
+#endif
+
+/* How long the thread may sleep; 0 is until somebody wakes it. */
+static int
+gt9xx_wait_ticks(const struct gt9xx_softc *sc)
+{
+
+	if (!gt9xx_active(sc))
+		return 0;
+	if (sc->sc_ih == NULL)
+		return MAX(1, mstohz(GT9XX_POLL_MS));
+	if (sc->sc_recheck != 0)
+		return MAX(1, mstohz(GT9XX_RECHECK_MS));
+	if (!sc->sc_proven)
+		return MAX(1, mstohz(sc->sc_pressed ?
+		    GT9XX_POLL_MS : GT9XX_IDLE_MS));
+	if (sc->sc_pressed || sc->sc_retry)
+		return MAX(1, mstohz(GT9XX_BACKSTOP_MS));
+	return 0;
+}
+
+/* A ready report: did the INT line announce it? */
+static void
+gt9xx_prove(struct gt9xx_softc *sc, bool irq)
+{
+
+	if (sc->sc_ih == NULL)
+		return;
+	if (irq || sc->sc_recheck != 0) {
+		sc->sc_proven = true;
+		sc->sc_polled = 0;
+	} else if (!sc->sc_proven && !sc->sc_warned &&
+	    ++sc->sc_polled >= GT9XX_UNPROVEN_FRAMES) {
+		aprint_error_dev(sc->sc_dev,
+		    "no interrupt from the INT line, polling\n");
+		sc->sc_warned = true;
+	}
+}
+
+/* Read, decode and acknowledge one report. */
+static void
+gt9xx_service(struct gt9xx_softc *sc, bool irq)
+{
 	struct gt9xx_contact point;
 	uint8_t data[81];
 	unsigned int count;
 	size_t frame_size;
 	int error, decoded;
 
+	KASSERT(KERNEL_LOCKED_P());
+	if (!gt9xx_active(sc))
+		return;
+	error = gt9xx_read(sc, 0x814e, data, 1);
+	if (error != 0)
+		goto failed;
+	if ((data[0] & 0x80) == 0) {
+		if (irq)
+			sc->sc_recheck = GT9XX_RECHECKS;
+		else if (sc->sc_recheck != 0)
+			sc->sc_recheck--;
+		sc->sc_retry = false;
+		return;
+	}
+	gt9xx_prove(sc, irq);
+	sc->sc_recheck = 0;
+	count = data[0] & 15;
+	frame_size = gt9xx_report_size(count, sc->sc_contacts);
+	if (frame_size > 1)
+		error = gt9xx_read(sc, 0x814f, data + 1, frame_size - 1);
+	decoded = error == 0 ? gt9xx_decode_frame(data, frame_size,
+	    sc->sc_maxx, sc->sc_maxy, &point) : -1;
+	/* Acknowledge malformed ready frames as well, to unblock the sensor. */
+	error = gt9xx_ack(sc);
+	if (error != 0 || decoded != 1)
+		goto failed;
+	sc->sc_retry = false;
+	if (!sc->sc_dying && gt9xx_active(sc))
+		gt9xx_report(sc, point.pressed, point.x, point.y);
+	return;
+failed:
+	sc->sc_recheck = 0;
+	sc->sc_retry = true;
+	if (!sc->sc_dying && sc->sc_pressed)
+		gt9xx_report(sc, false, sc->sc_x, sc->sc_y);
+}
+
+static void
+gt9xx_poll(void *arg)
+{
+	struct gt9xx_softc *sc = arg;
+	bool irq;
+	int ticks, error;
+
 	/* A non-MPSAFE thread serializes wscons operations with the kernel lock. */
 	KASSERT(KERNEL_LOCKED_P());
+	mutex_enter(&sc->sc_lock);
 	while (!sc->sc_dying) {
-		if (!sc->sc_enabled || sc->sc_mouse == NULL)
-			goto wait;
-		error = gt9xx_read(sc, 0x814e, data, 1);
-		if (error != 0)
-			goto failed;
-		if ((data[0] & 0x80) == 0)
-			goto wait;
-		count = data[0] & 15;
-		frame_size = gt9xx_report_size(count, sc->sc_contacts);
-		if (frame_size > 1)
-			error = gt9xx_read(sc, 0x814f, data + 1, frame_size - 1);
-		decoded = error == 0 ? gt9xx_decode_frame(data,
-		    frame_size,
-		    sc->sc_maxx, sc->sc_maxy, &point) : -1;
-		/* Acknowledge malformed ready frames as well, to unblock the sensor. */
-		error = gt9xx_ack(sc);
-		if (error != 0 || decoded != 1)
-			goto failed;
-		if (!sc->sc_dying && sc->sc_enabled)
-			gt9xx_report(sc, point.pressed, point.x, point.y);
-		goto wait;
-failed:
-		if (!sc->sc_dying && sc->sc_pressed)
-			gt9xx_report(sc, false, sc->sc_x, sc->sc_y);
-wait:
-		kpause("gt9poll", false, MAX(1, mstohz(20)), NULL);
+		if (!sc->sc_pending) {
+			error = 0;
+			ticks = gt9xx_wait_ticks(sc);
+			if (ticks == 0)
+				cv_wait(&sc->sc_cv, &sc->sc_lock);
+			else
+				error = cv_timedwait(&sc->sc_cv, &sc->sc_lock,
+				    ticks);
+			if (!sc->sc_pending && error != EWOULDBLOCK)
+				continue;
+			if (sc->sc_dying)
+				break;
+		}
+		/*
+		 * Clear before the read: an edge that comes while we read or
+		 * acknowledge makes one more pass.
+		 */
+		irq = sc->sc_irq;
+		sc->sc_pending = sc->sc_irq = false;
+		sc->sc_busy = true;
+		mutex_exit(&sc->sc_lock);
+		gt9xx_service(sc, irq);
+		mutex_enter(&sc->sc_lock);
+		sc->sc_busy = false;
+		cv_broadcast(&sc->sc_idle);
 	}
+	mutex_exit(&sc->sc_lock);
 	kthread_exit(0);
+}
+
+/*
+ * Open the INT line and read once: a report may already wait.  The line
+ * has to prove itself again, so that a reopen recovers from a dead one.
+ */
+static void
+gt9xx_start(struct gt9xx_softc *sc)
+{
+
+	sc->sc_proven = false;
+	sc->sc_polled = 0;
+	sc->sc_retry = false;
+	sc->sc_recheck = 0;
+#ifdef FDT
+	if (sc->sc_ih != NULL)
+		fdtbus_intr_unmask(sc->sc_phandle, sc->sc_ih);
+	else if (sc->sc_trigger >= 0) {
+		sc->sc_ih = gt9xx_fdt_intr_establish(sc->sc_phandle,
+		    sc->sc_trigger, gt9xx_intr, sc, device_xname(sc->sc_dev));
+		if (sc->sc_ih == NULL)
+			aprint_error_dev(sc->sc_dev,
+			    "cannot establish the INT interrupt, polling\n");
+	}
+#endif
+	gt9xx_wake(sc, false);
+}
+
+/* Nobody listens: the chip may pulse INT as it likes. */
+static void
+gt9xx_stop(struct gt9xx_softc *sc)
+{
+
+#ifdef FDT
+	if (sc->sc_ih != NULL)
+		fdtbus_intr_mask(sc->sc_phandle, sc->sc_ih);
+#endif
+	gt9xx_wake(sc, false);
+}
+
+static bool
+gt9xx_suspend(device_t self, const pmf_qual_t *qual)
+{
+	struct gt9xx_softc *sc = device_private(self);
+
+	if (sc->sc_pressed)
+		gt9xx_report(sc, false, sc->sc_x, sc->sc_y);
+	sc->sc_suspended = true;
+	gt9xx_stop(sc);
+	/* The bus suspends after us: let a transfer finish. */
+	mutex_enter(&sc->sc_lock);
+	while (sc->sc_busy)
+		cv_wait(&sc->sc_idle, &sc->sc_lock);
+	mutex_exit(&sc->sc_lock);
+	return true;
+}
+
+static bool
+gt9xx_resume(device_t self, const pmf_qual_t *qual)
+{
+	struct gt9xx_softc *sc = device_private(self);
+
+	sc->sc_suspended = false;
+	if (sc->sc_enabled)
+		gt9xx_start(sc);
+	return true;
 }
 
 static int
@@ -179,6 +388,10 @@ gt9xx_attach(device_t parent, device_t self, void *aux)
 	sc->sc_dev = self;
 	sc->sc_tag = ia->ia_tag;
 	sc->sc_addr = ia->ia_addr;
+	sc->sc_trigger = -1;
+	mutex_init(&sc->sc_lock, MUTEX_DEFAULT, IPL_VM);
+	cv_init(&sc->sc_cv, "gt9poll");
+	cv_init(&sc->sc_idle, "gt9idle");
 	aprint_naive("\n");
 	aprint_normal(": Goodix touchscreen\n");
 #ifdef FDT
@@ -192,6 +405,15 @@ gt9xx_attach(device_t parent, device_t self, void *aux)
 		sc->sc_maxx = id[6] | id[7] << 8;
 		sc->sc_maxy = id[8] | id[9] << 8;
 		sc->sc_contacts = 5;
+		sc->sc_phandle = devhandle_to_of(ia->ia_devhandle);
+		/* Module_Switch1 holds the polarity of the INT line. */
+		if (gt9xx_fdt_has_intr(sc->sc_phandle)) {
+			if (gt9xx_read(sc, 0x804d, cfg, 1) == 0)
+				sc->sc_trigger = cfg[0] & 3;
+			else
+				aprint_error_dev(self,
+				    "cannot read the INT polarity, polling\n");
+		}
 	} else
 #endif
 	if (devhandle_type(ia->ia_devhandle) == DEVHANDLE_TYPE_ACPI) {
@@ -214,14 +436,17 @@ gt9xx_attach(device_t parent, device_t self, void *aux)
 		return;
 	}
 	aprint_normal_dev(self, "GT%.4s firmware %04x, %ux%u, single pointer, "
-	    "20 ms polling interval\n", (char *)id, id[4] | id[5] << 8,
-	    sc->sc_maxx, sc->sc_maxy);
+	    "%s\n", (char *)id, id[4] | id[5] << 8, sc->sc_maxx, sc->sc_maxy,
+	    sc->sc_trigger >= 0 ? "INT line with polling fallback" :
+	    "20 ms polling interval");
 	error = kthread_create(PRI_NONE, KTHREAD_MUSTJOIN, NULL,
 	    gt9xx_poll, sc, &sc->sc_thread, "%s", device_xname(self));
 	if (error != 0) {
 		aprint_error_dev(self, "cannot create sensor poller\n");
 		return;
 	}
+	if (!pmf_device_register(self, gt9xx_suspend, gt9xx_resume))
+		aprint_error_dev(self, "couldn't establish power handler\n");
 	/* An already-open mux can call enable from inside config_found. */
 	sc->sc_ready = true;
 	mouse.accessops = &gt9xx_accessops;
@@ -229,10 +454,12 @@ gt9xx_attach(device_t parent, device_t self, void *aux)
 	sc->sc_mouse = config_found(self, &mouse, wsmousedevprint, CFARGS_NONE);
 	if (sc->sc_mouse == NULL) {
 		sc->sc_ready = false;
-		sc->sc_dying = true;
+		gt9xx_wake(sc, true);
 		(void)kthread_join(sc->sc_thread);
 		sc->sc_thread = NULL;
+		return;
 	}
+	gt9xx_wake(sc, false);
 }
 
 static int
@@ -247,6 +474,8 @@ gt9xx_enable(void *arg)
 		return EBUSY;
 	sc->sc_enabled = true;
 	sc->sc_pressed = false;
+	if (!sc->sc_suspended)
+		gt9xx_start(sc);
 	return 0;
 }
 
@@ -258,6 +487,7 @@ gt9xx_disable(void *arg)
 	KASSERT(KERNEL_LOCKED_P());
 	sc->sc_enabled = false;
 	sc->sc_pressed = false;
+	gt9xx_stop(sc);
 }
 
 static int
@@ -295,10 +525,25 @@ gt9xx_detach(device_t self, int flags)
 	error = config_detach_children(self, flags);
 	if (error != 0)
 		return error;
-	sc->sc_dying = true;
 	sc->sc_ready = false;
-	if (sc->sc_thread != NULL)
-		return kthread_join(sc->sc_thread);
+	gt9xx_wake(sc, true);
+	if (sc->sc_thread != NULL) {
+		error = kthread_join(sc->sc_thread);
+		if (error != 0)
+			return error;
+		sc->sc_thread = NULL;
+	}
+	pmf_device_deregister(self);
+#ifdef FDT
+	if (sc->sc_ih != NULL) {
+		fdtbus_intr_disestablish(sc->sc_phandle, sc->sc_ih);
+		/* Wait for a handler that runs on another CPU. */
+		xc_barrier(0);
+	}
+#endif
+	cv_destroy(&sc->sc_idle);
+	cv_destroy(&sc->sc_cv);
+	mutex_destroy(&sc->sc_lock);
 	return 0;
 }
 
@@ -311,6 +556,8 @@ gt9xx_childdet(device_t self, device_t child)
 	KASSERT(child == sc->sc_mouse);
 	sc->sc_mouse = NULL;
 	sc->sc_enabled = false;
+	sc->sc_pressed = false;
+	gt9xx_stop(sc);
 }
 
 MODULE(MODULE_CLASS_DRIVER, gt9xx, "iic");
