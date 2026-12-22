@@ -17,6 +17,10 @@ Use `ember-update status` and `ember-update history` after boot.
 For FFS slots, the [common two-slot image procedure](../tools/docs/automatic-system-update.md) sets the policy and profile together.
 The embedded `mkimage` procedure accepts A/B profiles with an ESP and two
 system roots. It rejects the `shared_data` profile field during preflight.
+`makefs` takes the inode count from the file count, but a slot root receives packages later.
+`mkimage` gives a slot root one inode for each 16384 bytes. A board can set `ffsdensity`.
+The build stops if the root has less than three inodes for each initial file.
+Set `density` also if you call `makefs -s` to fill a whole slot partition.
 [Base client and rc settings](../../usr.sbin/ember-update/README.md)
 
 ## Recovery root

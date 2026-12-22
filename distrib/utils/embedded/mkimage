@@ -272,6 +272,7 @@ os_update_boot_script=
 update_profile=
 fsize=8192
 bsize=65536
+ffsdensity=
 ffsversion=1
 root_overlay=false
 root_overlay_dir=
@@ -463,10 +464,28 @@ if [ -z "${bootonly}" ]; then
 	set -- "${release}" "${mnt}"
 	[ -z "${root_overlay_dir}" ] || set -- "$@" "${root_overlay_dir}"
 	[ -z "$update_profile" ] || set -- "$@" "$tmp/update-policy"
+	# makefs takes the number of inodes from the number of files.  A slot
+	# root receives packages later, so give it a fixed density.
+	if [ -n "$gpt_peer_label" ]; then
+		ffsdensity=${ffsdensity:-16384}
+	fi
 	${MAKEFS} -rx ${endian} -N "$fs_accounts" -t ffs \
 	    -O ${ffsoffset} ${timestamp_opt} \
-	    -o d=4096,f=${fsize},b=${bsize},v=${ffsversion} -b $((${extra}))m \
-	    -F "$tmp/selected_sets" "${image}" "$@"
+	    -o d=4096,f=${fsize},b=${bsize},v=${ffsversion}${ffsdensity:+,density=$ffsdensity} \
+	    -b $((${extra}))m \
+	    -F "$tmp/selected_sets" "${image}" "$@" > "$tmp/makefs.log" ||
+	    { cat "$tmp/makefs.log"; fail "makefs failed"; }
+	cat "$tmp/makefs.log"
+	# A slot root must hold at least three times the files that it starts with.
+	if [ -n "$gpt_peer_label" ]; then
+		awk '
+		/^Calculated size of / { files = $(NF - 1) }
+		/cylinder groups of / { inodes = $2 * $(NF - 1) }
+		END {
+			printf "Slot root: %d files, %d inodes\n", files, inodes
+			exit !(files > 0 && inodes >= 3 * files)
+		}' "$tmp/makefs.log" || fail "The slot root has too few inodes"
+	fi
 fi
 
 # Reserve a second root of the same size. The updater initializes its FFS.

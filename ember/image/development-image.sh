@@ -211,7 +211,7 @@ find "$root" -type d -exec chmod u+rwx {} \;
 "$tools/bin/nbmakefs" -Z -N "$root/etc" -t msdos -o volume_label=EMBERBOOT,fat_type=32 \
     -O 16m -s 80m "$work/disk.raw" "$work/boot"
 "$tools/bin/nbmakefs" -Zrx -B le -N "$root/etc" -t ffs -O 96m -s 12188m \
-    -o d=16384,f=8192,b=65536,v=2 -F "$work/spec" "$work/disk.raw" "$root"
+    -o d=16384,f=8192,b=65536,v=2,density=16384 -F "$work/spec" "$work/disk.raw" "$root"
 "${QEMU_IMG:-qemu-img}" resize -f raw "$work/disk.raw" 12G
 "$tools/bin/nbgpt" "$work/disk.raw" create
 "$tools/bin/nbgpt" "$work/disk.raw" add -b 32768 -s 163840 -l EFI -t efi
