@@ -71,6 +71,9 @@ struct co5300_softc {
 	struct fdtbus_gpio_pin *sc_reset;
 	struct fdtbus_regulator *sc_power;
 	int sc_phandle;
+	const uint8_t *sc_init;
+	int sc_initlen;
+	uint32_t sc_speed;
 	uint32_t sc_width, sc_height;
 	uint32_t sc_tx_width;
 	vaddr_t sc_fb;
@@ -95,6 +98,7 @@ static void co5300_deferred(device_t);
 static int co5300_ioctl(void *, void *, u_long, void *, int, struct lwp *);
 static paddr_t co5300_mmap(void *, void *, off_t, int);
 static void co5300_worker(void *);
+static void co5300_thread(void *);
 
 CFATTACH_DECL_NEW(cofb, sizeof(struct co5300_softc),
     co5300_match, co5300_attach, NULL, NULL);
@@ -215,10 +219,13 @@ co5300_pause(struct co5300_softc *sc, unsigned int ms, char phase,
 	getnanouptime(&start);
 	(void)kpause("corst", false, ticks, NULL);
 	getnanouptime(&end);
-	if (sc->sc_delay_count >= CO5300_DIAG_DELAYS)
-		return;
 	start_us = (uint64_t)start.tv_sec * 1000000 + start.tv_nsec / 1000;
 	end_us = (uint64_t)end.tv_sec * 1000000 + end.tv_nsec / 1000;
+	mutex_enter(&sc->sc_lock);
+	if (sc->sc_delay_count >= CO5300_DIAG_DELAYS) {
+		mutex_exit(&sc->sc_lock);
+		return;
+	}
 	diag = &sc->sc_delays[sc->sc_delay_count++];
 	diag->phase = phase;
 	diag->command = command;
@@ -226,6 +233,7 @@ co5300_pause(struct co5300_softc *sc, unsigned int ms, char phase,
 	diag->ticks = ticks;
 	diag->elapsed_us = end_us >= start_us ? end_us - start_us : 0;
 	diag->cold = was_cold;
+	mutex_exit(&sc->sc_lock);
 }
 
 /* Validate all records before sending any command. */
@@ -661,6 +669,53 @@ co5300_worker(void *arg)
 	kthread_exit(0);
 }
 
+/* Reset and configure the panel; the settle delays total over a second. */
+static int
+co5300_panel_init(struct co5300_softc *sc)
+{
+	int error;
+
+	if (sc->sc_reset != NULL) {
+		fdtbus_gpio_write(sc->sc_reset, 1);
+		co5300_pause(sc, 10, 'a', 0);
+		fdtbus_gpio_write(sc->sc_reset, 0);
+		co5300_pause(sc, 150, 'r', 0);
+	}
+	error = spi_configure(sc->sc_dev, sc->sc_spi, SPI_MODE_0, sc->sc_speed);
+	if (error != 0)
+		return error;
+	if (sc->sc_reset == NULL) {
+		error = co5300_send(sc, 0x02, 0x01, NULL, 0, 1);
+		if (error != 0)
+			return error;
+		co5300_pause(sc, 80, 's', 0x01);
+	}
+	return co5300_init_sequence(sc, sc->sc_init, sc->sc_initlen);
+}
+
+/*
+ * The framebuffer accepts drawing at once.  Configure the panel here so that
+ * its settle delays do not hold up the root mount.
+ */
+static void
+co5300_thread(void *arg)
+{
+	struct co5300_softc *sc = arg;
+	int error = co5300_panel_init(sc);
+
+	if (error != 0) {
+		aprint_error_dev(sc->sc_dev, "panel initialization failed: %d\n",
+		    error);
+		mutex_enter(&sc->sc_lock);
+		sc->sc_last_error = error;
+		while (!sc->sc_stop)
+			cv_wait(&sc->sc_cv, &sc->sc_lock);
+		mutex_exit(&sc->sc_lock);
+		kthread_exit(error);
+	}
+	co5300_worker(sc);
+}
+
 static void
 co5300_attach(device_t parent, device_t self, void *aux)
 {
@@ -721,21 +776,10 @@ co5300_deferred(device_t self)
 			aprint_error_dev(self, "cannot acquire reset-gpios\n");
 			goto out_power;
 		}
-		fdtbus_gpio_write(sc->sc_reset, 1);
-			co5300_pause(sc, 10, 'a', 0);
-		fdtbus_gpio_write(sc->sc_reset, 0);
-			co5300_pause(sc, 150, 'r', 0);
 	}
-	if ((error = spi_configure(self, sc->sc_spi, SPI_MODE_0, speed)) != 0)
-		goto out_reset;
-	if (sc->sc_reset == NULL) {
-		error = co5300_send(sc, 0x02, 0x01, NULL, 0, 1);
-		if (error != 0)
-			goto out_reset;
-		co5300_pause(sc, 80, 's', 0x01);
-	}
-	if ((error = co5300_init_sequence(sc, init, initlen)) != 0)
-		goto out_reset;
+	sc->sc_init = init;
+	sc->sc_initlen = initlen;
+	sc->sc_speed = speed;
 
 	sc->sc_rowbytes = sc->sc_width * 2;
 	sc->sc_size = sc->sc_rowbytes * sc->sc_height;
@@ -765,7 +809,7 @@ co5300_deferred(device_t self)
 	mutex_init(&sc->sc_lock, MUTEX_DEFAULT, IPL_NONE);
 	cv_init(&sc->sc_cv, "co5300");
 	error = kthread_create(PRI_NONE, KTHREAD_MPSAFE | KTHREAD_MUSTJOIN,
-	    NULL, co5300_worker, sc, &sc->sc_thread, "%s", device_xname(self));
+	    NULL, co5300_thread, sc, &sc->sc_thread, "%s", device_xname(self));
 	if (error != 0)
 		goto out_lock;
 	genfb_init(&sc->sc_gen);

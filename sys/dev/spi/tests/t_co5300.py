@@ -63,7 +63,8 @@ typedef uint64_t paddr_t;
 #define howmany(x,y) (((x) + (y) - 1) / (y))
 #endif
 #define __arraycount(a) (sizeof(a) / sizeof((a)[0]))
-struct co5300_softc { void *sc_spi, *sc_bst, *sc_dev; unsigned int sc_width, sc_height;
+struct co5300_softc { void *sc_spi, *sc_bst, *sc_dev, *sc_reset;
+    const uint8_t *sc_init; int sc_initlen; uint32_t sc_speed; unsigned int sc_width, sc_height;
     uint32_t sc_tx_width;
     uintptr_t sc_fb; size_t sc_rowbytes, sc_alloc;
     uint8_t *sc_shadow, *sc_snapshot, *sc_wire, *sc_dirty;
@@ -193,12 +194,26 @@ static jmp_buf worker_return;
 static int reports, waits;
 static void mutex_enter(int *p) { (void)p; }
 static void mutex_exit(int *p) { (void)p; }
-static void cv_wait(int *c, int *m) { (void)c; (void)m; assert(!"unexpected wait"); }
+static int stops;
+static void cv_wait(int *c, int *m) {
+    (void)c; (void)m; assert(worker_sc != NULL && !worker_sc->sc_stop);
+    stops++; worker_sc->sc_stop = true;
+}
+static char gpio_log[8];
+static void fdtbus_gpio_write(void *pin, int value) {
+    assert(pin == (void *)0x77); strcat(gpio_log, value ? "1" : "0");
+}
+static int config_error, config_speed;
+static int spi_configure(void *dev, void *spi, int mode, int speed) {
+    (void)dev; (void)spi; assert(mode == SPI_MODE_0);
+    config_speed = speed; return config_error;
+}
 static int cv_timedwait(int *c, int *m, int ticks) {
     (void)c; (void)m; assert(ticks==expected_wait_ticks); waits++; worker_sc->sc_stop=true; return 0;
 }
 #define aprint_error_dev(dev, ...) ((void)(dev), reports++)
-static _Noreturn void kthread_exit(int e) { assert(e==0); longjmp(worker_return,1); }
+static int exit_error;
+static _Noreturn void kthread_exit(int e) { exit_error=e; longjmp(worker_return,1); }
 
 static int kpause(const char *name, bool intr, int ticks, void *lock) {
     (void)name;(void)intr;(void)lock;delays++;last_ms=ticks;
@@ -471,14 +486,36 @@ int main(void) {
     sc.sc_stop=false; ncalls=0; fail_call=0; reports=0; waits=0;
     expected_wait_ticks=17;
     if (setjmp(worker_return)==0) co5300_worker(&sc);
-    assert(ncalls==6 && reports==0 && waits==1 && sc.sc_stop);
+    assert(ncalls==6 && reports==0 && waits==1 && sc.sc_stop && exit_error==0);
+
+    /* The thread resets and configures the panel before the first scan. */
+    sc.sc_reset=(void *)0x77; sc.sc_init=init; sc.sc_initlen=sizeof(init);
+    sc.sc_speed=40000000; sc.sc_stop=false; memset(dirty3,1,sizeof(dirty3));
+    ncalls=0; waits=0; delays=0;
+    if (setjmp(worker_return)==0) co5300_thread(&sc);
+    assert(!strcmp(gpio_log,"10") && config_speed==40000000 && delays==4);
+    assert(ncalls==8 && calls[0].cmd==0x11 && calls[1].cmd==0x36 &&
+        calls[2].cmd==0x2a && waits==1 && stops==0 && exit_error==0);
+    /* Without a reset line it sends the software reset first. */
+    sc.sc_reset=NULL; sc.sc_stop=false; ncalls=0; waits=0; gpio_log[0]=0;
+    expected_wait_ticks=50;
+    if (setjmp(worker_return)==0) co5300_thread(&sc);
+    assert(gpio_log[0]==0 && calls[0].cmd==0x01 && calls[1].cmd==0x11);
+    /* A failed setup reports the error and waits for the stop request. */
+    for (int step=0; step<2; step++) {
+        sc.sc_stop=false; sc.sc_last_error=0; ncalls=0; reports=0; waits=0; stops=0;
+        config_error=step==0 ? EIO : 0; fail_call=step==0 ? 0 : 2; fail_errno=EIO;
+        if (setjmp(worker_return)==0) co5300_thread(&sc);
+        assert(exit_error==EIO && sc.sc_last_error==EIO && reports==1 &&
+            stops==1 && waits==0 && ncalls==(step==0 ? 0 : 2));
+    }
     puts("PASS CO5300 width selection, pixel wire format, init and mmap bounds");
 }
 '''
 a.work.mkdir(parents=True, exist_ok=True)
 cfile = a.work / 'co5300-test.c'
 exe = a.work / 'co5300-test'
-names = ('co5300_get_tx_width', 'co5300_height_valid', 'co5300_send', 'co5300_ticks', 'co5300_scan_ticks', 'co5300_fingerprint', 'co5300_pause', 'co5300_init_valid', 'co5300_init_sequence', 'co5300_differs', 'co5300_to_wire', 'co5300_row', 'co5300_sysctl_status', 'co5300_format_row', 'co5300_sysctl_diagnostic', 'co5300_mmap_valid', 'co5300_mmap', 'co5300_worker')
+names = ('co5300_get_tx_width', 'co5300_height_valid', 'co5300_send', 'co5300_ticks', 'co5300_scan_ticks', 'co5300_fingerprint', 'co5300_pause', 'co5300_init_valid', 'co5300_init_sequence', 'co5300_differs', 'co5300_to_wire', 'co5300_row', 'co5300_sysctl_status', 'co5300_format_row', 'co5300_sysctl_diagnostic', 'co5300_mmap_valid', 'co5300_mmap', 'co5300_worker', 'co5300_panel_init', 'co5300_thread')
 cfile.write_text(prefix + ''.join(extract(n) for n in names) + suffix)
 subprocess.run([str(cc), '-fuse-ld=lld', '-std=c11', '-Wall', '-Wextra', '-Werror',
                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all',

@@ -38,6 +38,8 @@ The driver creates a wired, zeroed native-endian RGB565 framebuffer exposed
 through genfb/wsdisplay, including its normal mmap and framebuffer information
 ioctls. Mappings use the cacheable bus-space attribute to match the wired
 kernel RAM mapping. Executable mappings are rejected. UART remains the console.
+Drawing can start before the panel is ready. The worker thread first resets and
+configures the panel, so its settle delays do not hold up the root mount.
 The worker compares pairs of adjacent rows with a separate shadow buffer. It
 compares words in place and copies a pair only when it changed.
 Its idle cadence remains 20 scans per second. After a pair is transmitted, the
