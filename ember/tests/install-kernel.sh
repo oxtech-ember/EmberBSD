@@ -189,6 +189,22 @@ board unmounted; printf '/dev/dk0 on /boot type msdos (local)\n' > "$EMBER_ROOT/
 board other; version 11.0 OTHER > "$EMBER_ROOT/running"; fails 'is not the running kernel'
 board recovery; printf 'menu=Boot:boot ./netbsd.recovery\n' > "$EMBER_ROOT/boot/boot.cfg"
 kernel 11.0 OLD > "$EMBER_ROOT/netbsd.recovery"; fails 'other than netbsd.recovery'
+# A two-slot system gives the kernel to its controller.  Only -y from the user
+# consents to the overwrite of the other slot.
+board slots
+mkdir -p "$EMBER_ROOT/etc" "$EMBER_ROOT/usr/sbin" "$EMBER_ROOT/var/tmp"
+: > "$EMBER_ROOT/etc/ember-update-profile.json"
+cat > "$EMBER_ROOT/usr/sbin/ember-update" <<'EOT'
+#!/bin/sh
+[ "$1" != kernel-mode ] || { echo slots; exit 0; }
+echo "$@" >> "$EMBER_ROOT/../calls"
+[ "$2" = -y ] || exit 3
+EOT
+chmod +x "$EMBER_ROOT/usr/sbin/ember-update"
+fails 'other slot is unchanged'
+grep -q '^apply-kernel /' "$work/calls"
+PATH="$work/bin:$PATH" sh "$src/ember/install-kernel.sh" -y "$work/build" > "$work/log" 2>&1
+grep -q '^apply-kernel -y /' "$work/calls"
 echo 'PASS: install-kernel.sh replaces the file that efiboot boots and keeps recovery'
 
 # An enrolled system needs no legacy menu. Its controller owns the trial.

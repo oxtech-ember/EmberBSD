@@ -28,6 +28,8 @@ void slot_lock(void);
 int slot_id(const char *);
 const char *field(const struct eu_json *, const char *);
 void slot_marker(const struct slot *, const char *, int);
+/* The slot that a record names, or -1. */
+int slot_marker_read(const struct slot *, const char *);
 void slot_booted(const struct slot *);
 void slot_receipt(const struct slot *, int, const char *);
 void slot_path(char *, size_t, const char *, const char *);

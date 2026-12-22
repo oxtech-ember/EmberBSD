@@ -1,0 +1,161 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/* Check who may overwrite the other slot. */
+#include <sys/wait.h>
+
+#include <assert.h>
+#include <err.h>
+#include <setjmp.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "control.h"
+
+static const char *slot;
+static char asked_slot[2], text[8192];
+static bool tty;
+static jmp_buf on_error;
+
+int
+mock_isatty(int fd)
+{
+	(void)fd;
+	return tty;
+}
+int
+mock_run(const char *const argv[], char **output, size_t limit)
+{
+	assert(eu_equal(argv[0], INSTALL) && eu_equal(argv[1], "inspect"));
+	strcpy(asked_slot, argv[2]);
+	if (slot == NULL)
+		return -1;
+	assert(strlen(slot) < limit);
+	*output = strdup(slot);
+	return 0;
+}
+const char *
+text_field(const struct eu_json *j, const char *key)
+{
+	return eu_string(eu_get(j, key));
+}
+void
+trusted(const char *name, bool dir)
+{
+	(void)name;
+	(void)dir;
+}
+void
+fail(const char *detail)
+{
+	(void)detail;
+	longjmp(on_error, 1);
+}
+
+#define SLOT(state) \
+	"{\"slot\":\"B\",\"device\":\"/dev/dk2\",\"label\":\"ota-b\"," \
+	"\"state\":\"" state "\",\"reason\":\"why\",\"size\":4000000000," \
+	"\"used\":900000000,\"release\":\"EmberBSD 11.1\"," \
+	"\"generation\":7,\"commit\":\"0123456789abcdef\"," \
+	"\"packages_only_there\":3,\"files_only_there\":1," \
+	"\"examples\":[\"/root/keep.txt\"]}"
+
+/* Run one question.  Keep the messages and the typed answer in files. */
+static bool
+ask(const char *answer, bool yes, bool foreign, bool automatic)
+{
+	struct slots s = {.running = "A"};
+	static FILE *in, *out;
+	int saved_in = dup(STDIN_FILENO), saved_err = dup(STDERR_FILENO);
+	bool allowed;
+	ssize_t n;
+
+	assert((in = tmpfile()) != NULL && (out = tmpfile()) != NULL);
+	assert(write(fileno(in), answer, strlen(answer)) ==
+	    (ssize_t)strlen(answer) && lseek(fileno(in), 0, SEEK_SET) == 0);
+	assert(dup2(fileno(in), STDIN_FILENO) >= 0 &&
+	    dup2(fileno(out), STDERR_FILENO) >= 0);
+	clearerr(stdin);
+	assert(fflush(stdin) == 0);
+	consent = (struct consent){.yes = yes, .foreign = foreign,
+	    .automatic = automatic, .command = "ember-update apply -y"};
+	allowed = slot_consent(&s);
+	assert(fflush(stderr) == 0);
+	assert(dup2(saved_in, STDIN_FILENO) >= 0 &&
+	    dup2(saved_err, STDERR_FILENO) >= 0);
+	close(saved_in);
+	close(saved_err);
+	n = pread(fileno(out), text, sizeof(text) - 1, 0);
+	assert(n >= 0);
+	text[n] = 0;
+	fclose(in);
+	fclose(out);
+	return allowed;
+}
+
+int
+main(void)
+{
+	assert(setvbuf(stdin, NULL, _IONBF, 0) == 0);
+	unsetenv("PKEXEC_UID");
+
+	/* Without a terminal and without -y nothing changes. */
+	slot = SLOT("own");
+	assert(!ask("y\n", false, false, false));
+	assert(eu_equal(asked_slot, "B"));
+	assert(strstr(text, "Slot B (/dev/dk2, label ota-b, 4000 MB): why."));
+	assert(strstr(text, "EmberBSD 11.1, OS generation 7, commit "
+	    "0123456789ab, 900 MB in use."));
+	assert(strstr(text, "Packages only in this slot: 3."));
+	assert(strstr(text, "User files only in this slot: 1\n    /root/keep.txt"));
+	assert(strstr(text, "    ember-update apply -y\n"));
+	assert(!strstr(text, "[y/N]"));
+	assert(ask("", true, false, false) && !consent.overwrite_foreign);
+
+	/* A terminal asks; only yes allows. */
+	tty = true;
+	assert(ask("y\n", false, false, false) && strstr(text, "[y/N]"));
+	assert(ask("yes\n", false, false, false));
+	assert(!ask("\n", false, false, false));
+	assert(!ask("n\n", false, false, false));
+	assert(!ask("", false, false, false));
+
+	/* A foreign system needs its own option, even with -y or a terminal. */
+	slot = SLOT("foreign");
+	assert(!ask("y\n", false, false, false) && !strstr(text, "[y/N]"));
+	assert(strstr(text, "ember-update apply -y --overwrite-foreign\n"));
+	assert(!ask("y\n", true, false, false) && !consent.overwrite_foreign);
+	assert(ask("y\n", false, true, false) && consent.overwrite_foreign);
+	assert(!ask("n\n", false, true, false) && !consent.overwrite_foreign);
+	tty = false;
+	assert(ask("", true, true, false) && consent.overwrite_foreign);
+	assert(!ask("", false, true, false));
+
+	/* The update service overwrites only a slot of this installation. */
+	assert(!ask("", false, false, true) && text[0] == 0);
+	slot = SLOT("own");
+	assert(ask("", false, false, true));
+	slot = SLOT("empty");
+	assert(ask("", false, false, true));
+	assert(!ask("", false, false, false));
+
+	/* The store has authorization from pkexec, not from a terminal. */
+	assert(setenv("PKEXEC_UID", "1000", 1) == 0);
+	slot = SLOT("own");
+	assert(ask("", false, false, false));
+	tty = true;
+	assert(!ask("n\n", false, false, false));
+	tty = false;
+	slot = SLOT("foreign");
+	assert(!ask("", false, false, false));
+	unsetenv("PKEXEC_UID");
+
+	/* No inspection means no consent. */
+	slot = NULL;
+	if (setjmp(on_error) == 0) {
+		ask("", true, true, false);
+		errx(1, "an uninspected slot was accepted");
+	}
+	return 0;
+}

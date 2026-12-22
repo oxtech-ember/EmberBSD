@@ -10,11 +10,18 @@
 # netbsd.recovery on the same partition, and boot.cfg gets the new kernel, the recovery
 # kernel in single-user mode and a command prompt.
 #
-# usage: install-kernel.sh BUILD_OUTPUT [CONFIG]
+# usage: install-kernel.sh [-y] BUILD_OUTPUT [CONFIG]
+# A two-slot system overwrites its other slot; ember-update asks first.
+# -y gives that consent, for a run without a terminal.
 # EMBER_ROOT (default empty) prefixes the mount points, for the test.
 set -euf
 fail() { echo "install-kernel.sh: $*" >&2; exit 1; }
-[ "$#" -ge 1 ] && [ "$#" -le 2 ] || fail 'usage: install-kernel.sh BUILD_OUTPUT [CONFIG]'
+yes=
+if [ "${1:-}" = -y ]; then
+	yes=-y
+	shift
+fi
+[ "$#" -ge 1 ] && [ "$#" -le 2 ] || fail 'usage: install-kernel.sh [-y] BUILD_OUTPUT [CONFIG]'
 build=$1
 config=${2:-EMBER64}
 root=${EMBER_ROOT:-}
@@ -52,8 +59,10 @@ if [ "$mode" = slots ]; then
 		[ -f "$tree" ] || continue
 		cp "$tree" "$stage/"
 	done
-	"$controller" apply-kernel "$stage"
-	exit
+	status=0
+	"$controller" apply-kernel ${yes:+"$yes"} "$stage" || status=$?
+	[ "$status" -ne 3 ] || echo 'install-kernel.sh: the other slot is unchanged; -y allows the overwrite' >&2
+	exit "$status"
 fi
 [ -f "$cfg" ] || fail "no $cfg"
 # The board base has od and awk. Read the ELF header and the program table

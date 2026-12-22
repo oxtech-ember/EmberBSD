@@ -80,11 +80,33 @@ struct seen {
 	int releases, reconciles, prepares, policies, kernel_modes, adopts, adopt_options;
 	bool apply, release_reboot, reconcile_reboot, prepare_reboot, immediate, adopt_absolute;
 	bool installer_check, prepared_b, ready, available, reboot_required;
+	int asks;
+	bool yes, foreign;
+	char command[256];
 };
 static struct seen *seen;
 struct eu_json *ui;
 bool preview;
 volatile sig_atomic_t stopping;
+struct consent consent;
+static bool deny;
+
+/* Record what the command line says about the other slot. */
+static void
+record_consent(void)
+{
+	seen->yes = consent.yes;
+	seen->foreign = consent.foreign;
+	snprintf(seen->command, sizeof(seen->command), "%s", consent.command);
+}
+bool
+slot_consent(const struct slots *s)
+{
+	(void)s;
+	seen->asks++;
+	record_consent();
+	return !deny;
+}
 
 const char *
 text_field(const struct eu_json *j, const char *key)
@@ -221,6 +243,8 @@ release_cycle(const struct slots *s, const struct hardware *h,
 		return;
 	}
 	seen->releases++;
+	record_consent();
+	consent.refused = apply && deny;
 	seen->apply = apply;
 	seen->release_reboot = reboot;
 }
@@ -337,6 +361,31 @@ main(void)
 	assert(run(0, 2, "check-profile") == 2);
 	assert(run(0, 3, "apply-kernel", "/tmp/kernel") == 0);
 	assert(seen->prepares == 1 && !seen->prepare_reboot && seen->releases == 0);
+
+	/* Without -y no command has consent to overwrite the other slot. */
+	assert(run(0, 2, "apply") == 0 && !seen->yes && !seen->foreign);
+	assert(eu_equal(seen->command, "ember-update apply -y"));
+	assert(run(0, 1) == 0 && !seen->yes);
+	assert(eu_equal(seen->command, "ember-update -y"));
+	assert(run(0, 2, "-y") == 0 && seen->yes && seen->immediate);
+	assert(run(0, 3, "apply", "-y") == 0 && seen->yes && !seen->foreign);
+	assert(run(0, 5, "install", "x11/a", "--pkgname", "a-1") == 0);
+	assert(!seen->yes && eu_equal(seen->command,
+	    "ember-update install -y x11/a --pkgname a-1"));
+	assert(run(0, 4, "install", "-y", "x11/a") == 0 && seen->yes);
+	assert(run(0, 4, "install", "x11/a", "--overwrite-foreign") == 0);
+	assert(!seen->yes && seen->foreign && eu_equal(seen->command,
+	    "ember-update install -y --overwrite-foreign x11/a"));
+	assert(run(0, 3, "apply-kernel", "/tmp/kernel") == 0);
+	assert(seen->asks == 1 && !seen->yes && seen->prepares == 1);
+	/* A refusal prepares nothing and exits 3. */
+	deny = true;
+	assert(run(0, 3, "apply-kernel", "/tmp/kernel") == 3);
+	assert(seen->asks == 1 && seen->prepares == 0);
+	assert(run(0, 2, "apply") == 3);
+	assert(run(0, 3, "install", "x11/a") == 3);
+	assert(run(0, 2, "check") == 0);
+	deny = false;
 
 	/* The removed option and malformed lines select no operation. */
 	assert(run(0, 2, "--reboot") == 2);

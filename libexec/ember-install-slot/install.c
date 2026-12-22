@@ -1040,10 +1040,27 @@ main(int argc, char **argv)
 		packages(&in, "/");
 		return 0;
 	}
+	if (argc == 3 && !strcmp(argv[1], "inspect")) {
+		if (geteuid() != 0)
+			errx(1, "slot inspection requires root");
+		slot_lock();
+		slot_layout(&s);
+		dest = slot_id(argv[2]);
+		if (dest == s.running)
+			errx(1, "slot %c is the running system", 'A' + dest);
+		install_inspect(&s, dest);
+		return 0;
+	}
+	/* The last option allows the loss of a system that is not ours. */
+	bool foreign = argc == 5 && !strcmp(argv[4], "--overwrite-foreign");
+	if (foreign)
+		argc--;
 	bool pkg_only = argc == 6 && !strcmp(argv[1], "populate-packages");
 	bool mounted = argc == 6 && (!strcmp(argv[1], "populate") || pkg_only);
 	if (geteuid() != 0 || (!mounted && argc != 4))
-		errx(1, "usage: ember-install-slot packages DIRECTORY | prepare|prepare-kernel|prepare-profile A|B DIRECTORY");
+		errx(1, "usage: ember-install-slot packages DIRECTORY | inspect A|B | "
+		    "prepare|prepare-kernel|prepare-profile A|B DIRECTORY "
+		    "[--overwrite-foreign]");
 	pos = mounted ? 3 : 1;
 	dest = slot_id(argv[pos + 1]);
 	if (!realpath(argv[pos + 2], dir))
@@ -1090,6 +1107,7 @@ main(int argc, char **argv)
 	    ((parent.st_mode & 022) && !(parent.st_mode & S_ISVTX)) ||
 	    stat("/", &root) || parent.st_dev != root.st_dev)
 		errx(1, "expected a protected %s on the active root", STAGE_PARENT);
+	install_claim(&s, dest, foreign);
 	if (!mkdtemp(work))
 		err(1, "create slot work directory");
 	slot_begin_prepare(&s, dest);
@@ -1097,5 +1115,6 @@ main(int argc, char **argv)
 	    !in.os && !in.local ? "packages" : "full", argv[pos], argv[pos + 1], dir,
 	    eu_get(s.profile, "shared_data") ? "shared" : (const char *)NULL, (const char *)NULL);
 	slot_receipt(&s, dest, in.digest);
+	install_release_claim(&s);
 	return 0;
 }

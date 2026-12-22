@@ -65,6 +65,46 @@ A concurrent request fails with `update operation is active`.
 `ember-update status` and `ember-update history` read local state without
 network access. Both commands work for ordinary users.
 
+## The other slot
+
+On an A/B device, `apply`, `install`, `apply-kernel` and `switch-profile` copy
+the running root over the other slot and change that copy. All data in the
+other slot is lost, also when the command installs one package. A single-root
+device has no other slot and is not concerned.
+
+Before the download the client runs `ember-install-slot inspect SLOT`. The
+installer mounts the partition read-only and returns one JSON object. It gives
+the device, label and size, the release, OS generation and commit, the space in
+use, and the packages and user files that only that slot has. The client prints
+these data.
+
+The slot has one of three states:
+
+* `own`: the slot holds the update profile with the same roots and ESP, and
+  `installed.json` or `os-release.json`. A slot of an unfinished preparation is
+  also `own`; `osprep.dat` on the ESP names it. Images from `ember/image` have
+  these records.
+* `empty`: a new file system without files, or a partition that starts with
+  zeros.
+* `foreign`: any other content, also a file system that the installer cannot
+  mount.
+
+A manual command needs consent for each overwrite. On a terminal it asks
+`[y/N]`. Without a terminal it changes nothing, prints the command with `-y`
+and exits 3. A `foreign` slot needs `--overwrite-foreign` too, also on a
+terminal. The installer checks this again: `prepare` refuses a `foreign` slot
+without `--overwrite-foreign`.
+
+The automatic service overwrites an `own` or `empty` slot, and never a
+`foreign` one. It writes the decision to the system log. `pkexec` sets
+`PKEXEC_UID`; without a terminal the client takes this as `-y`, so that the
+Store can prepare a slot after its authorization dialog. `adopt` keeps its own
+rules.
+
+`install` does not install an OS. Packages do not declare a minimum OS release.
+If the signed catalog cannot satisfy the request and the channel has a newer
+OS, the command tells you to run `ember-update apply` first.
+
 ## Store catalog and application installation
 
 Run `ember-update catalog` as an ordinary user. It prints
@@ -93,7 +133,8 @@ runtime edges. It preserves a manually selected root on future updates.
 On a single-root device it prints `idle` after registration. On an A/B device
 it prints `ready` after arming the candidate. The public state then reports
 `reboot_required=true` and lists the requested full package name in
-`available.packages`. The Store command returns before the scheduled reboot.
+`available.packages`. The candidate is a new copy of the running root, so
+`install` needs consent as described above. The Store command returns before the scheduled reboot.
 A different pending transaction must finish first.
 
 ## Publication and installation
@@ -329,6 +370,8 @@ The controller writes a root-owned directory with these files:
 * Package archives use `packages/NAME.tgz`, with NAME from the signed catalog.
 
 `/usr/libexec/ember-install-slot prepare SLOT DIR` writes the inactive slot.
+Add `--overwrite-foreign` to write a `foreign` slot. See the section on the
+other slot.
 The FFS installer needs a root-owned `/var/tmp` on the active root.
 If other users can write to this directory, set the sticky bit (mode 1777).
 The installer checks it before it changes the slot receipt.
@@ -575,6 +618,7 @@ Run `tests/slots.sh` from this directory to exercise the boot state machine.
 Run `tests/handoff-copy.sh` to check a complete receipt and a short read
 with an I/O error. The importer must stop at the first read error.
 Run `tests/args.sh` to check which operation and restart consent each command line selects.
+Run `tests/consent.sh` to check who may overwrite the other slot.
 The adoption tests are in `libexec/ember-install-slot/tests` (see the section on moving a single-root system).
 Run `tests/signed.sh ROOT.pem current.p7m release.p7m` with real published
 envelopes and a separate local copy of the release anchor. The test checks

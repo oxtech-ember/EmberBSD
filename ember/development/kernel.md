@@ -359,7 +359,10 @@ against the file size and verifies the staged copy before it changes the boot
 menu or recovery kernel. The file selected by the default entry must be the
 running kernel; it stays as `netbsd.recovery` on the same partition, and
 `boot.cfg` gets the new kernel, the recovery kernel in single-user mode and a
-command prompt. Otherwise the script stops without a change. Reboot into the
+command prompt. Otherwise the script stops without a change.
+On a two-slot system, the script runs `ember-update apply-kernel` instead.
+That command overwrites the other slot and asks first. A run without a
+terminal needs `install-kernel.sh -y`. Reboot into the
 new kernel before the next installation. Its test is
 `sh ember/tests/install-kernel.sh`.
 Record console output, memory, storage/network checks, workload and duration.

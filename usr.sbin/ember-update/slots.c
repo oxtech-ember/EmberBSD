@@ -309,7 +309,8 @@ prepare(const struct slots *s, const char *dir, const char *expected, enum insta
 	report("preparing", NULL);
 	const char *method = kind == LOCAL_KERNEL ? "prepare-kernel" :
 	    kind == SIGNED_PROFILE ? "prepare-profile" : "prepare";
-	const char *args[] = {INSTALL, method, other, dir, NULL};
+	const char *args[] = {INSTALL, method, other, dir,
+	    consent.overwrite_foreign ? "--overwrite-foreign" : NULL, NULL};
 	if (eu_run(args, NULL, 0) < 0)
 		fail_records("installation into the inactive slot failed", profile, NULL);
 	struct slots result;

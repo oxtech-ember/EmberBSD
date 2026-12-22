@@ -61,6 +61,14 @@ struct hardware {
 	int64_t generation;
 	bool custom, single;
 };
+struct consent {
+	bool yes, foreign;	/* -y and --overwrite-foreign */
+	bool automatic;		/* the update service */
+	bool overwrite_foreign;	/* pass the option to the installer */
+	bool refused;		/* nothing was written */
+	const char *command;	/* the command that allows the overwrite */
+};
+extern struct consent consent;
 struct slots {
 	char running[2], confirmed[2], next[2], prepared[2], digest[65];
 	bool trial;
@@ -84,6 +92,7 @@ bool handoff_inputs(const struct eu_json *, const struct eu_json *,
 void handoff(void);
 void load_hardware(struct hardware *);
 void slot_status(struct slots *);
+bool slot_consent(const struct slots *);
 bool reconcile(const struct slots *, const struct hardware *, bool);
 void slot_healthy(void);
 void prepare(const struct slots *, const char *, const char *, enum install_kind, int64_t, bool,

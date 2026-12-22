@@ -95,6 +95,17 @@ marker(const struct slot *s, const char *leaf)
 	return record(s, leaf, b, sizeof(b)) == 1 && (*b == 'A' || *b == 'B') ? *b - 'A' : -1;
 }
 
+int
+slot_marker_read(const struct slot *s, const char *leaf)
+{
+	char b[3];
+	ssize_t n = record(s, leaf, b, sizeof(b));
+
+	if (n < 1 || n > 2 || (*b != 'A' && *b != 'B') || (n == 2 && b[1] != '\n'))
+		return -1;
+	return *b - 'A';
+}
+
 static void
 write_record(const struct slot *s, const char *leaf, const char *value, int fixed)
 {

@@ -389,6 +389,34 @@ stage(const struct delivery *d, const struct hardware *h,
 	}
 }
 
+/*
+ * True if the signed channel has a newer OS for this profile.  An install does
+ * not install an OS; it uses this only to explain a package that it cannot find.
+ */
+static bool
+newer_os(const struct delivery *d, const struct hardware *h)
+{
+	char id[256];
+	struct os_update os = {0};
+	unsigned char *raw = NULL;
+	struct eu_json *desc = NULL;
+	size_t n;
+	bool newer = false;
+
+	if (snprintf(id, sizeof(id), "os-update-%s", h->name) >= (int)sizeof(id))
+		return false;
+	const struct artifact *head = eu_artifact(&d->release, id);
+	if (head && eu_equal(head->kind, "os-set") &&
+	    eu_target_match(h->target, head->target) && head->size >= 1 &&
+	    head->size <= 32768 && eu_payload(d, head, NULL, &raw, &n) >= 0 &&
+	    (desc = eu_json_parse(raw, n)) != NULL &&
+	    eu_os_update(desc, head, &d->release, h->name, h->target, &os))
+		newer = os.generation > os_floor(h, head, &os);
+	free(raw);
+	eu_json_free(desc);
+	return newer;
+}
+
 void
 release_cycle(const struct slots *s, const struct hardware *h,
 	      const struct policy *policy, bool apply, bool reboot,
@@ -507,7 +535,13 @@ release_cycle(const struct slots *s, const struct hardware *h,
 			if (eu_plan_packages(&pkgs, "/usr/pkg/pkgdb",
 					     request ? request->root : NULL,
 					     request ? request->pin : NULL) < 0)
-				fail(request ? "requested package, version or "
+				fail(request && !h->single && policy->os &&
+				    !h->custom && newer_os(&d, h) ?
+				    "the package is not available for the "
+				    "installed system, and a newer OS is "
+				    "published; run 'ember-update apply', restart, "
+				    "then run 'ember-update install' again" :
+				    request ? "requested package, version or "
 					       "dependency plan is unavailable"
 					     : "cannot select compatible installed "
 					       "package upgrades");
@@ -532,6 +566,12 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	if (!apply)
 		goto done;
 	checkpoint();
+	/* Ask before the download.  Adoption has its own explicit command. */
+	if (!h->single && !h->adopt && !slot_consent(s)) {
+		consent.refused = true;
+		report("available", "the other slot is not changed");
+		goto done;
+	}
 	if (atexit(drop_stage) != 0)
 		fail("cannot register staging cleanup");
 	if (mkdir(INCOMING, 0700) < 0)

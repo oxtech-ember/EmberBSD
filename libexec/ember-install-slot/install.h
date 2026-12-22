@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 #ifndef EMBER_INSTALL_H
 #define EMBER_INSTALL_H
+#include <stdbool.h>
+
 #include "slot.h"
 struct input {
 	const struct eu_json *plan, *os, *packages;
@@ -20,6 +22,9 @@ void install_adopt_populate(const struct slot *, const struct input *, const cha
     const char *);
 int install_adopt(int, char **);
 int install_files_equal(const char *, const char *);
+void install_inspect(const struct slot *, int);
+void install_claim(const struct slot *, int, bool);
+void install_release_claim(const struct slot *);
 void install_delta(const char *, char *);
 /*
  * tar makes a directory that an archive implies, but does not record, with the

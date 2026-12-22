@@ -6,6 +6,7 @@
 #include <err.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -20,14 +21,21 @@
 static void
 usage(FILE *f)
 {
-	fprintf(f, "usage: ember-update\n"
-		   "       ember-update status | check | apply | history | catalog | "
+	fprintf(f, "usage: ember-update [-y]\n"
+		   "       ember-update status | check | history | catalog | "
 		   "kernel-mode\n"
-		   "       ember-update install PKGPATH [--pkgname FULLNAME]\n"
-		   "       ember-update apply-kernel DIRECTORY\n"
-		   "       ember-update switch-profile [-n] [-r REVIEW] PROFILE\n"
+		   "       ember-update apply [-y]\n"
+		   "       ember-update install [-y] PKGPATH [--pkgname FULLNAME]\n"
+		   "       ember-update apply-kernel [-y] DIRECTORY\n"
+		   "       ember-update switch-profile [-n] [-r REVIEW] [-y] PROFILE\n"
 		   "       ember-update adopt [-fn] [-b ARG] [-c CARRY] [-k KERNEL] "
-		   "[-s SIZE] -H HEALTH PROFILE\n");
+		   "[-s SIZE] -H HEALTH PROFILE\n"
+		   "An update copies the running system over the other slot and "
+		   "asks first.\n"
+		   "  -y                   overwrite the other slot without a "
+		   "question\n"
+		   "  --overwrite-foreign  also overwrite a system that "
+		   "ember-update did not install\n");
 }
 
 static volatile sig_atomic_t worker;
@@ -109,6 +117,7 @@ cycle(const char *op, const char *directory, bool immediate,
 	bool mutate = !eu_equal(op, "check") && !eu_equal(op, "check-profile");
 	bool boot = eu_equal(op, "boot");
 	bool automatic = eu_equal(op, "auto");
+	consent.automatic = automatic;
 	bool reboot = reboot_policy(op, immediate, policy.window, time(NULL));
 	if (switching) {
 		struct eu_json *pending = read_record(ATTEMPT, true);
@@ -129,8 +138,13 @@ cycle(const char *op, const char *directory, bool immediate,
 		if (!boot)
 			release_cycle(&s, &hw, &policy, mutate, false, automatic, request);
 	} else if (!mutate || !reconcile(&s, &hw, reboot)) {
-		if (directory)
-			prepare(&s, directory, NULL, LOCAL_KERNEL, 0, reboot, NULL, NULL);
+		if (directory) {
+			if (slot_consent(&s))
+				prepare(&s, directory, NULL, LOCAL_KERNEL, 0,
+				    reboot, NULL, NULL);
+			else
+				consent.refused = true;
+		}
 		else if (!boot)
 			release_cycle(&s, &hw, &policy, mutate, reboot, automatic, request);
 	} else if (request) {
@@ -219,6 +233,40 @@ watch(void)
 	return 0;
 }
 
+/*
+ * Remove the consent options from the arguments.  Keep the command that
+ * repeats this one with consent.
+ */
+static int
+consent_options(int argc, char **argv)
+{
+	static char command[PATH_MAX + 512];
+	int out = 1;
+
+	/* Adoption passes its options to the installer. */
+	if (argc > 1 && eu_equal(argv[1], "adopt"))
+		return argc;
+	for (int i = 1; i < argc; i++) {
+		if (eu_equal(argv[i], "-y"))
+			consent.yes = true;
+		else if (eu_equal(argv[i], "--overwrite-foreign"))
+			consent.foreign = true;
+		else
+			argv[out++] = argv[i];
+	}
+	argv[out] = NULL;
+	size_t n = (size_t)snprintf(command, sizeof(command), "ember-update%s%s -y",
+	    out > 1 ? " " : "", out > 1 ? argv[1] : "");
+	if (consent.foreign && n < sizeof(command))
+		n += (size_t)snprintf(command + n, sizeof(command) - n,
+		    " --overwrite-foreign");
+	for (int i = 2; i < out && n < sizeof(command); i++)
+		n += (size_t)snprintf(command + n, sizeof(command) - n, " %s",
+		    argv[i]);
+	consent.command = command;
+	return out;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -226,6 +274,7 @@ main(int argc, char **argv)
 		usage(stdout);
 		return 0;
 	}
+	argc = consent_options(argc, argv);
 	/* Running the command without arguments consents to an immediate restart. */
 	const char *op = argc < 2 ? "apply" : argv[1];
 	bool now = argc < 2;
@@ -265,6 +314,8 @@ main(int argc, char **argv)
 			return 2;
 		}
 		int result = cycle(op, NULL, false, &request);
+		if (consent.refused)
+			return 3;
 		if (puts(result == 4 ? "ready" : "idle") == EOF || fflush(stdout) < 0)
 			err(1, "output");
 		return 0;
@@ -325,6 +376,8 @@ main(int argc, char **argv)
 		return 2;
 	}
 	int ret = cycle(op, local ? argv[2] : NULL, now, NULL);
+	if (consent.refused)
+		return 3;
 	if (preview) {
 		if (puts("available") == EOF || fflush(stdout) < 0)
 			err(1, "output");

@@ -33,6 +33,7 @@ static int healthy = 1, confirms, cancels, restarts, checks, failed, arms;
 static jmp_buf on_error;
 struct eu_json *ui;
 volatile sig_atomic_t stopping;
+struct consent consent;
 
 static struct eu_json *
 json(const char *s)

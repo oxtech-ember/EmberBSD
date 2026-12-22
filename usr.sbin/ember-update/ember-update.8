@@ -1,5 +1,5 @@
 .\" SPDX-License-Identifier: BSD-2-Clause
-.Dd December 22, 2026
+.Dd December 23, 2026
 .Dt EMBER-UPDATE 8
 .Os
 .Sh NAME
@@ -7,21 +7,31 @@
 .Nd check and install signed system and package releases
 .Sh SYNOPSIS
 .Nm
+.Op Fl y
+.Op Fl Fl overwrite-foreign
 .Nm
 .Cm status | check | history | catalog | kernel-mode
 .Nm
 .Cm install
+.Op Fl y
+.Op Fl Fl overwrite-foreign
 .Ar pkgpath
 .Op Fl Fl pkgname Ar pkgname
 .Nm
 .Cm apply
+.Op Fl y
+.Op Fl Fl overwrite-foreign
 .Nm
 .Cm apply-kernel
+.Op Fl y
+.Op Fl Fl overwrite-foreign
 .Ar directory
 .Nm
 .Cm switch-profile
 .Op Fl n
 .Op Fl r Ar review
+.Op Fl y
+.Op Fl Fl overwrite-foreign
 .Ar profile
 .Nm
 .Cm adopt
@@ -49,6 +59,53 @@ Running the command is the consent to restart, so
 .Va ember_update_reboot
 does not apply.
 It prints idle when nothing is left to install.
+.Ss The other slot
+On a two-slot system,
+.Cm apply ,
+.Cm install ,
+.Cm apply-kernel
+and
+.Cm switch-profile
+copy the running system to the other slot and change the copy.
+All data in the other slot is lost.
+Before the download,
+.Nm
+shows the partition, the system in it, its size, and the packages and user
+files that only that slot has.
+On a terminal it then asks for confirmation.
+Without a terminal it changes nothing and prints the command to run.
+.Bl -tag -width Fl
+.It Fl y
+Overwrite the other slot without a question.
+.It Fl Fl overwrite-foreign
+Also overwrite a system that
+.Nm
+did not install.
+Such a slot is protected.
+A slot belongs to this installation when
+.Nm
+wrote it, or when it holds the update records and the same disk layout.
+.El
+.Pp
+The automatic service acts for the owner who enabled it.
+It overwrites a slot of this installation or an empty slot, and never
+a protected slot.
+The application store runs
+.Nm
+through
+.Xr pkexec 1 .
+The authorization of an administrator has the same effect as
+.Fl y .
+.Pp
+.Cm install
+does not install a new OS.
+If the package is not available for the installed system and a newer OS is
+published,
+.Nm
+says so and stops.
+Run
+.Cm apply ,
+restart, and install the package again.
 .Bl -tag -width apply-kernel
 .It Cm status
 Print the local status as JSON.
@@ -213,6 +270,8 @@ All users can read it.
 The
 .Nm
 utility exits 0 on success and exits greater than 0 on failure.
+It exits 3 when it leaves the other slot unchanged because it has no consent
+to overwrite it.
 .Sh SEE ALSO
 .Xr pkg_add 1 ,
 .Xr rc.conf 5 ,

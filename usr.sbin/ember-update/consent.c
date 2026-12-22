@@ -1,0 +1,136 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+/*
+ * Ask before the other slot is overwritten.
+ *
+ * Each slot update copies the running system over the other slot.  The user
+ * must see what is there and agree.  The update service acts for the owner who
+ * enabled it, but only on a slot that is empty or belongs to this installation.
+ */
+#include <sys/param.h>
+
+#include <err.h>
+#include <inttypes.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <syslog.h>
+#include <unistd.h>
+
+#include "control.h"
+
+struct consent consent;
+
+static uint64_t
+number(const struct eu_json *j, const char *key)
+{
+	const struct eu_json *v = eu_get(j, key);
+
+	return v != NULL && v->type == EU_INTEGER && v->integer > 0 ?
+	    (uint64_t)v->integer : 0;
+}
+
+static void
+describe(FILE *f, const struct eu_json *slot)
+{
+	const char *release = text_field(slot, "release");
+	const char *commit = text_field(slot, "commit");
+
+	fprintf(f, "Slot %s (%s, label %s, %" PRIu64 " MB): %s.\n",
+	    text_field(slot, "slot"), text_field(slot, "device"),
+	    text_field(slot, "label"), number(slot, "size") / 1000000,
+	    text_field(slot, "reason"));
+	if (eu_equal(text_field(slot, "state"), "empty"))
+		return;
+	if (release != NULL && *release)
+		fprintf(f, "  %s", release);
+	else
+		fprintf(f, "  Unknown release");
+	if (number(slot, "generation"))
+		fprintf(f, ", OS generation %" PRIu64, number(slot, "generation"));
+	if (commit != NULL && *commit)
+		fprintf(f, ", commit %.12s", commit);
+	fprintf(f, ", %" PRIu64 " MB in use.\n", number(slot, "used") / 1000000);
+	if (number(slot, "packages_only_there"))
+		fprintf(f, "  Packages only in this slot: %" PRIu64 ".\n",
+		    number(slot, "packages_only_there"));
+	if (number(slot, "files_only_there")) {
+		fprintf(f, "  User files only in this slot: %" PRIu64 "\n",
+		    number(slot, "files_only_there"));
+		const struct eu_json *names = eu_get(slot, "examples");
+		for (const struct eu_json *n = names ? names->child : NULL; n;
+		     n = n->next)
+			fprintf(f, "    %s\n", eu_string(n));
+	}
+}
+
+static bool
+asked(const char *slot)
+{
+	char answer[8];
+
+	fprintf(stderr, "Overwrite slot %s? [y/N] ", slot);
+	if (fflush(stderr) || fgets(answer, sizeof(answer), stdin) == NULL)
+		return false;
+	answer[strcspn(answer, "\r\n")] = 0;
+	return !strcasecmp(answer, "y") || !strcasecmp(answer, "yes");
+}
+
+/*
+ * True allows the installer to overwrite the other slot.  A refusal prints
+ * what is there and the command that allows it, and changes nothing.
+ */
+bool
+slot_consent(const struct slots *s)
+{
+	const char *other = *s->running == 'A' ? "B" : "A";
+	const char *args[] = {INSTALL, "inspect", other, NULL};
+	char *text = NULL;
+
+	trusted(INSTALL, false);
+	if (eu_run(args, &text, 32768) < 0 || text == NULL)
+		fail("cannot inspect the other slot; it stays unchanged");
+	struct eu_json *slot = eu_json_parse(text, strlen(text));
+	free(text);
+	const char *state = slot ? text_field(slot, "state") : NULL;
+	if (state == NULL)
+		fail("cannot read the inspection of the other slot");
+	bool foreign = !eu_equal(state, "own") && !eu_equal(state, "empty");
+	bool allowed;
+	/*
+	 * The application store runs this command through pkexec without a
+	 * terminal, after an administrator authorized it.
+	 */
+	bool yes = consent.yes ||
+	    (getenv("PKEXEC_UID") != NULL && !isatty(STDIN_FILENO));
+	if (consent.automatic) {
+		allowed = !foreign;
+		syslog(allowed ? LOG_NOTICE : LOG_WARNING, "slot %s: %s; %s",
+		    other, text_field(slot, "reason"),
+		    allowed ? "the update overwrites it" :
+		    "the update does not touch it");
+	} else {
+		describe(stderr, slot);
+		fprintf(stderr,
+		    "This command copies the running system to slot %s and "
+		    "changes the copy.\nAll data in slot %s is lost.\n",
+		    other, other);
+		if (foreign && !consent.foreign)
+			allowed = false;
+		else if (yes)
+			allowed = true;
+		else
+			allowed = isatty(STDIN_FILENO) &&
+			    isatty(STDERR_FILENO) && asked(other);
+		if (!allowed)
+			fprintf(stderr, "Slot %s is not changed. To allow it, "
+			    "run:\n    %s%s\n", other, consent.command,
+			    foreign && !consent.foreign ?
+			    " --overwrite-foreign" : "");
+	}
+	/* The installer refuses a foreign slot without the same option. */
+	consent.overwrite_foreign = allowed && foreign;
+	eu_json_free(slot);
+	return allowed;
+}
