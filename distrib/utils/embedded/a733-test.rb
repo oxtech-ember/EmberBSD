@@ -117,7 +117,7 @@ if ARGV.first == '--tool'
           abort 'volatile mail' if fstab.match?(%r{^tmpfs\s+/var/(mail|spool/postfix|db/postfix)\s})
           abort 'missing private log tmpfs' unless fstab.match?(%r{^tmpfs\s+/var/log\s+tmpfs\s+rw,-s32M$})
           abort 'missing temporary directory' unless fstab.match?(%r{^tmpfs\s+/tmp\s+tmpfs\s+rw,-m1777,-s32M$})
-          abort 'missing runtime tmpfs' unless fstab.match?(%r{^tmpfs\s+/var/run\s+tmpfs\s+rw,-s1M$})
+          abort 'missing runtime tmpfs' unless fstab.match?(%r{^tmpfs\s+/var/run\s+tmpfs\s+rw,-sram%10$})
           # A compiled U-Boot script starts with its 64-byte header and an 8-byte
           # entry length; the mock compiler copies the script text unchanged.
           slotboot = File.binread(File.join(boot, 'slotboot.scr'))

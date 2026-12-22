@@ -32,6 +32,10 @@ upgrade_embedded_fstab()
 	fi
 	if ! grep -qx '# mkimage -m' /etc/fstab; then
 		upgrade_fstab || return 1
+	elif grep -qx 'tmpfs		/var/run	tmpfs	rw,-s1M' /etc/fstab; then
+		# Wayland clients put window buffers in this file system.
+		sed -i '/\/var\/run/s/-s1M$/-sram%10/' /etc/fstab ||
+		    warn 'cannot raise the /var/run limit'
 	fi
 	if [ -f "$site" ] || grep -qx '# mkimage -m' /etc/fstab; then
 		critical_filesystems_local="$critical_filesystems_local /var/run OPTIONAL:/var/log /var/chroot OPTIONAL:/tmp"

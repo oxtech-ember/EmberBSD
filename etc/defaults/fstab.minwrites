@@ -1,5 +1,5 @@
 # mkimage -m
 tmpfs		/tmp		tmpfs	rw,-m1777,-s32M
-tmpfs		/var/run	tmpfs	rw,-s1M
+tmpfs		/var/run	tmpfs	rw,-sram%10
 tmpfs		/var/log	tmpfs	rw,-s32M
 tmpfs		/var/chroot	tmpfs	rw,union,-s10M
