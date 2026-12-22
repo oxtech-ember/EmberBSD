@@ -1267,6 +1267,10 @@ a133_thermal(void *fdt, uint32_t ccu)
 	return fdt_setprop(fdt, node, "resets", cells, sizeof(cells));
 }
 
+static const char * const a133_cpu_paths[] = {
+	"/cpus/cpu@0", "/cpus/cpu@1", "/cpus/cpu@2", "/cpus/cpu@3"
+};
+
 #ifdef SUN50I_A133_CPU_DVFS
 /*
  * Opt-in CPU frequency scaling: give every core the native CPU clock and the
@@ -1276,16 +1280,13 @@ a133_thermal(void *fdt, uint32_t ccu)
 static int
 a133_cpu_dvfs(void *fdt, uint32_t ccu)
 {
-	static const char * const cpus[] = {
-		"/cpus/cpu@0", "/cpus/cpu@1", "/cpus/cpu@2", "/cpus/cpu@3"
-	};
 	const fdt32_t *prop;
 	fdt32_t cells[2];
 	uint32_t supply;
 	unsigned n;
 	int node, len, error;
 
-	node = fdt_path_offset(fdt, cpus[0]);
+	node = fdt_path_offset(fdt, a133_cpu_paths[0]);
 	if (node < 0)
 		return 0;
 	prop = fdt_getprop(fdt, node, "cpu-supply", &len);
@@ -1294,10 +1295,10 @@ a133_cpu_dvfs(void *fdt, uint32_t ccu)
 		return 0;
 	supply = fdt32_to_cpu(*prop);
 
-	for (n = 0; n < sizeof(cpus) / sizeof(cpus[0]); n++) {
+	for (n = 0; n < sizeof(a133_cpu_paths) / sizeof(a133_cpu_paths[0]); n++) {
 		cells[0] = cpu_to_fdt32(ccu);
 		cells[1] = cpu_to_fdt32(A100_CLK_CPUX);
-		node = fdt_path_offset(fdt, cpus[n]);
+		node = fdt_path_offset(fdt, a133_cpu_paths[n]);
 		if (node < 0)
 			continue;
 		error = fdt_setprop(fdt, node, "clocks", cells,
@@ -1306,6 +1307,28 @@ a133_cpu_dvfs(void *fdt, uint32_t ccu)
 			return error;
 		error = fdt_setprop_u32(fdt, node, "cpu-supply", supply);
 		if (error != 0)
+			return error;
+	}
+	return 0;
+}
+#else
+/*
+ * The vendor CPU clock has no driver.  Without frequency scaling, take the
+ * operating points from the cores, so the frequency driver does not attach
+ * and fail on each of them.
+ */
+static int
+a133_cpu_no_dvfs(void *fdt)
+{
+	unsigned n;
+	int node, error;
+
+	for (n = 0; n < sizeof(a133_cpu_paths) / sizeof(a133_cpu_paths[0]); n++) {
+		node = fdt_path_offset(fdt, a133_cpu_paths[n]);
+		if (node < 0)
+			continue;
+		error = fdt_delprop(fdt, node, "operating-points-v2");
+		if (error != 0 && error != -FDT_ERR_NOTFOUND)
 			return error;
 	}
 	return 0;
@@ -1486,8 +1509,10 @@ sun50i_a133_fdt_fixup(void *fdt)
 		return error;
 #ifdef SUN50I_A133_CPU_DVFS
 	error = a133_cpu_dvfs(fdt, ccu);
+#else
+	error = a133_cpu_no_dvfs(fdt);
+#endif
 	if (error != 0)
 		return error;
-#endif
 	return a133_framebuffer(fdt);
 }

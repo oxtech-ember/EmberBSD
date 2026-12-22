@@ -269,6 +269,11 @@ main(void)
 	assert(cells != NULL && len == 4 && fdt32_to_cpu(*cells) == 0x104);
 	assert(fdt_getprop(fdt, fdt_path_offset(fdt, "/cpus/cpu@1"),
 	    "cpu-supply", &len) == NULL);
+	/* The frequency driver must not attach to these cores. */
+	assert(fdt_getprop(fdt, fdt_path_offset(fdt, "/cpus/cpu@0"),
+	    "operating-points-v2", &len) == NULL);
+	assert(fdt_getprop(fdt, fdt_path_offset(fdt, "/cpus/cpu@1"),
+	    "operating-points-v2", &len) == NULL);
 #endif
 
 	fixture(fdt, 16384, "allwinner,sun50i-a64");
