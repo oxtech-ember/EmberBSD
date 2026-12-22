@@ -2842,6 +2842,7 @@
 ./usr/share/man/html8/map-mbone.html		man-netutil-htmlman	html
 ./usr/share/man/html8/master.html		man-postfix-htmlman	postfix,html
 ./usr/share/man/html8/mbrlabel.html		man-sysutil-htmlman	html
+./usr/share/man/html8/mcu7502-keepalive.html	man-sysutil-htmlman	html
 ./usr/share/man/html8/mdconfig.html		man-sysutil-htmlman	html
 ./usr/share/man/html8/mdnsd.html		man-mdns-htmlman	mdns,html
 ./usr/share/man/html8/mdsetimage.html		man-sysutil-htmlman	html,binutils
