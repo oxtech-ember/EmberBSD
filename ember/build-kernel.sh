@@ -31,6 +31,9 @@ amd64)
     GENERIC_ARL_DRM618|GENERIC_ARL_DRM618_DEBUG)
         modules="$drm618_modules usbverbose"
         check_modules=i915drm618 ;;
+    MSI_VECTOR_17HX_DRM618)
+        modules="$drm618_modules if_iwx ivpu usbverbose"
+        check_modules=i915drm618 ;;
     *) modules='efidrm usbverbose'
         check_modules="$drm618_modules i915drm618" ;;
     esac ;;
@@ -179,7 +182,7 @@ clear_outputs() {
         rm -f "$out/netbsd-$config.ub" "$out/$lyra_dtb"
     fi
     case "$target" in
-    amd64) outputs="efidrm $drm618_modules usbverbose ${boot_set:+if_iwx ivpu}" ;;
+    amd64) outputs="efidrm $drm618_modules usbverbose if_iwx ivpu" ;;
     *) outputs=$modules ;;
     esac
     for module in $outputs; do

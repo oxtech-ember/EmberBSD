@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Origin: EmberBSD (AI-assisted).
+# MSI Vector 17 HX with the DRM 6.18 core: efidrm618 drives the panel and
+# nouveau618 renders on the RTX GPU.  Both load as modules.  The internal
+# card reader stays disabled, as in MSI_VECTOR_17HX_HZ1000.
+
+include "arch/amd64/conf/GENERIC_ARL_DRM618"
+
+no sdmmc* at rtsx?
+no rtsx* at pci?

@@ -157,6 +157,8 @@ Inspect the selected builder before choosing a configuration.
 For an ARL system with a separate UEFI display and NVIDIA render device,
 select `GENERIC_ARL_DRM618`. The wrapper builds `drmkms618`, `drmkms618_sched`,
 `drmkms618_ttm`, `efidrm618`, `nouveau618` and `usbverbose` with that kernel.
+On the MSI Vector 17 HX AI, select `MSI_VECTOR_17HX_DRM618`. It has 1000 Hz
+ticks and also builds `if_iwx` and `ivpu`.
 Every amd64 kernel build also compiles the DRM 6.18 modules that its
 configuration does not install, `i915drm618` included.
 Their objects stay in `OUTPUT/obj/module-check`, and none of them is published.
