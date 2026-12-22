@@ -12,6 +12,14 @@ static unsigned checks;
 #define container_of(p,t,m) ((t *)((char *)(p) - offsetof(t,m)))
 #define KM_SLEEP 0
 #define DRM_FORMAT_XRGB8888 1
+#define DRM_FORMAT_ARGB8888 2
+
+/* sun60i_a733_drm_frame.h */
+static bool
+sun60i_a733_drm_format_ok(uint32_t format)
+{
+	return format == DRM_FORMAT_XRGB8888 || format == DRM_FORMAT_ARGB8888;
+}
 #define DRM_FORMAT_MOD_LINEAR 0
 #define DRM_MODE_ROTATE_0 1
 #define IS_ERR(p) ((uintptr_t)(p) >= (uintptr_t)-4095)
@@ -103,7 +111,7 @@ struct a733_drm {
 	unsigned idle;
 	int fault;
 	void *client, *queue, *worker_cpu;
-	bool vblank_irq, vblank_on, shadow_enabled;
+	bool vblank_irq, vblank_on, fast_flip;
 };
 typedef int64_t ktime_t;
 static int64_t ktime_to_ns(ktime_t t){ return t; }
@@ -111,7 +119,6 @@ struct a733_commit {
 	struct work work;
 	struct completion done;
 	struct drm_atomic_state *state;
-	uint64_t owner_id;
 	bool nonblock;
 };
 static struct a733_drm *current;
@@ -366,21 +373,37 @@ static int drm_atomic_helper_check(struct drm_device *d, struct drm_atomic_state
 struct a733_vblank_stamp { uint64_t sequence, time_ns; };
 static void a733_drm_vblank_history_reset(struct a733_drm *sc, bool active)
 { CHECK(sc == current && active != sc->vblank_on); }
+static unsigned stamps;
 static int a733_presented_stamp(struct a733_drm *sc,
     const struct sun60i_a733_de352_completion *done, struct a733_vblank_stamp *out)
-{ (void)sc; (void)done; (void)out; CHECK(false); return EIO; }
-static uint64_t a733_event_owner(struct a733_drm *sc, const struct drm_crtc_state *crtc)
-{ (void)sc; (void)crtc; CHECK(false); return 0; }
-static void membar_sync(void) { CHECK(false); }
-static int a733_submit_frame(struct a733_drm *sc, const struct a733_drm_fb *fb,
-    const struct sun60i_a733_drm_frame *frame, bool fenced, uint64_t owner,
-    bool vblank, struct sun60i_a733_de352_completion *done)
 {
-	(void)fenced;
-	(void)vblank;
-	CHECK(owner == 0);
-	return sun60i_a733_drm_frame_submit(sc->client, &sc->native,
-	    fb->object, frame, done);
+	CHECK(sc == current && sc->fast_flip && done->observed_sequence == 17);
+	stamps++;
+	*out = (struct a733_vblank_stamp){ UINT64_C(0x100000005),
+	    UINT64_C(987654321000) };
+	return 0;
+}
+static unsigned barriers, directs;
+static int direct_error;
+static void membar_sync(void)
+{
+	CHECK(current->fast_flip && !pending);
+	barriers++;
+}
+static int
+sun60i_a733_drm_frame_direct(void *client,
+    const struct sun60i_a733_de352_state *native,
+    struct drm_gem_cma_object *object, const struct sun60i_a733_drm_frame *f,
+    struct sun60i_a733_de352_completion *done)
+{
+	CHECK(!current->lock && !modeset_lock && client == current->client);
+	CHECK(native == &current->native && object && f && !submitted);
+	directs++;
+	if (!direct_error) {
+		done->observed_sequence = 17;
+		done->observed_time_ns = UINT64_C(123456789000);
+	}
+	return direct_error;
 }
 
 static int hz = 100;
@@ -446,6 +469,8 @@ reset(struct a733_drm *sc, struct drm_device *dev, struct drm_atomic_state *stat
 	vblank_on_calls = vblank_gets = vblank_puts = vblank_counts = 0;
 	vblank_off_calls = stopped = disabled = 0;
 	vblank_get_error = 0;
+	stamps = barriers = directs = 0;
+	direct_error = 0;
 }
 int
 main(void)
@@ -660,7 +685,7 @@ main(void)
 		CHECK(sc.vblank_on==(irq&&failure));
 	}
 	reset(&sc, &dev, &state, &fb, &object);
-	sc.shadow_enabled = true;
+	sc.fast_flip = true;
 	sc.busy = true;
 	state.crtc.active = false;
 	CHECK(a733_drm_atomic_commit(&dev, &state, false) == -ETIMEDOUT);
@@ -668,6 +693,28 @@ main(void)
 	sc.fault = EIO;
 	CHECK(a733_drm_atomic_commit(&dev, &state, false) == -EIO);
 	CHECK(setup_calls == 0);
+	/* Only EALREADY from the fast path falls back, exactly once. */
+	static const int results[] = { 0, EALREADY, EIO };
+	for (unsigned fast = 0; fast < 2; fast++)
+	for (unsigned irq = 0; irq < 2; irq++)
+	for (unsigned r = 0; r < 3; r++)
+	for (unsigned failure = 0; failure < 2; failure++) {
+		reset(&sc, &dev, &state, &fb, &object);
+		sc.fast_flip = fast != 0;
+		sc.vblank_irq = irq != 0;
+		direct_error = results[r];
+		submit_error = failure ? EALREADY : 0;
+		const bool direct = fast && irq;
+		const bool guarded = !direct || direct_error == EALREADY;
+		const int expected = guarded ? submit_error : direct_error;
+		CHECK(a733_drm_atomic_commit(&dev, &state, true) == 0);
+		run_worker();
+		CHECK(directs == (direct ? 1u : 0u));
+		CHECK(submitted == (guarded ? 1u : 0u));
+		CHECK(barriers == fast && sc.fault == expected);
+		CHECK(event_error == expected && !sc.busy);
+		CHECK(stamps == (fast && irq && !expected ? 1u : 0u));
+	}
 	printf("PASS %u bounded worker and atomic admission checks\n", checks);
 	return 0;
 }

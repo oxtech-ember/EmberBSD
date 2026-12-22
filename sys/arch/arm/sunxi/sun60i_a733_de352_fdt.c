@@ -162,14 +162,7 @@ struct sun60i_a733_de352_client {
 struct de352_frame {
 	struct sun60i_a733_de352_frame info;
 	struct sun60i_a733_de352_dma *dma;
-	bool held, shadow;
-};
-
-#define DE352_SHADOW_RETIRE_MAX 3
-struct de352_shadow_retire {
-	struct de352_frame frame;
-	uint64_t sequence;
-	unsigned edges;
+	bool held, fast;
 };
 
 /* Read-only observation of the online DE at the physical TV0 interrupt. */
@@ -258,8 +251,6 @@ struct sun60i_de352_softc {
 	uint64_t vblank;
 	struct sun60i_a733_de352_client client;
 	struct de352_frame active, pending;
-	struct de352_shadow_retire shadow_retire[DE352_SHADOW_RETIRE_MAX];
-	unsigned shadow_retire_count;
 
 };
 
@@ -1350,7 +1341,7 @@ de352_poll(struct sun60i_de352_softc *sc, uint32_t mask,
 
 	for (;;) {
 		error = de352_read(sc, 0x8104, &sc->last_status);
-		if (sc->field_probe && sc->pending.shadow && error == 0 &&
+		if (sc->field_probe && sc->pending.fast && error == 0 &&
 		    (sc->last_status & 0x14) == 0) {
 			struct de352_edge *e = &sc->edge;
 			uint64_t sequence = 0;
@@ -1502,9 +1493,8 @@ de352_address_flip(struct sun60i_de352_softc *sc,
 	if (!sc->bsp_vblank || !sc->field_probe || sc->verify_each_flip ||
 	    sc->output_stopped || dma == NULL || dma->disabled ||
 	    sc->active.dma == NULL || sc->active.dma->disabled ||
-	    !sc->active.held || !sc->pending.held || !sc->active.shadow ||
-	    !sc->pending.shadow || sc->pending.dma != dma ||
-	    sc->shadow_retire_count >= DE352_SHADOW_RETIRE_MAX)
+	    !sc->active.held || !sc->pending.held || !sc->active.fast ||
+	    !sc->pending.fast || sc->pending.dma != dma)
 		return false;
 	de352_rcq_words(sc->active.dma, old);
 	de352_rcq_words(dma, next);
@@ -1659,7 +1649,7 @@ de352_verify_dma(struct sun60i_de352_softc *sc,
 	if (sc->edge.armed)
 		sc->edge.verified_ns = de352_now();
 	mutex_spin_exit(&sc->edge.lock);
-	if (sc->pending.shadow)
+	if (sc->pending.fast)
 		de352_measure_post_phase(sc);
 	return 0;
 }
@@ -2696,7 +2686,7 @@ de352_frame_drop(struct de352_frame *frame, bool retired)
  * worker scheduling and its later output check. Never infer missed edges.
  */
 static bool
-de352_shadow_edge(struct sun60i_de352_softc *sc, uint64_t sequence,
+de352_flip_edge(struct sun60i_de352_softc *sc, uint64_t sequence,
     struct de352_edge_record *record)
 {
 	struct de352_edge *edge = &sc->edge;
@@ -2707,8 +2697,8 @@ de352_shadow_edge(struct sun60i_de352_softc *sc, uint64_t sequence,
 	/* DE352 BSP prepares the event at the RCQ request and gates it on
 	 * the next online idle vblank. For the explicit lab profile also
 	 * require the old address at that IRQ, a fresh completed request,
-	 * and all new words before the first active TV0 line. The private
-	 * or fenced surface remains retained through the retirement FIFO.
+	 * and all new words before the first active TV0 line. The surface
+	 * stays retained until this edge.
 	 */
 	if (edge->post.count != 0) {
 		const struct de352_post_phase *p = &edge->post.row[
@@ -2762,7 +2752,7 @@ de352_shadow_edge(struct sun60i_de352_softc *sc, uint64_t sequence,
 
 /* ENOENT means take the ordinary replacement barrier. */
 static int
-de352_shadow_vblank(struct sun60i_de352_softc *sc,
+de352_flip_vblank(struct sun60i_de352_softc *sc,
     struct sun60i_a733_de352_completion *completion, uint64_t *baseline,
     int *baseline_error, bool address_only)
 {
@@ -2776,7 +2766,7 @@ de352_shadow_vblank(struct sun60i_de352_softc *sc,
 	    &generation);
 	if (error != 0)
 		return error == EOPNOTSUPP ? ENOENT : error;
-	if (generation <= sc->vblank || !de352_shadow_edge(sc, generation,
+	if (generation <= sc->vblank || !de352_flip_edge(sc, generation,
 	    &record)) {
 		if (generation == UINT64_MAX)
 			return EOVERFLOW;
@@ -2787,7 +2777,7 @@ de352_shadow_vblank(struct sun60i_de352_softc *sc,
 			return error == ETIMEDOUT || error == EOPNOTSUPP ?
 			    ENOENT : error;
 		if (generation <= sc->vblank ||
-		    !de352_shadow_edge(sc, generation, &record))
+		    !de352_flip_edge(sc, generation, &record))
 			return ENOENT;
 	}
 	/* The ticket, current online queue, copied address and TV0 phase
@@ -2807,44 +2797,15 @@ de352_shadow_vblank(struct sun60i_de352_softc *sc,
 	if (validated < generation)
 		return EPROTO;
 	if (validated != generation &&
-	    !de352_shadow_edge(sc, validated, &record))
+	    !de352_flip_edge(sc, validated, &record))
 		return ENOENT;
 	completion->observed_sequence = record.sequence;
 	completion->observed_time_ns = record.irq_ns;
 	return 0;
 }
 
-/*
- * Called after successful DE memory validation. Two distinctly verified
- * successor edges retire a shadow. The ordinary post-replacement barrier
- * is newer than every queued entry and also covers them.
- */
-static unsigned
-de352_shadow_collect(struct sun60i_de352_softc *sc, uint64_t sequence,
-    bool fast, struct de352_frame *retired)
-{
-	unsigned kept = 0, n = 0;
-
-	for (unsigned i = 0; i < sc->shadow_retire_count; i++) {
-		struct de352_shadow_retire entry = sc->shadow_retire[i];
-
-		if (fast && sequence > entry.sequence) {
-			entry.sequence = sequence;
-			entry.edges++;
-		}
-		if (!fast || entry.edges >= 2)
-			retired[n++] = entry.frame;
-		else
-			sc->shadow_retire[kept++] = entry;
-	}
-	for (unsigned i = kept; i < sc->shadow_retire_count; i++)
-		memset(&sc->shadow_retire[i], 0, sizeof(sc->shadow_retire[i]));
-	sc->shadow_retire_count = kept;
-	return n;
-}
-
 static bool
-de352_shadow_alias(const struct de352_frame *a, const struct de352_frame *b)
+de352_flip_alias(const struct de352_frame *a, const struct de352_frame *b)
 {
 	if (a->dma == NULL || b->dma == NULL || a->dma->disabled ||
 	    b->dma->disabled)
@@ -2855,30 +2816,16 @@ de352_shadow_alias(const struct de352_frame *a, const struct de352_frame *b)
 	    (uint64_t)a->dma->pixels.address + a->dma->pixels.bytes;
 }
 
-static bool
-de352_shadow_held(const struct sun60i_de352_softc *sc,
-    const struct de352_frame *next)
-{
-	if ((next->shadow || sc->active.shadow) &&
-	    de352_shadow_alias(next, &sc->active))
-		return true;
-	for (unsigned i = 0; i < sc->shadow_retire_count; i++)
-		if (de352_shadow_alias(next, &sc->shadow_retire[i].frame))
-			return true;
-	return false;
-}
-
 static int
 de352_update(struct sun60i_a733_de352_client *client,
     const struct sun60i_a733_de352_frame *frame,
-    struct sun60i_a733_de352_completion *out, bool stop, bool shadow)
+    struct sun60i_a733_de352_completion *out, bool stop, bool fast)
 {
 	struct sun60i_a733_de352_completion completion = { 0 };
 	struct sun60i_a733_de352_state state = { 0 };
-	struct de352_frame next = { .shadow = shadow };
-	struct de352_frame retired[DE352_SHADOW_RETIRE_MAX + 1];
-	unsigned retired_count = 0;
-	bool fast = false, finish_releases;
+	struct de352_frame next = { .fast = fast };
+	struct de352_frame retired = { 0 };
+	bool edge_flip = false, finish_releases;
 	struct sun60i_de352_softc *sc;
 	int error;
 
@@ -2930,8 +2877,9 @@ de352_update(struct sun60i_a733_de352_client *client,
 	} else if (frame == NULL)
 		error = sun60i_a733_de352_dma_prepare_disabled(state.dmat, &next.dma);
 	mutex_enter(&sc->lock);
-	if (error == 0 && de352_shadow_held(sc, &next))
-		error = EBUSY;
+	/* A guarded update may repeat the visible buffer. */
+	if (error == 0 && next.fast && de352_flip_alias(&next, &sc->active))
+		error = EALREADY;
 	if (error == 0) {
 		if (sc->output_stopped) {
 			sc->update_trace.phase = UT_START;
@@ -2952,9 +2900,8 @@ de352_update(struct sun60i_a733_de352_client *client,
 			client->attempted = true;
 		if (error == 0) {
 			sc->update_trace.phase = UT_VBLANK;
-			if (shadow && (sc->active.dma == NULL ||
-			    sc->active.shadow) &&
-			    sc->shadow_retire_count < DE352_SHADOW_RETIRE_MAX) {
+			if (fast && (sc->active.dma == NULL ||
+			    sc->active.fast)) {
 				uint64_t baseline = 0;
 				const bool address_only = de352_address_flip(sc, next.dma);
 				int sample = ENOENT;
@@ -2969,9 +2916,9 @@ de352_update(struct sun60i_a733_de352_client *client,
 					error = sample;
 				}
 				if (error == 0 || error == ENOENT)
-					error = de352_shadow_vblank(sc, &completion,
+					error = de352_flip_vblank(sc, &completion,
 					    &baseline, &sample, address_only);
-				fast = error == 0;
+				edge_flip = error == 0;
 				if (error == ENOENT && address_only)
 					error = de352_replacement_vblank(sc, &completion);
 				else if (error == ENOENT)
@@ -3002,28 +2949,15 @@ de352_update(struct sun60i_a733_de352_client *client,
 			(void)sun60i_a733_ccu_display_fault(sc->de0, sc, error);
 			(void)sun60i_a733_output_fault(sc->output_phandle, sc, error);
 		} else {
-			retired_count = de352_shadow_collect(sc,
-			    completion.observed_sequence, fast, retired);
-			if (sc->active.dma != NULL) {
-				if (fast) {
-					struct de352_shadow_retire *entry;
-
-					KASSERT(sc->active.shadow);
-					KASSERT(sc->shadow_retire_count <
-					    DE352_SHADOW_RETIRE_MAX);
-					entry = &sc->shadow_retire[
-					    sc->shadow_retire_count++];
-					*entry = (struct de352_shadow_retire){
-						.frame = sc->active,
-						.sequence = completion.observed_sequence
-					};
-				} else {
-					retired[retired_count++] = sc->active;
-				}
-			}
+			/*
+			 * The observed edge shows the new address, so DMA no
+			 * longer reads the displaced frame. Retire it now. A
+			 * client can wait for its fence before the next flip.
+			 */
+			retired = sc->active;
 			sc->active = next;
 			sc->vblank = completion.observed_sequence;
-			completion.shadow_fast = fast;
+			completion.fast = edge_flip;
 			*out = completion;
 		}
 	}
@@ -3034,17 +2968,14 @@ de352_update(struct sun60i_a733_de352_client *client,
 	if (error == 0 || next.dma == NULL || !next.dma->published)
 		memset(&sc->pending, 0, sizeof(sc->pending));
 	de352_edge_disarm(sc);
-	finish_releases = shadow;
-	for (unsigned i = 0; i < retired_count; i++)
-		finish_releases |= retired[i].shadow;
+	finish_releases = fast || retired.fast;
 	if (!finish_releases)
 		client->busy = false;
 	mutex_exit(&sc->lock);
 
 	if (error != 0 && (next.dma == NULL || !next.dma->published))
 		de352_frame_drop(&next, false);
-	for (unsigned i = 0; i < retired_count; i++)
-		de352_frame_drop(&retired[i], true);
+	de352_frame_drop(&retired, true);
 	if (finish_releases) {
 		mutex_enter(&sc->lock);
 		client->busy = false;
@@ -3064,7 +2995,7 @@ sun60i_a733_de352_submit(struct sun60i_a733_de352_client *client,
 }
 
 int
-sun60i_a733_de352_submit_shadow(struct sun60i_a733_de352_client *client,
+sun60i_a733_de352_submit_fast(struct sun60i_a733_de352_client *client,
     const struct sun60i_a733_de352_frame *frame,
     struct sun60i_a733_de352_completion *out)
 {

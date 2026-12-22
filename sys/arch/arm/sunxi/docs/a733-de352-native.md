@@ -187,20 +187,24 @@ The retain callback pins the loaded map, backing storage and callback code.
 The DE provider synchronizes pixels and the queue with PREWRITE before its
 first pointer attempt. It never unloads the caller's pixel map.
 
-With private scanout enabled, the provider can report a replacement on the
-first TV0 field that proves the new address. The old and new private buffers
-must have distinct addresses and identical plane settings. Each RCQ request
-has a ticket. The provider checks that the RCQ finished and that the DE
-register contains the requested address. It correlates these results with
-the TV0 interrupt and scan position for that ticket. An uncertain result
-uses the guarded observation path.
+With `emberbsd,shadow-scanout` set, the frontend uses the fast submit.
+The driver scans out the client buffer. The flip event reports the first TV0
+field with the new address. The displaced buffer is released at that edge.
+Each RCQ request has a ticket. The provider checks that the RCQ finished and
+that the DE register contains the requested address. It correlates these
+results with the TV0 interrupt and scan position for that ticket.
+If the request overlaps the field start, the proof assumes that the RCQ loads
+the address before the first fetch of that field. The BSP uses the same order.
 
-A successful flip lets the client submit the next frame. The provider keeps
-the replaced private buffer until it observes two distinct, validated
-successor edges or completes the guarded retirement barrier. The provider
-keeps potentially active memory pinned on a fault. Set
-`hw.sun60ide0.verify_flips=1` to request the full plane and PHY checks on
-each flip.
+An address-only flip has distinct addresses and identical plane settings.
+It skips the full PHY check. Set `hw.sun60ide0.verify_flips=1` to request the
+full plane and PHY checks on each flip. An uncertain edge uses the two-field
+barrier. A fast submit that follows a guarded update also uses that barrier.
+
+The fast submit returns `EALREADY` for the visible buffer and starts no DMA.
+A resubmission of the visible buffer then uses the guarded path.
+The guarded path accepts that buffer. A successful flip lets the client submit
+the next frame. The provider keeps potentially active memory pinned on a fault.
 
 On the guarded path the coordinator verifies the old queue and route.
 It checks a new RCQ finish, the layer words and blend pipe on a full update.

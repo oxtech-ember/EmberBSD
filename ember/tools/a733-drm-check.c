@@ -88,7 +88,7 @@ query(int fd, struct output *o)
 	struct drm_set_client_cap cap = {
 	    .capability = DRM_CLIENT_CAP_ATOMIC, .value = 1};
 	struct drm_get_cap dumb = {.capability = DRM_CAP_DUMB_BUFFER};
-	uint32_t encoder = 0, format = 0;
+	uint32_t encoder = 0, formats[2] = {0};
 	struct drm_mode_card_res res = {.count_crtcs = 1,
 	    .count_connectors = 1,
 	    .count_encoders = 1,
@@ -141,11 +141,12 @@ query(int fd, struct output *o)
 	CHECK(ioctl(fd, DRM_IOCTL_MODE_GETPLANERESOURCES, &planes) == 0 &&
 	      planes.count_planes == 1 && o->plane != 0);
 	plane.plane_id = o->plane;
-	plane.count_format_types = 1;
-	plane.format_type_ptr = PTR(&format);
+	plane.count_format_types = 2;
+	plane.format_type_ptr = PTR(formats);
 	CHECK(ioctl(fd, DRM_IOCTL_MODE_GETPLANE, &plane) == 0 &&
-	      plane.possible_crtcs == 1 && plane.count_format_types == 1 &&
-	      format == DRM_FORMAT_XRGB8888);
+	      plane.possible_crtcs == 1 && plane.count_format_types == 2 &&
+	      formats[0] == DRM_FORMAT_XRGB8888 &&
+	      formats[1] == DRM_FORMAT_ARGB8888);
 	(void)property(
 	    fd, o->plane, DRM_MODE_OBJECT_PLANE, "type", &plane_type);
 	/* Native DRM_PLANE_TYPE_PRIMARY is 1. */

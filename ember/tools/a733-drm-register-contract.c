@@ -14,6 +14,7 @@ static unsigned checks;
 #define PTR_ERR(p) ((int)(intptr_t)(p))
 #define ERR_PTR(e) ((void *)(intptr_t)(e))
 #define DRM_FORMAT_XRGB8888 1
+#define DRM_FORMAT_ARGB8888 2
 #define DRM_FORMAT_MOD_LINEAR 0
 #define DRM_FORMAT_MOD_INVALID UINT64_MAX
 #define DRM_NATIVE_PLATFORM_VERSION 1
@@ -181,7 +182,7 @@ static void drm_mode_config_cleanup(struct drm_device *d){
 static int
 drm_universal_plane_init(struct drm_device *d, struct plane *p, unsigned possible, const void *funcs, const uint32_t * formats, size_t n, const uint64_t * modifiers, unsigned type, const char *name)
 {
-	CHECK(d == current->dev && p == &current->plane && possible == 1 && funcs == &a733_plane_funcs && n == 1 && formats[0] == DRM_FORMAT_XRGB8888 && modifiers[0] == 0 && modifiers[1] == UINT64_MAX && type == DRM_PLANE_TYPE_PRIMARY && !name && modes == 1);
+	CHECK(d == current->dev && p == &current->plane && possible == 1 && funcs == &a733_plane_funcs && n == 2 && formats[0] == DRM_FORMAT_XRGB8888 && formats[1] == DRM_FORMAT_ARGB8888 && modifiers[0] == 0 && modifiers[1] == UINT64_MAX && type == DRM_PLANE_TYPE_PRIMARY && !name && modes == 1);
 	return -operation();
 }
 static void drm_plane_helper_add(struct plane *p, const void *h){

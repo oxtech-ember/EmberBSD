@@ -25,17 +25,6 @@
 #define A733_DRM_POOL_BYTES (UINT64_C(32) << 20)
 #define A733_DRM_POOL_LIMIT (UINT64_C(1) << 32)
 
-#define A733_DRM_SHADOW_SLOTS 4
-
-struct a733_shadow_slot {
-	struct a733_drm *sc;
-	struct drm_gem_cma_object *object;
-	bool claimed, retained;
-};
-struct sun60i_a733_drm_frame;
-struct a733_drm_file {
-	uint64_t id;
-};
 struct a733_drm {
 	device_t device;
 	kmutex_t lock;
@@ -53,7 +42,6 @@ struct a733_drm {
 	bool startup_queued, startup_running, startup_registered, startup_stopped;
 	struct drm_device *dev;
 	struct drm_plane plane;
-	uint64_t next_file_id;
 	struct drm_crtc crtc;
 	struct drm_encoder encoder;
 	struct drm_connector connector;
@@ -61,8 +49,7 @@ struct a733_drm {
 	struct sun60i_a733_de352_client *client;
 	struct sysctllog *sysctllog;
 	int phandle, stage, fault;
-	bool busy, registering, registration_started, shadow_enabled;
-	struct a733_shadow_slot shadows[A733_DRM_SHADOW_SLOTS];
+	bool busy, registering, registration_started, fast_flip;
 	/*
 	 * TCON_TV0 vblank count from the interrupt callback. vblank_irq is
 	 * set before drm_dev_register and is then constant. vblank_on is
@@ -77,7 +64,6 @@ struct a733_drm {
 struct a733_drm_fb {
 	struct drm_framebuffer base;
 	struct drm_gem_cma_object *object;
-	uint64_t owner_id;
 };
 
 struct drm_gem_cma_object *a733_drm_alloc_cma(struct a733_drm *, size_t);

@@ -139,7 +139,7 @@ static void event_tests(void)
  struct a733_drm sc = { .dev = &dev, .crtc = {&dev, 3} };
  struct drm_pending_vblank_event ev = {0}, *event = &ev;
  struct sun60i_a733_de352_completion done = { .observed_sequence=20,
-     .observed_time_ns=100, .shadow_fast=true };
+     .observed_time_ns=100, .fast=true };
  struct a733_vblank_stamp stamp;
  int fence=0, completion=0;
 

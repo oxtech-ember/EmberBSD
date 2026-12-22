@@ -30,7 +30,7 @@ struct sun60i_a733_de352_completion {
 	/* Software observations, not an exact hardware frame counter/time. */
 	uint64_t observed_sequence;
 	uint64_t observed_time_ns;
-	bool shadow_fast;
+	bool fast;
 };
 
 /*
@@ -78,16 +78,14 @@ int sun60i_a733_de352_submit(struct sun60i_a733_de352_client *,
     struct sun60i_a733_de352_completion *);
 
 /*
- * Submit immutable storage with caller-enforced deferred reuse. A private
- * copy must never be exposed to userspace. An opted-in direct owner must
- * have completed producer synchronization, excluded CPU aliasing and
- * published a READ fence that remains pending through the release callback.
- * Successive eligible frames can complete presentation at the live TV0
- * witness before the displaced frame's DMA retirement. Only release permits
- * reuse. Other transitions and missing witnesses use the ordinary barrier.
- * Faults retain all attempted maps.
+ * Submit a frame that completes at the flip edge. The caller finishes the
+ * producer first and publishes a READ fence. The fence stays pending until
+ * the release callback. Success means that the live TV0 edge showed the new
+ * address. The displaced frame is released before return. An uncertain edge
+ * uses the ordinary two-field barrier. EALREADY means that the buffer is on
+ * screen and no DMA was attempted. Faults retain all attempted maps.
  */
-int sun60i_a733_de352_submit_shadow(struct sun60i_a733_de352_client *,
+int sun60i_a733_de352_submit_fast(struct sun60i_a733_de352_client *,
     const struct sun60i_a733_de352_frame *,
     struct sun60i_a733_de352_completion *);
 

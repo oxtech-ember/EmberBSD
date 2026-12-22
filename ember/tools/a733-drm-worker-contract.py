@@ -20,7 +20,7 @@ def main():
     text = args.source.read_text()
     flip = (tools.parents[1] / "sys/external/bsd/drm2/drm/ember_drm_flip.c").read_text()
     producer = flip[flip.index("int\nember_drm_flip_wait_producer"):]
-    text = producer + text[text.index("void\na733_drm_work"):]
+    text = producer + text[text.index("static int\na733_submit_frame"):]
     with tempfile.TemporaryDirectory(prefix="a733-drm-worker-") as tmp:
         work = Path(tmp)
         (work / "worker.c").write_text(text)

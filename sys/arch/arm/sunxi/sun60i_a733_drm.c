@@ -18,6 +18,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_fourcc.h>
+#include <arm/sunxi/sun60i_a733_drm_frame.h>
 #include <drm/drm_gem.h>
 #include <drm/drm_legacy.h>
 #include <drm/drm_modes.h>
@@ -26,7 +27,6 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <drm/drm_prime.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_vblank.h>
-#include <drm/drm_file.h>
 #include "sun60i_a733_drm.h"
 
 bool
@@ -75,38 +75,6 @@ static const struct drm_framebuffer_funcs a733_fb_funcs = {
 	.create_handle = a733_fb_handle,
 };
 
-static int
-a733_file_open(struct drm_device *dev, struct drm_file *file)
-{
-	struct a733_drm *sc = dev->dev_private;
-	struct a733_drm_file *owner = kmem_alloc(sizeof(*owner), KM_SLEEP);
-	int error = 0;
-
-	mutex_enter(&sc->lock);
-	if (sc->next_file_id == UINT64_MAX)
-		error = -EOVERFLOW;
-	else
-		owner->id = ++sc->next_file_id;
-	mutex_exit(&sc->lock);
-	if (error != 0) {
-		kmem_free(owner, sizeof(*owner));
-		return error;
-	}
-	file->driver_priv = owner;
-	return 0;
-}
-
-static void
-a733_file_close(struct drm_device *dev, struct drm_file *file)
-{
-	struct a733_drm_file *owner = file->driver_priv;
-
-	(void)dev;
-	file->driver_priv = NULL;
-	if (owner != NULL)
-		kmem_free(owner, sizeof(*owner));
-}
-
 static struct drm_framebuffer *
 a733_fb_create(struct drm_device *dev, struct drm_file *file,
     const struct drm_mode_fb_cmd2 *cmd)
@@ -118,7 +86,7 @@ a733_fb_create(struct drm_device *dev, struct drm_file *file,
 	uint64_t bytes, address;
 	int error;
 
-	if (cmd->pixel_format != DRM_FORMAT_XRGB8888 ||
+	if (!sun60i_a733_drm_format_ok(cmd->pixel_format) ||
 	    cmd->width != sc->native.mode.hdisplay ||
 	    cmd->height != sc->native.mode.vdisplay ||
 	    cmd->offsets[0] != 0 || cmd->modifier[0] != DRM_FORMAT_MOD_LINEAR ||
@@ -148,8 +116,6 @@ a733_fb_create(struct drm_device *dev, struct drm_file *file,
 		goto fail;
 	fb = kmem_zalloc(sizeof(*fb), KM_SLEEP);
 	fb->object = obj;
-	if (file->driver_priv != NULL)
-		fb->owner_id = ((const struct a733_drm_file *)file->driver_priv)->id;
 	drm_helper_mode_fill_fb_struct(dev, &fb->base, cmd);
 	error = drm_framebuffer_init(dev, &fb->base, &a733_fb_funcs);
 	if (error == 0)
@@ -197,9 +163,6 @@ a733_dumb_create(struct drm_file *file, struct drm_device *dev,
 	obj = a733_drm_alloc_cma(sc, size);
 	if (obj == NULL)
 		return -ENOMEM;
-	if (file->driver_priv != NULL)
-		obj->a733_allocation_id =
-		    ((const struct a733_drm_file *)file->driver_priv)->id;
 	error = drm_gem_handle_create(file, &obj->base, &args->handle);
 	drm_gem_object_put_unlocked(&obj->base);
 	if (error == 0) {
@@ -213,7 +176,8 @@ static bool
 a733_format(struct drm_plane *plane, uint32_t format, uint64_t modifier)
 {
 	(void)plane;
-	return format == DRM_FORMAT_XRGB8888 && modifier == DRM_FORMAT_MOD_LINEAR;
+	return sun60i_a733_drm_format_ok(format) &&
+	    modifier == DRM_FORMAT_MOD_LINEAR;
 }
 
 static const struct drm_plane_funcs a733_plane_funcs = {
@@ -409,57 +373,6 @@ static const struct drm_mode_config_funcs a733_mode_funcs = {
 	.atomic_check = a733_drm_atomic_check,
 	.atomic_commit = a733_drm_atomic_commit,
 };
-/*
- * A CPU alias disqualifies an imported object for private scanout.
- * Admission is serialized with its short source-copy lease. Existing
- * aliases continue to work with the ordinary scanout path.
- */
-static bool
-a733_expose_cpu(struct drm_gem_object *gem)
-{
-	struct a733_drm *sc = gem->dev->dev_private;
-	struct drm_gem_cma_object *obj = to_drm_gem_cma_obj(gem);
-	bool allowed;
-
-	mutex_enter(&sc->lock);
-	allowed = !obj->shadow_copying;
-	if (allowed)
-		obj->shadow_cpu_mapped = true;
-	mutex_exit(&sc->lock);
-	return allowed;
-}
-
-static int
-a733_gem_mmap(struct drm_device *dev, off_t offset, size_t size, int prot,
-    struct uvm_object **uobjp, voff_t *uoffsetp, struct file *file)
-{
-	struct drm_gem_object *gem;
-	int error;
-
-	error = drm_gem_mmap_object(dev, offset, size, prot, uobjp, uoffsetp,
-	    file);
-	if (error != 0)
-		return error;
-	if (*uobjp == NULL)
-		return drm_legacy_mmap_object(dev, offset, size, prot, uobjp,
-		    uoffsetp, file);
-	gem = container_of(*uobjp, struct drm_gem_object, gemo_uvmobj);
-	if (a733_expose_cpu(gem))
-		return 0;
-	drm_gem_object_put_unlocked(gem);
-	*uobjp = NULL;
-	return -EBUSY;
-}
-
-static void *
-a733_prime_vmap(struct drm_gem_object *obj)
-{
-
-	if (!a733_expose_cpu(obj))
-		return NULL;
-	return drm_gem_cma_prime_vmap(obj);
-}
-
 /* The authorized PRIME offset is relative to this CMA object, in bytes. */
 static int
 a733_prime_mmap(struct drm_gem_object *obj, off_t * offp, size_t size,
@@ -473,51 +386,25 @@ a733_prime_mmap(struct drm_gem_object *obj, off_t * offp, size_t size,
 	    (prot & ~(PROT_READ | PROT_WRITE)) != 0 ||
 	    (*flagsp & MAP_SHARED) == 0 || (*flagsp & MAP_PRIVATE) != 0)
 		return -EINVAL;
-	if (!a733_expose_cpu(obj))
-		return -EBUSY;
 	drm_gem_object_get(obj);
 	*uobjp = &obj->gemo_uvmobj;
 	*maxprotp = PROT_READ | PROT_WRITE;
 	return 0;
 }
 
-/*
- * All first exports of local CMA storage pass here under the PRIME core's
- * object_name_lock. Remember exposure for the lifetime of the GEM object.
- */
-static struct dma_buf *
-a733_prime_export(struct drm_gem_object *gem, int flags)
-{
-	struct a733_drm *sc = gem->dev->dev_private;
-	struct drm_gem_cma_object *obj = to_drm_gem_cma_obj(gem);
-
-	mutex_enter(&sc->lock);
-	if (obj->shadow_copying) {
-		mutex_exit(&sc->lock);
-		return ERR_PTR(-EBUSY);
-	}
-	obj->a733_prime_exposed = true;
-	mutex_exit(&sc->lock);
-
-	return drm_gem_prime_export(gem, flags);
-}
-
 static struct drm_driver a733_driver = {
 	.driver_features = DRIVER_MODESET | DRIVER_ATOMIC | DRIVER_GEM,
-	.open = a733_file_open,
-	.postclose = a733_file_close,
 	.gem_free_object = drm_gem_cma_free_object,
-	.mmap_object = a733_gem_mmap,
+	.mmap_object = drm_gem_or_legacy_mmap_object,
 	.gem_uvm_ops = &drm_gem_cma_uvm_ops,
 	.dumb_create = a733_dumb_create,
 	.dumb_destroy = drm_gem_dumb_destroy,
 	.prime_handle_to_fd = drm_gem_prime_handle_to_fd,
 	.prime_fd_to_handle = drm_gem_prime_fd_to_handle,
-	.gem_prime_export = a733_prime_export,
 	.gem_prime_mmap = a733_prime_mmap,
 	.gem_prime_get_sg_table = drm_gem_cma_prime_get_sg_table,
 	.gem_prime_import_sg_table = drm_gem_cma_prime_import_sg_table,
-	.gem_prime_vmap = a733_prime_vmap,
+	.gem_prime_vmap = drm_gem_cma_prime_vmap,
 	.gem_prime_vunmap = drm_gem_cma_prime_vunmap,
 	.name = "sun60idrm",
 	.desc = "A733 fixed-mode native KMS",
@@ -530,7 +417,9 @@ static struct drm_driver a733_driver = {
 static int
 a733_register(struct a733_drm *sc)
 {
-	static const uint32_t formats[] = {DRM_FORMAT_XRGB8888};
+	static const uint32_t formats[] = {
+		DRM_FORMAT_XRGB8888, DRM_FORMAT_ARGB8888
+	};
 	static const uint64_t modifiers[] = {
 		DRM_FORMAT_MOD_LINEAR, DRM_FORMAT_MOD_INVALID
 	};
@@ -835,7 +724,7 @@ static void
 a733_pool_create(struct a733_drm *sc, bus_dma_tag_t parent)
 {
 	int error, nsegs = 0;
-	const bus_size_t bytes = sc->shadow_enabled ?
+	const bus_size_t bytes = sc->fast_flip ?
 	    UINT64_C(64) << 20 : A733_DRM_POOL_BYTES;
 
 	error = bus_dmatag_subregion(parent, 0, A733_DRM_POOL_LIMIT - 1,
@@ -886,7 +775,7 @@ a733_attach(device_t parent, device_t self, void *aux)
 	aprint_normal(": native KMS frontend\n");
 	if (sc->phandle <= 0)
 		return;
-	sc->shadow_enabled = of_hasprop(faa->faa_phandle,
+	sc->fast_flip = of_hasprop(faa->faa_phandle,
 	    "emberbsd,shadow-scanout");
 	a733_pool_create(sc, faa->faa_dmat);
 	/* Use the same recovery convention as the other native A733 owners. */

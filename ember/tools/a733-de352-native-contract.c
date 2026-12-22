@@ -537,12 +537,6 @@ static void reboot_fixture(struct sun60i_de352_softc *sc)
  if(sc->guard){sc->guard->published=false;CHECK(sun60i_a733_de352_guard_destroy(sc->guard)==0);sc->guard=NULL;}
 
  /* The fixture models a reset after asserting retention. Production cannot do this. */
- for (unsigned i=0;i<sc->shadow_retire_count;i++) {
-  struct de352_frame *f=&sc->shadow_retire[i].frame;
-  CHECK(f->dma->published);
-  f->dma->published=false;
-  de352_frame_drop(f,false);
- }
  struct de352_frame *frames[]={&sc->active,&sc->pending};
  for(unsigned i=0;i<2;i++)if(frames[i]->dma){frames[i]->dma->published=false;de352_frame_drop(frames[i],false);memset(frames[i],0,sizeof(*frames[i]));}
  if(sc->dma){sc->dma->published=false;CHECK(sun60i_a733_de352_dma_destroy(sc->dma)==0);sc->dma=NULL;}
@@ -881,26 +875,26 @@ post_phase_checks(void)
  de352_measure_post_phase(&sc);
  CHECK(sc.edge.post.count==1&&sc.edge.post.row[0].reason==POST_PHASE_SAFE);
  CHECK(sc.edge.history.row[0].verified_ns==0);
- CHECK(de352_shadow_edge(&sc,42,&presented));
+ CHECK(de352_flip_edge(&sc,42,&presented));
  CHECK(presented.irq_ns<presented.verified_ns&&presented.sequence==42&&post_calls==2);
  post_phases[1].debug=31;
  de352_measure_post_phase(&sc);
  CHECK(sc.edge.post.count==2&&sc.edge.post.row[1].reason==POST_PHASE_DE_SYNC_RELEASED);
- CHECK(!de352_shadow_edge(&sc,42,&presented));
+ CHECK(!de352_flip_edge(&sc,42,&presented));
  sc.field_probe=true;sc.edge.previous_idle_sequence=42;
  de[0x8104/4]=0x1d;post_calls=0;
  de352_measure_post_phase(&sc);
  CHECK(sc.edge.post.row[2].reason==POST_PHASE_FIELD_TRANSITION);
- CHECK(!de352_shadow_edge(&sc,42,&presented));
+ CHECK(!de352_flip_edge(&sc,42,&presented));
  sc.bsp_vblank=true;
- CHECK(!de352_shadow_edge(&sc,42,&presented));
+ CHECK(!de352_flip_edge(&sc,42,&presented));
  post_phases[0].debug=post_phases[1].debug=31;post_calls=0;
  de352_measure_post_phase(&sc);
  CHECK(sc.edge.post.row[3].reason==POST_PHASE_FIELD_TRANSITION);
- CHECK(de352_shadow_edge(&sc,42,&presented)&&presented.sequence==42);
+ CHECK(de352_flip_edge(&sc,42,&presented)&&presented.sequence==42);
  de[0x8104/4]=0x15;post_calls=0;
  de352_measure_post_phase(&sc);
- CHECK(!de352_shadow_edge(&sc,42,&presented));
+ CHECK(!de352_flip_edge(&sc,42,&presented));
  sc.edge.previous_idle_sequence=41;post_calls=0;
  de352_measure_post_phase(&sc);
  CHECK(sc.edge.post.row[5].reason==POST_PHASE_DE_SYNC_RELEASED);
@@ -909,7 +903,7 @@ post_phase_checks(void)
 }
 
 static void
-shadow_test_irq(uint64_t seq)
+flip_test_irq(uint64_t seq)
 {
  CHECK(bound_fn==de352_edge_irq);
  blank_line_sequence=seq;
@@ -929,8 +923,8 @@ address_flip_checks(void)
 	old = *sc.dma;
 	next = old;
 	next.layer.address_low ^= 0x1000;
-	sc.active = (struct de352_frame){ .dma = &old, .held = true, .shadow = true };
-	sc.pending = (struct de352_frame){ .dma = &next, .held = true, .shadow = true };
+	sc.active = (struct de352_frame){ .dma = &old, .held = true, .fast = true };
+	sc.pending = (struct de352_frame){ .dma = &next, .held = true, .fast = true };
 	sc.bsp_vblank = sc.field_probe = true;
 	mutex_enter(&sc.lock);
 
@@ -949,12 +943,9 @@ address_flip_checks(void)
 	sc.active.held = false;
 	CHECK(!de352_address_flip(&sc, &next));
 	sc.active.held = true;
-	sc.pending.shadow = false;
+	sc.pending.fast = false;
 	CHECK(!de352_address_flip(&sc, &next));
-	sc.pending.shadow = true;
-	sc.shadow_retire_count = DE352_SHADOW_RETIRE_MAX;
-	CHECK(!de352_address_flip(&sc, &next));
-	sc.shadow_retire_count = 0;
+	sc.pending.fast = true;
 
 	de352_rcq_words(&next, words);
 	for (u_int i = 0; i < RCQ_COPY_WORDS - 1; i++)
@@ -1103,20 +1094,20 @@ steady_field_checks(void)
 	vblank_script = observed;
 	vblank_samples = __arraycount(observed);
 	vblank_index = 0;
-	test_irq = shadow_test_irq;
+	test_irq = flip_test_irq;
 
-	CHECK(sun60i_a733_de352_submit_shadow(client, &frames[0], &done) == 0);
+	CHECK(sun60i_a733_de352_submit_fast(client, &frames[0], &done) == 0);
 	CHECK(done.observed_sequence == 10 && vblank_index == 1);
-	CHECK(sun60i_a733_de352_submit_shadow(client, &frames[1], &done) == 0);
-	CHECK(done.shadow_fast && done.observed_sequence == 11 && vblank_index == 1);
-	CHECK(sc.shadow_retire_count == 1 && storage[0].drops == 0);
+	CHECK(sun60i_a733_de352_submit_fast(client, &frames[1], &done) == 0);
+	CHECK(done.fast && done.observed_sequence == 11 && vblank_index == 1);
+	CHECK(storage[0].drops == 1 && storage[1].drops == 0);
 	setting = 2;
 	CHECK(de352_sysctl_verify_flips(&node, &setting) == EINVAL && !sc.verify_each_flip);
 	setting = 1;
 	CHECK(de352_sysctl_verify_flips(&node, &setting) == 0 && sc.verify_each_flip);
-	CHECK(sun60i_a733_de352_submit_shadow(client, &frames[2], &done) == 0);
+	CHECK(sun60i_a733_de352_submit_fast(client, &frames[2], &done) == 0);
 	CHECK(done.observed_sequence == 12 && vblank_index == 2 && irq_index == 4);
-	CHECK(storage[0].drops == 0 && storage[1].drops == 0);
+	CHECK(storage[1].drops == 1 && storage[2].drops == 0);
 	irq_script = NULL;
 	vblank_script = NULL;
 	test_irq = NULL;
@@ -1125,7 +1116,7 @@ steady_field_checks(void)
 }
 
 static void
-shadow_checks(void)
+fast_checks(void)
 {
  static const uint64_t irqs[]={10,11,20,21,22};
  static const struct vblank_sample observed[]={
@@ -1148,56 +1139,67 @@ shadow_checks(void)
   frames[i]=frame_input(&f[i],state.dmat,0x20000000+(uint64_t)i*0x1000000);
  irq_script=irqs;irq_samples=__arraycount(irqs);irq_index=0;
  vblank_script=observed;vblank_samples=__arraycount(observed);vblank_index=0;
- test_irq=shadow_test_irq;
+ test_irq=flip_test_irq;
 
- CHECK(sun60i_a733_de352_submit_shadow(client,&frames[0],&done)==0);
- CHECK(done.observed_sequence==10&&done.shadow_fast&&sc.active.shadow&&
+ CHECK(sun60i_a733_de352_submit_fast(client,&frames[0],&done)==0);
+ CHECK(done.observed_sequence==10&&done.fast&&sc.active.fast&&
      f[0].held==1&&blank_line_calls==2);
- CHECK(!sc.edge.armed&&de352_shadow_edge(&sc,10,&edge));
+ CHECK(!sc.edge.armed&&de352_flip_edge(&sc,10,&edge));
  CHECK(done.observed_time_ns==edge.irq_ns);
  struct de352_edge_record *row=&sc.edge.history.row[0];
  row->last_status|=0x10;
- CHECK(!de352_shadow_edge(&sc,10,&edge));
+ CHECK(!de352_flip_edge(&sc,10,&edge));
  *row=edge;
  row->first_status&=~(uint32_t)4;
- CHECK(!de352_shadow_edge(&sc,10,&edge));
+ CHECK(!de352_flip_edge(&sc,10,&edge));
  *row=edge;
  row->matches&=~(uint32_t)4;
- CHECK(!de352_shadow_edge(&sc,10,&edge));
+ CHECK(!de352_flip_edge(&sc,10,&edge));
  *row=edge;
  row->ticket--;
- CHECK(!de352_shadow_edge(&sc,10,&edge));
+ CHECK(!de352_flip_edge(&sc,10,&edge));
  *row=edge;
  row->verified_ns=row->irq_ns+1;
- CHECK(!de352_shadow_edge(&sc,10,&edge));
+ CHECK(!de352_flip_edge(&sc,10,&edge));
  *row=edge;
- CHECK(sun60i_a733_de352_submit_shadow(client,&frames[1],&done)==0);
- CHECK(done.observed_sequence==11&&sc.shadow_retire_count==1&&f[0].drops==0);
- CHECK(sun60i_a733_de352_submit_shadow(client,&frames[0],&done)==EBUSY);
- CHECK(f[0].held==1&&sc.result==0&&sc.shadow_retire_count==1);
- CHECK(sun60i_a733_de352_submit_shadow(client,&frames[2],&done)==0);
- CHECK(done.observed_sequence==20&&sc.shadow_retire_count==2&&f[0].held==1);
- CHECK(sc.shadow_retire[0].edges==1&&sc.shadow_retire[1].edges==0);
- CHECK(sun60i_a733_de352_submit_shadow(client,&frames[3],&done)==0);
- CHECK(done.observed_sequence==21&&sc.shadow_retire_count==2&&f[0].held==0);
- CHECK(f[1].held==1&&f[2].held==1&&f[3].held==1);
- CHECK(sun60i_a733_de352_submit_shadow(client,&frames[0],&done)==0);
- CHECK(done.observed_sequence==22&&sc.shadow_retire_count==2&&f[1].held==0);
+ CHECK(sun60i_a733_de352_submit_fast(client,&frames[1],&done)==0);
+ CHECK(done.observed_sequence==11&&f[0].drops==1&&f[0].held==0);
+ CHECK(sun60i_a733_de352_submit_fast(client,&frames[1],&done)==EALREADY);
+ CHECK(f[1].held==1&&sc.result==0);
+ CHECK(sun60i_a733_de352_submit_fast(client,&frames[2],&done)==0);
+ CHECK(done.observed_sequence==20&&f[1].held==0&&f[2].held==1);
+ CHECK(sun60i_a733_de352_submit_fast(client,&frames[3],&done)==0);
+ CHECK(done.observed_sequence==21&&f[2].held==0&&f[3].held==1);
+ CHECK(sun60i_a733_de352_submit_fast(client,&frames[0],&done)==0);
+ CHECK(done.observed_sequence==22&&f[3].held==0&&f[0].held==1);
  CHECK(irq_index==irq_samples&&vblank_index==vblank_samples);
  irq_script=NULL;vblank_script=NULL;test_irq=NULL;blank_line_sequence=0;
 
- /* A zero-copy replacement uses the ordinary +2 barrier and drains FIFO. */
+ /* The fast path refuses the visible buffer. The guarded path takes it. */
+ struct frame_fixture again;
+ struct sun60i_a733_de352_frame repeat=
+     frame_input(&again,state.dmat,0x20000000);
  sequence=22;
+ CHECK(sun60i_a733_de352_submit_fast(client,&repeat,&done)==EALREADY);
+ CHECK(f[0].held==1&&again.held==0&&sc.result==0);
+ CHECK(sun60i_a733_de352_submit(client,&repeat,&done)==0);
+ CHECK(done.observed_sequence>=24&&!done.fast&&!sc.active.fast);
+ CHECK(f[0].held==0&&again.held==1);
+ CHECK(sun60i_a733_de352_submit_fast(client,&frames[1],&done)==0);
+ CHECK(again.held==0&&f[1].held==1&&sc.active.fast);
+
+ /* A guarded replacement uses the ordinary +2 barrier. */
+ old=done;
  CHECK(sun60i_a733_de352_submit(client,&frames[4],&done)==0);
- CHECK(done.observed_sequence>=24&&!done.shadow_fast&&sc.shadow_retire_count==0);
- CHECK(!sc.active.shadow&&f[4].held==1&&f[0].held==0&&f[2].held==0&&f[3].held==0);
- CHECK(sun60i_a733_de352_submit_shadow(client,&frames[5],&done)==0);
- CHECK(sc.active.shadow&&f[4].held==0&&f[5].held==1);
+ CHECK(done.observed_sequence>=old.observed_sequence+2&&!done.fast);
+ CHECK(!sc.active.fast&&f[4].held==1&&f[1].held==0&&f[0].held==0&&f[2].held==0&&f[3].held==0);
+ CHECK(sun60i_a733_de352_submit_fast(client,&frames[5],&done)==0);
+ CHECK(sc.active.fast&&f[4].held==0&&f[5].held==1);
  CHECK(sun60i_a733_de352_disable_plane(client,&done)==0);
- CHECK(!sc.active.shadow&&f[5].held==0&&sc.shadow_retire_count==0);
+ CHECK(!sc.active.fast&&f[5].held==0);
  CHECK(sun60i_a733_de352_stop(client,&done)==0&&sc.output_stopped);
- CHECK(sun60i_a733_de352_submit_shadow(client,&frames[0],&done)==0);
- CHECK(!sc.output_stopped&&sc.active.shadow&&f[0].held==1);
+ CHECK(sun60i_a733_de352_submit_fast(client,&frames[0],&done)==0);
+ CHECK(!sc.output_stopped&&sc.active.fast&&f[0].held==1);
  CHECK(sun60i_a733_de352_stop(client,&done)==0&&f[0].held==0);
  reboot_fixture(&sc);
 
@@ -1209,15 +1211,15 @@ shadow_checks(void)
   frames[i]=frame_input(&f[i],state.dmat,0x20000000+(uint64_t)i*0x1000000);
  irq_script=irqs;irq_samples=2;irq_index=0;
  vblank_script=observed;vblank_samples=2;vblank_index=0;
- test_irq=shadow_test_irq;
- CHECK(sun60i_a733_de352_submit_shadow(client,&frames[0],&done)==0);
- CHECK(sun60i_a733_de352_submit_shadow(client,&frames[1],&done)==0);
- CHECK(sc.shadow_retire_count==1&&f[0].held==1&&f[1].held==1);
+ test_irq=flip_test_irq;
+ CHECK(sun60i_a733_de352_submit_fast(client,&frames[0],&done)==0);
+ CHECK(sun60i_a733_de352_submit_fast(client,&frames[1],&done)==0);
+ CHECK(f[0].held==0&&f[1].held==1);
  old=done;write_fault=0x8114;
- CHECK(sun60i_a733_de352_submit_shadow(client,&frames[2],&done)==EIO);
- CHECK(sc.shadow_retire_count==1&&f[0].held==1&&f[1].held==1&&f[2].held==1);
+ CHECK(sun60i_a733_de352_submit_fast(client,&frames[2],&done)==EIO);
+ CHECK(f[1].held==1&&f[2].held==1);
  CHECK(memcmp(&done,&old,sizeof(done))==0&&sc.pending.dma->published);
- CHECK(sun60i_a733_de352_stop(client,&done)==EIO&&f[0].held==1);
+ CHECK(sun60i_a733_de352_stop(client,&done)==EIO&&f[1].held==1);
  irq_script=NULL;vblank_script=NULL;test_irq=NULL;blank_line_sequence=0;
  reboot_fixture(&sc);
  CHECK(f[0].held==0&&f[1].held==0&&f[2].held==0);
@@ -1303,7 +1305,7 @@ static void scanout_checks(void)
   const int prior_posts=posts;
   CHECK(sun60i_a733_de352_observe_current(client,&later)==0);
   CHECK(later.observed_sequence>done.observed_sequence&&later.observed_sequence==sc.vblank);
-  CHECK(later.observed_time_ns>done.observed_time_ns&&!later.shadow_fast);
+  CHECK(later.observed_time_ns>done.observed_time_ns&&!later.fast);
   CHECK(posts==prior_posts&&f[0].held==1&&f[0].drops==0);
  }
  CHECK(sun60i_a733_de352_release(client)==EBUSY);
@@ -1910,7 +1912,7 @@ int main(void)
  irq_ticket_checks();
  address_flip_checks();
  steady_field_checks();
- shadow_checks();
+ fast_checks();
  replacement_wait_checks();
  replacement_irq_checks();
 	replacement_extra_checks();

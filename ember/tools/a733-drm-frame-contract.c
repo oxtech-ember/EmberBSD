@@ -23,6 +23,7 @@ static unsigned checks;
 #define container_of(p, t, m) ((t *)((char *)(p) - offsetof(t, m)))
 #define GFP_KERNEL 0
 #define DRM_FORMAT_XRGB8888 UINT32_C(0x34325258)
+#define DRM_FORMAT_ARGB8888 UINT32_C(0x34325241)
 #define DRM_FORMAT_MOD_LINEAR UINT64_C(0)
 typedef unsigned int u_int;
 typedef void *bus_dma_tag_t;
@@ -60,23 +61,7 @@ struct dma_resv {
 	struct dma_fence *readers[128];
 	unsigned nreaders;
 };
-struct drm_gem_object;
-struct drm_gem_object_funcs {
-	int (*begin_cpu_read)(struct drm_gem_object *, size_t, const void **);
-	void (*end_cpu_read)(struct drm_gem_object *);
-};
-struct dma_buf;
-struct dma_buf_ops { void (*release)(struct dma_buf *); };
-struct dma_buf {
-	const struct dma_buf_ops *ops;
-	struct dma_resv *resv;
-	void *priv;
-};
-struct dma_buf_attachment { struct dma_buf *dmabuf; };
-static void drm_gem_dmabuf_release(struct dma_buf *buf) { (void)buf; }
 struct drm_gem_object {
-	const struct drm_gem_object_funcs *funcs;
-	struct dma_buf_attachment *import_attach;
 	size_t size;
 	struct dma_resv *resv;
 	unsigned refs;
@@ -86,7 +71,6 @@ struct drm_gem_cma_object {
 	bus_dma_tag_t dmat;
 	bus_dmamap_t dmamap;
 	size_t dmasize;
-	void *sgt, *vaddr;
 };
 #include "sun60i_a733_output.h"
 
@@ -264,11 +248,13 @@ dma_fence_wait_timeout(struct dma_fence *f, bool intr, long timeout)
 	}
 	return 99;
 }
+static unsigned fast_calls;
 int
-sun60i_a733_de352_submit_shadow(struct sun60i_a733_de352_client *client,
+sun60i_a733_de352_submit_fast(struct sun60i_a733_de352_client *client,
     const struct sun60i_a733_de352_frame *frame,
     struct sun60i_a733_de352_completion *done)
 {
+	fast_calls++;
 	return sun60i_a733_de352_submit(client, frame, done);
 }
 
@@ -344,7 +330,7 @@ reset(void)
 	    1, 640 * 480 * 4, {{0x100000, 640 * 480 * 4}, {0, 0}}};
 	object = (struct drm_gem_cma_object){
 	    {.size = 640 * 480 * 4, .resv = &resv, .refs = 1},
-	    &tag, &map, 640 * 480 * 4, NULL, NULL};
+	    &tag, &map, 640 * 480 * 4};
 	state = (struct sun60i_a733_de352_state){
 	    .mode = {.hdisplay = 640, .vdisplay = 480},
 	    .dmat = &tag,
@@ -372,73 +358,6 @@ expect_failure(int expected)
 	clear_readers();
 	CHECK(allocations == frees);
 }
-static const size_t pixel_bytes = 640 * 480 * 4;
-static uint8_t importer_pixels[640 * 480 * 4];
-static uint8_t exporter_pixels[640 * 480 * 4];
-static uint8_t shadow_pixels[640 * 480 * 4];
-static unsigned begin_calls, end_calls;
-static int reader_error;
-static int
-begin_read(struct drm_gem_object *gem, size_t bytes, const void **out)
-{
-	CHECK(gem->resv == &resv && bytes == pixel_bytes);
-	CHECK(resv.nreaders != 0 && resv.readers[resv.nreaders - 1]->status == 0);
-	begin_calls++;
-	if (reader_error)
-		return reader_error;
-	*out = exporter_pixels;
-	return 0;
-}
-
-static void
-end_read(struct drm_gem_object *gem)
-{
-	CHECK(gem->resv == &resv && resv.readers[resv.nreaders - 1]->status == 0);
-	end_calls++;
-}
-
-static void
-import_copy_checks(void)
-{
-	const struct drm_gem_object_funcs funcs = {begin_read, end_read};
-	struct drm_gem_object exporter = {.funcs = &funcs, .size = pixel_bytes,
-	    .resv = &resv};
-	const struct dma_buf_ops ops = {.release = drm_gem_dmabuf_release};
-	struct dma_buf buf = {.ops = &ops, .resv = &resv, .priv = &exporter};
-	struct dma_buf_attachment attach = {.dmabuf = &buf};
-	struct dma_resv private_resv = {0};
-	struct drm_gem_cma_object dst;
-	struct dmamap dst_map;
-
-	reset();
-	dst = object;
-	dst_map = map;
-	dst_map.dm_segs[0].ds_addr = 0x400000;
-	dst.dmamap = &dst_map;
-	dst.base.resv = &private_resv;
-	dst.vaddr = shadow_pixels;
-	object.sgt = &attach;
-	object.base.import_attach = &attach;
-	object.vaddr = importer_pixels;
-	memset(importer_pixels, 0x13, pixel_bytes);
-	memset(exporter_pixels, 0x46, pixel_bytes);
-	CHECK(sun60i_a733_drm_frame_has_import_reader(&object));
-	CHECK(sun60i_a733_drm_frame_shadow_copy(&state, &object, &dst, &desc) == 0);
-	CHECK(begin_calls == 1 && end_calls == 1);
-	CHECK(memcmp(shadow_pixels, exporter_pixels, pixel_bytes) == 0);
-	CHECK(memcmp(shadow_pixels, importer_pixels, pixel_bytes) != 0);
-	clear_readers();
-	reader_error = EBUSY;
-	CHECK(sun60i_a733_drm_frame_shadow_copy(&state, &object, &dst, &desc) == EBUSY);
-	CHECK(begin_calls == 2 && end_calls == 1);
-	clear_readers();
-	buf.resv = &private_resv;
-	CHECK(!sun60i_a733_drm_frame_has_import_reader(&object));
-	CHECK(sun60i_a733_drm_frame_shadow_copy(&state, &object, &dst, &desc) ==
-	    EOPNOTSUPP);
-	CHECK(begin_calls == 2 && end_calls == 1 && resv.nreaders == 0);
-}
-
 int
 main(void)
 {
@@ -606,7 +525,16 @@ main(void)
 	retire_active();
 	clear_readers();
 	CHECK(object.base.refs == 1 && allocations == frees);
-	import_copy_checks();
+	reset();
+	CHECK(fast_calls == 0);
+	CHECK(sun60i_a733_drm_frame_direct(&client, &state, &object, &desc,
+					   &done) == 0);
+	CHECK(fast_calls == 1 && resv.readers[0]->status == 0 &&
+	      object.base.refs == 2);
+	retire_active();
+	CHECK(object.base.refs == 1 && resv.readers[0]->status == 1);
+	clear_readers();
+	CHECK(allocations == frees);
 	CHECK(signals > 0);
 	printf("A733 DRM frame: %u checks PASS\n", checks);
 	return 0;

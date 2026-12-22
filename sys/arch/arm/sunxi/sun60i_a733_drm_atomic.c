@@ -15,7 +15,6 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <drm/ember_drm_flip.h>
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
-#include <drm/drm_file.h>
 #include <drm/drm_fourcc.h>
 #include <drm/drm_vblank.h>
 #include <arm/sunxi/sun60i_a733_drm_frame.h>
@@ -25,48 +24,8 @@ struct a733_commit {
 	struct work work;
 	struct completion done;
 	struct drm_atomic_state *state;
-	uint64_t owner_id;
 	bool nonblock;
 };
-
-static int
-a733_shadow_retain(void *cookie)
-{
-	struct a733_shadow_slot *slot = cookie;
-
-	mutex_enter(&slot->sc->lock);
-	KASSERT(slot->claimed && !slot->retained);
-	slot->retained = true;
-	mutex_exit(&slot->sc->lock);
-	return 0;
-}
-
-static void
-a733_shadow_release(void *cookie)
-{
-	struct a733_shadow_slot *slot = cookie;
-
-	mutex_enter(&slot->sc->lock);
-	KASSERT(slot->claimed && slot->retained);
-	slot->retained = slot->claimed = false;
-	mutex_exit(&slot->sc->lock);
-}
-
-static uint64_t
-a733_event_owner(struct a733_drm *sc, const struct drm_crtc_state *crtc)
-{
-	const struct a733_drm_file *owner = NULL;
-	uint64_t id = 0;
-	unsigned long flags;
-
-	spin_lock_irqsave(&sc->dev->event_lock, flags);
-	if (crtc->event != NULL && crtc->event->base.file_priv != NULL)
-		owner = crtc->event->base.file_priv->driver_priv;
-	if (owner != NULL)
-		id = owner->id;
-	spin_unlock_irqrestore(&sc->dev->event_lock, flags);
-	return id;
-}
 
 static int
 a733_presented_stamp(struct a733_drm *sc,
@@ -94,75 +53,19 @@ a733_presented_stamp(struct a733_drm *sc,
 
 static int
 a733_submit_frame(struct a733_drm *sc, const struct a733_drm_fb *fb,
-    const struct sun60i_a733_drm_frame *frame, bool has_in_fence,
-    uint64_t owner, bool vblank_ref,
+    const struct sun60i_a733_drm_frame *frame, bool vblank_ref,
     struct sun60i_a733_de352_completion *done)
 {
 	struct drm_gem_cma_object *src = fb->object;
-	struct a733_shadow_slot *slot = NULL;
-	const bool imported = src->sgt != NULL;
-	const bool cpu_dumb = !has_in_fence && !imported &&
-	    owner != 0 && fb->owner_id == owner &&
-	    src->a733_allocation_id == owner && src->base.dev == sc->dev &&
-	    src->base.import_attach == NULL && src->base.resv == &src->base._resv;
-	size_t bytes;
 	int error;
 
-	if (!sc->shadow_enabled || !vblank_ref || src->base.dev != sc->dev ||
-	    !(cpu_dumb || (has_in_fence && imported &&
-	    sun60i_a733_drm_frame_has_import_reader(src))))
-		goto guarded;
-	if (frame->height == 0 || frame->pitch >
-	    (SIZE_MAX - (PAGE_SIZE - 1)) / frame->height)
-		goto guarded;
-	bytes = roundup((size_t)frame->pitch * frame->height, PAGE_SIZE);
-	if (bytes == 0)
-		goto guarded;
-	mutex_enter(&sc->lock);
-	if (!src->shadow_copying && (cpu_dumb ?
-	    src->shadow_cpu_mapped && !src->a733_prime_exposed :
-	    !src->shadow_cpu_mapped)) {
-		for (unsigned i = 0; i < A733_DRM_SHADOW_SLOTS; i++) {
-			if (!sc->shadows[i].claimed) {
-				slot = &sc->shadows[i];
-				slot->sc = sc;
-				slot->claimed = true;
-				src->shadow_copying = true;
-				break;
-			}
-		}
+	if (sc->fast_flip && vblank_ref) {
+		error = sun60i_a733_drm_frame_direct(sc->client, &sc->native,
+		    src, frame, done);
+		if (error != EALREADY)
+			return error;
+		/* The client submitted the visible buffer again. */
 	}
-	mutex_exit(&sc->lock);
-	if (slot == NULL)
-		goto guarded;
-	if (slot->object != NULL && slot->object->base.size < bytes) {
-		drm_gem_object_put_unlocked(&slot->object->base);
-		slot->object = NULL;
-	}
-	if (slot->object == NULL)
-		slot->object = a733_drm_alloc_cma(sc, bytes);
-	error = slot->object == NULL ? ENOMEM :
-	    sun60i_a733_drm_frame_shadow_copy(&sc->native, src,
-	    slot->object, frame);
-	mutex_enter(&sc->lock);
-	src->shadow_copying = false;
-	if (error != 0)
-		slot->claimed = false;
-	mutex_exit(&sc->lock);
-	if (error != 0)
-		goto guarded;
-
-	error = sun60i_a733_drm_frame_shadow_present(sc->client, &sc->native,
-	    slot->object, frame, slot, a733_shadow_retain, a733_shadow_release,
-	    done);
-	mutex_enter(&sc->lock);
-	/* An uncertain DMA attempt retains the claim until a proven stop. */
-	if (!slot->retained)
-		slot->claimed = false;
-	mutex_exit(&sc->lock);
-	return error;
-
-guarded:
 	return sun60i_a733_drm_frame_submit(sc->client, &sc->native, src, frame,
 	    done);
 }
@@ -215,12 +118,12 @@ a733_drm_work(struct work *work, void *cookie)
 				.offset = plane->fb->offsets[0],
 			};
 
-			error = a733_submit_frame(sc, fb, &frame, plane->fence != NULL,
-			    job->owner_id, vblank_ref, &done);
+			error = a733_submit_frame(sc, fb, &frame, vblank_ref,
+			    &done);
 		}
 	}
 	if (error == 0 && vblank_ref && crtc->active && plane->fb != NULL &&
-	    sc->shadow_enabled) {
+	    sc->fast_flip) {
 		struct a733_vblank_stamp stamp;
 
 		error = a733_presented_stamp(sc, &done, &stamp);
@@ -315,7 +218,7 @@ a733_drm_atomic_commit(struct drm_device *dev, struct drm_atomic_state *state,
 	    (plane != NULL && plane->fb == NULL && old_plane != NULL &&
 	    old_plane->fb != NULL));
 	mutex_enter(&sc->lock);
-	error = removal && sc->shadow_enabled ? -a733_drain(sc) :
+	error = removal && sc->fast_flip ? -a733_drain(sc) :
 	    sc->fault != 0 ? -sc->fault : sc->busy ? -EBUSY : 0;
 	if (error == 0)
 		sc->busy = true;
@@ -326,9 +229,8 @@ a733_drm_atomic_commit(struct drm_device *dev, struct drm_atomic_state *state,
 	init_completion(&job->done);
 	job->state = state;
 	job->nonblock = nonblock;
-	if (sc->shadow_enabled && crtc != NULL && crtc->active) {
-		job->owner_id = a733_event_owner(sc, crtc);
-		/* Complete caller CPU stores before a worker reads the dumb BO. */
+	if (sc->fast_flip && crtc != NULL && crtc->active) {
+		/* Complete caller CPU stores before the worker starts. */
 		membar_sync();
 	}
 	error = drm_atomic_helper_setup_commit(state, nonblock);
@@ -416,7 +318,7 @@ a733_drm_atomic_check(struct drm_device *dev, struct drm_atomic_state *state)
 	    plane->crtc_w != mode->hdisplay || plane->crtc_h != mode->vdisplay ||
 	    plane->rotation != DRM_MODE_ROTATE_0 ||
 	    plane->fb->width != mode->hdisplay || plane->fb->height != mode->vdisplay ||
-	    plane->fb->format->format != DRM_FORMAT_XRGB8888 ||
+	    !sun60i_a733_drm_format_ok(plane->fb->format->format) ||
 	    plane->fb->modifier != DRM_FORMAT_MOD_LINEAR || plane->fb->offsets[0] != 0)
 		return -EINVAL;
 	return drm_atomic_helper_check(dev, state);

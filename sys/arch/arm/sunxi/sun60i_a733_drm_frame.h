@@ -4,6 +4,8 @@
 #ifndef _SUN60I_A733_DRM_FRAME_H
 #define _SUN60I_A733_DRM_FRAME_H
 
+#include <drm/drm_fourcc.h>
+
 struct drm_gem_cma_object;
 struct sun60i_a733_de352_client;
 struct sun60i_a733_de352_state;
@@ -13,6 +15,17 @@ struct sun60i_a733_drm_frame {
 	uint32_t format, width, height, pitch, offset;
 	uint64_t modifier;
 };
+
+/*
+ * The only plane lies on a black background. Premultiplied ARGB then has the
+ * same colors as XRGB, so the display engine ignores the alpha byte.
+ */
+static inline bool
+sun60i_a733_drm_format_ok(uint32_t format)
+{
+
+	return format == DRM_FORMAT_XRGB8888 || format == DRM_FORMAT_ARGB8888;
+}
 
 /*
  * Call from a sleepable worker without DRM, reservation or provider locks.
@@ -26,13 +39,14 @@ int sun60i_a733_drm_frame_submit(struct sun60i_a733_de352_client *,
     const struct sun60i_a733_de352_state *, struct drm_gem_cma_object *,
     const struct sun60i_a733_drm_frame *,
     struct sun60i_a733_de352_completion *);
-/* The worker must finish the producer fence before copying an import. */
-bool sun60i_a733_drm_frame_has_import_reader(struct drm_gem_cma_object *);
-int sun60i_a733_drm_frame_shadow_copy(const struct sun60i_a733_de352_state *,
-    struct drm_gem_cma_object *, struct drm_gem_cma_object *,
-    const struct sun60i_a733_drm_frame *);
-int sun60i_a733_drm_frame_shadow_present(struct sun60i_a733_de352_client *,
+/*
+ * Scan out the client buffer and complete at the flip edge. The worker must
+ * finish the producer fence first. Success reports the first field that shows
+ * the frame. It also releases the replaced buffer and signals its fence.
+ * EALREADY means that the buffer is on screen. No DMA was attempted.
+ */
+int sun60i_a733_drm_frame_direct(struct sun60i_a733_de352_client *,
     const struct sun60i_a733_de352_state *, struct drm_gem_cma_object *,
-    const struct sun60i_a733_drm_frame *, void *, int (*)(void *),
-    void (*)(void *), struct sun60i_a733_de352_completion *);
+    const struct sun60i_a733_drm_frame *,
+    struct sun60i_a733_de352_completion *);
 #endif

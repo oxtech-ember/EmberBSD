@@ -42,9 +42,7 @@ struct drm_gem_object {
 };
 struct drm_gem_cma_object {
 	struct drm_gem_object base;
-	uint64_t a733_allocation_id;
 };
-struct a733_drm_file { uint64_t id; };
 struct drm_file {
 	void *driver_priv;
 };
@@ -170,8 +168,7 @@ main(void)
 	bad = m;
 	bad.clock = -27000;
 	CHECK(!a733_drm_mode_matches(&n, &bad));
-	struct a733_drm_file owner = {1};
-	struct drm_file file = {&owner};
+	struct drm_file file = {NULL};
 	struct a733_drm sc = {.pool = &pool};
 	struct drm_device dev = {1, &sc, &pool};
 	sc.dev = &dev;

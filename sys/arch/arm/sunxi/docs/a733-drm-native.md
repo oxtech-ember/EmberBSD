@@ -15,7 +15,7 @@ The object must use the exact restricted DMA tag from the cached DE state.
 The map must contain one loaded segment below 4 GiB.
 The complete padded image must fit the object, map and segment.
 
-The profile accepts linear XRGB8888 at offset zero.
+The profile accepts linear XRGB8888 or ARGB8888 at offset zero.
 It requires the exact admitted width and height.
 The pitch must cover all pixels and have 64-byte alignment.
 The bridge rejects scaling, foreign tags and out-of-range DMA spans.
@@ -112,7 +112,9 @@ successful DRM registration. The existing no-detach lifetime remains required.
 
 The connector still advertises one exact cached EDID mode. Fresh EDID modes,
 mode changes remain separate contracts. HPD notification alone does not qualify these operations.
-The frontend accepts linear XRGB8888 at offset zero.
+The frontend accepts linear XRGB8888 or ARGB8888 at offset zero.
+It ignores alpha. The only plane has a black background, so premultiplied
+colors stay correct.
 It rejects scaling, rotation, alternate modes and noncontiguous imports.
 It accepts a detached primary plane while the CRTC remains active.
 Inactive CRTCs and DPMS off use the retained stop sequence below.
@@ -142,18 +144,18 @@ A failure after installation removes the callback before `drm_dev_put`.
 
 The commit worker calls `drm_crtc_vblank_on` once and holds a vblank reference.
 The reference covers native submission and the page-flip event.
-For active private scanout, the event carries the DRM sequence and timestamp
-matched to the confirmed TV0 observation. If its history entry is missing,
-the worker can use a later validated observation. It releases commit
-admission before it delivers the event. Private buffer retirement can finish
-later. The same timestamp selection applies when a frame falls back to
-guarded submission on this configuration.
+With `emberbsd,shadow-scanout` set, the event carries the DRM sequence and
+timestamp that match the confirmed TV0 observation. If its history entry is
+missing, the worker uses a later validated observation. The worker releases
+commit admission before it delivers the event.
 
-The stock Zero 4 graphics device tree enables private scanout. The worker can
-copy a local, mapped dumb buffer owned by the submitting file, or a supported
-PowerVR DMA-BUF after its explicit producer fence completes. The source and
-alias checks run before each copy. Other sources use guarded submission.
-With private scanout disabled and a vblank reference, the event uses
+The stock Zero 4 graphics device tree sets this property. The worker waits for
+the producer fence. The driver then scans out the client buffer. The flip
+event reports the first field with the new address. The displaced buffer is
+released at that edge. An uncertain edge uses the two-field barrier.
+A resubmission of the visible buffer uses the guarded path.
+A commit without a vblank reference also uses the guarded path.
+Without the property and with a vblank reference, the event uses
 `drm_crtc_vblank_count_and_time`.
 Without the interrupt the provider returns `EOPNOTSUPP` at installation.
 The event then carries the polled observation count and time.
@@ -172,6 +174,7 @@ all free pages in the range and retry without end.
 Attach reserves 32 MiB of contiguous memory below 4 GiB without sleep.
 Four 1920x1080 XRGB8888 buffers fit in it. Registration fails with `ENOMEM`
 before DE client acquisition if the reservation is missing.
+With `emberbsd,shadow-scanout` set, attach reserves 64 MiB.
 Each dumb allocation first proves a fit in this pool under one lock.
 A full pool returns `ENOMEM`. The allocation never reaches the generic
 blocking contiguous fallback, because that fallback can retry forever
