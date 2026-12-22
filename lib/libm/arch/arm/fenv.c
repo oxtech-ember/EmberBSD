@@ -63,7 +63,12 @@ __weak_alias(feupdateenv,_feupdateenv)
 #include <arm/armreg.h>
 #include <arm/vfpreg.h>
 
+/* VFPv3 and later preserve subnormal numbers and propagate NaNs. */
+#if __ARM_ARCH >= 7
+const fenv_t __fe_dfl_env = VFP_FPSCR_RN;
+#else
 const fenv_t __fe_dfl_env = VFP_FPSCR_FZ|VFP_FPSCR_DN|VFP_FPSCR_RN;
+#endif
 
 /*
  * The feclearexcept() function shall attempt to clear the supported

@@ -34,6 +34,7 @@ TESTS_C+=	t_erf
 TESTS_C+=	t_errhandling
 TESTS_C+=	t_exp
 TESTS_C+=	t_fenv
+TESTS_C+=	t_fenv_dfl
 TESTS_C+=	t_fmaf
 TESTS_C+=	t_fe_round
 TESTS_C+=	t_fmod
