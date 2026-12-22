@@ -65,6 +65,7 @@
 #define	A100_RST_BUS_LRADC	49
 
 #define	A100_CLK_OSC12M		0
+#define	A100_CLK_CPUX		24
 #define	A100_CLK_PLL_GPU	7	/* internal CCU clock, not DT binding */
 #define	A100_CLK_PLL_PERIPH0	3
 #define	A100_CLK_PLL_PERIPH0_2X	4

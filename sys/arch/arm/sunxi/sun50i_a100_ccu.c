@@ -49,7 +49,7 @@ __KERNEL_RCSID(1, "$NetBSD$");
 #include <arm/sunxi/sunxi_ccu.h>
 #include <arm/sunxi/sun50i_a100_ccu.h>
 #include <arm/sunxi/sun50i_a100_ccu_gpu.h>
-#include <arm/sunxi/sun50i_a100_cpux.h>
+#include <arm/sunxi/sun50i_a133_cpux_pll.h>
 
 #define	PLL_PERI0_CTRL_REG	0x020
 #define	PLL_PERI1_CTRL_REG	0x028
@@ -192,6 +192,13 @@ static struct sunxi_ccu_clk sun50i_a100_ccu_clks[] = {
 	SUNXI_CCU_FIXED_FACTOR(A100_CLK_OSC12M, "osc12m", "hosc", 2, 1),
 	A100_PLL_GPU(A100_CLK_PLL_GPU, "pll_gpu"),
 
+	/* The CPU clock; the callbacks are set at attach. */
+	[A100_CLK_CPUX] = {
+		.type = SUNXI_CCU_NKMP,
+		.base.name = "cpux",
+		.u.nkmp.reg = A100_PLL_CPUX_CTRL_REG,
+	},
+
 	A100_PLL_PERIPH(A100_CLK_PLL_PERIPH0_2X, "pll_periph0_2x",
 	    PLL_PERI0_CTRL_REG),
 	SUNXI_CCU_FIXED_FACTOR(A100_CLK_PLL_PERIPH0, "pll_periph0",
@@ -267,15 +274,38 @@ sun50i_a100_ccu_match(device_t parent, cfdata_t cf, void *aux)
 	return of_compatible_match(faa->faa_phandle, compat_data);
 }
 
+static u_int
+sun50i_a100_ccu_periph0_rate(struct sunxi_ccu_softc *sc)
+{
+
+	return clk_get_rate(&sc->sc_clks[A100_CLK_PLL_PERIPH0].base);
+}
+
 /* Read-only report of the CPU clock that the boot loader left running. */
 static u_int
 sun50i_a100_ccu_cpux_rate(struct sunxi_ccu_softc *sc)
 {
-	struct clk * const periph0 =
-	    &sc->sc_clks[A100_CLK_PLL_PERIPH0].base;
 
 	return sun50i_a100_cpux_decode(CCU_READ(sc, A100_CPUX_CFG_REG),
-	    CCU_READ(sc, A100_PLL_CPUX_CTRL_REG), clk_get_rate(periph0));
+	    CCU_READ(sc, A100_PLL_CPUX_CTRL_REG),
+	    sun50i_a100_ccu_periph0_rate(sc));
+}
+
+static u_int
+sun50i_a100_ccu_cpux_get_rate(struct sunxi_ccu_softc *sc,
+    struct sunxi_ccu_clk *clk)
+{
+
+	return sun50i_a100_ccu_cpux_rate(sc);
+}
+
+static int
+sun50i_a133_ccu_cpux_set_rate(struct sunxi_ccu_softc *sc,
+    struct sunxi_ccu_clk *clk, u_int rate)
+{
+
+	return sun50i_a133_cpux_set_rate(sc, rate,
+	    sun50i_a100_ccu_periph0_rate(sc));
 }
 
 static int
@@ -342,6 +372,10 @@ sun50i_a100_ccu_attach(device_t parent, device_t self, void *aux)
 	sc->sc_clks = clks != NULL ? clks : sun50i_a100_ccu_clks;
 	sc->sc_nclks = __arraycount(sun50i_a100_ccu_clks);
 
+	sc->sc_clks[A100_CLK_CPUX].get_rate = sun50i_a100_ccu_cpux_get_rate;
+	if (clks != NULL)
+		sc->sc_clks[A100_CLK_CPUX].set_rate =
+		    sun50i_a133_ccu_cpux_set_rate;
 	sc->sc_clks[A100_CLK_PLL_GPU].enable = sun50i_a100_ccu_gpu_pll_enable;
 	if (clks != NULL)
 		sc->sc_clks[A100_CLK_PLL_GPU].enable = sun50i_a133_ccu_gpu_pll_enable;
