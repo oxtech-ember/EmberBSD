@@ -115,6 +115,7 @@ static void	sunxi_mmc_exec_command(sdmmc_chipset_handle_t,
 				      struct sdmmc_command *);
 static void	sunxi_mmc_card_enable_intr(sdmmc_chipset_handle_t, int);
 static void	sunxi_mmc_card_intr_ack(sdmmc_chipset_handle_t);
+static void	sunxi_mmc_card_intr_clear(sdmmc_chipset_handle_t);
 
 static struct sdmmc_chip_functions sunxi_mmc_chip_functions = {
 	.host_reset = sunxi_mmc_host_reset,
@@ -131,6 +132,7 @@ static struct sdmmc_chip_functions sunxi_mmc_chip_functions = {
 	.exec_command = sunxi_mmc_exec_command,
 	.card_enable_intr = sunxi_mmc_card_enable_intr,
 	.card_intr_ack = sunxi_mmc_card_intr_ack,
+	.card_intr_clear = sunxi_mmc_card_intr_clear,
 };
 
 struct sunxi_mmc_config {
@@ -1392,5 +1394,20 @@ sunxi_mmc_card_intr_ack(sdmmc_chipset_handle_t sch)
 	mutex_enter(&sc->sc_intr_lock);
 	imask = MMC_READ(sc, SUNXI_MMC_IMASK);
 	MMC_WRITE(sc, SUNXI_MMC_IMASK, imask | sc->sc_intr_card);
+	mutex_exit(&sc->sc_intr_lock);
+}
+
+/*
+ * The status latches while the card drives the line, and stays after the
+ * card released it.  Drop it while the line is idle, or the next unmask
+ * delivers an interrupt with nothing to serve.
+ */
+static void
+sunxi_mmc_card_intr_clear(sdmmc_chipset_handle_t sch)
+{
+	struct sunxi_mmc_softc *sc = sch;
+
+	mutex_enter(&sc->sc_intr_lock);
+	MMC_WRITE(sc, SUNXI_MMC_RINT, SUNXI_MMC_INT_SDIO_INT);
 	mutex_exit(&sc->sc_intr_lock);
 }

@@ -31,7 +31,9 @@ def assemble(source):
         raise SystemExit("expected exactly one complete DMA prepare function")
     irqs = span(source, "static void\nsunxi_mmc_set_cmd_mask(",
                 "\nstatic int\nsunxi_mmc_intr(")
-    return timing, config_type, configs, compatible, dma, irqs
+    card = source[source.index(
+        "static void\nsunxi_mmc_card_enable_intr("):]
+    return timing, config_type, configs, compatible, dma, irqs, card
 
 def preamble():
     return r'''#include <assert.h>
@@ -48,6 +50,11 @@ typedef unsigned int u_int;
 #define __BITS(hi, lo) (((~0U) >> (31U - (hi))) & (~0U << (lo)))
 #define __packed __attribute__((__packed__))
 #include "sunxi_mmc.h"
+
+typedef void *sdmmc_chipset_handle_t;
+typedef struct { int held; } kmutex_t;
+static void mutex_enter(kmutex_t *m) { assert(!m->held); m->held = 1; }
+static void mutex_exit(kmutex_t *m) { assert(m->held); m->held = 0; }
 
 typedef uint64_t bus_addr_t;
 typedef size_t bus_size_t;
@@ -139,6 +146,7 @@ struct sunxi_mmc_softc {
 	void *sc_dev;
 	bus_space_tag_t sc_bst;
 	uint32_t sc_intr_card;
+	kmutex_t sc_intr_lock;
 	bus_space_handle_t sc_bsh;
 	bus_dma_tag_t sc_dmat;
 	const struct sunxi_mmc_config *sc_config;

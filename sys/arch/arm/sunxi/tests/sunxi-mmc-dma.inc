@@ -116,6 +116,19 @@ check_sdio_interrupts(void)
 	sunxi_mmc_set_cmd_mask(&sc, 0);
 	CHECK("card stays armed between commands",
 	    MMC_READ(&sc, SUNXI_MMC_IMASK) == SUNXI_MMC_INT_SDIO_INT);
+
+	/* A held interrupt: drop the latched status, then unmask. */
+	sunxi_mmc_card_enable_intr(&sc, 1);
+	MMC_WRITE(&sc, SUNXI_MMC_IMASK, 0);
+	sunxi_mmc_card_intr_clear(&sc);
+	CHECK("clear only the latched card status",
+	    regs.last_write_reg == SUNXI_MMC_RINT &&
+	    regs.last_write_value == SUNXI_MMC_INT_SDIO_INT);
+	CHECK("clear leaves the source masked",
+	    MMC_READ(&sc, SUNXI_MMC_IMASK) == 0);
+	sunxi_mmc_card_intr_ack(&sc);
+	CHECK("acknowledge unmasks the card source",
+	    MMC_READ(&sc, SUNXI_MMC_IMASK) == SUNXI_MMC_INT_SDIO_INT);
 }
 
 int
