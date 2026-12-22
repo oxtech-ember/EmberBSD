@@ -755,7 +755,7 @@ acpitz_celcius_string(int dk)
 static ACPI_STATUS
 acpitz_switch_cooler(ACPI_OBJECT *obj, void *arg)
 {
-	int flag, pwr_state;
+	int current, flag, pwr_state;
 	ACPI_HANDLE cooler;
 	ACPI_STATUS rv;
 
@@ -773,6 +773,11 @@ acpitz_switch_cooler(ACPI_OBJECT *obj, void *arg)
 
 	if (ACPI_FAILURE(rv))
 		return rv;
+
+	/* acpi_power_set() rejects a request for the current D-state. */
+	if (pwr_state == ACPI_STATE_D3 &&
+	    acpi_power_get(cooler, &current) && current == ACPI_STATE_D3)
+		return AE_OK;
 
 	/*
 	 * A silent failure here strands the cooling device in its old
