@@ -125,6 +125,12 @@ def build_script(tool, source, path, timestamp, description):
         atomic(path, out.read_bytes(), 0o644, fat=True)
 
 
+def uboot_script(text):
+    """Drop comment and blank lines: a parser without hush runs them as commands."""
+    return ''.join(line + '\n' for line in text.splitlines()
+                   if line.strip() and not line.lstrip().startswith('#'))
+
+
 def uboot(description, args, root):
     p, boot = description['slots'], root / 'boot'
     if p['target']['arch'] == 'earmv7hf':
@@ -145,6 +151,8 @@ def uboot(description, args, root):
         tokens.append(('ESP', description['selector_esp']))
     for token, value in tokens:
         selector = selector.replace('@' + token + '@', value)
+    if board is not None:
+        selector = uboot_script(selector)
     if board is None:
         build_script(args.mkubootimage, args.boot_script.read_text(), boot / 'slotboot.scr',
                      args.timestamp, description)

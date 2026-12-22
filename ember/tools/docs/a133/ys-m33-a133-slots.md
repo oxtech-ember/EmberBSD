@@ -18,6 +18,21 @@ The FAT partition `EFI` keeps the selector, the markers and both kernels.
 The U-Boot environment needs one change: it runs the selector before
 `boot_normal`. The factory boot path stays as the fallback.
 
+## Selector rules
+
+The vendor U-Boot parser is not `hush`. Keep these rules in the selector.
+
+- `source` stops after the first line that fails. A false test is a failure.
+  Thus each line only sets a variable, and the last line runs them.
+- A comment line is an unknown command. `provision-ffs-image.py` removes the
+  comment lines before it makes the script image.
+- `setenv` without a value fails for a missing variable.
+- `run` takes variable names only. A variable holds `reset`.
+
+The board started slot B with this selector from the FAT partition. The trial
+path ran on the board only with `echo` in place of the writes, the watchdog,
+`reset`, and `bootm`.
+
 ## Trial boot
 
 The selector uses up the request before it loads the trial kernel.

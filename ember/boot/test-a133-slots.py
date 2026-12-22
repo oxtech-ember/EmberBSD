@@ -2,11 +2,25 @@
 # SPDX-License-Identifier: BSD-2-Clause
 """Run the A133 slot selector on a model of the U-Boot simple parser."""
 
+import importlib.util
 from pathlib import Path
 import re
+import sys
 import unittest
 
 BOOT = Path(__file__).resolve().parent
+IMAGE = BOOT.parent / 'image'
+
+
+def builder():
+    """The image builder. It makes the script that the board runs."""
+    sys.path.insert(0, str(IMAGE))
+    spec = importlib.util.spec_from_file_location('provision', IMAGE / 'provision-ffs-image.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 MARKER = 0x43300000
 WDT_MODE = 0x030090b8
 
@@ -16,7 +30,11 @@ class Stop(Exception):
 
 
 class Machine:
-    """The simple parser: ";" splits outside quotes, "run" stops at a failure."""
+    """The simple parser of the vendor U-Boot.
+
+    ";" splits outside quotes. "run" stops at a failure. "source" stops
+    after the first line that fails. There are no comments.
+    """
 
     def __init__(self, files, fault='', fdt_space=True):
         self.files = dict(files)
@@ -54,15 +72,15 @@ class Machine:
         status = True
         for command in self.split(line):
             words = self.words(command)
-            if words and not words[0].startswith('#'):
+            if words:
                 status = self.command(words) and status
         return status
 
     def source(self, text):
         try:
             for line in text.splitlines():
-                if not line.lstrip().startswith('#'):
-                    self.line(line)
+                if line and not self.line(line):
+                    break
         except Stop:
             pass
         return self
@@ -77,15 +95,12 @@ class Machine:
         name, args = words[0], words[1:]
         if name == 'setenv':
             if len(args) == 1:
-                self.env.pop(args[0], None)
+                return self.env.pop(args[0], None) is not None
             else:
                 self.env[args[0]] = ' '.join(args[1:])
             return True
         if name == 'run':
             for variable in args:
-                if variable == 'reset':
-                    if 'reset' not in self.env:
-                        return self.command(['reset'])
                 if variable not in self.env:
                     raise AssertionError(f'undefined variable: {variable}')
                 if not self.line(self.env[variable]):
@@ -144,13 +159,17 @@ class Machine:
         raise AssertionError(f'command the vendor U-Boot lacks or the model omits: {name}')
 
 
-def script():
+def source_text():
     text = (BOOT / 'a133-slots.cmd').read_text()
     for token, value in [('MARKER_ADDRESS', f'0x{MARKER:08x}'), ('ESP', 'sunxi_flash 0:7'),
                          ('ROOT_A', 'UDISK'), ('ROOT_B', 'ember-root-b')]:
         text = text.replace(f'@{token}@', value)
     assert not re.search(r'@[A-Z_]+@', text)
     return text
+
+
+def script():
+    return builder().uboot_script(source_text())
 
 
 def files(good=b'A', back=b'A', requested=b'-', **extra):
@@ -166,6 +185,22 @@ def boot(state, **options):
 
 
 class SlotTests(unittest.TestCase):
+    def test_only_the_last_line_can_fail(self):
+        *head, last = script().splitlines()
+        for line in head:
+            words = Machine({}).words(line)
+            self.assertEqual(words[0], 'setenv', line)
+            self.assertGreaterEqual(len(words), 3, line)
+        self.assertTrue(last.startswith('run '))
+
+    def test_comment_line_is_a_command(self):
+        with self.assertRaisesRegex(AssertionError, '#'):
+            Machine(files()).source(source_text())
+
+    def test_source_stops_after_a_failed_line(self):
+        machine = Machine({}).source("setenv x itest.s a == b\nrun x\nsetenv after yes\n")
+        self.assertNotIn('after', machine.env)
+
     def check(self, machine, slot, trial=False):
         root = {'A': 'UDISK', 'B': 'ember-root-b'}[slot]
         kernel = {'A': 'netbsd.img', 'B': 'os-b/netbsd.img'}[slot]
