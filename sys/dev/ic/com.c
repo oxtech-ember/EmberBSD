@@ -685,6 +685,19 @@ com_attach_subr(struct com_softc *sc)
 			cpr = bus_space_read_4(sc->sc_regs.cr_iot,
 			    sc->sc_regs.cr_ioh, DW_APB_UART_CPR);
 			sc->sc_fifolen = __SHIFTOUT(cpr, UART_CPR_FIFO_MODE) * 16;
+			if (sc->sc_fifolen == 0) {
+				/*
+				 * CPR is optional and reads zero on some
+				 * Allwinner parts.  Ask the FIFO itself.  The
+				 * smallest DesignWare FIFO holds 16 bytes.
+				 */
+				CSR_WRITE_1(regsp, COM_REG_FIFO,
+				    FIFO_ENABLE | FIFO_RCV_RST | FIFO_XMT_RST);
+				delay(100);
+				if (ISSET(CSR_READ_1(regsp, COM_REG_IIR),
+				    IIR_FIFO_MASK) == IIR_FIFO_MASK)
+					sc->sc_fifolen = 16;
+			}
 		}
 		if (sc->sc_fifolen == 0) {
 			sc->sc_fifolen = 1;
