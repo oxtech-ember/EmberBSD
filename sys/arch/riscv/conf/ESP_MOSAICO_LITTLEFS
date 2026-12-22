@@ -3,3 +3,4 @@
 include "arch/riscv/conf/ESP_MOSAICO_SC101IOT_WIFI"
 
 file-system LITTLEFS
+file-system PTYFS
