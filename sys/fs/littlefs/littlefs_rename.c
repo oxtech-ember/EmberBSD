@@ -217,8 +217,8 @@ out:
 		kmem_free(change, sizeof(*change));
 	}
 	PNBUF_PUT(path);
-	if (!error)
-		genfs_rename_cache_purge(fdvp, fvp, tdvp, tvp);
+	/* A rename that fails late can already have made the new name. */
+	genfs_rename_cache_purge(fdvp, fvp, tdvp, tvp);
 	return error;
 }
 

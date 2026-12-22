@@ -47,9 +47,13 @@ littlefs_lookup(void *v)
 		error = VOP_ACCESS(ap->a_dvp, VWRITE, cnp->cn_cred);
 		return error ? error : EJUSTRETURN;
 	}
-	if (!error)
-		cache_enter(ap->a_dvp, *ap->a_vpp, cnp->cn_nameptr,
-		    cnp->cn_namelen, cnp->cn_flags);
+	/*
+	 * Also keep a name that does not exist.  Each program start looks for
+	 * such names, and a search reads all metadata of the directory.
+	 */
+	if (!error || (error == ENOENT && cnp->cn_nameiop == LOOKUP))
+		cache_enter(ap->a_dvp, error ? NULL : *ap->a_vpp,
+		    cnp->cn_nameptr, cnp->cn_namelen, cnp->cn_flags);
 	return error;
 }
 
@@ -591,6 +595,8 @@ out:
 	if (!error)
 		error = littlefs_entry_vnode(lm, entry, vpp);
 	PNBUF_PUT(path);
+	/* cache_enter() can do nothing, so remove a negative entry here. */
+	cache_purge1(dvp, cnp->cn_nameptr, cnp->cn_namelen, 0);
 	if (!error)
 		cache_enter(dvp, *vpp, cnp->cn_nameptr, cnp->cn_namelen, cnp->cn_flags);
 	return error;

@@ -96,6 +96,10 @@ IMAGE_SIZE=10m
     -F "$ROOT_SPEC" -N "$OS_SOURCE/etc" "$IMAGE" "$ROOT_TREE"
 ```
 
+The adapter keeps names that do not exist in the name cache. A search for such a
+name reads all metadata of the directory from the medium, and each program start
+does some of them. Create and rename remove these entries.
+
 The NOR backend reads in 256-byte units so successive metadata lookups can
 share the littlefs read cache. It uses the device's program and erase sizes.
 The `block_size` passed to `makefs` must match that erase size. The read
