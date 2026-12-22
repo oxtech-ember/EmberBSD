@@ -270,6 +270,26 @@ co5300_init_sequence(struct co5300_softc *sc, const uint8_t *data, size_t len)
 	return 0;
 }
 
+/*
+ * Report whether two word-aligned buffers differ.  The idle scan compares
+ * the whole framebuffer, and the generic kernel memcmp() works on bytes.
+ */
+static bool
+co5300_differs(const void *a, const void *b, size_t len)
+{
+	const uint32_t *x = a, *y = b;
+
+	/* The width is a multiple of four 16-bit pixels, and rows go in pairs. */
+	KASSERT(((uintptr_t)a | (uintptr_t)b) % sizeof(*x) == 0);
+	KASSERT(len % (4 * sizeof(*x)) == 0);
+	for (; len != 0; len -= 4 * sizeof(*x), x += 4, y += 4) {
+		if (((x[0] ^ y[0]) | (x[1] ^ y[1]) | (x[2] ^ y[2]) |
+		    (x[3] ^ y[3])) != 0)
+			return true;
+	}
+	return false;
+}
+
 static void
 co5300_to_wire(const uint8_t *source, uint8_t *wire, size_t width)
 {
@@ -291,6 +311,7 @@ co5300_row(struct co5300_softc *sc, unsigned int y, bool *worked)
 	unsigned int x_first = 0, x_last = sc->sc_width - 1;
 	unsigned int span_pixels;
 	size_t transfer_bytes;
+	const void *live;
 	uint8_t *shadow;
 	struct co5300_row_diag diag;
 	bool dirty, different, capture_first, capture_nonzero, have_diff = false;
@@ -302,10 +323,13 @@ co5300_row(struct co5300_softc *sc, unsigned int y, bool *worked)
 	if ((y & 1) != 0 || y + 1 >= sc->sc_height)
 		return EINVAL;
 	shadow = sc->sc_shadow + y * sc->sc_rowbytes;
-	memcpy(sc->sc_snapshot, (void *)(sc->sc_fb + y * sc->sc_rowbytes),
-	    pair_bytes);
+	live = (const void *)(sc->sc_fb + y * sc->sc_rowbytes);
 	dirty = sc->sc_dirty[y] != 0 || sc->sc_dirty[y + 1] != 0;
-	different = memcmp(shadow, sc->sc_snapshot, pair_bytes) != 0;
+	if (!dirty && !co5300_differs(shadow, live, pair_bytes))
+		return 0;
+	/* Copy only a changed pair; a program can draw during this scan. */
+	memcpy(sc->sc_snapshot, live, pair_bytes);
+	different = co5300_differs(shadow, sc->sc_snapshot, pair_bytes);
 	if (!dirty && !different)
 		return 0;
 	memset(&diag, 0, sizeof(diag));

@@ -38,7 +38,8 @@ The driver creates a wired, zeroed native-endian RGB565 framebuffer exposed
 through genfb/wsdisplay, including its normal mmap and framebuffer information
 ioctls. Mappings use the cacheable bus-space attribute to match the wired
 kernel RAM mapping. Executable mappings are rejected. UART remains the console.
-The worker compares adjacent two-row snapshots to a separate shadow buffer.
+The worker compares pairs of adjacent rows with a separate shadow buffer. It
+compares words in place and copies a pair only when it changed.
 Its idle cadence remains 20 scans per second. After a pair is transmitted, the
 next scan targets `ceil(hz / 60)` ticks from the previous scan's start (17 ms,
 about 59 Hz at `hz=1000`); if a scan exceeds the period, the worker still waits

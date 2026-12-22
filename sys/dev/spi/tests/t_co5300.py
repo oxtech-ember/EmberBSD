@@ -39,6 +39,7 @@ prefix = r'''
 #include <sys/types.h>
 #include <time.h>
 #define PAGE_MASK 4095
+#define KASSERT assert
 #define PROT_EXEC 4
 #define BUS_SPACE_MAP_LINEAR 1
 #define BUS_SPACE_MAP_CACHEABLE 2
@@ -282,8 +283,14 @@ int main(void) {
         !co5300_height_valid(0) && !co5300_height_valid(1) &&
         !co5300_height_valid(479) && !co5300_height_valid(481));
     static uint16_t fb[480*480];
-    static uint8_t shadow[480*480*2], snapshot[1920], wire[1920],
+    static _Alignas(4) uint8_t shadow[480*480*2], snapshot[1920], wire[1920],
         dirty[480];
+    for (size_t i=0;i<1920;i++) {
+        snapshot[i]=1;
+        assert(co5300_differs(shadow,snapshot,1920));
+        snapshot[i]=0;
+        assert(!co5300_differs(shadow,snapshot,1920));
+    }
     uint8_t expected[1920];
     for (size_t i=0;i<960;i++) {
         fb[i]=(uint16_t)(i+1);
@@ -471,7 +478,7 @@ int main(void) {
 a.work.mkdir(parents=True, exist_ok=True)
 cfile = a.work / 'co5300-test.c'
 exe = a.work / 'co5300-test'
-names = ('co5300_get_tx_width', 'co5300_height_valid', 'co5300_send', 'co5300_ticks', 'co5300_scan_ticks', 'co5300_fingerprint', 'co5300_pause', 'co5300_init_valid', 'co5300_init_sequence', 'co5300_to_wire', 'co5300_row', 'co5300_sysctl_status', 'co5300_format_row', 'co5300_sysctl_diagnostic', 'co5300_mmap_valid', 'co5300_mmap', 'co5300_worker')
+names = ('co5300_get_tx_width', 'co5300_height_valid', 'co5300_send', 'co5300_ticks', 'co5300_scan_ticks', 'co5300_fingerprint', 'co5300_pause', 'co5300_init_valid', 'co5300_init_sequence', 'co5300_differs', 'co5300_to_wire', 'co5300_row', 'co5300_sysctl_status', 'co5300_format_row', 'co5300_sysctl_diagnostic', 'co5300_mmap_valid', 'co5300_mmap', 'co5300_worker')
 cfile.write_text(prefix + ''.join(extract(n) for n in names) + suffix)
 subprocess.run([str(cc), '-fuse-ld=lld', '-std=c11', '-Wall', '-Wextra', '-Werror',
                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
