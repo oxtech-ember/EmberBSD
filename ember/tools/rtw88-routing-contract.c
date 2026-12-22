@@ -522,6 +522,10 @@ int main(void)
     restart_core(&sc);net.tx_completed=0;
     mutex_enter(&lock);rtw88_net_tx_complete(&net,1);mutex_exit(&lock);
     CHECK(net.tx_completed==1);
+    /* The executor reports a completion without the net lock. */
+    rtw88_net_tx_complete_async(&net,1);
+    CHECK(!lock.held && net.tx_completed==2);
+    net.tx_completed=1;
     /* Actual request invalidation and softintr reject a queued old RX epoch.
      * Current acceptance is a modeled worker result, not a fake RX consumer. */
     struct mbuf *old_rx=newbuf(24);

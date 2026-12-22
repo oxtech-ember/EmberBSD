@@ -3642,6 +3642,17 @@ rtw88_net_tx_complete(void *cookie, unsigned count)
 		softint_schedule(net->softint);
 }
 
+/* The sleeping-bus owner enters without the short net admission lock. */
+static void
+rtw88_net_tx_complete_async(void *cookie, unsigned count)
+{
+	struct rtw88_net *net = cookie;
+
+	mutex_enter(net->lock);
+	rtw88_net_tx_complete(cookie, count);
+	mutex_exit(net->lock);
+}
+
 #ifdef RTW88_DFS64
 /*
  * DFS slave (52-64, 100-144): a complete beacon from the selected master,
@@ -5148,7 +5159,8 @@ rtw88_net_attach(struct rtw88_softc *core, device_t dev, kmutex_t *lock,
 		core->sc_net = net;
 	core->sc_rx_frame = core->sc_executor != NULL ?
 	    rtw88_net_rx_frame_async : rtw88_net_rx_frame;
-	core->sc_tx_complete = rtw88_net_tx_complete;
+	core->sc_tx_complete = core->sc_executor != NULL ?
+	    rtw88_net_tx_complete_async : rtw88_net_tx_complete;
 	mutex_exit(lock);
 	*out = net;
 	return 0;

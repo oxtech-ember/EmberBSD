@@ -53,6 +53,24 @@ host_identity_fence(void)
     CHECK(net.policy.queued==0 && net.rx_dropped==7);
 }
 
+/* The executor owns a sleeping bus, so its TX completion arrives without the
+ * net lock, as rtw88_sdio_hci_xmit() reports it. */
+static void
+async_tx_completion(void)
+{
+    struct rtw88_softc sc={.sc_generation=7}; kmutex_t lock={0};
+    struct rtw88_net net={.core=&sc,.lock=&lock};
+    sc.sc_net_cookie=&net;sc.sc_executor=(void *)&sc;
+    signal_install_callbacks(&sc);
+    sc.sc_tx_complete(sc.sc_net_cookie,1);
+    CHECK(!lock.held && net.tx_completed==1);
+    /* A PCI completion runs under the lock. */
+    sc.sc_executor=NULL;
+    signal_install_callbacks(&sc);
+    mutex_enter(&lock);sc.sc_tx_complete(sc.sc_net_cookie,1);mutex_exit(&lock);
+    CHECK(net.tx_completed==2);
+}
+
 static void
 queued_key_fence(void)
 {
@@ -270,6 +288,7 @@ int main(void) {
     signal_rx_stamp(&rx,&sc);mutex_enter(&lock);rtw88_net_rx_frame(&net,frame,24,&rx);
     (void)rtw88_net_request(&net.policy);mutex_exit(&lock);
     delivered=route_rx;rtw88_net_softintr(&net);CHECK(route_rx==delivered && net.policy.queued==0);
+    async_tx_completion();
     host_identity_fence();
     queued_key_fence();
     beacon_arrival_clock();

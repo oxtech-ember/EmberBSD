@@ -33,5 +33,9 @@ parts=['#define IEEE80211_CAPINFO_PRIVACY 0x10\n#define IEEE80211_RATE_VAL 0x7f\
 for n,r in [('node_getrssi','static uint8_t'),('maxrate','static uint8_t'),('ieee80211_node_compare','static int')]:parts.append(body('sys/net80211/ieee80211_node.c',n,r))
 (out/'signal-node-compare.inc').write_text(''.join(parts))
 
-(out/'signal-native-rx.inc').write_text(body('sys/dev/ic/rtw88_net.c','rtw88_net_rx_frame','static void') + body('sys/dev/ic/rtw88_net.c','rtw88_net_rx_frame_async','static void'))
+# The callbacks that the network layer installs in the core.
+s=read('sys/dev/ic/rtw88_net.c');start=s.index('\tcore->sc_rx_frame = core->sc_executor')
+end=s.index(';',s.index('core->sc_tx_complete =',start))+1
+install='static void\nsignal_install_callbacks(struct rtw88_softc *core)\n{\n'+s[start:end]+'\n}\n'
+(out/'signal-native-rx.inc').write_text(''.join(body('sys/dev/ic/rtw88_net.c',n,'static void') for n in ['rtw88_net_rx_frame','rtw88_net_rx_frame_async'])+install)
 (out/'signal-routing-model.inc').write_text(read('ember/tools/rtw88-routing-contract.c').replace('int main(void)', 'int signal_existing_routing_main(void)'))
