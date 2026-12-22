@@ -111,6 +111,21 @@ sunxi_twi_set_clock(struct gttwsi_softc *sc, u_int parent_rate, u_int rate)
 	delay(10000);
 }
 
+/*
+ * A board adapter can ask for the faster bus speed that the vendor firmware
+ * uses.  Without the property the bus runs at 100 kHz.
+ */
+static u_int
+sunxi_twi_bus_rate(int phandle)
+{
+	uint32_t rate;
+
+	if (of_getprop_uint32(phandle, "ember,bus-frequency", &rate) != 0 ||
+	    rate < 100000 || rate > 400000)
+		return 100000;
+	return rate;
+}
+
 static int
 sunxi_twi_match(device_t parent, cfdata_t cf, void *aux)
 {
@@ -167,11 +182,9 @@ sunxi_twi_attach(device_t parent, device_t self, void *aux)
 	/* Attach gttwsi core */
 	gttwsi_attach_subr(self, bst, bsh, sunxi_twi_regmap);
 
-	/*
-	 * Set clock rate to 100kHz.
-	 */
 	if (clk != NULL)
-		sunxi_twi_set_clock(sc, clk_get_rate(clk), 100000);
+		sunxi_twi_set_clock(sc, clk_get_rate(clk),
+		    sunxi_twi_bus_rate(phandle));
 
 	ih = fdtbus_intr_establish_xname(phandle, 0, IPL_VM, 0, gttwsi_intr,
 	    sc, device_xname(self));

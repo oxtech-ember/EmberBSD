@@ -57,6 +57,7 @@ fixture(void *fdt, int size, const char *compat)
 	assert(twi >= 0);
 	assert(fdt_setprop_string(fdt, twi, "compatible",
 	    "allwinner,sun50i-twi") == 0);
+	assert(fdt_setprop_u32(fdt, twi, "clock-frequency", 200000) == 0);
 	touch = fdt_add_subnode(fdt, twi, "goodix_ts@5d");
 	assert(touch >= 0);
 	assert(fdt_setprop_string(fdt, touch, "compatible", "goodix,gt9xx") == 0);
@@ -144,6 +145,12 @@ main(void)
 	    "allwinner,sun50i-a100-ccu") == 0);
 	cells = fdt_getprop(fdt, twi, "resets", &len);
 	assert(cells != NULL && len == 8 && fdt32_to_cpu(cells[1]) == 26);
+	/* The touch bus keeps the vendor speed; the PMU bus keeps ours. */
+	cells = fdt_getprop(fdt, twi, "ember,bus-frequency", &len);
+	assert(cells != NULL && len == 4 && fdt32_to_cpu(*cells) == 200000);
+	assert(fdt_getprop(fdt, fdt_path_offset(fdt,
+	    "/soc@03000000/s_twi@0x07081400"), "ember,bus-frequency",
+	    NULL) == NULL);
 	cells = fdt_getprop(fdt, twi, "pinctrl-0", &len);
 	assert(cells != NULL && len == 4);
 	provider = fdt_node_offset_by_phandle(fdt, fdt32_to_cpu(*cells));

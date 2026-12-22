@@ -1320,9 +1320,10 @@ sun50i_a133_fdt_fixup(void *fdt)
 	static const char *fast_modes[] = {
 		"mmc-hs400-1_8v", "mmc-hs200-1_8v", "mmc-ddr-1_8v"
 	};
+	const fdt32_t *rate;
 	fdt32_t cells[6], cell;
 	uint32_t hosc, losc, iosc, ccu, pins;
-	int node, error;
+	int node, len, error;
 
 	error = fdt_check_header(fdt);
 	if (error != 0)
@@ -1435,6 +1436,15 @@ sun50i_a133_fdt_fixup(void *fdt)
 		    2 * sizeof(cells[0]));
 		A133_CELL(SOC "/twi@0x05002c00", "pinctrl-0", pins);
 		A133_STRING(SOC "/twi@0x05002c00", "pinctrl-names", "default");
+		/*
+		 * The vendor kernel runs this bus faster than our default.
+		 * A shorter report costs less busy waiting.
+		 */
+		node = fdt_path_offset(fdt, SOC "/twi@0x05002c00");
+		rate = fdt_getprop(fdt, node, "clock-frequency", &len);
+		if (rate != NULL && len == sizeof(*rate))
+			A133_CELL(SOC "/twi@0x05002c00", "ember,bus-frequency",
+			    fdt32_to_cpu(*rate));
 	}
 	/* Copy the provider value before any update can move its property. */
 	node = fdt_path_offset(fdt, "/interrupt-controller@03020000");
