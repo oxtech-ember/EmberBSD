@@ -1,0 +1,31 @@
+# Device properties that the kernel reads and no kernel code writes.
+# KEY REASON
+#
+# An optional override that a board or an operator can supply.  No writer
+# existed before the NetBSD-current 11.99.11 import either.
+brightness TPS65217 backlight setting
+fdim TPS65217 backlight setting
+isel TPS65217 backlight setting
+cbar peripheral base for ports without a device tree
+physical selects the physical ARM generic timer
+flags LynxFB quirks
+i82543-cfg1 Intel i82543 boards without an EEPROM
+i82543-cfg2 Intel i82543 boards without an EEPROM
+i82543-swdpin Intel i82543 boards without an EEPROM
+idmac-irq Marvell GTIDMAC interrupt map
+xore-irq Marvell GTIDMAC interrupt map
+reset-pin Atheros GPIO wiring
+sysled-pin Atheros GPIO wiring
+wmac-rev Atheros WMAC revision
+bits-per-pixel Virtex framebuffer geometry
+stride-bytes Virtex framebuffer geometry
+x-resolution Virtex framebuffer geometry
+y-resolution Virtex framebuffer geometry
+snps,rxpbl DWC EQOS burst length, the driver has a default
+snps,txpbl DWC EQOS burst length, the driver has a default
+rtw88-regulatory alternative to the ember,rtw88-* device tree properties
+rtw8723d-phy-package alternative to the ember,rtw8723d-phy-package node
+#
+# The import replaced the writer.  The I2C framework now turns indirect
+# configuration off when the firmware enumerates the bus.
+i2c-no-indirect-config superseded by device tree enumeration
