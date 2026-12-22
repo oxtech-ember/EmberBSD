@@ -8,9 +8,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <syslog.h>
 #include <unistd.h>
 #include "control.h"
 #include "package.h"
+#include "setdelta.h"
 #include "store.h"
 #include "verify.h"
 #include "transition.h"
@@ -235,8 +237,125 @@ make_plan(const struct hardware *h, const struct os_update *u,
 	return plan;
 }
 
+struct source {
+	const struct delivery *delivery;
+	const struct artifact *pack;
+};
+
+static int
+fetch_range(void *cookie, uint64_t offset, uint64_t length,
+	    int (*sink)(void *, const unsigned char *, size_t), void *context)
+{
+	const struct source *s = cookie;
+	return eu_range(s->delivery, s->pack, offset, length, sink, context);
+}
+
+/* A delta artifact accompanies one set of the same release and target. */
+static const struct artifact *
+companion(const struct delivery *d, const struct artifact *set, const char *kind)
+{
+	char id[512];
+	if (snprintf(id, sizeof(id), "%s-delta-%s", set->id, kind) >= (int)sizeof(id))
+		return NULL;
+	const struct artifact *a = eu_artifact(&d->release, id);
+	const char *arch = a ? eu_string(eu_get(a->target, "arch")) : NULL;
+	if (!a || !eu_equal(a->kind, "os-set") ||
+	    !eu_equal(arch, eu_string(eu_get(set->target, "arch"))) ||
+	    a->deps->child || a->size <= 0)
+		return NULL;
+	return a;
+}
+
+/* The pack blocks of one release; other releases cannot use them. */
+static const char *
+delta_cache(const struct artifact *pack)
+{
+	static char path[PATH_MAX];
+	/* The base system does not have /var/cache. */
+	const char *dirs[] = {"/var/cache", "/var/cache/ember-update", DELTA_CACHE};
+	for (size_t i = 0; i < 3; i++) {
+		if (mkdir(dirs[i], i ? 0700 : 0755) < 0 && errno != EEXIST)
+			return NULL;
+		trusted(dirs[i], true);
+	}
+	if (snprintf(path, sizeof(path), DELTA_CACHE "/%s", pack->sha) >=
+	    (int)sizeof(path))
+		return NULL;
+	return path;
+}
+
 static void
-stage(const struct delivery *d, const struct artifact *head, const unsigned char *raw,
+drop_delta_cache(void)
+{
+	const char *args[] = {"/bin/rm", "-rf", DELTA_CACHE, NULL};
+	(void)eu_run(args, NULL, 0);
+}
+
+/*
+ * Rebuild one set from the running system.  False selects the full archive;
+ * a transport failure stops the update and keeps what has arrived.
+ */
+static bool
+delta_set(const struct delivery *d, const struct hardware *h,
+	  const struct artifact *set, const char *role)
+{
+	const struct artifact *index = companion(d, set, "index");
+	const struct artifact *pack = companion(d, set, "pack");
+	struct source source = {d, pack};
+	unsigned char *data = NULL;
+	char output[PATH_MAX];
+	size_t n = 0;
+
+	/* The etc set is small and stays as the record of the defaults. */
+	if (!index || !pack || eu_equal(role, "etc") || index->size >= set->size ||
+	    index->size > EU_MAX_CONTENT)
+		return false;
+	const char *cache = delta_cache(pack);
+	if (!cache) {
+		syslog(LOG_WARNING, "OS set %s: no delta cache; "
+		    "fetching the full archive", role);
+		return false;
+	}
+	if (eu_payload(d, index, NULL, &data, &n) < 0) {
+		/* A damaged object is not a reason to stop: take the archive. */
+		if (errno == EINVAL || errno == EFBIG)
+			return false;
+		fail("OS delta index download failed");
+	}
+	snprintf(output, sizeof(output), INCOMING "/%s.tar.gz", role);
+	struct delta_job job = {
+		.fetch = fetch_range,
+		.context = &source,
+		.set_sha = set->sha,
+		.set_size = (uint64_t)set->size,
+		.role = role,
+		.module_directory = eu_string(eu_get(h->profile, "module_directory")),
+		.root = "",
+		.cache = cache,
+		.output = output,
+		.stop = &stopping,
+	};
+	int result = eu_delta_apply(&job, data, n);
+	free(data);
+	if (result == DELTA_FAILED) {
+		checkpoint();
+		fail("OS delta download failed; the next attempt continues it");
+	}
+	if (result != DELTA_DONE) {
+		syslog(LOG_NOTICE, "OS set %s: no usable delta; fetching the full archive",
+		    role);
+		return false;
+	}
+	syslog(LOG_NOTICE, "OS set %s: received %" PRIu64 " of %" PRId64 " bytes; "
+	    "files local %u, patched %u, fetched %u", role,
+	    (uint64_t)index->size + job.stats.downloaded, set->size,
+	    job.stats.local, job.stats.patched, job.stats.whole);
+	return true;
+}
+
+static void
+stage(const struct delivery *d, const struct hardware *h,
+      const struct artifact *head, const unsigned char *raw,
       size_t len, const struct os_update *os, const struct packages *packages)
 {
 	char path[PATH_MAX];
@@ -246,6 +365,10 @@ stage(const struct delivery *d, const struct artifact *head, const unsigned char
 			if (!os->member[i])
 				continue;
 			checkpoint();
+			/* A new or single root holds no copy to start from. */
+			if (!h->adopt && !h->single &&
+			    delta_set(d, h, os->member[i], os_role[i]))
+				continue;
 			snprintf(path, sizeof(path), INCOMING "/%s.tar.xz", os_role[i]);
 			if (eu_payload(d, os->member[i], path, NULL, NULL) < 0)
 				fail("OS set download failed verification");
@@ -440,7 +563,7 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	}
 	eu_json_free(bad);
 	report("preparing", NULL);
-	stage(&d, head, raw, n, &os, &pkgs);
+	stage(&d, h, head, raw, n, &os, &pkgs);
 	if (time(NULL) >= d.ref.expires)
 		fail("signed channel expired during download");
 	if (h->single) {
@@ -475,6 +598,8 @@ release_cycle(const struct slots *s, const struct hardware *h,
 		prepare(s, INCOMING, digest, h->transition ? SIGNED_PROFILE : PLAN_SETS,
 			head ? os.generation : 0, reboot,
 			request ? &exact : NULL, automatic && head ? policy->channel : NULL);
+		if (head)
+			drop_delta_cache();
 	}
 	/* A cleanup error must not turn an armed trial into a failed install. */
 	if (h->transition)

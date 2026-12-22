@@ -154,6 +154,80 @@ changes on the inactive root in one transaction. For `storage=single` and `adapt
 updates packages on the live root. Each completed registration remains in
 that package database. A retry selects changes from the current inventory.
 
+## Delta updates of OS sets
+
+A slot update can download only what changed between releases.
+The A/B transaction and the slot contents stay the same as with full sets.
+
+A release adds two `os-set` artifacts for a set with the artifact ID `SET`:
+`SET-delta-index` and `SET-delta-pack`. Both have the target of the set and no
+dependencies. Clients without this function ignore them.
+The signed release gives the size and SHA-256 of both artifacts.
+`setdelta.h` describes their format.
+
+The client rebuilds the uncompressed tar stream of the signed set.
+The index holds each tar header and the SHA-256 of each file.
+The data of a file comes from one of these sources, in this order:
+
+1. a file of the running system with the same content;
+2. a local file of an earlier release and a `zstd --patch-from` patch;
+3. a whole compressed file from the pack.
+
+The client reads the pack with HTTP byte ranges. It checks the signed SHA-256
+of each 32 KiB block before it parses the data. It checks each file and then the
+whole tar stream. It writes `ROLE.tar.gz` into the download stage only after
+these checks pass. The installer extracts it in the same way as `ROLE.tar.xz`.
+
+The client uses the full archive if one of these conditions is true:
+
+* the release has no delta artifacts for the set;
+* the delta needs more bytes than the archive;
+* the delta data does not pass a check;
+* the client cannot use its cache or write the rebuilt stream.
+
+A missing or changed local file is not an error. The client downloads that file.
+A lost connection stops the update. The next attempt continues the download.
+Verified blocks stay in `/var/cache/ember-update/delta/PACK_SHA256/`.
+The client removes this directory after it prepares the slot.
+
+The `etc` set is always a full download. The installer keeps that archive as
+the record of the defaults for the next three-way merge.
+Single-root systems and the move to A/B use full sets.
+The log has one line for each set with the received bytes and file counts.
+
+### Publication
+
+`tools/ember-set-delta.py` makes the two artifacts on a publication host.
+It needs Python 3 and the `zstd` command.
+
+```sh
+ember-set-delta.py base-NEW.tar.xz --old base-PREVIOUS.tar.xz \
+    --old base-OLDER.tar.xz --index base.delta-index --pack base.delta-pack
+```
+
+Give the newest `--old` archive first. A device that skips releases uses the
+patches from its own release. A device with an unknown release still downloads
+only the files that differ.
+
+The boot set uses the same tool. Its kernel module `modules/NAME.kmod` maps to
+the module directory of the device profile.
+
+### Measured sizes
+
+These values come from two signed releases of the `current` channel.
+The device is an amd64 guest in QEMU with a 1 GiB memory size.
+
+| Set | Full download | Delta download |
+|-----|--------------:|---------------:|
+| `base` | 35.7 MB | 0.77 MB |
+| `comp` | 22.5 MB | 0.72 MB |
+| boot (kernel and one module) | 9.4 MB | 1.03 MB |
+| `etc` | 0.5 MB | 0.5 MB |
+| Total | 68.1 MB | 3.0 MB |
+
+The guest repaired three locally changed or removed files in this run.
+The maximum resident set size of `ember-update apply` was 73 MB.
+
 ## Workstation storage
 
 A workstation profile can set `shared_data` to the GPT label of its data
@@ -257,6 +331,8 @@ This reduces card writes. The comparison still reads file contents.
 The `ember-install-slot` syslog entry reports the number and size of reused files and the number of regular paths to copy.
 If the inactive FFS cannot be reused, the installer creates a fresh file system and copies the snapshot.
 OS and local kernel plans use the full copy. The boot adapter can also keep identical files on the ESP.
+For an OS plan the download can still be a delta. See the section on delta updates of OS sets.
+The installer accepts `ROLE.tar.gz` in place of `ROLE.tar.xz` for every set except `etc`.
 After installation, the installer copies the exact plan to `/var/db/ember-update/installed.json` and writes
 the SHA-256 of that file as the boot receipt. The corresponding live operation
 is `ember-install-slot packages DIR` for a single-root profile.
@@ -487,6 +563,9 @@ verifier with local transport and checks both schema decoders,
 withdrawals and dependency filtering.
 Run `tests/store.sh` for package selection, manual promotion and installed
 desktop binding. Set `CC`, `CPPFLAGS`, and `LDFLAGS` to select the host SDK.
+Run `tests/setdelta.sh` to check the delta tool and client together on a host.
+It needs `zstd`, Python 3 and the development files of zstd, OpenSSL and zlib.
+It checks skipped releases, changed local files, damaged data and lost connections.
 
 The FFS installer tests are in `libexec/ember-install-slot/tests` at the source root.
 Run `./cleanup.sh ../stage-ffs` from that test directory to check interruption during snapshot and mount operations.

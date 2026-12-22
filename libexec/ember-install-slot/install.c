@@ -124,6 +124,24 @@ hash_file(const char *dir, const char *leaf, char *sha)
 		errx(1, "cannot hash regular file %s", path);
 }
 
+/*
+ * A set arrives as its release archive, or as the tar stream that the
+ * controller rebuilt and verified.  The etc archive is also kept as the
+ * record of the defaults, so it always arrives as released.
+ */
+static void
+set_name(char *leaf, size_t size, const char *dir, const char *set)
+{
+	char path[MAXPATHLEN];
+	if (strcmp(set, "etc")) {
+		snprintf(leaf, size, "%s.tar.gz", set);
+		slot_path(path, sizeof(path), dir, leaf);
+		if (access(path, F_OK) == 0)
+			return;
+	}
+	snprintf(leaf, size, "%s.tar.xz", set);
+}
+
 static struct eu_json *
 read_json(const char *dir, const char *leaf)
 {
@@ -264,7 +282,7 @@ install_load_input(struct input *in, const struct slot *s, const char *kind, con
 		}
 		for (p = want; p; p = p->next) {
 			char setname[NAME_MAX + 1];
-			snprintf(setname, sizeof(setname), "%s.tar.xz", install_component(p));
+			set_name(setname, sizeof(setname), dir, install_component(p));
 			install_trusted_input(dir, setname);
 			if (!eu_get(sets, install_component(p)))
 				errx(1, "missing distribution set");
@@ -406,9 +424,12 @@ update_sets(const struct input *in, const char *root, const char *work)
 {
 	char base[MAXPATHLEN], etc[MAXPATHLEN], comp[MAXPATHLEN], old[MAXPATHLEN], new[MAXPATHLEN],
 	    baseline[MAXPATHLEN];
-	slot_path(base, sizeof(base), in->dir, "base.tar.xz");
+	char leaf[NAME_MAX + 1];
+	set_name(leaf, sizeof(leaf), in->dir, "base");
+	slot_path(base, sizeof(base), in->dir, leaf);
 	slot_path(etc, sizeof(etc), in->dir, "etc.tar.xz");
-	slot_path(comp, sizeof(comp), in->dir, "comp.tar.xz");
+	set_name(leaf, sizeof(leaf), in->dir, "comp");
+	slot_path(comp, sizeof(comp), in->dir, leaf);
 	slot_path(old, sizeof(old), work, "old");
 	slot_path(new, sizeof(new), work, "new");
 	slot_path(baseline, sizeof(baseline), root, DB "/etc.tar.xz");
@@ -518,7 +539,9 @@ boot_files(
 		slot_path(tmp, sizeof(tmp), work, "boot");
 		if (mkdir(tmp, 0700))
 			err(1, "%s", tmp);
-		slot_path(bundle, sizeof(bundle), in->dir, "boot.tar.xz");
+		char leaf[NAME_MAX + 1];
+		set_name(leaf, sizeof(leaf), in->dir, "boot");
+		slot_path(bundle, sizeof(bundle), in->dir, leaf);
 		install_run("/bin/tar", "-xpf", bundle, "-C", tmp, (const char *)NULL);
 		src = tmp;
 	}

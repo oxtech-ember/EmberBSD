@@ -251,18 +251,14 @@ eu_snapshot_free(struct delivery *d)
 	memset(d, 0, sizeof(*d));
 }
 
-int
-eu_payload(const struct delivery *d, const struct artifact *a, const char *path,
-	   unsigned char **data, size_t *n)
+/* Payloads have a fixed object name; package indexes stay with the release. */
+static int
+payload_url(const struct delivery *d, const struct artifact *a, char *url,
+	    size_t size)
 {
-	char url[8192];
 	int count;
-	if (a->size < 0 || (!path && a->size > EU_MAX_CONTENT)) {
-		errno = EFBIG;
-		return -1;
-	}
 	if (eu_equal(a->kind, "package-index"))
-		count = snprintf(url, sizeof(url), "%s/%s/%s", d->base, d->metadata,
+		count = snprintf(url, size, "%s/%s/%s", d->base, d->metadata,
 				 a->path);
 	else {
 		const char *arch = eu_string(eu_get(a->target, "arch"));
@@ -271,12 +267,86 @@ eu_payload(const struct delivery *d, const struct artifact *a, const char *path,
 			errno = EINVAL;
 			return -1;
 		}
-		count = snprintf(url, sizeof(url), "%s/%s/target/%s/%s", d->base,
+		count = snprintf(url, size, "%s/%s/target/%s/%s", d->base,
 				 d->channel, arch, name ? name + 1 : a->path);
 	}
-	if (count < 0 || (size_t)count >= sizeof(url)) {
+	if (count < 0 || (size_t)count >= size) {
 		errno = ENAMETOOLONG;
 		return -1;
 	}
+	return 0;
+}
+
+int
+eu_payload(const struct delivery *d, const struct artifact *a, const char *path,
+	   unsigned char **data, size_t *n)
+{
+	char url[8192];
+	if (a->size < 0 || (!path && a->size > EU_MAX_CONTENT)) {
+		errno = EFBIG;
+		return -1;
+	}
+	if (payload_url(d, a, url, sizeof(url)) < 0)
+		return -1;
 	return receive(url, path, (uint64_t)a->size, a->sha, data, n, d->ref.expires);
+}
+
+/*
+ * Read LENGTH bytes at OFFSET of a signed artifact.  The whole-file hash does
+ * not apply; the caller checks what it receives.
+ */
+int
+eu_range(const struct delivery *d, const struct artifact *a, uint64_t offset,
+	 uint64_t length,
+	 int (*sink)(void *, const unsigned char *, size_t), void *cookie)
+{
+	char text[8192];
+	unsigned char block[32768];
+	struct url *url = NULL;
+	struct url_stat st;
+	fetchIO *stream = NULL;
+	int ok = -1, saved;
+
+	if (a->size < 0 || offset > (uint64_t)a->size ||
+	    length > (uint64_t)a->size - offset) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (payload_url(d, a, text, sizeof(text)) < 0)
+		return -1;
+	fetchTimeout = 60;
+	if (unsetenv("SSL_NO_VERIFY_PEER") < 0 || !(url = fetchParseURL(text)))
+		goto done;
+	url->offset = (off_t)offset;
+	/* A server that ignores the range answers from offset zero. */
+	if (!(stream = fetchXGet(url, &st, "Ad")) ||
+	    url->offset != (off_t)offset) {
+		errno = EIO;
+		goto done;
+	}
+	while (length) {
+		size_t want = length < sizeof(block) ? (size_t)length :
+		    sizeof(block);
+		ssize_t n = fetchIO_read(stream, block, want);
+		if (stopping) {
+			errno = EINTR;
+			goto done;
+		}
+		if (n <= 0) {
+			errno = EIO;
+			goto done;
+		}
+		if (sink(cookie, block, (size_t)n) < 0)
+			goto done;
+		length -= (uint64_t)n;
+	}
+	ok = 0;
+done:
+	saved = errno;
+	if (stream)
+		fetchIO_close(stream);
+	if (url)
+		fetchFreeURL(url);
+	errno = saved;
+	return ok;
 }

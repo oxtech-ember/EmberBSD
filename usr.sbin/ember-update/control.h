@@ -16,6 +16,7 @@
 #define LOCAL DATABASE "/local-kernel.json"
 #define INSTALLED DATABASE "/installed.json"
 #define INCOMING DATABASE "/incoming"
+#define DELTA_CACHE "/var/cache/ember-update/delta"
 #define PROFILE "/etc/ember-update-profile.json"
 #define ANCHOR "/etc/openssl/emberbsd-release-root.pem"
 #ifndef ORIGIN
