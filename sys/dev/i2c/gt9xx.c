@@ -211,13 +211,18 @@ gt9xx_service(struct gt9xx_softc *sc, bool irq)
 	struct gt9xx_contact point;
 	uint8_t data[81];
 	unsigned int count;
-	size_t frame_size;
+	size_t frame_size, first;
 	int error, decoded;
 
 	KASSERT(KERNEL_LOCKED_P());
 	if (!gt9xx_active(sc))
 		return;
-	error = gt9xx_read(sc, 0x814e, data, 1);
+	/*
+	 * When a contact is expected, read the status and the first contact in
+	 * one transfer.  A second transfer costs seven more bus interrupts.
+	 */
+	first = irq || sc->sc_pressed ? gt9xx_report_size(1, 1) : 1;
+	error = gt9xx_read(sc, 0x814e, data, first);
 	if (error != 0)
 		goto failed;
 	if ((data[0] & 0x80) == 0) {
@@ -232,8 +237,9 @@ gt9xx_service(struct gt9xx_softc *sc, bool irq)
 	sc->sc_recheck = 0;
 	count = data[0] & 15;
 	frame_size = gt9xx_report_size(count, sc->sc_contacts);
-	if (frame_size > 1)
-		error = gt9xx_read(sc, 0x814f, data + 1, frame_size - 1);
+	if (frame_size > first)
+		error = gt9xx_read(sc, 0x814e + first, data + first,
+		    frame_size - first);
 	decoded = error == 0 ? gt9xx_decode_frame(data, frame_size,
 	    sc->sc_maxx, sc->sc_maxy, &point) : -1;
 	/* Acknowledge malformed ready frames as well, to unblock the sensor. */

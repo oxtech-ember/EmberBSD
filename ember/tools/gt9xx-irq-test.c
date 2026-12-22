@@ -170,11 +170,13 @@ iic_exec(i2c_tag_t tag, int op, i2c_addr_t addr, const void *cmd,
 	}
 	bus_reads++;
 	if (reg == 0x814e) {
-		assert(len == 1);
+		/* The status alone, or with the first contact. */
+		assert(len == 1 || len == 9);
 		*(uint8_t *)buf = status;
+		memcpy((uint8_t *)buf + 1, points, len - 1);
 	} else {
-		assert(reg == 0x814f && len <= sizeof(points));
-		memcpy(buf, points, len);
+		assert(reg >= 0x814f && reg - 0x814f + len <= sizeof(points));
+		memcpy(buf, points + (reg - 0x814f), len);
 	}
 	return 0;
 }
@@ -669,6 +671,28 @@ test_disconnect(void)
 	halt();
 }
 
+/* One transfer brings an announced contact; a second one only the others. */
+static void
+test_transfers(void)
+{
+
+	boot(1);
+	open_device();
+	touch(5, 6);
+	bus_reads = 0;
+	touch(7, 8);
+	assert(bus_reads == 1 && last_x == 7 && last_y == 8);
+	chip_load(2, 9, 10);
+	/* The second contact has a higher ID and does not move the pointer. */
+	points[8] = 1;
+	bus_reads = 0;
+	chip_edge();
+	run();
+	assert(bus_reads == 2 && last_x == 9 && last_y == 10);
+	lift();
+	halt();
+}
+
 int
 main(void)
 {
@@ -686,6 +710,7 @@ main(void)
 	test_sleep_mid_transfer();
 	test_detach();
 	test_disconnect();
+	test_transfers();
 	puts("PASS");
 	return 0;
 }
