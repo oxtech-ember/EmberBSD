@@ -1,0 +1,51 @@
+{
+  "health": "ember/image/ssh-route-health",
+  "slots": {
+    "profile": "msi-vector-17hx-amd64-drm618",
+    "model": [
+      "Intel 686-class"
+    ],
+    "kernel": "(MSI_VECTOR_17HX_DRM618)",
+    "module_directory": "stand/amd64/11.2/modules",
+    "modules": [
+      "drmkms618",
+      "drmkms618_sched",
+      "drmkms618_ttm",
+      "efidrm618",
+      "nouveau618",
+      "i915drm618",
+      "if_iwx",
+      "usbverbose",
+      "ivpu"
+    ],
+    "tree_directory": "",
+    "trees": [],
+    "sets": [
+      "boot",
+      "base",
+      "etc",
+      "comp"
+    ],
+    "adapter": "efiboot",
+    "storage": "ffs",
+    "target": {
+      "arch": "x86_64",
+      "triplet": "x86_64--netbsd",
+      "abi": "netbsd-11",
+      "runtime": "libc++"
+    },
+    "roots": {
+      "A": "newroot",
+      "B": "newroot-b"
+    },
+    "esp": "efi",
+    "shared_data": "root",
+    "recovery": "msi-recovery",
+    "dmi": {
+      "vendor": "Micro-Star International Co., Ltd.",
+      "product": "Vector 17 HX AI A2XWJG"
+    },
+    "reset_provider": "none"
+  },
+  "efi_loader": "bootx64.efi"
+}

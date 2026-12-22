@@ -65,7 +65,8 @@ done
 cp "$repo/ember/build-kernel.sh" "$work/src/ember/"
 cp "$repo/ember/tools/kernel-artifacts.sh" "$work/src/ember/tools/"
 mkdir -p "$work/src/ember/image/os-profiles"
-cp "$repo/ember/image/os-profiles/msi-vector-17hx-amd64.json" "$work/src/ember/image/os-profiles/"
+cp "$repo/ember/image/os-profiles/msi-vector-17hx-amd64.json" \
+    "$repo/ember/image/os-profiles/msi-vector-17hx-amd64-drm618.json" "$work/src/ember/image/os-profiles/"
 cp "$repo/ember/tools/boot-set.py" "$work/src/ember/tools/"
 cp "$repo/ember/shared-sources.json" "$work/src/ember/"
 cp "$repo/ember/tools/shared-sources.py" "$work/src/ember/tools/"
@@ -1204,6 +1205,25 @@ if build_boot_set "$work/dirty-boot"; then
 fi
 rm "$work/src/dirty-source"
 test ! -e "$work/dirty-boot/boot-set"
+# The DRM 6.18 profile has its own kernel and ships the i915 module too.
+TEST_OUT="$work/amd64-release-618" TEST_BOOT_SET=yes EMBER_KERNEL_TARGET=amd64 \
+    EMBER_KERNEL_BOOT_SET=msi-vector-17hx-amd64-drm618 \
+    sh "$work/src/ember/build-kernel.sh" "$work/amd64-release-618" MSI_VECTOR_17HX_DRM618 > "$work/run.log" 2>&1
+tar -tJf "$work/amd64-release-618/boot-set/boot.tar.xz" > "$work/members"
+test "$(cat "$work/members")" = 'netbsd
+modules/drmkms618.kmod
+modules/drmkms618_sched.kmod
+modules/drmkms618_ttm.kmod
+modules/efidrm618.kmod
+modules/nouveau618.kmod
+modules/i915drm618.kmod
+modules/if_iwx.kmod
+modules/usbverbose.kmod
+modules/ivpu.kmod'
+"$TEST_PYTHON" "$repo/ember/tools/boot-set.py" "$work/amd64-release-618/boot-set" "$commit"
+if build_boot_set "$work/foreign-618" MSI_VECTOR_17HX_DRM618; then
+    echo 'accepted the DRM 6.18 kernel for the DRM 5.6 profile' >&2; exit 1
+fi
 echo 'PASS: MSI boot set provenance and installer layout'
 # An output keeps the tools and objects of one target.
 if sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1; then

@@ -559,6 +559,16 @@ boot_files(
 		}
 		install_check_kernel(src, "netbsd", in->commit, tag, 0);
 		install_copy(src, "netbsd", root, "netbsd", 0555, INSTALL_ATOMIC);
+		if (in->switching) {
+			/* The DRM 5.6 and 6.18 panel drivers have different names. */
+			static const char *const panel[][2] = {
+				{ "efidrm", "efidrm618" }, { "efidrm618", "efidrm" },
+			};
+			for (size_t i = 0; i < __arraycount(panel); i++)
+				if (!has(mods, panel[i][0]) && has(mods, panel[i][1]))
+					install_rename_module(root, panel[i][0],
+					    panel[i][1]);
+		}
 		slot_path(path, sizeof(path), root, "etc/modules.conf");
 		f = fopen(path, "r");
 		if (!f && errno != ENOENT)

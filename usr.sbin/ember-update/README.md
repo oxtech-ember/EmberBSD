@@ -376,6 +376,12 @@ one entry per reviewed path. For example, for `etc/rc.d/service` use
 Use lowercase hexadecimal digests. The installer checks the snapshot,
 the new default and the file metadata. Other paths use the normal merge.
 
+A module in `/etc/modules.conf` can have another name in the destination profile.
+The DRM 5.6 and DRM 6.18 cores are the case: `efidrm` and `efidrm618` drive the
+same panel. The installer writes the destination name into the new root and keeps
+the arguments of the line. It refuses any other module that the profile lacks.
+The original root keeps its file.
+
 The installer stages only the OS. It writes the new profile and its observed
 generation to the inactive root. It clears the local kernel receipt there.
 The controller arms one trial without a restart. Check the slot status before

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Origin: EmberBSD (AI-assisted).
-"""Produce the MSI OS update boot set from the kernel builder's private stage."""
+"""Produce an MSI OS update boot set from the kernel builder's private stage."""
 
 import argparse
 import hashlib
@@ -14,18 +14,21 @@ import struct
 import tarfile
 
 
-PROFILE = "msi-vector-17hx-amd64"
+# One profile per display stack: DRM 5.6 and DRM 6.18.
+PROFILES = ("msi-vector-17hx-amd64", "msi-vector-17hx-amd64-drm618")
 ARCHIVE = "boot.tar.xz"
 RECEIPT = "receipt.json"
 
 
-def profile():
+def profile(name):
+    if name not in PROFILES:
+        raise ValueError("unknown MSI boot set profile")
     root = Path(__file__).resolve().parents[1]
-    with (root / "image" / "os-profiles" / f"{PROFILE}.json").open() as stream:
+    with (root / "image" / "os-profiles" / f"{name}.json").open() as stream:
         slots = json.load(stream)["slots"]
     modules = slots["modules"]
     if (
-        slots["profile"] != PROFILE
+        slots["profile"] != name
         or slots["adapter"] != "efiboot"
         or slots["target"]["arch"] != "x86_64"
         or "boot" not in slots["sets"]
@@ -67,9 +70,9 @@ def check_elf(path, kind, markers):
                 raise ValueError("kernel does not match the release profile and OS commit")
 
 
-def publish(stage, output, commit, timestamp):
+def publish(stage, output, commit, timestamp, name):
     """Called under the build lock after build-kernel.sh builds the inputs."""
-    slots = profile()
+    slots = profile(name)
     build_id = commit_id(commit)
     stage = Path(stage)
     output = Path(output)
@@ -100,7 +103,7 @@ def publish(stage, output, commit, timestamp):
 
     receipt = {
         "os_commit": commit,
-        "profile": PROFILE,
+        "profile": slots["profile"],
         "target": slots["target"],
         "kernel": tag,
         "members": records,
@@ -116,12 +119,11 @@ def publish(stage, output, commit, timestamp):
 
 def verify(bundle, commit):
     commit_id(commit)
-    slots = profile()
     with (bundle / RECEIPT).open(encoding="utf-8") as stream:
         receipt = json.load(stream)
+    slots = profile(receipt["profile"])
     if (
         receipt["os_commit"] != commit
-        or receipt["profile"] != PROFILE
         or receipt["target"] != slots["target"]
         or receipt["kernel"] != slots["kernel"]
     ):
@@ -145,12 +147,13 @@ def main():
     parser = argparse.ArgumentParser(description="Verify an MSI boot set against its local build receipt.")
     # The builder uses the internal query before it creates build outputs.
     parser.add_argument("--list-modules", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--profile", default=PROFILES[0], help=argparse.SUPPRESS)
     parser.add_argument("bundle", metavar="boot-set")
     parser.add_argument("os_commit", nargs="?")
     args = parser.parse_args()
     try:
         if args.list_modules and args.os_commit is None:
-            slots = profile()
+            slots = profile(args.profile)
             if f"({args.bundle})" != slots["kernel"]:
                 raise ValueError("wrong kernel configuration for the MSI boot set")
             print(" ".join(slots["modules"]))

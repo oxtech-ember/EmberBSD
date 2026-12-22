@@ -4,7 +4,7 @@
 PROG=	ember-install-slot
 BINDIR=	/usr/libexec
 MAN=
-SRCS=	install.c pkgcheck.c merge.c equal.c delta.c loader_files.c layout.c efi.c adopt.c adopt_check.c
+SRCS=	install.c pkgcheck.c merge.c modconf.c equal.c delta.c loader_files.c layout.c efi.c adopt.c adopt_check.c
 SLOTDIR=${.CURDIR}/../ember-os-slot
 .PATH: ${SLOTDIR}
 CPPFLAGS+= -I${SLOTDIR}

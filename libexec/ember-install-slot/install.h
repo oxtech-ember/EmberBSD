@@ -30,6 +30,7 @@ void install_delta(const char *, char *);
 #define IMPLIED_UMASK	0202
 #define IMPLIED_MODE	(0777 & ~IMPLIED_UMASK)
 void merge_defaults(const char *, const char *, const char *);
+void install_rename_module(const char *, const char *, const char *);
 enum install_method { INSTALL_ATOMIC, INSTALL_INACTIVE };
 void install_file(const char *, const char *, mode_t, enum install_method);
 void check_parents(const char *, const char *);

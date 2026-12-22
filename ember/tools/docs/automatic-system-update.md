@@ -98,6 +98,12 @@ EMBER_KERNEL_TARGET=amd64 EMBER_KERNEL_BOOT_SET=msi-vector-17hx-amd64 \
     "$BUILD_OUTPUT/boot-set" "$(git rev-parse HEAD)"
 ```
 
+The DRM 6.18 profile takes the same commands with
+`EMBER_KERNEL_BOOT_SET=msi-vector-17hx-amd64-drm618` and `MSI_VECTOR_17HX_DRM618`.
+Its boot set also contains the 6.18 modules, `i915drm618` included.
+A machine changes between the two profiles with
+[`ember-update switch-profile`](../../../usr.sbin/ember-update/README.md#switch-to-a-signed-profile).
+
 The `boot-set` directory contains `boot.tar.xz` and `receipt.json`.
 Keep the receipt with the producer output and verify the archive again before preparing the release.
 Use the archive as the `boot` role with the qualified OS sets and EFI loader for the same source commit.

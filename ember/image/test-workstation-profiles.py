@@ -3,6 +3,7 @@
 """Checks for profiles that keep applications on a shared data volume."""
 
 import json
+import runpy
 import struct
 import subprocess
 import sys
@@ -48,11 +49,13 @@ class WorkstationProfileTest(unittest.TestCase):
                                     f'no module source for {name}')
 
     def test_amd64_modules_are_in_the_release(self):
+        # A profile with a boot set gets its modules from that set, with the kernel.
+        boot_sets = runpy.run_path(str(HERE.parent / 'tools' / 'boot-set.py'))['PROFILES']
         listed = (HERE.parents[1] / 'distrib/sets/lists/modules/md.amd64').read_text()
         common = (HERE.parents[1] / 'distrib/sets/lists/modules/mi').read_text()
         for path, description in WORKSTATIONS.items():
             p = description['slots']
-            if p['target']['arch'] != 'x86_64':
+            if p['target']['arch'] != 'x86_64' or p['profile'] in boot_sets:
                 continue
             for name in p['modules']:
                 with self.subTest(profile=path.name, module=name):

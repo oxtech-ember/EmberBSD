@@ -75,8 +75,10 @@ sets_routing=${EMBER_KERNEL_SETS_ROUTING:-}
 sets_postprocess=no
 boot_set=${EMBER_KERNEL_BOOT_SET:-}
 if [ -n "$boot_set" ]; then
-    [ "$boot_set:$target" = msi-vector-17hx-amd64:amd64 ] ||
-        fail 'EMBER_KERNEL_BOOT_SET requires the msi-vector-17hx-amd64 profile and amd64 target'
+    case $boot_set:$target in
+    msi-vector-17hx-amd64:amd64|msi-vector-17hx-amd64-drm618:amd64) ;;
+    *) fail 'EMBER_KERNEL_BOOT_SET requires an msi-vector-17hx-amd64 profile and amd64 target' ;;
+    esac
     [ -z "$sets_objects$sets_tools$sets_routing" ] ||
         fail 'a release boot set requires a kernel build, not sets postprocessing'
     boot_tool="$src/ember/tools/boot-set.py"
@@ -85,8 +87,17 @@ if [ -n "$boot_set" ]; then
     /*) [ -x "$boot_python" ] || fail 'selected prefix lacks its Python 3.15';;
     *) fail 'set EMBER_HOST_PREFIX to the selected native prefix';;
     esac
-    modules=$("$boot_python" -B "$boot_tool" --list-modules "$config_arg") ||
+    modules=$("$boot_python" -B "$boot_tool" --profile "$boot_set" --list-modules "$config_arg") ||
         fail 'boot set requires the kernel configuration of the release profile'
+    # The profile can install a module that other builds only compile.
+    unlisted=
+    for module in $check_modules; do
+        case " $modules " in
+        *" $module "*) ;;
+        *) unlisted="$unlisted $module" ;;
+        esac
+    done
+    check_modules=$unlisted
     release_git=$(command -v git) || fail 'a release boot set requires Git'
     release_revision=$("$release_git" -C "$src" rev-parse --verify 'HEAD^{commit}')
     check_release_source() {
@@ -182,7 +193,7 @@ clear_outputs() {
         rm -f "$out/netbsd-$config.ub" "$out/$lyra_dtb"
     fi
     case "$target" in
-    amd64) outputs="efidrm $drm618_modules usbverbose if_iwx ivpu" ;;
+    amd64) outputs="efidrm $drm618_modules i915drm618 usbverbose if_iwx ivpu" ;;
     *) outputs=$modules ;;
     esac
     for module in $outputs; do
@@ -435,7 +446,7 @@ cp "$stage/"* "$out/"
 if [ -n "$boot_set" ]; then
     check_release_source
     "$python" -B -c 'import runpy, sys; runpy.run_path(sys.argv[1])["publish"](*sys.argv[2:])' \
-        "$boot_tool" "$stage" "$out" "$release_revision" "$repro_timestamp"
+        "$boot_tool" "$stage" "$out" "$release_revision" "$repro_timestamp" "$boot_set"
 fi
 success=yes
 echo "kernel and modules built ($mode): $out"
