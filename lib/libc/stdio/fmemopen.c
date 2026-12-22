@@ -38,12 +38,14 @@ __RCSID("$NetBSD: fmemopen.c,v 1.8 2012/03/29 14:27:33 christos Exp $");
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "reentrant.h"
 #include "local.h"
 
 struct fmemopen_cookie {
 	char *head, *tail, *cur, *eob;
+	int append;
 };
 
 static ssize_t
@@ -58,7 +60,7 @@ fmemopen_read(void *cookie, void *buf, size_t nbytes)
 	p = (struct fmemopen_cookie *)cookie;
 	s = p->cur;
 	do {
-		if (p->cur == p->tail)
+		if (p->cur >= p->eob)
 			break;
 		*b++ = *p->cur++;
 	} while (--nbytes > 0);
@@ -77,23 +79,24 @@ fmemopen_write(void *cookie, const void *buf, size_t nbytes)
 	_DIAGASSERT(buf != NULL && nbytes > 0);
 
 	p = (struct fmemopen_cookie *)cookie;
+	if (p->append)
+		p->cur = p->eob;
 	if (p->cur >= p->tail)
 		return 0;
 	s = p->cur;
 	do {
-		if (p->cur == p->tail - 1) {
-			if (*b == '\0') {
-				*p->cur++ = '\0';
-				goto ok;
-			}
-			break;
-		}
 		*p->cur++ = *b++;
-	} while (--nbytes > 0);
-	*p->cur = '\0';
-ok:
-	if (p->cur > p->eob)
+	} while (--nbytes > 0 && p->cur < p->tail);
+
+	/*
+	 * POSIX.1-2024: only a write that advances the end position
+	 * adds a null byte, and only if the byte fits in the buffer.
+	 */
+	if (p->cur > p->eob) {
 		p->eob = p->cur;
+		if (p->eob < p->tail)
+			*p->eob = '\0';
+	}
 
 	return (ssize_t)(p->cur - s);
 }
@@ -195,12 +198,11 @@ fmemopen(void * __restrict buf, size_t size, const char * __restrict mode)
 		goto release;
 
 	if (buf == NULL) {
-		cookie->head = malloc(size);
+		cookie->head = calloc(1, size);
 		if (cookie->head == NULL) {
 			free(cookie);
 			goto release;
 		}
-		*cookie->head = '\0';
 		fp->_close = fmemopen_close1;
 	} else {
 		cookie->head = (char *)buf;
@@ -210,14 +212,15 @@ fmemopen(void * __restrict buf, size_t size, const char * __restrict mode)
 	}
 
 	cookie->tail = cookie->head + size;
-	cookie->eob  = cookie->head;
-	do {
-		if (*cookie->eob == '\0')
-			break;
-		++cookie->eob;
-	} while (--size > 0);
-
-	cookie->cur = (oflags & O_APPEND) ? cookie->eob : cookie->head;
+	/*
+	 * The end position is the size of the buffer for the r modes.
+	 * The w modes start with an empty buffer.  The a modes start
+	 * at the first null byte, if the buffer has one.
+	 */
+	cookie->eob = (oflags & (O_APPEND | O_TRUNC)) ?
+	    cookie->head + strnlen(cookie->head, size) : cookie->tail;
+	cookie->append = (oflags & O_APPEND) != 0;
+	cookie->cur = cookie->append ? cookie->eob : cookie->head;
 
 	fp->_flags  = flags;
 	fp->_write  = (flags & __SRD) ? NULL : fmemopen_write;
