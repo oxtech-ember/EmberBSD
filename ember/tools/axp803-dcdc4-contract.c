@@ -12,7 +12,10 @@ typedef unsigned int u_int;
 typedef struct fake_bus *i2c_tag_t;
 typedef unsigned int i2c_addr_t;
 typedef struct fake_device *device_t;
+/* A BSD host already has these macros from <sys/cdefs.h>. */
+#undef __BIT
 #define __BIT(n) (1U << (n))
+#undef __SHIFTIN
 #define __SHIFTIN(v,m) ((v) & (m))
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "%d: %s\n", __LINE__, #x); exit(1); } } while (0)
 struct axppmic_ctrl {
@@ -26,6 +29,7 @@ struct axpreg_softc { device_t sc_dev; i2c_tag_t sc_i2c; i2c_addr_t sc_addr; con
 #ifndef howmany
 #define howmany(x, y) (((x) + (y) - 1) / (y))
 #endif
+#undef __SHIFTOUT
 #define __SHIFTOUT(v,m) ((v) & (m))
 #define AXPPMIC_RAMP_MARGIN 4
 #define AXPPMIC_RAMP_SETTLE_US 20

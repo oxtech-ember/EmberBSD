@@ -8,9 +8,14 @@
 #include <stdio.h>
 
 typedef unsigned int u_int;
+/* A BSD host already has these macros from <sys/cdefs.h>. */
+#undef __BIT
 #define __BIT(n) (UINT32_C(1) << (n))
+#undef __BITS
 #define __BITS(h, l) ((UINT32_MAX >> (31 - (h))) & (UINT32_MAX << (l)))
+#undef __SHIFTOUT
 #define __SHIFTOUT(v, m) (((v) & (m)) / ((m) & (0U - (m))))
+#undef __SHIFTIN
 #define __SHIFTIN(v, m) ((v) * ((m) & (0U - (m))))
 
 /* The model of the two CCU registers that the sequence may touch. */
