@@ -54,6 +54,7 @@ TESTS_C+=	t_dlsym_next
 TESTS_C+=	t_dlvsym
 TESTS_C+=	t_hash
 TESTS_C+=	t_ifunc
+TESTS_C+=	t_ifunc_exec
 TESTS_C+=	t_ifunc_norelro
 TESTS_C+=	t_ifunc_norelro_now
 TESTS_C+=	t_ifunc_now
@@ -68,6 +69,8 @@ LDFLAGS.t_dladdr+=		-Wl,-export-dynamic
 COPTS.t_dlsym_canonical_nopie.c+=	-fno-pie
 LDADD.t_dlsym_canonical_nopie+=	-Wl,-no-pie
 
+SRCS.t_ifunc_exec=		t_ifunc.c
+LDADD.t_ifunc_exec+=		-Wl,-no-pie
 SRCS.t_ifunc_now=		t_ifunc.c
 SRCS.t_ifunc_norelro=		t_ifunc.c
 SRCS.t_ifunc_norelro_now=	t_ifunc.c
@@ -101,7 +104,7 @@ LDADD.t_dlsym_next=	-Wl,-rpath,${TESTSDIR} \
 			-L${NEXTWDIR} -lh_helper_next_weak \
 			-L${NEXTSDIR} -lh_helper_next_strong
 LDADD.t_dlvsym=		-Wl,-rpath,${TESTSDIR}/h_helper_symver_dso2
-.for t in t_ifunc t_ifunc_now t_ifunc_norelro t_ifunc_norelro_now
+.for t in t_ifunc t_ifunc_exec t_ifunc_now t_ifunc_norelro t_ifunc_norelro_now
 LDADD.${t}+=		-Wl,-rpath,${TESTSDIR} -lutil
 DPADD.${t}+=		${LIBUTIL}
 .endfor

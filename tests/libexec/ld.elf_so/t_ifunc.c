@@ -208,10 +208,52 @@ ATF_TC_BODY(rtld_main_ifunc, tc)
 	ATF_CHECK(ifunc2() == 0xbeefdeadll);
 }
 
+/*
+ * The same through the attribute of the compiler, which has a list of its
+ * own of the targets that support it.
+ */
+#if LINKER_SUPPORT && __has_attribute(ifunc)
+static int
+attribute_impl(void)
+{
+	return 42;
+}
+
+static int (*
+attribute_resolver(void))(void)
+{
+	return attribute_impl;
+}
+
+int attribute_ifunc(void) __attribute__((__ifunc__("attribute_resolver")));
+#define	HAVE_ATTRIBUTE_IFUNC
+#endif
+
+ATF_TC(rtld_ifunc_attribute);
+
+ATF_TC_HEAD(rtld_ifunc_attribute, tc)
+{
+	atf_tc_set_md_var(tc, "descr",
+	    "functions with the ifunc attribute are resolved");
+}
+
+ATF_TC_BODY(rtld_ifunc_attribute, tc)
+{
+#ifdef HAVE_ATTRIBUTE_IFUNC
+	int (*volatile fp)(void) = attribute_ifunc;
+
+	ATF_CHECK_EQ(attribute_ifunc(), 42);
+	ATF_CHECK_EQ((*fp)(), 42);
+#else
+	atf_tc_skip("Missing support for the ifunc attribute");
+#endif
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 	ATF_TP_ADD_TC(tp, rtld_ifunc);
 	ATF_TP_ADD_TC(tp, rtld_hidden_ifunc);
 	ATF_TP_ADD_TC(tp, rtld_main_ifunc);
+	ATF_TP_ADD_TC(tp, rtld_ifunc_attribute);
 	return atf_no_error();
 }
