@@ -15,6 +15,14 @@ void install_adopt_populate(const struct slot *, const struct input *, const cha
 int install_adopt(int, char **);
 int install_files_equal(const char *, const char *);
 void install_delta(const char *, char *);
+/*
+ * tar makes a directory that an archive implies, but does not record, with the
+ * umask applied to 0777 or to 0775 (libarchive).  Extract the release defaults
+ * with IMPLIED_UMASK.  Both bases then give IMPLIED_MODE, which tells
+ * merge_defaults() that the release declares nothing about the directory.
+ */
+#define IMPLIED_UMASK	0202
+#define IMPLIED_MODE	(0777 & ~IMPLIED_UMASK)
 void merge_defaults(const char *, const char *, const char *);
 enum install_method { INSTALL_ATOMIC, INSTALL_INACTIVE };
 void install_file(const char *, const char *, mode_t, enum install_method);

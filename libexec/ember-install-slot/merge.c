@@ -22,6 +22,7 @@ struct identity {
 	char content[MAXPATHLEN];
 	ino_t ino;
 	nlink_t links;
+	int implied;
 };
 
 /* Do not follow site configuration links while reading or replacing a child. */
@@ -68,6 +69,20 @@ identify(const char *path, struct identity *id)
 		id->content[n] = 0;
 	} else if (!S_ISDIR(st.st_mode))
 		errx(1, "unsupported configuration entry: %s", path);
+}
+
+/*
+ * A directory that a release only implies has no metadata of its own.  Compare
+ * it as the usual root:wheel 0755 directory, which a new one also becomes.
+ */
+static void
+identify_release(const char *path, struct identity *id)
+{
+	identify(path, id);
+	if (S_ISDIR(id->mode) && (id->mode & 07777) == IMPLIED_MODE) {
+		id->mode = S_IFDIR | 0755;
+		id->implied = 1;
+	}
 }
 
 static int
@@ -253,10 +268,10 @@ walk(const char *root, const char *old, const char *new, int remove)
 		slot_path(a, sizeof(a), old, leaf);
 		slot_path(b, sizeof(b), new, leaf);
 		slot_path(site, sizeof(site), root, leaf);
-		identify(b, &after);
+		identify_release(b, &after);
 		if (remove && after.mode)
 			continue;
-		identify(a, &before);
+		identify_release(a, &before);
 		relink = S_ISREG(after.mode) &&
 			 (after.links > 1 ? group(&links, after.ino)->changed : before.links > 1);
 		if (!relink && equal(&before, &after))
@@ -267,6 +282,16 @@ walk(const char *root, const char *old, const char *new, int remove)
 			continue;
 		if (before.mode && after.mode && ((before.mode ^ after.mode) & S_IFMT))
 			errx(1, "configuration type changed: %s", leaf);
+		if (S_ISDIR(local.mode)) {
+			/* The release declares nothing: keep the site's metadata. */
+			if (after.implied)
+				continue;
+			/* The release drops it.  rmdir keeps a directory in use. */
+			if (after.mode == 0 && before.implied) {
+				apply(site, b, &after, &links);
+				continue;
+			}
+		}
 		if (!equal(&before, &local) && !(relink && equal(&local, &after))) {
 			diff = before.mode ^ local.mode;
 			if (!S_ISREG(before.mode) || !S_ISREG(after.mode) || before.links != 1 ||

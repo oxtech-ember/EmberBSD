@@ -372,8 +372,10 @@ update_sets(const struct input *in, const char *root, const char *work)
 	    "./etc/mtree/set.base", NULL);
 	if (in->comp)
 		install_run("/bin/tar", "-xpf", comp, "-C", root, "--safe-writes", NULL);
+	mode_t mask = umask(IMPLIED_UMASK);
 	install_run("/bin/tar", "-xpf", baseline, "-C", old, NULL);
 	install_run("/bin/tar", "-xpf", etc, "-C", new, NULL);
+	(void)umask(mask);
 	merge_defaults(root, old, new);
 	install_file(etc, baseline, 0600, INSTALL_ATOMIC);
 	install_copy(in->dir, "update.json", root, DB "/os-release.json", 0600, INSTALL_ATOMIC);
