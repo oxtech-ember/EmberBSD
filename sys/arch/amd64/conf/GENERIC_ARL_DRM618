@@ -11,6 +11,8 @@ include "arch/amd64/conf/GENERIC_ARL_TOUCHPAD_HZ1000"
 
 no i915drmkms*
 no intelfb*	at intelfbbus?
+no amdgpu*
+no amdgpufb*	at amdgpufbbus?
 no radeon*
 no radeondrmkmsfb* at radeonfbbus?
 no nouveau*

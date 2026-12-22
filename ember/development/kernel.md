@@ -37,8 +37,13 @@ task cannot use an existing one, and add its row here.
 
 | Configuration | Task | Contents |
 | --- | --- | --- |
+| `GENERIC` (amd64) | General x86-64 system | PCI graphics, AMD GPIO and Realtek PCIe wireless devices, including RTL8821CE and RTL8822CE. |
 | `GENERIC` (evbarm) | General ARMv7 system | FDT, PSCI, the architectural timer, GIC and serial console. |
 | `EMBER64` | General AArch64 system; the default | `GENERIC64` with the passive drivers of the supported boards and the boot splash. |
+
+On amd64, `GENERIC` attaches AMDGPU at PCI discovery before the generic framebuffer.
+Install matching GPU and wireless firmware before the first boot.
+The installation kernel and the separate DRM 6.18 kernel exclude this AMDGPU driver.
 
 ## Watchdog handoff for a trial boot
 
@@ -225,6 +230,13 @@ Use modules and headers from the same selected kernel build.
 Account for kernel/userland interfaces and each dependent consumer when an ABI changes.
 
 ## Validate the change
+
+For amd64 configuration changes, check the generated attachment tables.
+Use the host `nbconfig` from the matching SDK kernel build.
+
+```sh
+"$sdk_python" -B ember/tests/amd64-generic.py "$output/tools/bin/nbconfig"
+```
 
 1. For a logic or behavior repair, check the reproducer against the old code and the fix.
    A trivial fix needs no reproducer or regression test.

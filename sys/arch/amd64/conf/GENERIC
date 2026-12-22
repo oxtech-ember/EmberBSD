@@ -472,8 +472,8 @@ intelfb*	at intelfbbus?
 radeon* 	at pci? dev ? function ?
 radeondrmkmsfb* at radeonfbbus?
 
-#amdgpu*	at pci? dev ? function ?
-#amdgpufb*	at amdgpufbbus?
+amdgpu*	at pci? dev ? function ?
+amdgpufb*	at amdgpufbbus?
 
 nouveau*	at pci? dev ? function ?
 nouveaufb*	at nouveaufbbus?
@@ -617,8 +617,9 @@ iic*		at dwiic?
 #sdtemp* at iic? addr 0x1e
 #sdtemp* at iic? addr 0x1f
 
-# Intel GPIO
-igpio*         at acpi? 
+# ACPI GPIO controllers
+amdgpio*	at acpi?
+igpio*		at acpi?
 
 # I2C HID devices
 ihidev* at iic?
@@ -878,6 +879,7 @@ re*	at pci? dev ? function ?	# Realtek 8139C+/8169/8169S/8110S
 rge*	at pci? dev ? function ?	# Realtek 8125/8126/8127
 rtk*	at pci? dev ? function ?	# Realtek 8129/8139
 rtw*	at pci? dev ? function ?	# Realtek 8180L (802.11)
+rtwce*	at pci? dev ? function ?	# Realtek RTL8821CE/RTL8822CE
 rtwn*	at pci? dev ? function ?	# Realtek 8188CE/8192CE 802.11b/g/n
 rtwx*	at pci? dev ? function ?	# Realtek RTL8852BE 802.11ax
 sf*	at pci? dev ? function ?	# Adaptec AIC-6915 Ethernet

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Origin: EmberBSD contributors (AI-assisted).
-# Generic amd64 kernel with AMD GPU and GPIO support.
+# Keep the 1 kHz timer for existing desktop releases. GENERIC provides the drivers.
 
 include "arch/amd64/conf/GENERIC"
 
@@ -10,10 +10,3 @@ include "arch/amd64/conf/GENERIC"
 # bounds the error to about 2 ms.  The cost is ten times more clock
 # interrupts; NetBSD has no tickless mode.
 options 	HZ=1000
-
-amdgpu* at pci? dev ? function ?
-amdgpufb* at amdgpufbbus?
-amdgpio* at acpi?
-
-# Native RTL8821CE/RTL8822CE PCIe Wi-Fi.
-rtwce* at pci? dev ? function ?
