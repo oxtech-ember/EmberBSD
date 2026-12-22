@@ -178,11 +178,20 @@ of each 32 KiB block before it parses the data. It checks each file and then the
 whole tar stream. It writes `ROLE.tar.gz` into the download stage only after
 these checks pass. The installer extracts it in the same way as `ROLE.tar.xz`.
 
+A patch holds the old and the new file in memory.
+Old and new file of a patch are at most 96 MiB each; a larger file comes whole.
+
+The client checks the free space before the download.
+It needs room for the new cache blocks and for the rebuilt gzip stream.
+That stream is about two times larger than the `xz` archive.
+It also keeps 32 MiB free.
+
 The client uses the full archive if one of these conditions is true:
 
 * the release has no delta artifacts for the set;
 * the delta needs more bytes than the archive;
 * the delta data does not pass a check;
+* the file system does not have the room for the delta;
 * the client cannot use its cache or write the rebuilt stream.
 
 A missing or changed local file is not an error. The client downloads that file.
@@ -205,28 +214,36 @@ ember-set-delta.py base-NEW.tar.xz --old base-PREVIOUS.tar.xz \
     --old base-OLDER.tar.xz --index base.delta-index --pack base.delta-pack
 ```
 
-Give the newest `--old` archive first. A device that skips releases uses the
-patches from its own release. A device with an unknown release still downloads
-only the files that differ.
+Give the newest `--old` archive first. Give the two previous releases.
+Each more release adds patches to the pack and entries to the index.
+A device that skips up to two releases uses the patches of its own release.
+A device with an older release downloads each changed file whole.
+It uses the full archive if that is smaller.
+
+`tests/releases.py` checks the two artifacts of real sets before publication.
+It rebuilds each set from an earlier release and compares the tar SHA-256.
 
 The boot set uses the same tool. Its kernel module `modules/NAME.kmod` maps to
 the module directory of the device profile.
 
 ### Measured sizes
 
-These values come from two signed releases of the `current` channel.
-The device is an amd64 guest in QEMU with a 1 GiB memory size.
+Signed releases of the `current` channel, `base`, `comp` and `etc` sets, amd64.
+The client downloads the `etc` set in full.
 
-| Set | Full download | Delta download |
-|-----|--------------:|---------------:|
-| `base` | 35.7 MB | 0.77 MB |
-| `comp` | 22.5 MB | 0.72 MB |
-| boot (kernel and one module) | 9.4 MB | 1.03 MB |
-| `etc` | 0.5 MB | 0.5 MB |
-| Total | 68.1 MB | 3.0 MB |
+| Device release | New release | Full | Delta |
+|----------------|-------------|-----:|------:|
+| `cb1dfad6`, 11.2 | `dab0ec81`, 11.2 | 58.7 MB | 2.0 MB |
+| `2c3f530f`, 11.1 | `dab0ec81`, 11.2 | 58.7 MB | 20.9 MB |
 
-The guest repaired three locally changed or removed files in this run.
-The maximum resident set size of `ember-update apply` was 73 MB.
+The size of a delta follows the changes of the files, not the version number.
+A new compiler or base version changes most programs.
+
+A full update from `cb1dfad6` to `391f5659` in an amd64 guest downloaded
+3.0 MB instead of 68.1 MB, with the boot set. The guest has a 1 GiB memory
+size. The maximum resident set size of `ember-update apply` was 73 MB.
+The largest file of the NetBSD 11.1 sets is an 87 MiB Mesa driver.
+With its patch the client used 193 MB of memory.
 
 ## Workstation storage
 
@@ -566,6 +583,7 @@ desktop binding. Set `CC`, `CPPFLAGS`, and `LDFLAGS` to select the host SDK.
 Run `tests/setdelta.sh` to check the delta tool and client together on a host.
 It needs `zstd`, Python 3 and the development files of zstd, OpenSSL and zlib.
 It checks skipped releases, changed local files, damaged data and lost connections.
+It also checks a lack of free space and the patch limit.
 
 The FFS installer tests are in `libexec/ember-install-slot/tests` at the source root.
 Run `./cleanup.sh ../stage-ffs` from that test directory to check interruption during snapshot and mount operations.

@@ -29,7 +29,7 @@ from pathlib import Path
 MAGIC = b'EBSDLT1\n'
 MAX_FILE = 128 << 20
 # The device holds the old and the new file of a patch in memory.
-MAX_PATCHED = 64 << 20
+MAX_PATCHED = 96 << 20
 MAX_SOURCES = 255
 
 

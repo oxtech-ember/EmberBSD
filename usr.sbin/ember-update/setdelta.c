@@ -23,8 +23,11 @@
 #define MAGIC "EBSDLT1\n"
 #define MAX_INDEX (256U << 20)
 #define MAX_FILE (128U << 20)
-/* A patch holds the old and the new file in memory.  Larger files come whole. */
-#define MAX_PATCHED (64U << 20)
+/*
+ * A patch holds the old and the new file in memory.  Larger files come whole.
+ * The largest file of the NetBSD 11.1 sets is the 87 MiB Mesa driver.
+ */
+#define MAX_PATCHED (96U << 20)
 #define MIN_BLOCK 512U
 #define MAX_BLOCK (1U << 20)
 /* Read through a short hole instead of a new HTTP request. */

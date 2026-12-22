@@ -223,7 +223,7 @@ def main():
 
     # A file above the patch limit comes whole, also from an index with a patch.
     # The archive of this test stores the repeats, the pack frame does not.
-    big = noise('big', 1 << 20) * 65
+    big = noise('big', 1 << 20) * 97
     first, second = {'./usr/lib/big': big}, {'./usr/lib/big': edit(big, 1 << 20)}
     archive(WORK / 'sets' / 'big-one.tar.xz', first, 1000)
     wanted = archive(WORK / 'sets' / 'big-two.tar.xz', second, 2000)

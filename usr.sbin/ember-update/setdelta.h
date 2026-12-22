@@ -28,7 +28,7 @@
  *     'E'
  *
  * A patch is a zstd frame made with the old file as the prefix.  Old and new
- * file of a patch are at most 64 MiB each.  The device checks each file and the
+ * file of a patch are at most 96 MiB each.  The device checks each file and the
  * whole stream.  It parses no pack data before the signed SHA-256 of its block
  * matches.
  *
