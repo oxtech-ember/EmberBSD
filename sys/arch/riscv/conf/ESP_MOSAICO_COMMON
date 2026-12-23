@@ -30,9 +30,13 @@ simpleamp* at fdt? pass 4     # NS4150B speaker amplifier
 ausoc* at fdt?                # Simple SoC audio card
 audio* at audiobus?
 
+espppa* at fdt? pass 3        # copies and blends for the display
+
 # Panel writes use the AXI DMA provider.
 espaxigdma* at fdt? pass 2
 cofb* at spi? slave 0
+# A full picture and the images of one program, for the pixel processor.
+options CO5300_SURFACE_KB=2560
 wsdisplay* at wsemuldisplaydev?
 options WSEMUL_VT100
 options FONT_BOLD8x16

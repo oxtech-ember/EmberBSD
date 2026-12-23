@@ -47,6 +47,9 @@ prefix = r'''
 #define CO5300_DIAG_DELAYS 4
 #define CO5300_DIAG_TEXT 512
 #define CO5300_RUN_ROWS 32
+#define CO5300_WINDOW_PIXELS 1024
+#define CO5300_SURFACE_PIECE (512 * 1024)
+#define CO5300_SURFACE_PIECES 8
 #define CO5300_QUIET_RATE 5
 #define PAGE_SIZE 4096
 #define WSDISPLAYIO_MODE_EMUL 0
@@ -65,6 +68,7 @@ typedef uint64_t paddr_t;
 #endif
 #define __arraycount(a) (sizeof(a) / sizeof((a)[0]))
 struct vm_page { bool modified; };
+struct wscompositor_op { uint32_t width, height, dst_pitch; };
 struct genfb_softc { int unused; };
 struct co5300_window { const uint8_t *data; unsigned int y, rows, x_first, x_last; };
 struct co5300_softc { struct genfb_softc sc_gen; void *sc_spi, *sc_bst, *sc_dev, *sc_reset;
@@ -72,6 +76,9 @@ struct co5300_softc { struct genfb_softc sc_gen; void *sc_spi, *sc_bst, *sc_dev,
     uint32_t sc_tx_width;
     uintptr_t sc_fb; size_t sc_rowbytes, sc_alloc;
     uint8_t *sc_shadow, *sc_wire[2], *sc_dirty, *sc_touched, *sc_stale;
+    uint16_t *sc_first, *sc_last; bool sc_scanning, sc_composing;
+    struct { vaddr_t va; paddr_t pa; } sc_surface[CO5300_SURFACE_PIECES];
+    unsigned int sc_surface_pieces;
     unsigned int sc_wire_next; struct co5300_window sc_window;
     bool sc_sending; int sc_send_error, sc_send_cv;
     struct vm_page **sc_pages; unsigned int sc_npages;
@@ -173,6 +180,7 @@ static void spi_wait(struct spi_transfer *st) {
 /* The compiler atomics are enough for this single-threaded model. */
 #define atomic_store_relaxed(p, v) (*(p) = (v))
 #define atomic_load_relaxed(p) (*(p))
+#define atomic_load_acquire(p) (*(p))
 static unsigned int atomic_swap_uint(volatile unsigned int *p, unsigned int v) {
     unsigned int old = *p; *p = v; return old;
 }
@@ -218,7 +226,8 @@ static int stops;
 static struct co5300_softc *sender_sc;
 static void co5300_send_window(struct co5300_softc *);
 static void preempt_point(void) { }
-static void cv_broadcast(int *c) { assert(c == &sender_sc->sc_send_cv); }
+static void cv_broadcast(int *c) { assert(c == &sender_sc->sc_send_cv ||
+    (c == &sender_sc->sc_cv && !sender_sc->sc_scanning)); }
 static void cv_wait(int *c, int *m) {
     (void)m;
     /* The sender runs when the worker waits for it, thus as late as possible. */
@@ -337,6 +346,7 @@ int main(void) {
     static _Alignas(4) uint16_t fb[480*480];
     static _Alignas(4) uint8_t shadow[480*480*2], wire[2][32*960], pair[1920];
     static uint8_t dirty[480], touched[240], stale[240];
+    static uint16_t first[240], last[240];
     for (size_t i=0;i<1920;i++) {
         pair[i]=1;
         assert(co5300_differs(shadow,pair,1920));
@@ -348,7 +358,8 @@ int main(void) {
     sc.sc_fb=(uintptr_t)fb; sc.sc_rowbytes=960;
     sc.sc_shadow=shadow;sc.sc_wire[0]=wire[0];sc.sc_wire[1]=wire[1];sc.sc_touched=touched;
     sc.sc_stale=stale;
-    sc.sc_dirty=dirty;
+    sc.sc_dirty=dirty; sc.sc_first=first; sc.sc_last=last;
+    for (size_t i=0;i<240;i++) co5300_all_columns(&sc,i);
     /* The first 64 rows go out in two full-width windows of 32 rows. */
     sc.sc_height=64; memset(dirty,1,64);
     ncalls=0;
@@ -461,6 +472,65 @@ int main(void) {
         assert(co5300_scan(&sc,false,&worked)==0 && !worked && ncalls==0);
         sc.sc_npages=0;
     }
+    /* What the compositor wrote goes out without the other columns. */
+    {
+        struct wscompositor_op op={ .width=21, .height=3, .dst_pitch=480 };
+        const size_t at=(101*480+33)*2;
+        const uint32_t counts[3]={ sc.sc_rows_changed, sc.sc_rows_sent, sc.sc_row_errors };
+        assert(co5300_scan(&sc,true,&worked)==0);
+        co5300_touch(&sc,&op,at);
+        for (size_t i=0;i<240;i++)
+            assert(touched[i]==(i==50 || i==51));
+        for (size_t i=101;i<104;i++) for (size_t x=33;x<54;x++) fb[i*480+x]^=0x5a5a;
+        ncalls=0;
+        assert(co5300_scan(&sc,false,&worked)==0 && worked && ncalls==3);
+        assert(calls[0].data[1]==32 && calls[0].data[3]==53 &&
+            calls[1].data[1]==100 && calls[1].data[3]==103 &&
+            calls[2].len==4*22*2);
+        for (size_t row=0;row<4;row++) for (size_t x=0;x<22;x++) {
+            const uint16_t v=fb[(100+row)*480+32+x];
+            assert(calls[2].wire[4+(row*22+x)*2]==(uint8_t)(v>>8) &&
+                calls[2].wire[5+(row*22+x)*2]==(uint8_t)v);
+        }
+        /* The columns stay for a retry, and more columns join them. */
+        co5300_touch(&sc,&op,at); fail_call=3; ncalls=0;
+        assert(co5300_scan(&sc,false,&worked)==EIO && dirty[100] && !touched[50]);
+        fail_call=0; op.width=2; op.height=1;
+        co5300_touch(&sc,&op,at+200); ncalls=0;
+        assert(co5300_scan(&sc,false,&worked)==0 && ncalls==3 &&
+            calls[0].data[1]==32 && calls[0].data[3]==135 &&
+            calls[1].data[1]==100 && calls[1].data[3]==103);
+        /* Sent rows start again with the columns of the next operation. */
+        co5300_touch(&sc,&op,at); ncalls=0;
+        assert(co5300_scan(&sc,false,&worked)==0 && ncalls==3 &&
+            calls[0].data[1]==32 && calls[0].data[3]==35);
+        /* A narrow part below a wide one gets its own window, when the unchanged
+         * columns take longer than the commands of a window. */
+        op.width=480; op.height=4; co5300_touch(&sc,&op,200*960);
+        op.width=10; op.height=20; co5300_touch(&sc,&op,204*960); ncalls=0;
+        assert(co5300_scan(&sc,false,&worked)==0 && ncalls==6 &&
+            calls[2].len==960*6 && calls[3].data[3]==9 && calls[5].len==18*20);
+        /* A write by the CPU sends the full row. */
+        op.width=10; op.height=2; co5300_touch(&sc,&op,0);
+        static struct vm_page page; static struct vm_page *one[1]={&page};
+        sc.sc_pages=one; sc.sc_npages=1; page.modified=true; co5300_collect(&sc);
+        sc.sc_npages=0; ncalls=0;
+        assert(co5300_scan(&sc,false,&worked)==0 && calls[0].data[2]==1 &&
+            calls[0].data[3]==0xdf);
+        /* Another pitch or a rectangle past the row touches everything. */
+        op.dst_pitch=240; co5300_touch(&sc,&op,0);
+        for (size_t i=0;i<240;i++) assert(touched[i] && last[i]==479 && first[i]==0);
+        memset(touched,0,sizeof(touched)); op.dst_pitch=480;
+        co5300_touch(&sc,&op,475*2);
+        for (size_t i=0;i<240;i++) assert(touched[i]);
+        memset(touched,0,sizeof(touched));
+        /* The last row pair of the panel. */
+        op.width=1; op.height=1; co5300_touch(&sc,&op,(480*480-1)*2);
+        for (size_t i=0;i<240;i++) assert(touched[i]==(i==239));
+        assert(first[239]==478 && last[239]==479);
+        memset(touched,0,sizeof(touched));
+        sc.sc_rows_changed=counts[0]; sc.sc_rows_sent=counts[1]; sc.sc_row_errors=counts[2];
+    }
     assert(co5300_setmode(&sc.sc_gen,WSDISPLAYIO_MODE_DUMBFB) &&
         sc.sc_mapped && sc.sc_rescan==1);
     assert(co5300_setmode(&sc.sc_gen,WSDISPLAYIO_MODE_EMUL) && !sc.sc_mapped);
@@ -502,13 +572,25 @@ int main(void) {
     assert(co5300_mmap(&sc,NULL,1,3)==(paddr_t)-1);
     assert(co5300_mmap(&sc,NULL,8192,3)==(paddr_t)-1);
     assert(extracts==1 && maps==1);
+    /* The surface memory follows, in pieces. */
+    sc.sc_surface[0].pa=0x100000; sc.sc_surface[1].pa=0x900000;
+    sc.sc_surface_pieces=2;
+    assert(co5300_mmap(&sc,NULL,8192,3)==((0x100000>>12)|0x40000000));
+    assert(co5300_mmap(&sc,NULL,8192+4096,3)==((0x101000>>12)|0x40000000));
+    assert(co5300_mmap(&sc,NULL,8192+CO5300_SURFACE_PIECE,3)==((0x900000>>12)|0x40000000));
+    assert(co5300_mmap(&sc,NULL,8192+4097,3)==(paddr_t)-1);
+    assert(co5300_mmap(&sc,NULL,8192,PROT_EXEC)==(paddr_t)-1);
+    assert(co5300_mmap(&sc,NULL,8192+2*CO5300_SURFACE_PIECE,3)==(paddr_t)-1);
+    assert(extracts==1); maps=1;
     extract_ok=false; assert(co5300_mmap(&sc,NULL,0,3)==(paddr_t)-1);
     assert(extracts==2 && maps==1);
     _Alignas(4) uint16_t fb3[16]={0}; _Alignas(4) uint8_t sh3[32]={0}, wire3[2][32];
     uint8_t dirty3[4]={1,1,1,1}, touched3[2]={0}, stale3[2]={0};
+    uint16_t first3[2]={0}, last3[2]={3,3};
     struct vm_page page3={0}, *pages3[1]={&page3};
     sc.sc_width=4; sc.sc_height=4; sc.sc_rowbytes=8; sc.sc_tx_width=4;
     sc.sc_fb=(uintptr_t)fb3; sc.sc_shadow=sh3; sc.sc_touched=touched3; sc.sc_stale=stale3;
+    sc.sc_first=first3; sc.sc_last=last3;
     sc.sc_wire[0]=wire3[0];sc.sc_wire[1]=wire3[1];sc.sc_dirty=dirty3;
     sc.sc_ready=true;sc.sc_stop=false;worker_sc=&sc;ncalls=0;fail_call=1;hz=1000;
     reports=0; waits=0;
@@ -582,7 +664,7 @@ int main(void) {
 a.work.mkdir(parents=True, exist_ok=True)
 cfile = a.work / 'co5300-test.c'
 exe = a.work / 'co5300-test'
-names = ('co5300_get_tx_width', 'co5300_height_valid', 'co5300_send', 'co5300_ticks', 'co5300_scan_ticks', 'co5300_pause', 'co5300_init_valid', 'co5300_init_sequence', 'co5300_swap', 'co5300_differs', 'co5300_to_wire', 'co5300_capture', 'co5300_send_window', 'co5300_complete', 'co5300_flush', 'co5300_scan', 'co5300_sysctl_status', 'co5300_sysctl_diagnostic', 'co5300_mmap_valid', 'co5300_mmap', 'co5300_setmode', 'co5300_collect', 'co5300_worker', 'co5300_panel_init', 'co5300_thread')
+names = ('co5300_get_tx_width', 'co5300_height_valid', 'co5300_send', 'co5300_ticks', 'co5300_scan_ticks', 'co5300_pause', 'co5300_init_valid', 'co5300_init_sequence', 'co5300_swap', 'co5300_differs', 'co5300_to_wire', 'co5300_capture', 'co5300_send_window', 'co5300_complete', 'co5300_flush', 'co5300_all_columns', 'co5300_split', 'co5300_touch', 'co5300_scan', 'co5300_sysctl_status', 'co5300_sysctl_diagnostic', 'co5300_mmap_valid', 'co5300_mmap', 'co5300_setmode', 'co5300_collect', 'co5300_worker', 'co5300_panel_init', 'co5300_thread')
 cfile.write_text(prefix + ''.join(extract(n) for n in names) + suffix)
 subprocess.run([str(cc), '-fuse-ld=lld', '-std=c11', '-Wall', '-Wextra', '-Werror',
                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all',

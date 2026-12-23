@@ -53,6 +53,11 @@
 		#size-cells = <1>;
 		ranges;
 
+		hp_sys: syscon@20586000 {
+			compatible = "espressif,esp32s31-hp-sys", "syscon";
+			reg = <0x20586000 0x1000>;
+		};
+
 		hp_clkrst: syscon@20587000 {
 			compatible = "espressif,esp32s31-hp-sys-clkrst", "syscon";
 			reg = <0x20587000 0x1000>;
@@ -143,6 +148,18 @@
 			interrupts = <36 4>, <37 4>, <38 4>, <39 4>, <40 4>,
 			    <41 4>, <42 4>, <43 4>, <44 4>, <45 4>;
 			#dma-cells = <1>;
+			status = "disabled";
+		};
+
+		ppa: ppa@20345000 {
+			compatible = "espressif,esp32s31-ppa";
+			reg = <0x20345000 0x1000>, <0x20346000 0x1000>;
+			reg-names = "ppa", "dma2d";
+			interrupt-parent = <&intmtx>;
+			/* Receive channel 0 of the 2D DMA. */
+			interrupts = <105 4>;
+			espressif,syscon = <&hp_clkrst>;
+			espressif,system = <&hp_sys>;
 			status = "disabled";
 		};
 

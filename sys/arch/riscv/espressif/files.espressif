@@ -48,6 +48,11 @@ attach	espaxigdma at fdt
 file	arch/riscv/espressif/esp_axi_gdma.c		espaxigdma
 file	arch/riscv/espressif/esp_axi_gdma_desc.c	espaxigdma
 
+# ESP32-S31 pixel processing accelerator and its 2D DMA.
+device	espppa: fdt_syscon, wscompositor
+attach	espppa at fdt
+file	arch/riscv/espressif/esp_ppa.c		espppa
+
 # ESP32-S31 DVP receiver on LCD_CAM, connected through the FDT media graph.
 device	esp32s31dvp: videobus, fdt_dma, fdt_pinctrl, fdt_port, fdt_syscon
 attach	esp32s31dvp at fdt

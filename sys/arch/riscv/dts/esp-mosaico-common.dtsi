@@ -151,6 +151,10 @@
 	status = "okay";
 };
 
+&ppa {
+	status = "okay";
+};
+
 &i2s0 {
 	status = "okay";
 	dmas = <&ahb_gdma 1>, <&ahb_gdma 1>;

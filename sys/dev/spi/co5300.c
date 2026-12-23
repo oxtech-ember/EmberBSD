@@ -11,11 +11,16 @@
 #include <sys/cdefs.h>
 __KERNEL_RCSID(0, "$EmberBSD$");
 
+#ifdef _KERNEL_OPT
+#include "opt_co5300.h"
+#endif
+
 #include <sys/param.h>
 #include <sys/atomic.h>
 #include <sys/systm.h>
 #include <sys/device.h>
 #include <sys/errno.h>
+#include <sys/fcntl.h>
 #include <sys/kmem.h>
 #include <sys/kernel.h>
 #include <sys/kthread.h>
@@ -30,6 +35,7 @@ __KERNEL_RCSID(0, "$EmberBSD$");
 #include <uvm/uvm_page.h>
 #include <dev/fdt/fdtvar.h>
 #include <dev/spi/spivar.h>
+#include <dev/wscons/wscompositorvar.h>
 #include <dev/wscons/wsconsio.h>
 #include <dev/wsfb/genfbvar.h>
 
@@ -39,9 +45,16 @@ __KERNEL_RCSID(0, "$EmberBSD$");
 #define CO5300_ACTIVE_RATE 63	/* 16 ms with hz=1000, as in animations */
 #define CO5300_QUIET_RATE 5		/* console scans after a still second */
 #define CO5300_RUN_ROWS 32		/* rows in one pixel write */
+#define CO5300_WINDOW_PIXELS 1024	/* as long as the window commands */
 #define CO5300_INLINE_BYTES 64
 #define CO5300_DIAG_DELAYS 4
 #define CO5300_DIAG_TEXT 512
+/* The surface memory has pieces that are physically contiguous. */
+#define CO5300_SURFACE_PIECE (512 * 1024)
+#define CO5300_SURFACE_PIECES 8
+#ifndef CO5300_SURFACE_KB
+#define CO5300_SURFACE_KB 0
+#endif
 
 struct co5300_delay_diag {
 	char phase;
@@ -88,6 +101,8 @@ struct co5300_softc {
 	unsigned int sc_npages;
 	uint8_t *sc_touched;
 	uint8_t *sc_stale;		/* sent without the shadow buffer */
+	/* The columns to send without the shadow, for a touched or dirty pair. */
+	uint16_t *sc_first, *sc_last;
 	kmutex_t sc_lock;
 	kcondvar_t sc_cv;
 	struct sysctllog *sc_sysctllog;
@@ -100,6 +115,17 @@ struct co5300_softc {
 	/* A program owns the screen, so the kernel does not draw on it. */
 	bool sc_mapped;
 	volatile unsigned int sc_rescan;
+	/*
+	 * Memory that a program gets for its pictures.  It stays for the life
+	 * of the device, because a mapping has no reference to it.
+	 */
+	kmutex_t sc_compose_lock;	/* before sc_lock */
+	bool sc_contiguous;		/* the framebuffer, for a compositor */
+	paddr_t sc_fb_pa;		/* if it is contiguous */
+	struct { vaddr_t va; paddr_t pa; } sc_surface[CO5300_SURFACE_PIECES];
+	unsigned int sc_surface_pieces;
+	bool sc_scanning;		/* the worker reads the framebuffer */
+	bool sc_composing;		/* the compositor writes it */
 };
 
 static int co5300_match(device_t, cfdata_t, void *);
@@ -352,13 +378,14 @@ co5300_capture(struct co5300_softc *sc, unsigned int y, unsigned int *x_first,
 static void
 co5300_to_wire(const volatile uint32_t *pixels, uint32_t *wire, size_t words)
 {
-	KASSERT(words % 4 == 0);
-	for (; words != 0; words -= 4, pixels += 4, wire += 4) {
+	for (; words >= 4; words -= 4, pixels += 4, wire += 4) {
 		wire[0] = co5300_swap(pixels[0]);
 		wire[1] = co5300_swap(pixels[1]);
 		wire[2] = co5300_swap(pixels[2]);
 		wire[3] = co5300_swap(pixels[3]);
 	}
+	while (words-- != 0)
+		*wire++ = co5300_swap(*pixels++);
 }
 
 /* Send the window that the worker handed over.  Called with the lock held. */
@@ -446,10 +473,15 @@ co5300_flush(struct co5300_softc *sc, unsigned int y, unsigned int rows,
 	int error;
 
 	KASSERT(rows != 0 && rows <= CO5300_RUN_ROWS);
-	KASSERT(!direct || columns == sc->sc_width);
-	if (direct) {
+	if (direct && columns == sc->sc_width) {
 		co5300_to_wire((const void *)(sc->sc_fb + offset),
 		    (void *)wire, rows * columns / 2);
+		data = wire;
+	} else if (direct) {
+		for (unsigned int row = 0; row < rows; row++)
+			co5300_to_wire((const void *)(sc->sc_fb + offset +
+			    row * sc->sc_rowbytes + x_first * 2),
+			    (void *)(wire + row * columns * 2), columns / 2);
 		data = wire;
 	} else if (columns != sc->sc_width) {
 		/* Full rows go out in place; collect narrower ones. */
@@ -475,6 +507,31 @@ co5300_flush(struct co5300_softc *sc, unsigned int y, unsigned int rows,
 	return 0;
 }
 
+static void
+co5300_all_columns(struct co5300_softc *sc, size_t pair)
+{
+
+	sc->sc_first[pair] = 0;
+	sc->sc_last[pair] = sc->sc_width - 1;
+}
+
+/*
+ * One window for this pair and the rows before it can have many columns that
+ * did not change.  Say if these take longer than the commands of a new window.
+ * The changed columns of the rows before it have "pixels".
+ */
+static bool
+co5300_split(const struct co5300_softc *sc, size_t pair, unsigned int rows,
+    unsigned int x_first, unsigned int x_last, unsigned int pixels)
+{
+	const unsigned int first = MIN(x_first, sc->sc_first[pair]);
+	const unsigned int last = MAX(x_last, sc->sc_last[pair]);
+
+	return (rows + 2) * (last - first + 1) > pixels +
+	    2 * (sc->sc_last[pair] - sc->sc_first[pair] + 1U) +
+	    CO5300_WINDOW_PIXELS;
+}
+
 /*
  * Send the changed rows, with adjacent changed pairs in one window.  A full
  * scan compares all rows with the shadow buffer and updates it.  Other scans
@@ -485,7 +542,7 @@ co5300_flush(struct co5300_softc *sc, unsigned int y, unsigned int rows,
 static int
 co5300_scan(struct co5300_softc *sc, bool full, bool *worked)
 {
-	unsigned int start = 0, rows = 0;
+	unsigned int start = 0, rows = 0, pixels = 0;
 	unsigned int x_first = sc->sc_width, x_last = 0;
 	int error;
 
@@ -502,14 +559,28 @@ co5300_scan(struct co5300_softc *sc, bool full, bool *worked)
 				sc->sc_stale[y / 2] = 0;
 				sc->sc_dirty[y] = sc->sc_dirty[y + 1] = 1;
 			}
+			co5300_all_columns(sc, y / 2);
 			changed = co5300_capture(sc, y, &x_first, &x_last);
 		} else {
 			changed = sc->sc_dirty[y] || sc->sc_dirty[y + 1];
 			if (changed) {
 				sc->sc_dirty[y] = sc->sc_dirty[y + 1] = 1;
 				sc->sc_stale[y / 2] = 1;
-				x_first = 0;
-				x_last = sc->sc_width - 1;
+				if (rows != 0 && co5300_split(sc, y / 2, rows,
+				    x_first, x_last, pixels)) {
+					*worked = true;
+					error = co5300_flush(sc, start, rows,
+					    x_first, x_last, true);
+					if (error != 0)
+						return error;
+					rows = pixels = 0;
+					x_first = sc->sc_width;
+					x_last = 0;
+				}
+				pixels += 2 * (sc->sc_last[y / 2] -
+				    sc->sc_first[y / 2] + 1U);
+				x_first = MIN(x_first, sc->sc_first[y / 2]);
+				x_last = MAX(x_last, sc->sc_last[y / 2]);
 			}
 		}
 		if (changed) {
@@ -524,7 +595,7 @@ co5300_scan(struct co5300_softc *sc, bool full, bool *worked)
 			    !full);
 			if (error != 0)
 				return error;
-			rows = 0;
+			rows = pixels = 0;
 			x_first = sc->sc_width;
 			x_last = 0;
 		}
@@ -646,18 +717,288 @@ co5300_mmap(void *v, void *vs, off_t offset, int prot)
 	paddr_t pa;
 
 	(void)vs;
-	if ((prot & PROT_EXEC) != 0 ||
-	    !co5300_mmap_valid(offset, sc->sc_alloc) ||
-	    !pmap_extract(pmap_kernel(), sc->sc_fb + (vaddr_t)offset, &pa))
+	if ((prot & PROT_EXEC) != 0)
+		return (paddr_t)-1;
+	if (co5300_mmap_valid(offset, sc->sc_alloc)) {
+		if (!pmap_extract(pmap_kernel(), sc->sc_fb + (vaddr_t)offset,
+		    &pa))
+			return (paddr_t)-1;
+	} else if (offset >= 0 && (uint64_t)offset >= sc->sc_alloc &&
+	    co5300_mmap_valid(offset - (off_t)sc->sc_alloc,
+	    (size_t)atomic_load_acquire(&sc->sc_surface_pieces) *
+	    CO5300_SURFACE_PIECE)) {
+		const size_t at = (size_t)offset - sc->sc_alloc;
+
+		pa = sc->sc_surface[at / CO5300_SURFACE_PIECE].pa +
+		    at % CO5300_SURFACE_PIECE;
+	} else
 		return (paddr_t)-1;
 	return bus_space_mmap(sc->sc_bst, pa, 0, prot,
 	    BUS_SPACE_MAP_LINEAR | BUS_SPACE_MAP_CACHEABLE);
 }
 
+/* Get wired memory in one piece, as a compositor needs it. */
+static int
+co5300_alloc_contiguous(size_t size, bool wait, vaddr_t *vap, paddr_t *pap)
+{
+	struct pglist pages;
+	paddr_t pa;
+	vaddr_t va;
+	int error;
+
+	TAILQ_INIT(&pages);
+	error = uvm_pglistalloc(size, 0, (paddr_t)-1, PAGE_SIZE, 0, &pages,
+	    1, wait);
+	if (error)
+		return error;
+	va = uvm_km_alloc(kernel_map, size, 0, UVM_KMF_VAONLY);
+	if (va == 0) {
+		uvm_pglistfree(&pages);
+		return ENOMEM;
+	}
+	pa = VM_PAGE_TO_PHYS(TAILQ_FIRST(&pages));
+	KASSERT(VM_PAGE_TO_PHYS(TAILQ_LAST(&pages, pglist)) ==
+	    pa + size - PAGE_SIZE);
+	for (size_t i = 0; i < size; i += PAGE_SIZE)
+		pmap_kenter_pa(va + i, pa + i, VM_PROT_READ | VM_PROT_WRITE, 0);
+	pmap_update(pmap_kernel());
+	*vap = va;
+	*pap = pa;
+	return 0;
+}
+
+static void
+co5300_free_framebuffer(struct co5300_softc *sc)
+{
+	struct pglist pages;
+
+	if (!sc->sc_contiguous) {
+		uvm_km_free(kernel_map, sc->sc_fb, sc->sc_alloc,
+		    UVM_KMF_WIRED);
+		return;
+	}
+	TAILQ_INIT(&pages);
+	for (size_t i = 0; i < sc->sc_alloc; i += PAGE_SIZE) {
+		paddr_t pa;
+
+		if (pmap_extract(pmap_kernel(), sc->sc_fb + i, &pa))
+			TAILQ_INSERT_TAIL(&pages, PHYS_TO_VM_PAGE(pa),
+			    pageq.queue);
+	}
+	pmap_kremove(sc->sc_fb, sc->sc_alloc);
+	pmap_update(pmap_kernel());
+	uvm_km_free(kernel_map, sc->sc_fb, sc->sc_alloc, UVM_KMF_VAONLY);
+	uvm_pglistfree(&pages);
+}
+
+static int
+co5300_grow_surface(struct co5300_softc *sc, unsigned int pieces)
+{
+	int error;
+
+	KASSERT(mutex_owned(&sc->sc_compose_lock));
+	while (sc->sc_surface_pieces < pieces) {
+		const unsigned int i = sc->sc_surface_pieces;
+
+		error = co5300_alloc_contiguous(CO5300_SURFACE_PIECE, true,
+		    &sc->sc_surface[i].va, &sc->sc_surface[i].pa);
+		if (error)
+			return error;
+		memset((void *)sc->sc_surface[i].va, 0, CO5300_SURFACE_PIECE);
+		atomic_store_release(&sc->sc_surface_pieces, i + 1);
+	}
+	return 0;
+}
+
+/*
+ * After some time of operation, a small memory has no free pieces, only
+ * pages.  Thus take what the kernel configuration gives before programs start.
+ */
+static void
+co5300_reserve_surface(struct co5300_softc *sc)
+{
+
+	if (CO5300_SURFACE_KB == 0 || !sc->sc_contiguous ||
+	    !wscompositor_available())
+		return;
+	mutex_enter(&sc->sc_compose_lock);
+	(void)co5300_grow_surface(sc, MIN(CO5300_SURFACE_PIECES,
+	    howmany(CO5300_SURFACE_KB * 1024, CO5300_SURFACE_PIECE)));
+	aprint_normal_dev(sc->sc_dev, "%u KB for pictures\n",
+	    sc->sc_surface_pieces * (CO5300_SURFACE_PIECE / 1024));
+	mutex_exit(&sc->sc_compose_lock);
+}
+
+static int
+co5300_get_surface(struct co5300_softc *sc, struct wsdisplayio_surface *ws)
+{
+	const size_t max = CO5300_SURFACE_PIECES * CO5300_SURFACE_PIECE;
+	unsigned int pieces;
+	int error = 0;
+
+	if (!sc->sc_contiguous || sc->sc_npages == 0 ||
+	    !wscompositor_available())
+		return ENODEV;
+	if (ws->size > max)
+		return ENOMEM;
+	pieces = howmany((size_t)ws->size, CO5300_SURFACE_PIECE);
+	mutex_enter(&sc->sc_compose_lock);
+	if (pieces != 0) {
+		/* Do not show the pictures of the program before. */
+		for (unsigned int i = 0; i < sc->sc_surface_pieces; i++)
+			memset((void *)sc->sc_surface[i].va, 0,
+			    CO5300_SURFACE_PIECE);
+		error = co5300_grow_surface(sc, pieces);
+	}
+	mutex_exit(&sc->sc_compose_lock);
+	if (error == 0) {
+		ws->size = (uint64_t)pieces * CO5300_SURFACE_PIECE;
+		ws->offset = sc->sc_alloc;
+		ws->piece = CO5300_SURFACE_PIECE;
+	}
+	return error;
+}
+
+/* Mark what an operation wrote, for the next scan. */
+static void
+co5300_touch(struct co5300_softc *sc, const struct wscompositor_op *op,
+    size_t offset)
+{
+	const size_t row = offset / sc->sc_rowbytes;
+	const unsigned int x = (offset % sc->sc_rowbytes) / 2;
+	/* The panel requires even extents. */
+	const unsigned int first = x & ~1U, last = (x + op->width - 1) | 1U;
+
+	/* The rows of the program can be different ones: send all. */
+	if (op->dst_pitch != sc->sc_width || last >= sc->sc_width) {
+		for (size_t i = 0; i < sc->sc_height / 2; i++) {
+			sc->sc_touched[i] = 1;
+			co5300_all_columns(sc, i);
+		}
+		return;
+	}
+	for (size_t i = row / 2; i <= (row + op->height - 1) / 2; i++) {
+		if (sc->sc_touched[i] || sc->sc_dirty[2 * i] ||
+		    sc->sc_dirty[2 * i + 1]) {
+			sc->sc_first[i] = MIN(sc->sc_first[i], first);
+			sc->sc_last[i] = MAX(sc->sc_last[i], last);
+		} else {
+			sc->sc_first[i] = first;
+			sc->sc_last[i] = last;
+		}
+		sc->sc_touched[i] = 1;
+	}
+}
+
+/*
+ * Let the compositor write to the framebuffer.  Wait until the worker has read
+ * the picture before, so that the panel gets each picture complete, and
+ * then have it send the new rows at once.
+ */
+static int
+co5300_compose_visible(struct co5300_softc *sc,
+    const struct wscompositor_op *ops, size_t count)
+{
+	const paddr_t fb = sc->sc_fb_pa;
+	int error;
+
+	mutex_enter(&sc->sc_lock);
+	while (sc->sc_scanning) {
+		/* A scan takes less than 30 ms, if the panel bus operates. */
+		error = cv_timedwait(&sc->sc_cv, &sc->sc_lock, hz);
+		if (error) {
+			mutex_exit(&sc->sc_lock);
+			return EIO;
+		}
+	}
+	/* The console can have the screen again after the wait. */
+	if (!atomic_load_relaxed(&sc->sc_mapped)) {
+		mutex_exit(&sc->sc_lock);
+		return EBUSY;
+	}
+	sc->sc_composing = true;
+	mutex_exit(&sc->sc_lock);
+
+	error = wscompositor_run(ops, count);
+
+	mutex_enter(&sc->sc_lock);
+	for (size_t i = 0; i < count; i++)
+		if (ops[i].dst >= fb && ops[i].dst - fb < sc->sc_size)
+			co5300_touch(sc, &ops[i], (size_t)(ops[i].dst - fb));
+	sc->sc_composing = false;
+	cv_broadcast(&sc->sc_cv);
+	mutex_exit(&sc->sc_lock);
+	return error;
+}
+
+static int
+co5300_compose(struct co5300_softc *sc, const struct wsdisplayio_compose *wc)
+{
+	struct wscompositor_area areas[1 + CO5300_SURFACE_PIECES];
+	size_t nareas = 1;
+	struct wsdisplayio_compose_op *in;
+	struct wscompositor_op *ops;
+	size_t hidden;
+	int error;
+
+	if (!sc->sc_contiguous || sc->sc_npages == 0 ||
+	    !wscompositor_available())
+		return ENODEV;
+	/* The kernel draws the console without this driver. */
+	if (!atomic_load_relaxed(&sc->sc_mapped))
+		return EBUSY;
+	if (wc->count == 0 || wc->count > WSCOMPOSE_MAX_OPS || wc->reserved != 0)
+		return EINVAL;
+	in = kmem_alloc(wc->count * sizeof(*in), KM_SLEEP);
+	ops = kmem_alloc(wc->count * sizeof(*ops), KM_SLEEP);
+	error = copyin(wc->ops, in, wc->count * sizeof(*in));
+	if (error)
+		goto out;
+
+	mutex_enter(&sc->sc_compose_lock);
+	areas[0] = (struct wscompositor_area){ .wa_offset = 0,
+	    .wa_size = sc->sc_size, .wa_pa = sc->sc_fb_pa };
+	for (unsigned int i = 0; i < sc->sc_surface_pieces; i++)
+		areas[nareas++] = (struct wscompositor_area){
+		    .wa_offset = sc->sc_alloc + i * CO5300_SURFACE_PIECE,
+		    .wa_size = CO5300_SURFACE_PIECE,
+		    .wa_pa = sc->sc_surface[i].pa };
+	hidden = wc->count;
+	for (size_t i = 0; i < wc->count && error == 0; i++) {
+		error = wscompositor_translate(&in[i], areas,
+		    nareas, &ops[i]);
+		if (in[i].dst < sc->sc_alloc && hidden == wc->count)
+			hidden = i;
+	}
+	if (error == 0 && hidden != 0)
+		error = wscompositor_run(ops, hidden);
+	if (error == 0 && hidden != wc->count)
+		error = co5300_compose_visible(sc, ops + hidden,
+		    wc->count - hidden);
+	mutex_exit(&sc->sc_compose_lock);
+out:
+	kmem_free(ops, wc->count * sizeof(*ops));
+	kmem_free(in, wc->count * sizeof(*in));
+	return error;
+}
+
 static int
 co5300_ioctl(void *v, void *vs, u_long cmd, void *data, int flag, struct lwp *l)
 {
-	return EPASSTHROUGH;
+	struct co5300_softc *sc = v;
+
+	switch (cmd) {
+	case WSDISPLAYIO_GET_SURFACE:
+		if ((flag & FWRITE) == 0)
+			return EBADF;
+		return co5300_get_surface(sc, data);
+	case WSDISPLAYIO_COMPOSE:
+		if ((flag & FWRITE) == 0)
+			return EBADF;
+		return co5300_compose(sc, data);
+	default:
+		return EPASSTHROUGH;
+	}
 }
 
 /* genfb also calls this to take the console back, so do not sleep or lock. */
@@ -692,8 +1033,10 @@ co5300_collect(struct co5300_softc *sc)
 		if (!pmap_is_modified(sc->sc_pages[i]))
 			continue;
 		(void)pmap_clear_modify(sc->sc_pages[i]);
-		for (size_t pair = first; pair <= last && pair < npairs; pair++)
+		for (size_t pair = first; pair <= last && pair < npairs; pair++) {
 			sc->sc_touched[pair] = 1;
+			co5300_all_columns(sc, pair);
+		}
 	}
 }
 
@@ -705,6 +1048,12 @@ co5300_find_pages(struct co5300_softc *sc)
 
 	sc->sc_touched = kmem_zalloc(sc->sc_height / 2, KM_SLEEP);
 	sc->sc_stale = kmem_zalloc(sc->sc_height / 2, KM_SLEEP);
+	sc->sc_first = kmem_zalloc(sc->sc_height / 2 * sizeof(*sc->sc_first),
+	    KM_SLEEP);
+	sc->sc_last = kmem_zalloc(sc->sc_height / 2 * sizeof(*sc->sc_last),
+	    KM_SLEEP);
+	for (size_t i = 0; i < sc->sc_height / 2; i++)
+		co5300_all_columns(sc, i);
 	sc->sc_pages = kmem_zalloc(npages * sizeof(sc->sc_pages[0]), KM_SLEEP);
 	for (unsigned int i = 0; i < npages; i++) {
 		paddr_t pa;
@@ -728,6 +1077,12 @@ co5300_worker(void *arg)
 	while (!sc->sc_ready && !sc->sc_stop)
 		cv_wait(&sc->sc_cv, &sc->sc_lock);
 	while (!sc->sc_stop) {
+		/* The compositor writes for a short time and then signals. */
+		if (sc->sc_composing) {
+			cv_wait(&sc->sc_cv, &sc->sc_lock);
+			continue;
+		}
+		sc->sc_scanning = true;
 		unsigned int scan_start = (unsigned int)getticks();
 		const bool rescan = atomic_swap_uint(&sc->sc_rescan, 0) != 0;
 		const bool tracked = atomic_load_relaxed(&sc->sc_mapped) &&
@@ -744,8 +1099,11 @@ co5300_worker(void *arg)
 		bool failed = false;
 		int error;
 		/* The panel can show the picture of another owner. */
-		if (rescan)
+		if (rescan) {
 			memset(sc->sc_dirty, 1, sc->sc_height);
+			for (size_t i = 0; i < sc->sc_height / 2; i++)
+				co5300_all_columns(sc, i);
+		}
 		if (tracked)
 			co5300_collect(sc);
 		error = co5300_scan(sc, full, &active);
@@ -767,6 +1125,8 @@ co5300_worker(void *arg)
 		if (active)
 			active_start = scan_start;
 		mutex_enter(&sc->sc_lock);
+		sc->sc_scanning = false;
+		cv_broadcast(&sc->sc_cv);
 		if (!sc->sc_stop) {
 			/* A tracked scan of a still image only reads page state. */
 			const unsigned int rate = active || tracked ?
@@ -915,8 +1275,13 @@ co5300_deferred(device_t self)
 	sc->sc_rowbytes = sc->sc_width * 2;
 	sc->sc_size = sc->sc_rowbytes * sc->sc_height;
 	sc->sc_alloc = round_page(sc->sc_size);
-	sc->sc_fb = uvm_km_alloc(kernel_map, sc->sc_alloc, 0,
-	    UVM_KMF_WIRED | UVM_KMF_ZERO);
+	sc->sc_contiguous = co5300_alloc_contiguous(sc->sc_alloc, false,
+	    &sc->sc_fb, &sc->sc_fb_pa) == 0;
+	if (sc->sc_contiguous)
+		memset((void *)sc->sc_fb, 0, sc->sc_alloc);
+	else
+		sc->sc_fb = uvm_km_alloc(kernel_map, sc->sc_alloc, 0,
+		    UVM_KMF_WIRED | UVM_KMF_ZERO);
 	if (sc->sc_fb == 0) {
 		error = ENOMEM;
 		goto out_reset;
@@ -942,6 +1307,7 @@ co5300_deferred(device_t self)
 		goto out_mem;
 	}
 	mutex_init(&sc->sc_lock, MUTEX_DEFAULT, IPL_NONE);
+	mutex_init(&sc->sc_compose_lock, MUTEX_DEFAULT, IPL_NONE);
 	cv_init(&sc->sc_cv, "co5300");
 	cv_init(&sc->sc_send_cv, "co5300tx");
 	error = kthread_create(PRI_NONE, KTHREAD_MPSAFE | KTHREAD_MUSTJOIN,
@@ -963,6 +1329,7 @@ co5300_deferred(device_t self)
 		cv_destroy(&sc->sc_send_cv);
 		cv_destroy(&sc->sc_cv);
 		mutex_destroy(&sc->sc_lock);
+		mutex_destroy(&sc->sc_compose_lock);
 		/* genfb has no detach/unwind API and may retain these buffers. */
 		aprint_error_dev(self, "genfb attachment failed: %d\n", error);
 		return;
@@ -972,23 +1339,27 @@ co5300_deferred(device_t self)
 	sc->sc_ready = true;
 	cv_signal(&sc->sc_cv);
 	mutex_exit(&sc->sc_lock);
+	co5300_reserve_surface(sc);
 	return;
 
 out_lock:
 	cv_destroy(&sc->sc_send_cv);
 	cv_destroy(&sc->sc_cv);
 	mutex_destroy(&sc->sc_lock);
+	mutex_destroy(&sc->sc_compose_lock);
 out_mem:
 	prop_dictionary_remove(props, "virtual_address");
 	kmem_free(sc->sc_pages, sc->sc_alloc / PAGE_SIZE *
 	    sizeof(sc->sc_pages[0]));
 	kmem_free(sc->sc_stale, sc->sc_height / 2);
+	kmem_free(sc->sc_first, sc->sc_height / 2 * sizeof(*sc->sc_first));
+	kmem_free(sc->sc_last, sc->sc_height / 2 * sizeof(*sc->sc_last));
 	kmem_free(sc->sc_touched, sc->sc_height / 2);
 	kmem_free(sc->sc_dirty, sc->sc_height);
 	for (size_t i = 0; i < __arraycount(sc->sc_wire); i++)
 		kmem_free(sc->sc_wire[i], CO5300_RUN_ROWS * sc->sc_rowbytes);
 	kmem_free(sc->sc_shadow, sc->sc_size);
-	uvm_km_free(kernel_map, sc->sc_fb, sc->sc_alloc, UVM_KMF_WIRED);
+	co5300_free_framebuffer(sc);
 out_reset:
 	aprint_error_dev(self, "initialization failed: %d\n", error);
 	if (sc->sc_reset != NULL)

@@ -798,4 +798,57 @@ struct wsdisplay_getfont {
  */
 #define WSDISPLAYIO_SET_DEPTH	_IOW('W', 109, int)
 
+/*
+ * Memory for pictures next to the framebuffer, for WSDISPLAYIO_COMPOSE.
+ * The program sets the size and gets the offset for mmap(2).  The contents are
+ * zero.  There is one such memory for each display, and it can only grow.
+ * It has pieces of the same size, and a picture must be fully in one of them.
+ * A request for size 0 only gets the size of a piece.
+ */
+struct wsdisplayio_surface {
+	uint64_t size;
+	uint64_t offset;
+	uint64_t piece;
+};
+
+#define WSDISPLAYIO_GET_SURFACE	_IOWR('W', 110, struct wsdisplayio_surface)
+
+/*
+ * One rectangle for the pixel processor of the display.  The offsets are
+ * those of mmap(2), and a pitch is in pixels.  A source must not overlap its
+ * destination, which has the RGB565 format.
+ */
+struct wsdisplayio_compose_op {
+	uint32_t op;
+	uint32_t width;
+	uint32_t height;
+	uint32_t src_pitch;
+	uint32_t dst_pitch;
+	uint32_t opacity;	/* 0 to 255 */
+	uint32_t color;
+	uint32_t reserved;
+	uint64_t src;
+	uint64_t dst;
+};
+
+#define WSCOMPOSE_FILL	1	/* fill with a RGB565 color */
+#define WSCOMPOSE_COPY	2	/* copy a RGB565 picture */
+#define WSCOMPOSE_BLEND	3	/* blend an ARGB8888 picture, straight alpha */
+
+#define WSCOMPOSE_MAX_EXTENT	4096
+#define WSCOMPOSE_MAX_PITCH	8192
+#define WSCOMPOSE_MAX_OPS	64
+
+/*
+ * Do the operations in sequence.  Those from the first one that writes to
+ * the framebuffer wait until the display has taken the picture before.
+ */
+struct wsdisplayio_compose {
+	uint32_t count;
+	uint32_t reserved;
+	const struct wsdisplayio_compose_op *ops;
+};
+
+#define WSDISPLAYIO_COMPOSE	_IOW('W', 111, struct wsdisplayio_compose)
+
 #endif /* _DEV_WSCONS_WSCONSIO_H_ */

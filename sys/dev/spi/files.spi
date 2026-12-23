@@ -68,7 +68,8 @@ file	external/bsd/ad9361/dist/ad9361_rx_tune.c	ad9361phy
 file	external/bsd/ad9361/dist/ad9361_util.c	ad9361phy
 
 # Chipone CO5300 QSPI framebuffer; panel setup comes from FDT.
-device	cofb: fdt, genfb, wsemuldisplaydev
+defparam opt_co5300.h			CO5300_SURFACE_KB
+device	cofb: fdt, genfb, wsemuldisplaydev, wscompositor
 attach	cofb at spi
 file	dev/spi/co5300.c			cofb
 

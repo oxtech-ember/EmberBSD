@@ -56,6 +56,36 @@ not compare or update the shadow buffer. This uses more time on the bus for a
 narrow object, but much less processor time: the shadow buffer does not fit in
 the cache, and a wire buffer does.
 
+## Pixel processor
+
+If the system has a pixel processor (`wscompositor`, for example `espppa`), a
+program can use `WSDISPLAYIO_COMPOSE` to copy and blend pictures without the
+CPU. The framebuffer must then be physically contiguous. The driver tries this
+first, and uses ordinary memory if there is no such range.
+
+`WSDISPLAYIO_GET_SURFACE` gives memory for the pictures. It follows the
+framebuffer in the `mmap(2)` range and has contiguous pieces of 512 KB, at most
+eight. This memory is never freed, because the driver does not know who maps it.
+Thus each user who can write to the display device can make the kernel keep 4 MB.
+A request clears the memory, but a program that only maps it can see the
+pictures of an earlier program, as it can see the framebuffer.
+After some time of operation a small system has free pages, but no free range of
+512 KB. Thus the option `CO5300_SURFACE_KB` reserves the memory during the
+start of the kernel. The default is 0. A larger request can still get more
+pieces, if there are free ranges.
+
+A request usually draws into a back picture and then copies the changed
+rectangles to the framebuffer. The driver does the operations before the first
+one with a framebuffer destination immediately. Then it waits for the end of
+the current scan, does the other operations, and starts the next scan. The scan
+does not start during this time. If the current scan takes longer than one
+second, as on a single-line bus, the request fails with `EIO`. Thus the panel gets no incomplete picture, and
+a program that draws all the time runs at the rate of the panel. The driver
+knows the rectangles, so the worker sends only their columns. It starts a new
+window if the unchanged columns take longer than the window commands.
+
+## Scan
+
 After a second without a change, the worker compares all rows with the shadow
 buffer, sends the different ones and updates the shadow buffer. It also sends
 the rows of the direct scans once more, because the shadow buffer is older than
@@ -74,15 +104,17 @@ wire buffer while the panel gets the previous one from the other buffer.
 Adjacent changed pairs go to the panel in one window of at most 32 rows. After
 a comparison the window has the columns from the first to the last change in all
 its rows. A word of the framebuffer holds two pixels, so the column extent is
-always even. A pair that the panel did not get yet is dirty and goes out at full
-width. This applies to the initial contents and to a retry. A pair becomes clean
+always even. A pair that the panel did not get yet is dirty. It goes out at full
+width, or with the columns that the pixel processor wrote. This applies to the
+initial contents and to a retry. A pair becomes clean
 only after all three commands succeed. The panel height must be even, because the CO5300 needs
 windows with an even number of columns and rows (datasheet pp. 159, 161).
-There is no atomic frame presentation: concurrent writes can tear and are
-observed again on a later scan. On a transfer error the scan stops, logs once,
+Without the pixel processor there is no atomic frame presentation: concurrent
+writes can tear and are observed again on a later scan. On a transfer error the scan stops, logs once,
 and retries the dirty rows after 50 ms. The window prepared at that moment does
 not go out and stays dirty too.
-The framebuffer and shadow use 2 * width * height * 2 bytes. Each of the two
+The framebuffer and shadow use 2 * width * height * 2 bytes, without the
+memory for pictures. Each of the two
 wire buffers adds 32 rows. The wired framebuffer is page-rounded.
 
 This driver has no detach or panel power-off operation; its threads and shared
