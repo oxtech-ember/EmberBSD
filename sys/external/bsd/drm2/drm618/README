@@ -218,6 +218,17 @@ handles and offsets.  A comparison of the machine code of the two modules gave
 them; the upstream headers were not read.  These headers have not run on a
 GPU.
 
+The test module nouveau618_test (sys/modules/nouveau618_test, source
+ember/tests/drm2-nouveau-kms.c) records what the display code writes to its
+channels on a GB20x.  It needs no GPU: run it in a QEMU guest.  Load
+nouveau618, then nouveau618_test.  Capture the serial console, because the
+log is larger than the kernel message buffer.  The "nvkms:" lines must be
+identical to ember/tests/drm2-nouveau-kms.expected, which a module built
+with the upstream display headers printed.  The test does not cover the choice
+of tables by object class, the context DMAs, prepare_fb, the notifier waits,
+EDID, HDMI or DP methods.  It repeats the order of
+nv50_disp_atomic_commit_tail() and does not call it.
+
 A dumb buffer lives in video memory.  Its CPU mapping goes through the BAR1
 window; before that mapping KWin needed KWIN_FORCE_SW_CURSOR=1 for its cursor.
 The mapping has not been tried on a GPU.
