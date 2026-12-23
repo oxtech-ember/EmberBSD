@@ -105,9 +105,9 @@ rollback_consent(const struct eu_json *slot, const char *running)
 	    "check fails, slot %s returns.\n"
 	    "That system has its own /etc, /var and programs; it was installed "
 	    "on %s.\n"
-	    "Changes made since the update stay in slot %s.  'ember-update "
-	    "rollback' on the previous system returns to them, if that system "
-	    "has the command.\n",
+	    "Changes made since the update stay in slot %s until an update "
+	    "writes it.  'ember-update rollback' on the previous system "
+	    "returns to them, if that system has the command.\n",
 	    name, running, date, running);
 	allowed = consent.yes ||
 	    (getenv("PKEXEC_UID") != NULL && !isatty(STDIN_FILENO));

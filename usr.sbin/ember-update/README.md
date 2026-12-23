@@ -137,6 +137,14 @@ the trial confirmation. It writes only update records into that root:
   system then waits for a manual `apply`. A client from before this file
   ignores it; only the rejected generation protects it.
 * It removes the old `attempt.json` and `confirm.json` of that root.
+* A setting in `/etc/rc.conf.d/ember_update` when the client of that root does
+  not read `hold.json`. Such a service writes every slot of this installation,
+  so it would overwrite the system that you left. The setting gives
+  `ember_update=NO` only while the installed client is that old. The boot
+  script still checks the trial.
+
+The plan of an image root has `from_image`. The service does not write such a
+root.
 
 Then the receipt names that slot, and the client arms an ordinary trial. The
 previous system confirms itself after its health check, or the loader returns

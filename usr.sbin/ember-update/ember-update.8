@@ -157,7 +157,11 @@ The other slot holds it while nothing wrote that slot after the last update.
 The command shows its release and date, and asks on a terminal.
 Without a terminal it needs
 .Fl y .
-It arms one trial and does not restart the system.
+It arms one trial.
+The command does not restart the system.
+The update service can restart it, as
+.Va ember_update_reboot
+permits.
 If the health check of the previous system fails, the current system returns.
 .Pa /etc ,
 .Pa /var
@@ -168,6 +172,8 @@ returns to it.
 The previous system runs its own
 .Nm ,
 and a version from before this command cannot return.
+The rollback turns off the update service of such a version, because it
+would overwrite the system that you left.
 The previous system rejects the OS generation that it was rolled back from.
 Its update service waits until a user runs
 .Cm apply .
