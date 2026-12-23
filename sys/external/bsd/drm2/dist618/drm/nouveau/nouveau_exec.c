@@ -9,6 +9,9 @@
 #include "nouveau_chan.h"
 #include "nouveau_sched.h"
 #include "nouveau_uvmm.h"
+#ifdef __NetBSD__
+#include <drm618_nouveau_perf.h>
+#endif
 
 #include <nvif/class.h>
 
@@ -400,6 +403,10 @@ nouveau_exec_ioctl_exec(struct drm_device *dev,
 	ret = nouveau_exec(&args);
 	if (ret)
 		goto out_free_args;
+#ifdef __NetBSD__
+	/* The clocks are held up while work is submitted. */
+	drm618_nouveau_perf_submit(nouveau_drm(dev));
+#endif
 
 out_free_args:
 	nouveau_exec_ufree(&args);

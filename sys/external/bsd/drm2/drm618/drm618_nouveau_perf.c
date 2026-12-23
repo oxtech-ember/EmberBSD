@@ -8,17 +8,22 @@
  * requests that set this up go to the firmware through the internal client of
  * the driver, as the kernel half of NVIDIA's driver does.
  *
- * hw.<device>.clocks asks the firmware for the clock domains of the
- * performance level clock_level.  The open headers give no domain numbers: the
- * first read asks for each domain bit and keeps the ones that are answered.
- * The values are printed as they come.  Only the superuser reads it: each
- * refused request costs a message of the driver.
+ * hw.<device>.clocks asks the firmware for the graphics and the memory clock
+ * of the performance level clock_level.  The values are printed as they come.
  *
  * A write of N to boost_seconds asks the firmware to hold the highest P-state
  * for N seconds, 0 ends the request; a read gives the seconds that are left.
  * The request always has an end, so a forgotten one expires.  It sets no
  * voltage and lifts no power or temperature limit: the firmware keeps them,
  * and clk_limit_reasons shows which one holds the clocks down.
+ *
+ * Submitted work holds the clocks up.  A submission only notes the time and,
+ * if nothing is held yet, queues the work item: it never waits.  The work item
+ * asks the firmware for a short timed boost, asks again shortly before its
+ * end, and ends it once no work was submitted for hold_ms.  hold_mode chooses
+ * the request: 2 the highest P-state, 1 one level up (the softer request of
+ * the firmware; its effect on a GB203 is not known), 0 none.  A boost of the
+ * user (boost_seconds) takes precedence.
  */
 
 #include <sys/cdefs.h>
@@ -33,6 +38,8 @@
 #include <linux/device.h>
 #include <linux/dma-mapping.h>
 #include <linux/err.h>
+#include <linux/jiffies.h>
+#include <linux/workqueue.h>
 
 #include <nvkm/subdev/gsp.h>
 
@@ -42,6 +49,27 @@
 #include "nouveau_drv.h"
 
 #define	POLL_MS		500
+
+#define	HOLD_SLICE_S	10	/* length of one request for submitted work */
+#define	HOLD_MARGIN_S	5	/* ask again when less than this is left */
+#define	HOLD_CHECK_MS	500	/* how often to look for the end of the work */
+#define	HOLD_MS_DEFAULT	2000
+#define	HOLD_MS_MIN	200
+#define	HOLD_MS_MAX	60000
+
+#define	PERF_CLOCKS_SIZE	(2 * 96)	/* text of "clocks" */
+
+/*
+ * The clock domains of a performance level.  The open headers name none; these
+ * two answered on a GB203 and matched its graphics and memory clocks.
+ */
+static const struct {
+	uint32_t	domain;
+	const char	*name;
+} perf_domains[] = {
+	{ 0x00000001, "graphics" },
+	{ 0x00000010, "memory" },
+};
 #define	POLL_MASK	(NV00DE_RUSD_POLL_CLOCK | NV00DE_RUSD_POLL_PERF |   \
 			    NV00DE_RUSD_POLL_POWER | NV00DE_RUSD_POLL_THERMAL)
 
@@ -98,8 +126,17 @@ struct drm618_nouveau_perf {
 	bool			stopped;	/* suspended */
 	bool			shared;		/* the firmware has the page */
 	struct drm618_nouveau_perf_keep set;	/* what the user asked for */
-	uint32_t		domains;	/* the ones answered for */
 	int			level_error;	/* no domain answered */
+	/* what the firmware was last asked for */
+	int			sent_mode;
+	time_t			sent_end;	/* time_uptime */
+	int			requests;	/* boost requests sent */
+	/* submitted work */
+	struct nouveau_drm	*drm;
+	struct workqueue_struct	*wq;
+	struct delayed_work	hold_work;
+	unsigned long		last_submit;	/* jiffies, atomic */
+	bool			holding;	/* atomic */
 	struct perf_node	nodes[PERF_NVALUES];
 };
 
@@ -240,19 +277,26 @@ perf_level_clock(struct drm618_nouveau_perf *perf, uint32_t domain,
 }
 
 static int
-perf_boost_send(struct drm618_nouveau_perf *perf, int seconds)
+perf_boost_send(struct drm618_nouveau_perf *perf, int mode, int seconds)
 {
 	struct nvkm_gsp_object *subdev = &perf->gsp->internal.device.subdevice;
 	struct nv_perf_boost_params *params;
+	int error;
 
 	params = nvkm_gsp_rm_ctrl_get(subdev,
 	    NV2080_CTRL_CMD_INTERNAL_PERF_BOOST_SET_2X, sizeof(*params));
 	if (IS_ERR_OR_NULL(params))
 		return params == NULL ? EIO : -PTR_ERR(params);
 	memset(params, 0, sizeof(*params));
-	params->flags = seconds ? NV_PERF_BOOST_TO_MAX : NV_PERF_BOOST_CLEAR;
+	params->flags = mode;
 	params->duration = seconds;
-	return perf_ctrl_wr(subdev, params, sizeof(*params));
+	error = perf_ctrl_wr(subdev, params, sizeof(*params));
+	if (error == 0) {
+		perf->sent_mode = mode;
+		perf->sent_end = mode != 0 ? time_uptime + seconds : 0;
+		perf->requests++;
+	}
+	return error;
 }
 
 static int
@@ -263,12 +307,140 @@ perf_boost_left(const struct drm618_nouveau_perf *perf)
 	return perf->set.boost_end > now ? perf->set.boost_end - now : 0;
 }
 
+/*
+ * Bring the request at the firmware in line: the boost of the user comes
+ * first, then the hold for submitted work.  Sends only on a change or shortly
+ * before the running request ends, unless the caller forces it.
+ */
+static int
+perf_apply(struct drm618_nouveau_perf *perf, bool force)
+{
+	const time_t now = time_uptime;
+	int mode = NV_PERF_BOOST_CLEAR, seconds = 0, left;
+
+	KASSERT(mutex_owned(&perf->lock));
+	if (perf->stopped)
+		return 0;
+	left = perf_boost_left(perf);
+	if (left != 0) {
+		mode = NV_PERF_BOOST_TO_MAX;
+		seconds = left;
+	} else if (atomic_load_relaxed(&perf->holding) &&
+	    perf->set.hold_mode != NV_PERF_BOOST_CLEAR) {
+		mode = perf->set.hold_mode;
+		seconds = HOLD_SLICE_S;
+	}
+	/* A request that ran out needs no end. */
+	if (perf->sent_end <= now)
+		perf->sent_mode = NV_PERF_BOOST_CLEAR;
+	if (!force && mode == perf->sent_mode &&
+	    (mode == NV_PERF_BOOST_CLEAR || perf->sent_end >= now + seconds ||
+	    perf->sent_end - now > HOLD_MARGIN_S))
+		return 0;
+	if (mode == NV_PERF_BOOST_CLEAR &&
+	    perf->sent_mode == NV_PERF_BOOST_CLEAR)
+		return 0;
+	return perf_boost_send(perf, mode, seconds);
+}
+
+/* The boost of the user; the lock is held. */
+static void
+perf_apply_or_drop(struct drm618_nouveau_perf *perf)
+{
+	int error;
+
+	error = perf_apply(perf, false);
+	if (error != 0) {
+		perf->set.boost_end = 0;
+		dev_err(perf->dev, "the boost was not restored: %d\n", error);
+	}
+}
+
+static void
+perf_hold_work(struct work_struct *work)
+{
+	struct drm618_nouveau_perf *perf = container_of(to_delayed_work(work),
+	    struct drm618_nouveau_perf, hold_work);
+	unsigned long limit;
+	bool holding;
+	int error;
+
+	mutex_enter(&perf->lock);
+	if (perf->stopped)
+		goto out;
+	limit = msecs_to_jiffies(perf->set.hold_ms);
+	holding = perf->set.hold_mode != NV_PERF_BOOST_CLEAR &&
+	    jiffies - atomic_load_relaxed(&perf->last_submit) < limit;
+	atomic_store_relaxed(&perf->holding, holding);
+	if (!holding) {
+		/* A submission from here on queues the item again. */
+		membar_sync();
+		holding = perf->set.hold_mode != NV_PERF_BOOST_CLEAR &&
+		    jiffies - atomic_load_relaxed(&perf->last_submit) < limit;
+		atomic_store_relaxed(&perf->holding, holding);
+	}
+	error = perf_apply(perf, false);
+	/* EBUSY is the firmware's "try again". */
+	if (error != 0 && error != EBUSY && holding) {
+		/* Do not repeat a refused request with each frame. */
+		dev_err(perf->dev, "clock hold off: %d\n", error);
+		perf->set.hold_mode = NV_PERF_BOOST_CLEAR;
+		atomic_store_relaxed(&perf->holding, false);
+		holding = false;
+	}
+	/* Come back while holding, or for a request that did not go. */
+	if (holding || error == EBUSY ||
+	    (error != 0 && perf->sent_mode != NV_PERF_BOOST_CLEAR)) {
+		queue_delayed_work(perf->wq, &perf->hold_work,
+		    msecs_to_jiffies(HOLD_CHECK_MS));
+	}
+out:
+	mutex_exit(&perf->lock);
+}
+
+/*
+ * The device whose submissions hold its clocks.  A submission runs without a
+ * lock of this file: the users count lets a detach wait for it.
+ */
+static struct drm618_nouveau_perf *volatile perf_hooked;
+static volatile u_int perf_hook_users;
+
+void
+drm618_nouveau_perf_submit(struct nouveau_drm *drm)
+{
+	struct drm618_nouveau_perf *perf;
+
+	atomic_inc_uint(&perf_hook_users);
+	membar_sync();
+	perf = atomic_load_acquire(&perf_hooked);
+	if (perf != NULL && perf->drm == drm) {
+		atomic_store_relaxed(&perf->last_submit, jiffies);
+		membar_sync();
+		if (!atomic_load_relaxed(&perf->holding) &&
+		    perf->set.hold_mode != NV_PERF_BOOST_CLEAR)
+			queue_delayed_work(perf->wq, &perf->hold_work, 0);
+	}
+	membar_release();
+	atomic_dec_uint(&perf_hook_users);
+}
+
+static void
+perf_unhook(struct drm618_nouveau_perf *perf)
+{
+
+	(void)atomic_cas_ptr(&perf_hooked, perf, NULL);
+	membar_sync();
+	while (atomic_load_acquire(&perf_hook_users) != 0)
+		kpause("nvperf", false, 1, NULL);
+}
+
 static int
 perf_sysctl_boost(SYSCTLFN_ARGS)
 {
 	struct sysctlnode node = *rnode;
 	struct drm618_nouveau_perf *perf = node.sysctl_data;
 	int seconds = perf_boost_left(perf), error;
+	time_t end;
 
 	node.sysctl_data = &seconds;
 	error = sysctl_lookup(SYSCTLFN_CALL(&node));
@@ -278,11 +450,71 @@ perf_sysctl_boost(SYSCTLFN_ARGS)
 	if (seconds < 0 || seconds > NV_PERF_BOOST_DURATION_MAX)
 		return EINVAL;
 	mutex_enter(&perf->lock);
-	error = perf->stopped ? EAGAIN : perf_boost_send(perf, seconds);
-	if (error == 0)
+	if (perf->stopped) {
+		error = EAGAIN;
+	} else {
+		end = perf->set.boost_end;
 		perf->set.boost_end = seconds ? time_uptime + seconds : 0;
+		/* Forced: a shorter time must replace a longer request. */
+		error = perf_apply(perf, true);
+		if (error != 0)
+			perf->set.boost_end = end;
+	}
 	mutex_exit(&perf->lock);
 	return error;
+}
+
+static int
+perf_sysctl_hold_mode(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	struct drm618_nouveau_perf *perf = node.sysctl_data;
+	int mode = perf->set.hold_mode, error;
+
+	node.sysctl_data = &mode;
+	error = sysctl_lookup(SYSCTLFN_CALL(&node));
+	if (error != 0 || newp == NULL || newlen == 0)
+		return error;
+	if (mode < NV_PERF_BOOST_CLEAR || mode > NV_PERF_BOOST_TO_MAX)
+		return EINVAL;
+	mutex_enter(&perf->lock);
+	perf->set.hold_mode = mode;
+	if (mode == NV_PERF_BOOST_CLEAR)
+		atomic_store_relaxed(&perf->holding, false);
+	error = perf_apply(perf, false);
+	mutex_exit(&perf->lock);
+	return error;
+}
+
+static int
+perf_sysctl_hold_ms(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	struct drm618_nouveau_perf *perf = node.sysctl_data;
+	int ms = perf->set.hold_ms, error;
+
+	node.sysctl_data = &ms;
+	error = sysctl_lookup(SYSCTLFN_CALL(&node));
+	if (error != 0 || newp == NULL || newlen == 0)
+		return error;
+	if (ms < HOLD_MS_MIN || ms > HOLD_MS_MAX)
+		return EINVAL;
+	mutex_enter(&perf->lock);
+	perf->set.hold_ms = ms;
+	mutex_exit(&perf->lock);
+	return 0;
+}
+
+/* What the firmware is asked for now: 0 nothing. */
+static int
+perf_sysctl_requested(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	struct drm618_nouveau_perf *perf = node.sysctl_data;
+	int mode = perf->sent_end > time_uptime ? perf->sent_mode : 0;
+
+	node.sysctl_data = &mode;
+	return sysctl_lookup(SYSCTLFN_CALL(&node));
 }
 
 static int
@@ -300,7 +532,6 @@ perf_sysctl_level(SYSCTLFN_ARGS)
 		return EINVAL;
 	mutex_enter(&perf->lock);
 	perf->set.level = level;
-	perf->domains = 0;
 	perf->level_error = 0;
 	mutex_exit(&perf->lock);
 	return 0;
@@ -310,22 +541,19 @@ perf_sysctl_level(SYSCTLFN_ARGS)
 static int
 perf_clocks_text(struct drm618_nouveau_perf *perf, char *text, size_t size)
 {
-	uint32_t answered = 0;
 	size_t used = 0;
-	int error, first = 0, i;
+	int error, first = 0;
+	unsigned i;
 
 	KASSERT(mutex_owned(&perf->lock));
 	if (perf->stopped)
 		return EAGAIN;
 	if (perf->level_error != 0)
 		return perf->level_error;
-	for (i = 0; i < NV2080_CTRL_PERF_CLK_MAX_DOMAINS; i++) {
-		const uint32_t domain = 1U << i;
+	for (i = 0; i < __arraycount(perf_domains) && used < size; i++) {
 		struct nv_perf_clk clk;
 
-		if (perf->domains != 0 && (perf->domains & domain) == 0)
-			continue;
-		error = perf_level_clock(perf, domain, &clk);
+		error = perf_level_clock(perf, perf_domains[i].domain, &clk);
 		/* No answer at all: each further request would time out. */
 		if (error == ETIMEDOUT || error == ENOMEM || error == EIO)
 			return error;
@@ -334,20 +562,16 @@ perf_clocks_text(struct drm618_nouveau_perf *perf, char *text, size_t size)
 				first = error;
 			continue;
 		}
-		answered |= domain;
 		used += snprintf(text + used, size - used,
-		    "domain 0x%08x current %u default %u min %u max %u\n",
-		    domain, clk.currentFreq, clk.defaultFreq, clk.minFreq,
-		    clk.maxFreq);
-		if (used >= size)
-			break;
+		    "%s current %u default %u min %u max %u\n",
+		    perf_domains[i].name, clk.currentFreq, clk.defaultFreq,
+		    clk.minFreq, clk.maxFreq);
 	}
-	if (answered == 0) {
+	if (used == 0) {
 		/* Do not ask again until clock_level is written. */
 		perf->level_error = first != 0 ? first : EIO;
 		return perf->level_error;
 	}
-	perf->domains = answered;
 	return 0;
 }
 
@@ -356,7 +580,7 @@ perf_sysctl_clocks(SYSCTLFN_ARGS)
 {
 	struct sysctlnode node = *rnode;
 	struct drm618_nouveau_perf *perf = node.sysctl_data;
-	const size_t size = NV2080_CTRL_PERF_CLK_MAX_DOMAINS * 96;
+	const size_t size = PERF_CLOCKS_SIZE;
 	char *text;
 	int error;
 
@@ -435,7 +659,7 @@ perf_sysctl_create(struct drm618_nouveau_perf *perf, device_t self)
 		    "clocks",
 		    SYSCTL_DESCR("clock domains of clock_level, raw values"),
 		    perf_sysctl_clocks, 0, (void *)perf,
-		    NV2080_CTRL_PERF_CLK_MAX_DOMAINS * 96, CTL_CREATE,
+		    PERF_CLOCKS_SIZE, CTL_CREATE,
 		    CTL_EOL);
 	if (error == 0)
 		error = sysctl_createv(&perf->log, 0, &root, NULL,
@@ -443,6 +667,30 @@ perf_sysctl_create(struct drm618_nouveau_perf *perf, device_t self)
 		    SYSCTL_DESCR("hold the highest P-state for so long"),
 		    perf_sysctl_boost, 0, (void *)perf, 0, CTL_CREATE,
 		    CTL_EOL);
+	if (error == 0)
+		error = sysctl_createv(&perf->log, 0, &root, NULL,
+		    CTLFLAG_READWRITE, CTLTYPE_INT, "hold_mode",
+		    SYSCTL_DESCR("clocks while work runs: 0 free, "
+		    "1 one level up, 2 highest"),
+		    perf_sysctl_hold_mode, 0, (void *)perf, 0, CTL_CREATE,
+		    CTL_EOL);
+	if (error == 0)
+		error = sysctl_createv(&perf->log, 0, &root, NULL,
+		    CTLFLAG_READWRITE, CTLTYPE_INT, "hold_ms",
+		    SYSCTL_DESCR("idle time that ends the hold"),
+		    perf_sysctl_hold_ms, 0, (void *)perf, 0, CTL_CREATE,
+		    CTL_EOL);
+	if (error == 0)
+		error = sysctl_createv(&perf->log, 0, &root, NULL,
+		    CTLFLAG_READONLY, CTLTYPE_INT, "boost_requested",
+		    SYSCTL_DESCR("boost the firmware is asked for now"),
+		    perf_sysctl_requested, 0, (void *)perf, 0, CTL_CREATE,
+		    CTL_EOL);
+	if (error == 0)
+		error = sysctl_createv(&perf->log, 0, &root, NULL,
+		    CTLFLAG_READONLY, CTLTYPE_INT, "boost_requests",
+		    SYSCTL_DESCR("boost requests sent"), NULL, 0,
+		    &perf->requests, 0, CTL_CREATE, CTL_EOL);
 	return error;
 }
 
@@ -473,8 +721,12 @@ perf_stop(struct drm618_nouveau_perf *perf)
 	if (perf->stopped)
 		return;
 	perf->stopped = true;
-	if (perf_boost_left(perf) != 0)
-		(void)perf_boost_send(perf, 0);
+	atomic_store_relaxed(&perf->holding, false);
+	if (perf->sent_mode != NV_PERF_BOOST_CLEAR &&
+	    perf->sent_end > time_uptime)
+		(void)perf_boost_send(perf, NV_PERF_BOOST_CLEAR, 0);
+	perf->sent_mode = NV_PERF_BOOST_CLEAR;
+	perf->sent_end = 0;
 	if (perf->shared) {
 		(void)perf_poll(perf->gsp, 0);
 		if (perf_page(perf->gsp, 0) == 0)
@@ -494,25 +746,10 @@ perf_free(struct drm618_nouveau_perf *perf)
 		dev_err(perf->dev, "the firmware keeps the telemetry page\n");
 	else
 		dma_free_coherent(perf->dev, PAGE_SIZE, perf->data, perf->dma);
+	if (perf->wq != NULL)
+		destroy_workqueue(perf->wq);
 	mutex_destroy(&perf->lock);
 	kmem_free(perf, sizeof(*perf));
-}
-
-/* Ask again for what is left of a boost; the lock is held. */
-static void
-perf_boost_again(struct drm618_nouveau_perf *perf)
-{
-	const int left = perf_boost_left(perf);
-	int error;
-
-	KASSERT(mutex_owned(&perf->lock));
-	if (left == 0)
-		return;
-	error = perf_boost_send(perf, left);
-	if (error != 0) {
-		perf->set.boost_end = 0;
-		dev_err(perf->dev, "the boost was not restored: %d\n", error);
-	}
 }
 
 struct drm618_nouveau_perf *
@@ -528,7 +765,14 @@ drm618_nouveau_perf_attach(struct nouveau_drm *drm, device_t self,
 	perf = kmem_zalloc(sizeof(*perf), KM_SLEEP);
 	perf->gsp = gsp;
 	perf->dev = drm->dev->dev;
+	perf->drm = drm;
 	perf->set = *keep;
+	if (!perf->set.valid) {
+		perf->set.valid = true;
+		perf->set.hold_mode = NV_PERF_BOOST_TO_MAX;
+		perf->set.hold_ms = HOLD_MS_DEFAULT;
+	}
+	INIT_DELAYED_WORK(&perf->hold_work, perf_hold_work);
 	mutex_init(&perf->lock, MUTEX_DEFAULT, IPL_NONE);
 	perf->data = dma_alloc_coherent(perf->dev, PAGE_SIZE, &perf->dma,
 	    GFP_KERNEL);
@@ -539,6 +783,11 @@ drm618_nouveau_perf_attach(struct nouveau_drm *drm, device_t self,
 	}
 	error = perf_start(perf);
 	if (error == 0) {
+		perf->wq = alloc_ordered_workqueue("nvperf", 0);
+		if (perf->wq == NULL)
+			error = ENOMEM;
+	}
+	if (error == 0) {
 		error = perf_sysctl_create(perf, self);
 		if (error != 0)
 			sysctl_teardown(&perf->log);
@@ -548,13 +797,15 @@ drm618_nouveau_perf_attach(struct nouveau_drm *drm, device_t self,
 		dev_err(perf->dev, "no telemetry: %d\n", error);
 		perf_stop(perf);
 	} else {
-		perf_boost_again(perf);
+		perf_apply_or_drop(perf);
 	}
 	mutex_exit(&perf->lock);
 	if (error != 0) {
 		perf_free(perf);
 		return NULL;
 	}
+	/* Only one device has its submissions followed. */
+	(void)atomic_cas_ptr(&perf_hooked, NULL, perf);
 	return perf;
 }
 
@@ -579,7 +830,7 @@ drm618_nouveau_perf_resume(struct drm618_nouveau_perf *perf)
 	perf->stopped = false;
 	if (perf_start(perf) != 0)
 		dev_err(perf->dev, "telemetry stopped at resume\n");
-	perf_boost_again(perf);
+	perf_apply_or_drop(perf);
 	mutex_exit(&perf->lock);
 }
 
@@ -590,11 +841,14 @@ drm618_nouveau_perf_detach(struct drm618_nouveau_perf *perf,
 
 	if (perf == NULL)
 		return;
+	perf_unhook(perf);
 	/* No handler runs after the teardown. */
 	sysctl_teardown(&perf->log);
 	mutex_enter(&perf->lock);
 	perf_stop(perf);
 	*keep = perf->set;
 	mutex_exit(&perf->lock);
+	/* A stopped device queues no further work. */
+	cancel_delayed_work_sync(&perf->hold_work);
 	perf_free(perf);
 }

@@ -62,6 +62,7 @@ struct nv_perf_boost_params {
 	u32 duration;		/* seconds */
 };
 #define	NV_PERF_BOOST_CLEAR		0
+#define	NV_PERF_BOOST_1LEVEL		1
 #define	NV_PERF_BOOST_TO_MAX		2
 #define	NV_PERF_BOOST_DURATION_MAX	3600
 

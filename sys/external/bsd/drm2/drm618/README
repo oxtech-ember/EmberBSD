@@ -184,11 +184,21 @@ Mesa NVK supplies the Vulkan userspace driver separately.
 With a running GSP (firmware 570.144) the module adds hw.nouveaukms0:
 target clocks, P-state, the reasons of clock limits, utilization, temperature
 and power.  The firmware writes them into a page of system memory (RM user
-shared data) every 500 ms.  clocks gives the clock domains of the performance
-level clock_level as raw values: the open NVIDIA headers name no domains and
-no unit.  Only the superuser reads clocks.  A write of 1..3600 to boost_seconds asks the firmware to hold the
-highest P-state for that long, 0 ends it.  Voltages and the power and
-temperature limits stay with the firmware.  Not tried on a GPU.
+shared data) every 500 ms.  clocks gives the graphics and the memory clock of
+the performance level clock_level as raw values (the open NVIDIA headers give
+no unit); only the superuser reads it.
+
+A write of 1..3600 to boost_seconds asks the firmware to hold the highest
+P-state for that long, 0 ends it.  While work is submitted with the EXEC ioctl
+the module holds the clocks up by itself: hold_mode 2 (default) asks for the
+highest P-state, 1 for one level up, 0 turns the hold off.  The hold ends
+hold_ms (default 2000) after the last submission.  Each request is a boost of
+10 s that is renewed every 5 s, so a lost end expires.  Work that runs longer
+than hold_ms without a new submission is not held.  Voltages and the power and
+temperature limits stay with the firmware.
+
+The telemetry and boost_seconds worked on a GB203.  The hold and hold_mode 1
+were not tried on a GPU.
 
 The module has loaded and unloaded in QEMU without an NVIDIA device.
 GSP initialization and compute on the target hardware remain unverified.

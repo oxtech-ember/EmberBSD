@@ -3,7 +3,8 @@
 /*
  * Telemetry of a GSP-driven GPU as sysctl nodes hw.<device>.*
  * (drm618_nouveau_perf.c): clocks, P-state, temperature, power and the reasons
- * of clock limits, and a timed request for the highest P-state.
+ * of clock limits, a timed request for the highest P-state, and the hold of
+ * the clocks while work is submitted.
  */
 
 #ifndef _DRM618_NOUVEAU_PERF_H_
@@ -18,6 +19,9 @@ struct drm618_nouveau_perf;
 struct drm618_nouveau_perf_keep {
 	time_t	boost_end;	/* time_uptime */
 	int	level;		/* clock_level */
+	int	hold_mode;
+	int	hold_ms;
+	bool	valid;		/* false: take the defaults */
 };
 
 /*
@@ -32,6 +36,8 @@ struct drm618_nouveau_perf *drm618_nouveau_perf_attach(struct nouveau_drm *,
  */
 void	drm618_nouveau_perf_suspend(struct drm618_nouveau_perf *);
 void	drm618_nouveau_perf_resume(struct drm618_nouveau_perf *);
+/* Work was submitted to the GPU of this device.  Never waits. */
+void	drm618_nouveau_perf_submit(struct nouveau_drm *);
 /* Before the GSP goes away; ends a boost.  NULL is accepted. */
 void	drm618_nouveau_perf_detach(struct drm618_nouveau_perf *,
 	    struct drm618_nouveau_perf_keep *);
