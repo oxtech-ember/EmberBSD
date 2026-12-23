@@ -1064,12 +1064,19 @@ a133_match(device_t parent, cfdata_t cf, void *aux)
 		{ .compat = "allwinner,sunxi-disp" },
 		DEVICE_COMPAT_EOL
 	};
+	/* Vendor trees of other SoCs name their display engine the same. */
+	static const struct device_compatible_entry soc[] = {
+		{ .compat = "allwinner,a133" },
+		DEVICE_COMPAT_EOL
+	};
 	const struct fdt_attach_args *faa = aux;
 	bus_addr_t addr;
 	bus_size_t size;
 
 	(void)parent;
 	(void)cf;
+	if (!of_compatible_match(OF_finddevice("/"), soc))
+		return 0;
 	/* The vendor tree also has register-less "disp1" placeholders. */
 	if (fdtbus_get_reg(faa->faa_phandle, A133_TCON_REG_INDEX, &addr,
 	    &size) != 0)
