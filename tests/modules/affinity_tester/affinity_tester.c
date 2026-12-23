@@ -40,6 +40,11 @@ struct test_state {
 	bool done;
 };
 
+struct changer_state {
+	lwp_t *target;
+	struct test_state *test;
+};
+
 static char result[160];
 static struct sysctllog *clog;
 static kmutex_t run_lock;
@@ -84,27 +89,47 @@ mover_thread(void *arg)
 	kthread_exit(0);
 }
 
+static void
+changer_thread(void *arg)
+{
+	struct changer_state *changer = arg;
+	pri_t pri;
+	unsigned int i;
+
+	lwp_lock(changer->target);
+	pri = changer->target->l_priority;
+	lwp_unlock(changer->target);
+	for (i = 0; !atomic_load_acquire(&changer->test->done); i++) {
+		lwp_lock(changer->target);
+		lwp_changepri(changer->target, pri + (i & 1));
+		lwp_unlock(changer->target);
+		if (i % 1024 == 0)
+			yield();
+	}
+	kthread_exit(0);
+}
+
 static const char *
 test_changepri(void)
 {
 	struct test_state test = { .error = NULL, .done = false };
-	lwp_t *mover;
-	pri_t pri;
-	unsigned int i;
+	struct changer_state changer = { .test = &test };
+	lwp_t *mover, *worker;
 	int error;
 
+	/* The changer holds no sysctl lock while it yields to the mover. */
 	error = kthread_create(PRI_NONE, KTHREAD_MPSAFE | KTHREAD_MUSTJOIN,
 	    NULL, mover_thread, &test, &mover, "affmover");
 	if (error != 0)
 		return "cannot create migration thread";
-	pri = mover->l_priority;
-	for (i = 0; !atomic_load_acquire(&test.done); i++) {
-		lwp_lock(mover);
-		lwp_changepri(mover, pri + (i & 1));
-		lwp_unlock(mover);
-		if (i % 1024 == 0)
-			yield();
+	changer.target = mover;
+	error = kthread_create(PRI_NONE, KTHREAD_MPSAFE | KTHREAD_MUSTJOIN,
+	    NULL, changer_thread, &changer, &worker, "affchange");
+	if (error != 0) {
+		kthread_join(mover);
+		return "cannot create priority thread";
 	}
+	kthread_join(worker);
 	kthread_join(mover);
 	return test.error;
 }
