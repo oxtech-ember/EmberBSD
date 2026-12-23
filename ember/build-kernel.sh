@@ -16,7 +16,11 @@ aarch64)
     # kernel_image: the build also publishes netbsd-CONFIG.img.
     machine=evbarm arch=aarch64 default_config=EMBER64 kernel_image=yes
     # The board modules built against each kernel.
-    modules='bcm2712btcom bcmexpgpio rp1wmcodec rpi5button' ;;
+    modules='bcm2712btcom bcmexpgpio rp1wmcodec rpi5button'
+    case ${2:-$default_config} in
+    EMBER64_A133|EMBER64_A133_DEBUG)
+        modules="$modules sun50i_a133_camera" ;;
+    esac ;;
 earmv7hf)
     machine=evbarm arch=earmv7hf default_config=GENERIC kernel_image=yes
     modules='' ;;

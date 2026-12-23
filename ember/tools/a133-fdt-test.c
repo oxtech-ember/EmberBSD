@@ -70,6 +70,18 @@ fixture(void *fdt, int size, const char *compat)
 	gpio[2] = cpu_to_fdt32(10);
 	assert(fdt_setprop(fdt, touch, "goodix,irq-gpio", gpio, sizeof(gpio)) == 0);
 	soc = fdt_path_offset(fdt, "/soc@03000000");
+	twi = fdt_add_subnode(fdt, soc, "twi@0x05002800");
+	assert(twi >= 0);
+	assert(fdt_setprop_string(fdt, twi, "compatible",
+	    "allwinner,sun50i-twi") == 0);
+	soc = fdt_path_offset(fdt, "/soc@03000000");
+	node = fdt_add_subnode(fdt, soc, "vind@0");
+	assert(node >= 0);
+	assert(fdt_setprop_string(fdt, node, "compatible",
+	    "allwinner,sunxi-vin-media") == 0);
+	assert(fdt_setprop_u32(fdt, node, "pinctrl-0", 0xe8) == 0);
+	assert(fdt_setprop_u32(fdt, node, "pinctrl-2", 0xea) == 0);
+	soc = fdt_path_offset(fdt, "/soc@03000000");
 	node = fdt_add_subnode(fdt, soc, "thermal_sensor");
 	assert(node >= 0);
 	assert(fdt_setprop_string(fdt, node, "compatible",
@@ -87,6 +99,40 @@ fixture(void *fdt, int size, const char *compat)
 	assert(fdt_setprop_u32(fdt, node, "clocks", 0x104) == 0);
 	assert(fdt_setprop_u32(fdt, node, "operating-points-v2", 0x105) == 0);
 	assert(fdt_setprop_u32(fdt, node, "cpu-supply", 0x43) == 0);
+}
+
+/* The camera gets our providers and keeps its vendor sensor nodes. */
+static void
+check_camera(void *fdt)
+{
+	const fdt32_t *cells;
+	const char *names;
+	int camera, provider, len;
+
+	camera = fdt_path_offset(fdt, "/soc@03000000/vind@0");
+	assert(camera >= 0);
+	cells = fdt_getprop(fdt, camera, "clocks", &len);
+	assert(cells != NULL && len == 7 * 8);
+	assert(fdt32_to_cpu(cells[1]) == 126 && fdt32_to_cpu(cells[5]) == 127);
+	cells = fdt_getprop(fdt, camera, "resets", &len);
+	assert(cells != NULL && len == 16 && fdt32_to_cpu(cells[1]) == 56);
+	names = fdt_getprop(fdt, camera, "pinctrl-names", &len);
+	assert(names != NULL && len == 10 && memcmp(names, "mclk\0idle", 10) == 0);
+	assert(fdt_getprop(fdt, camera, "pinctrl-2", NULL) == NULL);
+	cells = fdt_getprop(fdt, camera, "pinctrl-0", &len);
+	assert(cells != NULL && len == 4);
+	provider = fdt_node_offset_by_phandle(fdt, fdt32_to_cpu(*cells));
+	assert(provider >= 0);
+	assert(strcmp(fdt_getprop(fdt, provider, "function", NULL), "csi0") == 0);
+	camera = fdt_path_offset(fdt, "/soc@03000000/vind@0");
+	cells = fdt_getprop(fdt, camera, "ember,i2c-bus", &len);
+	assert(cells != NULL && len == 4);
+	provider = fdt_node_offset_by_phandle(fdt, fdt32_to_cpu(*cells));
+	assert(provider == fdt_path_offset(fdt, "/soc@03000000/twi@0x05002800"));
+	assert(fdt_node_check_compatible(fdt, provider,
+	    "allwinner,sun6i-a31-i2c") == 0);
+	cells = fdt_getprop(fdt, provider, "resets", &len);
+	assert(cells != NULL && len == 8 && fdt32_to_cpu(cells[1]) == 25);
 }
 
 /* The provider of cell 0 must be the native CCU. */
@@ -116,6 +162,7 @@ main(void)
 	assert(fdt != NULL && before != NULL);
 	fixture(fdt, 16384, "allwinner,a133");
 	assert(sun50i_a133_fdt_fixup(fdt) == 0);
+	check_camera(fdt);
 	cells = fdt_getprop(fdt, 0, "interrupt-parent", &len);
 	assert(cells != NULL && len == 4 && fdt32_to_cpu(*cells) == 42);
 	provider = fdt_path_offset(fdt, "/soc@03000000/uart@05000000");

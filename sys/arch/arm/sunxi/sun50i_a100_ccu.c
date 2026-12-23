@@ -83,6 +83,13 @@ __KERNEL_RCSID(1, "$NetBSD$");
 #define	LRADC_BGR_REG		0xa9c
 #define	GPU_PLL_CTRL_REG	0x030
 #define	G2D_BGR_REG		0x63c
+#define	IOMMU_BGR_REG		0x7bc
+#define	MBUS_GATE_REG		0x804
+#define	CSI_TOP_CLK_REG		0xc04
+#define	CSI0_MCLK_CLK_REG	0xc08
+#define	CSI_BGR_REG		0xc1c
+#define	CSI_ISP_CLK_REG		0xc20
+#define	CSI_ISP_BGR_REG		0xc2c
 #define	GPU_CLK_REG		0x670
 #define	GPU_BGR_REG		0x67c
 
@@ -141,12 +148,19 @@ static struct sunxi_ccu_reset sun50i_a100_ccu_resets[] = {
 	SUNXI_CCU_RESET(A100_RST_BUS_EHCI0, USB_BGR_REG, 20),
 	SUNXI_CCU_RESET(A100_RST_BUS_EHCI1, USB_BGR_REG, 21),
 	SUNXI_CCU_RESET(A100_RST_BUS_OTG, USB_BGR_REG, 24),
+
+	SUNXI_CCU_RESET(A100_RST_BUS_CSI, CSI_BGR_REG, 16),
+	SUNXI_CCU_RESET(A100_RST_BUS_CSI_ISP, CSI_ISP_BGR_REG, 16),
 };
 
 static const char *bus_parents[] = { "hosc", "losc", "psi", "pll_periph0" };
 static const char *psi_parents[] = { "hosc", "losc", "iosc", "pll_periph0" };
 static const char *mod_parents[] = { "hosc", "pll_periph0_2x", "pll_periph1_2x" };
 static const char *gpu_parents[] = { "pll_gpu" };
+/* The video PLLs belong to the display path and are not described. */
+/* One entry for each value of the three-bit selector. */
+static const char *csi_parents[8] = { "pll_periph0_2x" };
+static const char *csi_mclk_parents[8] = { "hosc" };
 
 #define	A100_PLL_PERIPH(_id, _name, _reg)				\
 	SUNXI_CCU_NKMP(_id, _name, "hosc",				\
@@ -186,6 +200,14 @@ static const char *gpu_parents[] = { "pll_gpu" };
 	    __BIT(1),			/* m */				\
 	    __BIT(0),			/* p */				\
 	    0,				/* firmware-owned enable */	\
+	    0)
+
+#define	A100_CSI(_id, _name, _parents, _reg, _m)			\
+	SUNXI_CCU_DIV_GATE(_id, _name, _parents,			\
+	    _reg,			/* reg */			\
+	    _m,				/* divider */			\
+	    __BITS(26,24),		/* sel */			\
+	    __BIT(31),			/* gate */			\
 	    0)
 
 #define	A100_GPU_CORE(_m)					\
@@ -274,6 +296,19 @@ static struct sunxi_ccu_clk sun50i_a100_ccu_clks[] = {
 	SUNXI_CCU_GATE(A100_CLK_BUS_EHCI0, "bus-ehci0", "ahb3", USB_BGR_REG, 4),
 	SUNXI_CCU_GATE(A100_CLK_BUS_EHCI1, "bus-ehci1", "ahb3", USB_BGR_REG, 5),
 	SUNXI_CCU_GATE(A100_CLK_BUS_OTG, "bus-otg", "ahb3", USB_BGR_REG, 8),
+
+	/* The camera path: capture, its sensor clock and its bus masters. */
+	SUNXI_CCU_GATE(A100_CLK_BUS_IOMMU, "bus-iommu", "apb1",
+	    IOMMU_BGR_REG, 0),
+	SUNXI_CCU_GATE(A100_CLK_MBUS_CSI, "mbus-csi", "psi", MBUS_GATE_REG, 8),
+	SUNXI_CCU_GATE(A100_CLK_MBUS_ISP, "mbus-isp", "psi", MBUS_GATE_REG, 9),
+	A100_CSI(A100_CLK_CSI_TOP, "csi-top", csi_parents, CSI_TOP_CLK_REG,
+	    __BITS(3,0)),
+	A100_CSI(A100_CLK_CSI0_MCLK, "csi0-mclk", csi_mclk_parents,
+	    CSI0_MCLK_CLK_REG, __BITS(4,0)),
+	SUNXI_CCU_GATE(A100_CLK_BUS_CSI, "bus-csi", "ahb3", CSI_BGR_REG, 0),
+	A100_CSI(A100_CLK_CSI_ISP, "csi-isp", csi_parents, CSI_ISP_CLK_REG,
+	    __BITS(4,0)),
 };
 
 static int

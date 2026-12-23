@@ -97,7 +97,7 @@ static const struct sunxi_gpio_pins a100_pins[] = {
 	{ "PD22", 3, 22, { "gpio_in", "gpio_out" } },
 	{ "PD23", 3, 23, { "gpio_in", "gpio_out" } },
 
-	{ "PE0",  4, 0,  { "gpio_in", "gpio_out" } },
+	{ "PE0",  4, 0,  { "gpio_in", "gpio_out", "csi0" } },
 	{ "PE1",  4, 1,  { "gpio_in", "gpio_out", "i2c2" } },
 	{ "PE2",  4, 2,  { "gpio_in", "gpio_out", "i2c2" } },
 	{ "PE3",  4, 3,  { "gpio_in", "gpio_out" } },

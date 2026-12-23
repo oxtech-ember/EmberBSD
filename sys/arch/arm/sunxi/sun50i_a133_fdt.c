@@ -43,6 +43,9 @@
 #define CCU SOC "/clock-controller@03001000"
 #define PINS PIO "/ember-mmc2-pins"
 #define TOUCH SOC "/twi@0x05002c00/goodix_ts@5d"
+/* The capture block and the bus of its sensors. */
+#define CAMERA SOC "/vind"
+#define CAMERA_I2C SOC "/twi@0x05002800"
 #define CODEC SOC "/codec@0x05096000"
 #define SOUND SOC "/sound@0"
 #define SDIO SOC "/sdmmc@04021000"
@@ -1393,6 +1396,101 @@ a133_cpu_no_dvfs(void *fdt)
 }
 #endif
 
+/*
+ * The camera path.  The vendor tree keeps the sensor nodes with their
+ * control pins, and the camera driver reads them there.  Add only what our
+ * providers give it: the sensor bus, the capture clocks and resets and the
+ * pin of the sensor clock.  Nothing here powers the camera.
+ */
+static int
+a133_camera(void *fdt, uint32_t ccu)
+{
+	static const uint32_t clocks[] = {
+		A100_CLK_CSI_TOP, A100_CLK_CSI_ISP, A100_CLK_CSI0_MCLK,
+		A100_CLK_BUS_CSI, A100_CLK_MBUS_CSI, A100_CLK_MBUS_ISP,
+		A100_CLK_BUS_IOMMU
+	};
+	static const char clock_names[] = "csi-top\0csi-isp\0mclk\0bus\0"
+	    "mbus-csi\0mbus-isp\0iommu";
+	static const uint32_t resets[] = {
+		A100_RST_BUS_CSI, A100_RST_BUS_CSI_ISP
+	};
+	static const char *stale[] = { "pinctrl-2", "pinctrl-3" };
+	fdt32_t cells[2 * 7], pinrefs[2], cell;
+	uint32_t i2c_pins, mclk_pins, idle_pins, i2c;
+	int node, error;
+	unsigned int i;
+
+	node = fdt_path_offset(fdt, CAMERA);
+	if (node < 0 || fdt_path_offset(fdt, CAMERA_I2C) < 0 ||
+	    fdt_node_check_compatible(fdt, node,
+	    "allwinner,sunxi-vin-media") != 0)
+		return 0;
+
+	node = a133_node(fdt, PIO, "ember-i2c2-pins", &i2c_pins);
+	if (node < 0)
+		return node;
+	A133_STRING(PIO "/ember-i2c2-pins", "pins", "PE1\0PE2");
+	A133_STRING(PIO "/ember-i2c2-pins", "function", "i2c2");
+	A133_CELL(PIO "/ember-i2c2-pins", "drive-strength", 20);
+	A133_SET(PIO "/ember-i2c2-pins", "bias-pull-up", NULL, 0);
+	A133_STRING(CAMERA_I2C, "compatible", "allwinner,sun6i-a31-i2c");
+	cells[0] = cpu_to_fdt32(ccu);
+	cells[1] = cpu_to_fdt32(A100_CLK_BUS_I2C2);
+	A133_SET(CAMERA_I2C, "clocks", cells, 2 * sizeof(cells[0]));
+	cells[1] = cpu_to_fdt32(A100_RST_BUS_I2C2);
+	A133_SET(CAMERA_I2C, "resets", cells, 2 * sizeof(cells[0]));
+	A133_CELL(CAMERA_I2C, "pinctrl-0", i2c_pins);
+	A133_STRING(CAMERA_I2C, "pinctrl-names", "default");
+	node = fdt_path_offset(fdt, CAMERA_I2C);
+	i2c = fdt_get_phandle(fdt, node);
+	if (i2c == 0) {
+		error = fdt_generate_phandle(fdt, &i2c);
+		if (error != 0)
+			return error;
+		A133_CELL(CAMERA_I2C, "phandle", i2c);
+	}
+
+	/* The clock pin is driven only while the camera is open. */
+	node = a133_node(fdt, PIO, "ember-csi-mclk-pins", &mclk_pins);
+	if (node < 0)
+		return node;
+	A133_STRING(PIO "/ember-csi-mclk-pins", "pins", "PE0");
+	A133_STRING(PIO "/ember-csi-mclk-pins", "function", "csi0");
+	A133_CELL(PIO "/ember-csi-mclk-pins", "drive-strength", 30);
+	node = a133_node(fdt, PIO, "ember-csi-idle-pins", &idle_pins);
+	if (node < 0)
+		return node;
+	A133_STRING(PIO "/ember-csi-idle-pins", "pins", "PE0");
+	A133_STRING(PIO "/ember-csi-idle-pins", "function", "gpio_in");
+
+	for (i = 0; i < sizeof(clocks) / sizeof(clocks[0]); i++) {
+		cells[2 * i] = cpu_to_fdt32(ccu);
+		cells[2 * i + 1] = cpu_to_fdt32(clocks[i]);
+	}
+	A133_SET(CAMERA, "clocks", cells, sizeof(cells));
+	A133_STRING(CAMERA, "clock-names", clock_names);
+	for (i = 0; i < sizeof(resets) / sizeof(resets[0]); i++) {
+		cells[2 * i] = cpu_to_fdt32(ccu);
+		cells[2 * i + 1] = cpu_to_fdt32(resets[i]);
+	}
+	A133_SET(CAMERA, "resets", cells, 4 * sizeof(cells[0]));
+	A133_STRING(CAMERA, "reset-names", "bus\0isp");
+	pinrefs[0] = cpu_to_fdt32(mclk_pins);
+	pinrefs[1] = cpu_to_fdt32(idle_pins);
+	A133_SET(CAMERA, "pinctrl-0", &pinrefs[0], sizeof(pinrefs[0]));
+	A133_SET(CAMERA, "pinctrl-1", &pinrefs[1], sizeof(pinrefs[1]));
+	A133_STRING(CAMERA, "pinctrl-names", "mclk\0idle");
+	for (i = 0; i < sizeof(stale) / sizeof(stale[0]); i++) {
+		node = fdt_path_offset(fdt, CAMERA);
+		error = fdt_delprop(fdt, node, stale[i]);
+		if (error != 0 && error != -FDT_ERR_NOTFOUND)
+			return error;
+	}
+	A133_CELL(CAMERA, "ember,i2c-bus", i2c);
+	return 0;
+}
+
 int
 sun50i_a133_fdt_fixup(void *fdt)
 {
@@ -1567,6 +1665,9 @@ sun50i_a133_fdt_fixup(void *fdt)
 	if (error != 0)
 		return error;
 	error = a133_thermal(fdt, ccu);
+	if (error != 0)
+		return error;
+	error = a133_camera(fdt, ccu);
 	if (error != 0)
 		return error;
 #ifdef SUN50I_A133_CPU_DVFS

@@ -1,0 +1,17 @@
+GC2145 sensor mode table from the Espressif camera sensor component.
+
+Origin:  https://github.com/espressif/esp-video-components
+Commit:  3f46fbe53d63d2092fb399b30007d59fe0aa014a
+License: Apache-2.0, see dist/LICENSE (esp_cam_sensor/LICENSE upstream)
+
+Files are unchanged copies of esp_cam_sensor/sensors/gc2145/private_include:
+
+  9aa0aa0d4ab05286a8fec28fc7c589c4d98bb461719cec7da63f5af1aa2d5207
+      gc2145_mipi_1lane_24Minput_1600x1200_rgb565_le_7fps.h
+  a09f7a725e4396b8b5e0d3156b6ce64275291be63420ceb3e98fd01c5cfff840
+      gc2145_regs.h
+
+The table sets 1600x1200 at 7 frames per second on one MIPI lane for a 24 MHz
+sensor clock.  It selects RGB565 output.  sys/dev/i2c/gcmipi.c selects YUYV
+output after it writes the table.  In the table, register 0xff is a delay in
+milliseconds.
