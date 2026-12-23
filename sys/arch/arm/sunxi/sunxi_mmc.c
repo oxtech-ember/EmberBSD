@@ -209,7 +209,14 @@ struct sunxi_mmc_softc {
 	bool sc_wait_dma;
 	bool sc_wait_cmd;
 	bool sc_wait_data;
+
+	int sc_freq;		/* Last bus clock request, kHz */
+	bool sc_ddr;
+	bool sc_data_error;	/* The running command lost data */
 };
+
+/* The bus clock that a data error falls back to. */
+#define	SUNXI_MMC_SAFE_KHZ	25000
 
 CFATTACH_DECL_NEW(sunxi_mmc, sizeof(struct sunxi_mmc_softc),
 	sunxi_mmc_match, sunxi_mmc_attach, NULL, NULL);
@@ -735,6 +742,9 @@ sunxi_mmc_command_status(struct sunxi_mmc_softc *sc, struct sdmmc_command *cmd,
 		} else {
 			device_printf(sc->sc_dev, "host controller error, mint=0x%08x\n", mint);
 			cmd->c_error = EIO;
+			if (cmd->c_datalen > 0 &&
+			    (mint & SUNXI_MMC_INT_DATA_ERRORS) != 0)
+				sc->sc_data_error = true;
 			SET(cmd->c_flags, SCF_ITSDONE);
 			return;
 		}
@@ -1030,6 +1040,13 @@ sunxi_mmc_bus_clock(sdmmc_chipset_handle_t sch, int freq, bool ddr)
 	}
 
 	if (freq) {
+		/* A data error may have lowered the limit. */
+		if (sc->sc_max_frequency != 0 &&
+		    (u_int)freq > sc->sc_max_frequency / 1000)
+			freq = sc->sc_max_frequency / 1000;
+		sc->sc_freq = freq;
+		sc->sc_ddr = ddr;
+
 		/* For 8bits ddr in old timing modes, and all ddr in new
 		 * timing modes, the module clock has to be 2x the card clock.
 		 */
@@ -1077,6 +1094,23 @@ sunxi_mmc_bus_clock(sdmmc_chipset_handle_t sch, int freq, bool ddr)
 	}
 
 	return 0;
+}
+
+/*
+ * Origin: EmberBSD.  A data error on a fast bus limits the bus to 25 MHz
+ * until the next boot.  sdmmc then retries the transfer.
+ */
+static void
+sunxi_mmc_fall_back(struct sunxi_mmc_softc *sc)
+{
+
+	if (sc->sc_freq <= SUNXI_MMC_SAFE_KHZ)
+		return;
+	device_printf(sc->sc_dev,
+	    "data error at %d kHz, the bus stays at %d kHz\n",
+	    sc->sc_freq, SUNXI_MMC_SAFE_KHZ);
+	sc->sc_max_frequency = SUNXI_MMC_SAFE_KHZ * 1000;
+	(void)sunxi_mmc_bus_clock(sc, SUNXI_MMC_SAFE_KHZ, sc->sc_ddr);
 }
 
 static int
@@ -1444,6 +1478,11 @@ done:
 
 	MMC_WRITE(sc, SUNXI_MMC_GCTRL,
 	    MMC_READ(sc, SUNXI_MMC_GCTRL) | SUNXI_MMC_GCTRL_FIFORESET);
+
+	if (sc->sc_data_error) {
+		sc->sc_data_error = false;
+		sunxi_mmc_fall_back(sc);
+	}
 }
 
 static void
