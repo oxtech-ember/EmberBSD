@@ -26,7 +26,7 @@ code=r'''
 typedef unsigned long u_long;
 static int espwifi_mtx,espwifi_timer_cv;
 static void *espwifi_pool;
-static u_long espwifi_pool_free;
+static u_long espwifi_pool_free,espwifi_pool_min_free;
 static int attach_ok,task_creates,logs;
 static void mutex_init(void *m,int t,int i) { (void)m;(void)t;(void)i; }
 static void cv_init(void *cv,const char *name) { (void)cv;(void)name; }
@@ -50,7 +50,8 @@ int main(void) {
  attach_ok=1;logs=0;
  espwifi_attach();
  assert(task_creates==2 && logs==0 && espwifi_pool==(void *)1 &&
-  espwifi_pool_free==ESPWIFI_POOL_SIZE);
+  espwifi_pool_free==ESPWIFI_POOL_SIZE &&
+  espwifi_pool_min_free==ESPWIFI_POOL_SIZE);
  return 0;
 }
 '''

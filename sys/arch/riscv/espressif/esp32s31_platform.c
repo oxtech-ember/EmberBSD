@@ -85,10 +85,15 @@ esp32s31_icache_sync(struct vm_page_md *mdpg)
  * and do nothing for a range shorter than one, so widen the range here.
  */
 #define	S31_CACHE_LINE	64
+#define	S31_PSRAM_BASE	0x50000000
 
 static void
 esp32s31_dcache_op(int func, paddr_t pa, psize_t len)
 {
+	/* The internal RAM has no cache, and the ROM does not expect it. */
+	if (pa < S31_PSRAM_BASE)
+		return;
+
 	const paddr_t start = pa & ~(paddr_t)(S31_CACHE_LINE - 1);
 	const paddr_t end = roundup2(pa + len, S31_CACHE_LINE);
 

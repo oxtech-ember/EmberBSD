@@ -15,7 +15,13 @@ radio = (arch / 'espressif/esp_wifi_os.c').read_text()
 start = number('RISCV_FAST_TEXT', conf)
 end = start + number('RISCV_FAST_TEXT_SIZE', conf)
 assert start % 64 == 0 and start < end
-assert number('ESPWIFI_POOL_BASE', radio) + number('ESPWIFI_POOL_SIZE', radio) <= start
+board = (arch / 'dts/esp-mosaico-common.dtsi').read_text()
+sram, size = (int(x, 16) for x in re.search(
+    r'display_sram: sram@2f\w+ \{.*?reg = <(0x\w+) (0x\w+)>', board, re.S).groups())
+# The firmware, the pool of the radio, the display and this code, in this order.
+assert number('ESPWIFI_POOL_BASE', radio) >= 0x2f030000
+assert number('ESPWIFI_POOL_BASE', radio) + number('ESPWIFI_POOL_SIZE', radio) <= sram
+assert size >= 2 * 32 * 480 * 2 and sram + size <= start
 assert end <= 0x2f07afb0, 'the mask ROM owns the memory above'
 # The chip configuration also starts in QEMU, which does not have this memory.
 assert 'RISCV_FAST_TEXT' not in (arch / 'conf/ESP32S31').read_text()

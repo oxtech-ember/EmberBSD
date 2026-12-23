@@ -59,6 +59,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <sys/mutex.h>
 #include <sys/queue.h>
 #include <sys/reboot.h>
+#include <sys/sysctl.h>
 #include <sys/syslog.h>
 #include <sys/time.h>
 #include <sys/vmem.h>
@@ -72,9 +73,13 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <riscv/espressif/esp_wifi_os.h>
 #include <riscv/espressif/esp_wifi_var.h>
 
-/* Internal RAM left free by the firmware: the pool for DMA memory. */
+/*
+ * Internal RAM left free by the firmware: the pool for DMA memory.  The
+ * buffer counts in wifi/shim/sdkconfig.h limit the use to about 90 KB; under
+ * load it was 76 KB (hw.espwifi.pool_min_free).
+ */
 #define	ESPWIFI_POOL_BASE	0x2f030000
-#define	ESPWIFI_POOL_SIZE	0x00040000
+#define	ESPWIFI_POOL_SIZE	0x00020000
 
 #define	ESPWIFI_STACK_SIZE	(16 * 1024)
 #define	ESPWIFI_NTHREADS	8
@@ -152,6 +157,8 @@ struct espwifi_intr {
 static kmutex_t espwifi_mtx;
 static vmem_t *espwifi_pool;
 static u_long espwifi_pool_free;
+static u_long espwifi_pool_min_free;	/* since the start */
+static u_long espwifi_pool_misses;	/* the block came from PSRAM */
 static volatile bool espwifi_alloc_diag_enabled;
 static bool espwifi_alloc_diag_initialized;
 static unsigned int espwifi_alloc_diag_window_state;
@@ -292,6 +299,11 @@ espwifi_alloc(size_t size, bool internal)
 		h = (void *)addr;
 		h->h_pool = 1;
 		pool_free = atomic_add_long_nv(&espwifi_pool_free, -(long)total);
+		u_long low;
+		while (pool_free < (low = atomic_load_relaxed(
+		    &espwifi_pool_min_free)) && atomic_cas_ulong(
+		    &espwifi_pool_min_free, low, pool_free) != low)
+			continue;
 		if (diag) {
 			critical = espwifi_os_critical_enter();
 			if (espwifi_alloc_diag_enabled) {
@@ -306,6 +318,8 @@ espwifi_alloc(size_t size, bool internal)
 	} else {
 		unsigned int critical;
 
+		if (internal)
+			atomic_inc_ulong(&espwifi_pool_misses);
 		if (internal && diag) {
 			critical = espwifi_os_critical_enter();
 			if (espwifi_alloc_diag_enabled)
@@ -537,6 +551,8 @@ espwifi_os_lock_acquire(void **lock)
 {
 	if (*lock == NULL)
 		*lock = espwifi_os_mutex_create();
+	if (*lock == NULL)
+		espwifi_os_panic("no memory for a lock");
 	espwifi_os_mutex_lock(*lock);
 }
 
@@ -1344,6 +1360,33 @@ espwifi_main(void *v)
 #endif
 }
 
+SYSCTL_SETUP(sysctl_hw_espwifi_setup, "internal RAM pool of the radio")
+{
+	static const u_long size = ESPWIFI_POOL_SIZE;
+	const struct sysctlnode *node;
+
+	if (sysctl_createv(clog, 0, NULL, &node, CTLFLAG_PERMANENT,
+	    CTLTYPE_NODE, "espwifi", SYSCTL_DESCR("ESP32-S31 radio"),
+	    NULL, 0, NULL, 0, CTL_HW, CTL_CREATE, CTL_EOL) != 0)
+		return;
+	sysctl_createv(clog, 0, &node, NULL,
+	    CTLFLAG_PERMANENT | CTLFLAG_READONLY, CTLTYPE_LONG, "pool_size",
+	    SYSCTL_DESCR("Bytes of internal RAM for the radio"),
+	    NULL, 0, __UNCONST(&size), 0, CTL_CREATE, CTL_EOL);
+	sysctl_createv(clog, 0, &node, NULL,
+	    CTLFLAG_PERMANENT | CTLFLAG_READONLY, CTLTYPE_LONG, "pool_free",
+	    SYSCTL_DESCR("Bytes that are free now"),
+	    NULL, 0, &espwifi_pool_free, 0, CTL_CREATE, CTL_EOL);
+	sysctl_createv(clog, 0, &node, NULL,
+	    CTLFLAG_PERMANENT | CTLFLAG_READONLY, CTLTYPE_LONG,
+	    "pool_min_free", SYSCTL_DESCR("Smallest number of free bytes"),
+	    NULL, 0, &espwifi_pool_min_free, 0, CTL_CREATE, CTL_EOL);
+	sysctl_createv(clog, 0, &node, NULL,
+	    CTLFLAG_PERMANENT | CTLFLAG_READONLY, CTLTYPE_LONG, "pool_misses",
+	    SYSCTL_DESCR("Blocks that did not fit into the pool"),
+	    NULL, 0, &espwifi_pool_misses, 0, CTL_CREATE, CTL_EOL);
+}
+
 void
 espwifi_attach(void)
 {
@@ -1353,7 +1396,7 @@ espwifi_attach(void)
 	cv_init(&espwifi_timer_cv, "espwtmr");
 	espwifi_pool = vmem_create("espwifi", ESPWIFI_POOL_BASE,
 	    ESPWIFI_POOL_SIZE, 16, NULL, NULL, NULL, 0, VM_NOSLEEP, IPL_HIGH);
-	espwifi_pool_free = ESPWIFI_POOL_SIZE;
+	espwifi_pool_free = espwifi_pool_min_free = ESPWIFI_POOL_SIZE;
 
 	if (!espwifi_if_attach()) {
 		printf("espwifi: interface initialization failed\n");

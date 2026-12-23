@@ -120,6 +120,16 @@
 		device_type = "memory";
 		reg = <0x50000000 0x01000000>;
 	};
+
+	/*
+	 * Internal RAM between the pool of the radio (esp_wifi_os.c) and the
+	 * code of the kernel (RISCV_FAST_TEXT).
+	 */
+	display_sram: sram@2f050000 {
+		compatible = "mmio-sram";
+		reg = <0x2f050000 0xf000>;
+	};
+
 	sound {
 		compatible = "simple-audio-card";
 		simple-audio-card,name = "Mosaico ES8311";
@@ -271,6 +281,7 @@
 		height = <480>;
 		reset-gpios = <&gpio 44 GPIO_ACTIVE_LOW>;
 		power-supply = <&vcc_3v3>;
+		sram = <&display_sram>;
 		/*
 		 * Panel setup from esp-mosaico-bsp display.c, Apache-2.0,
 		 * commit 7cbfb390638dcb93522fc3cde094b2d43cf907c2.

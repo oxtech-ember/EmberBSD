@@ -67,6 +67,9 @@ struct test_vmem { unsigned unused; };
 static vmem_t pool_object;
 static vmem_t *espwifi_pool = &pool_object;
 static u_long espwifi_pool_free = ESPWIFI_POOL_SIZE;
+static u_long espwifi_pool_min_free = ESPWIFI_POOL_SIZE;
+static u_long espwifi_pool_misses;
+#define atomic_load_relaxed(p) (*(p))
 static unsigned critical_depth;
 static unsigned char pool_memory[ESPWIFI_POOL_SIZE];
 static unsigned char fallback_memory[ESPWIFI_POOL_SIZE];
@@ -87,6 +90,15 @@ static void atomic_add_long(u_long *p, long delta) {
 static u_long atomic_add_long_nv(u_long *p, long delta) {
  *p = (u_long)((long)*p + delta);
  return *p;
+}
+static u_long atomic_cas_ulong(u_long *p, u_long old, u_long new) {
+ const u_long was = *p;
+ if (was == old)
+  *p = new;
+ return was;
+}
+static void atomic_inc_ulong(u_long *p) {
+ (*p)++;
 }
 static int vmem_alloc(vmem_t *v, size_t size, int flags, vmem_addr_t *addr) {
  assert(v == espwifi_pool && flags == (VM_INSTANTFIT | VM_NOSLEEP));
@@ -195,6 +207,9 @@ int main(void) {
      after.fallback_successes == end.fallback_successes &&
      after.fallback_requested_bytes == end.fallback_requested_bytes &&
      after.final_nulls == end.final_nulls);
+ /* These two counters always work. */
+ assert(espwifi_pool_misses == 4 &&
+     espwifi_pool_min_free == ESPWIFI_POOL_SIZE - first_total);
  assert(critical_depth == 0 && pool_frees == 2 && fallback_frees == 2);
  return 0;
 }

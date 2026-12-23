@@ -56,6 +56,12 @@ not compare or update the shadow buffer. This uses more time on the bus for a
 narrow object, but much less processor time: the shadow buffer does not fit in
 the cache, and a wire buffer does.
 
+The optional `sram` property names an `mmio-sram` node for the two wire buffers
+(together 64 rows of the panel). Use it for memory that has no cache: then the
+SPI driver does no cache operation before a transfer, and the buffers do not
+remove the framebuffer from the cache. Without the property, or if the memory is
+too small, the buffers are in normal kernel memory.
+
 ## Pixel processor
 
 If the system has a pixel processor (`wscompositor`, for example `espppa`), a

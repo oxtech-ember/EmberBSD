@@ -90,6 +90,8 @@ struct co5300_softc {
 	uint8_t *sc_shadow, *sc_dirty;
 	/* The worker fills one buffer while the sender uses the other. */
 	uint8_t *sc_wire[2];
+	bus_space_handle_t sc_wire_bsh;
+	bus_size_t sc_wire_sram;	/* if they are in the "sram" node */
 	unsigned int sc_wire_next;
 	struct co5300_window sc_window;	/* no rows: nothing to complete */
 	bool sc_sending;		/* owned by the sender while true */
@@ -767,6 +769,46 @@ co5300_alloc_contiguous(size_t size, bool wait, vaddr_t *vap, paddr_t *pap)
 	return 0;
 }
 
+/*
+ * Get the wire buffers.  Memory without a cache, which the device tree can
+ * name, needs no cache operation before each transfer.
+ */
+static void
+co5300_alloc_wire(struct co5300_softc *sc)
+{
+	const size_t size = CO5300_RUN_ROWS * sc->sc_rowbytes;
+	const int sram = fdtbus_get_phandle(sc->sc_phandle, "sram");
+	bus_space_handle_t bsh;
+	bus_addr_t addr;
+	bus_size_t len;
+
+	if (sram >= 0 && fdtbus_get_reg(sram, 0, &addr, &len) == 0 &&
+	    len >= size * __arraycount(sc->sc_wire) &&
+	    bus_space_map(sc->sc_bst, addr, len, BUS_SPACE_MAP_LINEAR,
+	    &bsh) == 0) {
+		uint8_t * const va = bus_space_vaddr(sc->sc_bst, bsh);
+
+		for (size_t i = 0; i < __arraycount(sc->sc_wire); i++)
+			sc->sc_wire[i] = va + i * size;
+		sc->sc_wire_bsh = bsh;
+		sc->sc_wire_sram = len;
+		return;
+	}
+	for (size_t i = 0; i < __arraycount(sc->sc_wire); i++)
+		sc->sc_wire[i] = kmem_alloc(size, KM_SLEEP);
+}
+
+static void
+co5300_free_wire(struct co5300_softc *sc)
+{
+	if (sc->sc_wire_sram != 0) {
+		bus_space_unmap(sc->sc_bst, sc->sc_wire_bsh, sc->sc_wire_sram);
+		return;
+	}
+	for (size_t i = 0; i < __arraycount(sc->sc_wire); i++)
+		kmem_free(sc->sc_wire[i], CO5300_RUN_ROWS * sc->sc_rowbytes);
+}
+
 static void
 co5300_free_framebuffer(struct co5300_softc *sc)
 {
@@ -1291,9 +1333,7 @@ co5300_deferred(device_t self)
 		goto out_reset;
 	}
 	sc->sc_shadow = kmem_zalloc(sc->sc_size, KM_SLEEP);
-	for (size_t i = 0; i < __arraycount(sc->sc_wire); i++)
-		sc->sc_wire[i] = kmem_alloc(CO5300_RUN_ROWS * sc->sc_rowbytes,
-		    KM_SLEEP);
+	co5300_alloc_wire(sc);
 	sc->sc_dirty = kmem_alloc(sc->sc_height, KM_SLEEP);
 	memset(sc->sc_dirty, 1, sc->sc_height);
 	co5300_find_pages(sc);
@@ -1360,8 +1400,7 @@ out_mem:
 	kmem_free(sc->sc_last, sc->sc_height / 2 * sizeof(*sc->sc_last));
 	kmem_free(sc->sc_touched, sc->sc_height / 2);
 	kmem_free(sc->sc_dirty, sc->sc_height);
-	for (size_t i = 0; i < __arraycount(sc->sc_wire); i++)
-		kmem_free(sc->sc_wire[i], CO5300_RUN_ROWS * sc->sc_rowbytes);
+	co5300_free_wire(sc);
 	kmem_free(sc->sc_shadow, sc->sc_size);
 	co5300_free_framebuffer(sc);
 out_reset:

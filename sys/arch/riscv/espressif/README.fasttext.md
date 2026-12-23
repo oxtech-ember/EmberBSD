@@ -7,8 +7,9 @@ into a free part of the internal RAM, where a cache miss does not occur.
 | Range | Owner |
 |---|---|
 | `0x2f000000`–`0x2f030000` | OpenSBI |
-| `0x2f030000`–`0x2f070000` | the memory pool of the radio (`esp_wifi_os.c`) |
-| `0x2f070000`–`0x2f07afb0` | this code: `RISCV_FAST_TEXT`, `RISCV_FAST_TEXT_SIZE` |
+| `0x2f030000`–`0x2f050000` | the memory pool of the radio (`esp_wifi_os.c`) |
+| `0x2f050000`–`0x2f05f000` | the wire buffers of the display (`display_sram` in the device tree) |
+| `0x2f05f000`–`0x2f07afb0` | this code: `RISCV_FAST_TEXT`, `RISCV_FAST_TEXT_SIZE` |
 | `0x2f07afb0`–`0x2f080000` | the data of the mask ROM |
 
 `conf/kern.ldscript` links the input sections of `conf/esp32s31.fasttext` to
@@ -34,7 +35,8 @@ sections of `netbsd.map` by samples for each byte. Do not use:
 
 ## Measurements
 
-ESP-Mosaico V1.2, kernel with `-Os`, medians of 11 or 22 runs:
+ESP-Mosaico V1.2, kernel with `-Os`, medians of 11 or 22 runs, with the
+first 44 KB of the list:
 
 | Operation | PSRAM | Internal RAM |
 |---|---|---|

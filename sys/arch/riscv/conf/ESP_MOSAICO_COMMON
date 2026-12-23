@@ -4,11 +4,11 @@ include "arch/riscv/conf/ESP32S31"
 # poll(2) rounds a 16 ms animation frame up to the next clock tick plus one.
 options HZ=1000
 
-# Run the frequent kernel code from the internal RAM.  The firmware ends at
-# 0x2f030000, the pool of the radio at 0x2f070000, and the data of the mask
-# ROM start at 0x2f07afb0.
-options 	RISCV_FAST_TEXT=0x2f070000
-options 	RISCV_FAST_TEXT_SIZE=0xafb0
+# Run the frequent kernel code from the internal RAM.  The display has the
+# memory below (esp-mosaico-common.dtsi), and the data of the mask ROM start at
+# 0x2f07afb0.  See espressif/README.fasttext.md.
+options 	RISCV_FAST_TEXT=0x2f05f000
+options 	RISCV_FAST_TEXT_SIZE=0x1bfb0
 makeoptions 	CFLAGS+="-ffunction-sections"
 
 # QEMU virt devices stay in ESP32S31 and its QEMU smoke-test profiles.
