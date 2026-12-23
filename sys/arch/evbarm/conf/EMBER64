@@ -26,7 +26,17 @@ cemac*		at acpi?
 #	The BCM2712's power management, reset and watchdog block, which our
 #	firmware describes in ACPI (../firmware/pm-watchdog.diff).
 bcmpmwdog*	at acpi?
-bcmv3d*		at acpi?		# Passive identification, no GPU commands
+#	Its V3D GPU and HDMI output with KMS and a text console. A display mode
+#	other than 1920x1080 at 60 Hz keeps the firmware framebuffer.
+bcmv3d*		at acpi?
+bcm2712iommuc*	at acpi?
+bcmv3dfb*	at bcmv3d?
+options 	BCM2712_V3D_TAKEOVER
+options 	BCM2712_V3D_RENDER
+options 	BCM2712_DISPLAY_DDC
+options 	BCM2712_DISPLAY_COMPONENTS
+options 	WSDISPLAY_BOOTFB_DEFER
+options 	WSDISPLAY_BOOTFB_HANDOFF
 
 #	The Raspberry Pi 4 on its own device tree: the PCIe bridge its USB-A
 #	ports sit behind, and the hardware random number generator
