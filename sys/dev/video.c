@@ -48,13 +48,20 @@ __KERNEL_RCSID(0, "$NetBSD: video.c,v 1.48 2025/07/05 11:44:23 mlelstv Exp $");
 #include <sys/poll.h>
 #include <sys/select.h>
 #include <sys/kmem.h>
-#include <sys/pool.h>
 #include <sys/conf.h>
 #include <sys/types.h>
 #include <sys/device.h>
 #include <sys/condvar.h>
 #include <sys/queue.h>
 #include <sys/videoio.h>
+#include <sys/file.h>
+#include <sys/filedesc.h>
+#include <sys/kauth.h>
+#include <sys/mman.h>
+#include <sys/proc.h>
+#include <sys/stat.h>
+
+#include <uvm/uvm_extern.h>
 
 #include <dev/video_if.h>
 #include <dev/video_m2mvar.h>
@@ -79,41 +86,45 @@ int	videodebug = VIDEO_DEBUG;
 	 ((__NetBSD_Version__ / 1000000 % 100) << 8) |	\
 	 (__NetBSD_Version__ / 100 % 100))
 
-/* TODO: move to sys/intr.h */
-#define IPL_VIDEO	IPL_VM
-#define splvideo()	splvm()
-
 #define VIDEO_MIN_BUFS 2
 #define VIDEO_MAX_BUFS 32
 #define VIDEO_NUM_BUFS 4
 
-/* Scatter Buffer - an array of fixed size (PAGE_SIZE) chunks
- * allocated non-contiguously and functions to get data into and out
- * of the scatter buffer. */
-struct scatter_buf {
-	pool_cache_t	sb_pool;
-	size_t		sb_size;    /* size in bytes */
-	size_t		sb_npages;  /* number of pages */
-	uint8_t		**sb_page_ary; /* array of page pointers */
+/*
+ * The memory of the buffers of one stream: an anonymous UVM object, wired in
+ * kernel_map for the driver.  A user mapping holds its own reference, so the
+ * pages stay valid after close, VIDIOC_REQBUFS and detach.  A process never
+ * reaches a page that the system uses for something else.
+ */
+struct video_mem {
+	struct uvm_object	*vm_uobj;
+	uint8_t			*vm_va;
+	size_t			vm_size;
 };
 
-struct scatter_io {
-	struct scatter_buf *sio_buf;
-	off_t		sio_offset;
-	size_t		sio_resid;
+static int	video_mem_alloc(struct video_mem *, size_t);
+static void	video_mem_free(struct video_mem *);
+
+/*
+ * Each open of a capture device is a file of its own.  The node outlives the
+ * device while such a file exists.
+ */
+struct video_node {
+	kmutex_t		vn_lock;
+	kcondvar_t		vn_cv;
+	struct video_softc	*vn_sc;
+	unsigned int		vn_refs;	/* the device and each file */
+	unsigned int		vn_busy;	/* operations in the softc */
+	bool			vn_changing;	/* open or last close runs */
+	bool			vn_dying;
 };
 
-static void	scatter_buf_init(struct scatter_buf *, const char *);
-static void	scatter_buf_destroy(struct scatter_buf *);
-static int	scatter_buf_set_size(struct scatter_buf *, size_t);
-static paddr_t	scatter_buf_map(struct scatter_buf *, off_t);
-
-static bool	scatter_io_init(struct scatter_buf *, off_t, size_t, struct scatter_io *);
-static bool	scatter_io_next(struct scatter_io *, void **, size_t *);
-static void	scatter_io_undo(struct scatter_io *, size_t);
-static void	scatter_io_copyin(struct scatter_io *, const void *);
-/* static void	scatter_io_copyout(struct scatter_io *, void *); */
-static int	scatter_io_uiomove(struct scatter_io *, struct uio *);
+struct video_file {
+	struct video_node	*vf_node;
+	dev_t			vf_dev;
+	unsigned int		vf_busy;	/* operations on this file */
+	bool			vf_restart;	/* close() waits for them */
+};
 
 
 enum video_stream_method {
@@ -132,8 +143,6 @@ struct video_buffer {
 SIMPLEQ_HEAD(sample_queue, video_buffer);
 
 struct video_stream {
-	int			vs_flags; /* flags given to open() */
-
 	struct video_format	vs_format;
 
 	int			vs_frameno; /* toggles between 0 and 1,
@@ -147,7 +156,7 @@ struct video_stream {
 	uint8_t			vs_nbufs;
 	struct video_buffer	**vs_buf;
 
-	struct scatter_buf	vs_data; /* stores video data for MMAP
+	struct video_mem	vs_mem; /* stores video data for MMAP
 					  * and READ */
 
 	/* Video samples may exist in different locations.  Initially,
@@ -192,6 +201,7 @@ struct video_softc {
 	bool		sc_dying;
 
 	struct video_m2m_node *sc_m2m;
+	struct video_node *sc_node;	/* capture devices only */
 	struct video_stream sc_stream_in;
 };
 static int	video_print(void *, const char *);
@@ -202,23 +212,44 @@ static int	video_detach(device_t, int);
 static int	video_activate(device_t, enum devact);
 
 dev_type_open(videoopen);
-dev_type_close(videoclose);
-dev_type_read(videoread);
-dev_type_write(videowrite);
-dev_type_ioctl(videoioctl);
-dev_type_poll(videopoll);
-dev_type_mmap(videommap);
 
+static int	video_fo_read(file_t *, off_t *, struct uio *, kauth_cred_t,
+		    int);
+static int	video_fo_write(file_t *, off_t *, struct uio *, kauth_cred_t,
+		    int);
+static int	video_fo_ioctl(file_t *, u_long, void *);
+static int	video_fo_poll(file_t *, int);
+static int	video_fo_stat(file_t *, struct stat *);
+static int	video_fo_close(file_t *);
+static void	video_fo_restart(file_t *);
+static int	video_fo_mmap(file_t *, off_t *, size_t, int, int *, int *,
+		    struct uvm_object **, int *);
+
+static const struct fileops video_fileops = {
+	.fo_name = "video",
+	.fo_read = video_fo_read,
+	.fo_write = video_fo_write,
+	.fo_ioctl = video_fo_ioctl,
+	.fo_fcntl = fnullop_fcntl,
+	.fo_poll = video_fo_poll,
+	.fo_stat = video_fo_stat,
+	.fo_close = video_fo_close,
+	.fo_kqfilter = fnullop_kqfilter,
+	.fo_restart = video_fo_restart,
+	.fo_mmap = video_fo_mmap,
+};
+
+/* videoopen() returns a descriptor of its own; see video_fileops. */
 const struct cdevsw video_cdevsw = {
 	.d_open = videoopen,
-	.d_close = videoclose,
-	.d_read = videoread,
-	.d_write = videowrite,
-	.d_ioctl = videoioctl,
+	.d_close = noclose,
+	.d_read = noread,
+	.d_write = nowrite,
+	.d_ioctl = noioctl,
 	.d_stop = nostop,
 	.d_tty = notty,
-	.d_poll = videopoll,
-	.d_mmap = videommap,
+	.d_poll = nopoll,
+	.d_mmap = nommap,
 	.d_kqfilter = nokqfilter,
 	.d_discard = nodiscard,
 	.d_flag = D_OTHER
@@ -295,7 +326,8 @@ static int	video_request_bufs(struct video_softc *,
 				   struct v4l2_requestbuffers *);
 static int	video_query_buf(struct video_softc *, struct v4l2_buffer *);
 static int	video_queue_buf(struct video_softc *, struct v4l2_buffer *);
-static int	video_dequeue_buf(struct video_softc *, struct v4l2_buffer *);
+static int	video_dequeue_buf(struct video_softc *, struct video_file *,
+		    struct v4l2_buffer *, bool);
 static int	video_stream_on(struct video_softc *, enum v4l2_buf_type);
 static int	video_stream_off(struct video_softc *, enum v4l2_buf_type);
 
@@ -304,6 +336,20 @@ static void			video_buffer_free(struct video_buffer *);
 
 
 /* functions for video_stream */
+static void	video_capture_close(struct video_softc *);
+static struct video_node *video_node_create(struct video_softc *);
+static void	video_node_rele(struct video_node *);
+static void	video_node_revoke(struct video_node *, struct video_stream *);
+static int	video_file_open(struct video_softc *, dev_t, int);
+static int	video_stream_wait(struct video_softc *, struct video_stream *,
+		    const struct video_file *);
+static bool	video_stream_busy(struct video_stream *);
+static int	video_stream_start_read(struct video_softc *);
+static void	video_stream_wakeup(struct video_stream *);
+static struct video_buffer **video_bufs_alloc(enum v4l2_buf_type, uint8_t,
+		    size_t, uint32_t);
+static void	video_bufs_free(struct video_buffer **, uint8_t);
+
 static void	video_stream_init(struct video_stream *, const char *name);
 static void	video_stream_fini(struct video_stream *);
 
@@ -311,10 +357,6 @@ static int	video_stream_setup_bufs(struct video_stream *,
 					enum video_stream_method,
 					uint8_t);
 static void	video_stream_teardown_bufs(struct video_stream *);
-
-static int	video_stream_realloc_bufs(struct video_stream *, uint8_t);
-#define		video_stream_free_bufs(vs) \
-	video_stream_realloc_bufs((vs), 0)
 
 static void	video_stream_enqueue(struct video_stream *,
 				     struct video_buffer *);
@@ -364,6 +406,7 @@ video_attach(device_t parent, device_t self, void *aux)
 	aprint_naive("\n");
 	if (sc->hw_if != NULL) {
 		video_stream_init(&sc->sc_stream_in, device_xname(self));
+		sc->sc_node = video_node_create(sc);
 		aprint_normal(": %s\n", sc->hw_if->get_devname(sc->hw_softc));
 	} else {
 		sc->sc_m2m = video_m2m_node_create(args->m2m_if, sc->hw_softc);
@@ -412,15 +455,22 @@ video_detach(device_t self, int flags)
 
 	pmf_device_deregister(self);
 
-	maj = cdevsw_lookup_major(&video_cdevsw);
-	mn = device_unit(self);
-	/* close open instances */
-	vdevgone(maj, mn, mn, VCHR);
-
-	if (sc->hw_if == NULL)
+	if (sc->hw_if == NULL) {
+		maj = cdevsw_lookup_major(&video_cdevsw);
+		mn = device_unit(self);
+		/* close open instances */
+		vdevgone(maj, mn, mn, VCHR);
 		video_m2m_node_detach(&sc->sc_m2m);
-	else
+	} else {
+		/* Wait for the open files to leave, then close for them. */
+		video_node_revoke(sc->sc_node, &sc->sc_stream_in);
+		if (sc->sc_opencnt > 0) {
+			sc->sc_opencnt = 0;
+			video_capture_close(sc);
+		}
 		video_stream_fini(&sc->sc_stream_in);
+		video_node_rele(sc->sc_node);
+	}
 
 	return 0;
 }
@@ -1528,8 +1578,8 @@ video_request_bufs(struct video_softc *sc,
 		   struct v4l2_requestbuffers *req)
 {
 	struct video_stream *vs = &sc->sc_stream_in;
-	struct v4l2_buffer *buf;
-	int i, err;
+	bool was_read;
+	int err;
 
 	if (req->type != V4L2_BUF_TYPE_VIDEO_CAPTURE)
 		return EINVAL;
@@ -1543,16 +1593,25 @@ video_request_bufs(struct video_softc *sc,
 		else if (req->count > VIDEO_MAX_BUFS)
 			req->count = VIDEO_MAX_BUFS;
 
+		/* read() and poll() start a stream on their own: end it. */
+		was_read = vs->vs_method == VIDEO_STREAM_METHOD_READ;
+		if (was_read) {
+			if (video_stream_busy(vs))
+				return EBUSY;
+			err = video_stream_off(sc, vs->vs_type);
+			if (err != 0)
+				return err;
+		}
+
 		err = video_stream_setup_bufs(vs,
 					      VIDEO_STREAM_METHOD_MMAP,
 					      req->count);
-		if (err != 0)
+		if (err != 0) {
+			/* read() must not wait for a stopped stream. */
+			if (was_read &&
+			    vs->vs_method == VIDEO_STREAM_METHOD_READ)
+				(void)video_stream_on(sc, vs->vs_type);
 			return err;
-
-		for (i = 0; i < req->count; ++i) {
-			buf = vs->vs_buf[i]->vb_buf;
-			buf->memory = V4L2_MEMORY_MMAP;
-			buf->flags |= V4L2_BUF_FLAG_MAPPED;
 		}
 		break;
 	case V4L2_MEMORY_USERPTR:
@@ -1571,10 +1630,13 @@ video_query_buf(struct video_softc *sc,
 
 	if (buf->type != vs->vs_type)
 		return EINVAL;
-	if (buf->index >= vs->vs_nbufs)
+	mutex_enter(&vs->vs_lock);
+	if (buf->index >= vs->vs_nbufs) {
+		mutex_exit(&vs->vs_lock);
 		return EINVAL;
-
+	}
 	memcpy(buf, vs->vs_buf[buf->index]->vb_buf, sizeof(*buf));
+	mutex_exit(&vs->vs_lock);
 
 	return 0;
 }
@@ -1593,12 +1655,6 @@ video_queue_buf(struct video_softc *sc, struct v4l2_buffer *userbuf)
 			 userbuf->type, vs->vs_type));
 		return EINVAL;
 	}
-	if (userbuf->index >= vs->vs_nbufs) {
-		DPRINTF(("video_queue_buf: invalid index %d >= %d\n",
-			 userbuf->index, vs->vs_nbufs));
-		return EINVAL;
-	}
-
 	switch (vs->vs_method) {
 	case VIDEO_STREAM_METHOD_MMAP:
 		if (userbuf->memory != V4L2_MEMORY_MMAP) {
@@ -1609,6 +1665,12 @@ video_queue_buf(struct video_softc *sc, struct v4l2_buffer *userbuf)
 
 		mutex_enter(&vs->vs_lock);
 
+		if (userbuf->index >= vs->vs_nbufs) {
+			DPRINTF(("video_queue_buf: invalid index %d >= %d\n",
+				 userbuf->index, vs->vs_nbufs));
+			mutex_exit(&vs->vs_lock);
+			return EINVAL;
+		}
 		vb = vs->vs_buf[userbuf->index];
 		driverbuf = vb->vb_buf;
 		if (driverbuf->flags & V4L2_BUF_FLAG_QUEUED) {
@@ -1632,7 +1694,8 @@ video_queue_buf(struct video_softc *sc, struct v4l2_buffer *userbuf)
 /* Dequeue the described buffer from the driver queue, making it
  * available for reading via mmap. */
 static int
-video_dequeue_buf(struct video_softc *sc, struct v4l2_buffer *buf)
+video_dequeue_buf(struct video_softc *sc, struct video_file *vf,
+    struct v4l2_buffer *buf, bool nonblock)
 {
 	struct video_stream *vs = &sc->sc_stream_in;
 	struct video_buffer *vb;
@@ -1656,7 +1719,7 @@ video_dequeue_buf(struct video_softc *sc, struct v4l2_buffer *buf)
 
 		mutex_enter(&vs->vs_lock);
 
-		if (vs->vs_flags & O_NONBLOCK) {
+		if (nonblock) {
 			vb = video_stream_dequeue(vs);
 			if (vb == NULL) {
 				mutex_exit(&vs->vs_lock);
@@ -1669,11 +1732,10 @@ video_dequeue_buf(struct video_softc *sc, struct v4l2_buffer *buf)
 					mutex_exit(&vs->vs_lock);
 					return EINVAL;
 				}
-				err = cv_wait_sig(&vs->vs_sample_cv,
-						  &vs->vs_lock);
+				err = video_stream_wait(sc, vs, vf);
 				if (err != 0) {
 					mutex_exit(&vs->vs_lock);
-					return EINTR;
+					return err;
 				}
 			}
 		}
@@ -1750,8 +1812,6 @@ video_capture_open(struct video_softc *sc, int flags)
 	struct video_stream *vs;
 	int err;
 
-	sc->sc_stream_in.vs_flags = flags;
-
 	DPRINTF(("videoopen: flags=0x%x sc=%p parent=%p\n",
 		 flags, sc, sc->hw_dev));
 
@@ -1760,8 +1820,6 @@ video_capture_open(struct video_softc *sc, int flags)
 		return ENXIO;
 
 	device_active(sc->sc_dev, DVA_SYSTEM);
-
-	sc->sc_opencnt++;
 
 	if (hw->open != NULL) {
 		err = hw->open(sc->hw_softc, flags);
@@ -1775,10 +1833,172 @@ video_capture_open(struct video_softc *sc, int flags)
 
 	if (hw->get_format != NULL) {
 		err = hw->get_format(sc->hw_softc, &vs->vs_format);
-		if (err != 0)
+		if (err != 0) {
+			if (sc->sc_opencnt == 0 && hw->close != NULL)
+				hw->close(sc->hw_softc);
 			return err;
+		}
 	}
+	sc->sc_opencnt++;
 	return 0;
+}
+
+/* The last file of the device goes away. */
+static void
+video_capture_close(struct video_softc *sc)
+{
+	const struct video_hw_if *hw = sc->hw_if;
+
+	device_active(sc->sc_dev, DVA_SYSTEM);
+
+	video_stream_off(sc, sc->sc_stream_in.vs_type);
+
+	/* ignore error */
+	if (hw->close != NULL)
+		hw->close(sc->hw_softc);
+
+	video_stream_teardown_bufs(&sc->sc_stream_in);
+}
+
+static struct video_node *
+video_node_create(struct video_softc *sc)
+{
+	struct video_node *vn = kmem_zalloc(sizeof(*vn), KM_SLEEP);
+
+	mutex_init(&vn->vn_lock, MUTEX_DEFAULT, IPL_NONE);
+	cv_init(&vn->vn_cv, "videonode");
+	vn->vn_sc = sc;
+	vn->vn_refs = 1;
+	return vn;
+}
+
+static void
+video_node_rele(struct video_node *vn)
+{
+	bool last;
+
+	mutex_enter(&vn->vn_lock);
+	last = --vn->vn_refs == 0;
+	mutex_exit(&vn->vn_lock);
+	if (last) {
+		cv_destroy(&vn->vn_cv);
+		mutex_destroy(&vn->vn_lock);
+		kmem_free(vn, sizeof(*vn));
+	}
+}
+
+/* Refuse new operations, wake the sleepers and wait for the running ones. */
+static void
+video_node_revoke(struct video_node *vn, struct video_stream *vs)
+{
+
+	mutex_enter(&vn->vn_lock);
+	vn->vn_dying = true;
+	mutex_exit(&vn->vn_lock);
+
+	/* The sleepers see sc_dying and leave. */
+	mutex_enter(&vs->vs_lock);
+	cv_broadcast(&vs->vs_sample_cv);
+	selnotify(&vs->vs_sel, 0, 0);
+	mutex_exit(&vs->vs_lock);
+
+	mutex_enter(&vn->vn_lock);
+	while (vn->vn_busy > 0 || vn->vn_changing)
+		cv_wait(&vn->vn_cv, &vn->vn_lock);
+	vn->vn_sc = NULL;
+	mutex_exit(&vn->vn_lock);
+}
+
+/*
+ * Enter the softc for one operation on a file.  As the character device
+ * entry points did, the operation holds the kernel lock: the hardware
+ * drivers depend on it.
+ */
+static struct video_softc *
+video_enter(file_t *fp)
+{
+	struct video_file *vf = fp->f_data;
+	struct video_node *vn = vf->vf_node;
+	struct video_softc *sc = NULL;
+
+	KERNEL_LOCK(1, NULL);
+	mutex_enter(&vn->vn_lock);
+	if (!vn->vn_dying) {
+		vn->vn_busy++;
+		vf->vf_busy++;
+		sc = vn->vn_sc;
+	}
+	mutex_exit(&vn->vn_lock);
+	if (sc == NULL)
+		KERNEL_UNLOCK_ONE(NULL);
+	return sc;
+}
+
+static void
+video_leave(file_t *fp)
+{
+	struct video_file *vf = fp->f_data;
+	struct video_node *vn = vf->vf_node;
+
+	mutex_enter(&vn->vn_lock);
+	/* close() got its ERESTART: the next operation sleeps again. */
+	if (--vf->vf_busy == 0)
+		vf->vf_restart = false;
+	if (--vn->vn_busy == 0)
+		cv_broadcast(&vn->vn_cv);
+	mutex_exit(&vn->vn_lock);
+	KERNEL_UNLOCK_ONE(NULL);
+}
+
+/* Give a new descriptor for a capture device.  Returns EMOVEFD on success. */
+static int
+video_file_open(struct video_softc *sc, dev_t dev, int flags)
+{
+	struct video_node *vn = sc->sc_node;
+	struct video_file *vf;
+	file_t *fp;
+	int fd, error;
+
+	/* Hold the node first: detach can run while this thread sleeps. */
+	mutex_enter(&vn->vn_lock);
+	vn->vn_refs++;
+	mutex_exit(&vn->vn_lock);
+
+	error = fd_allocfile(&fp, &fd);
+	if (error != 0) {
+		video_node_rele(vn);
+		return error;
+	}
+
+	mutex_enter(&vn->vn_lock);
+	while (vn->vn_changing && error == 0)
+		error = cv_wait_sig(&vn->vn_cv, &vn->vn_lock);
+	if (error == 0 && (vn->vn_dying || sc->sc_dying))
+		error = EIO;
+	if (error == 0)
+		vn->vn_changing = true;
+	mutex_exit(&vn->vn_lock);
+	if (error != 0)
+		goto abort;
+
+	error = video_capture_open(sc, flags);
+
+	mutex_enter(&vn->vn_lock);
+	vn->vn_changing = false;
+	cv_broadcast(&vn->vn_cv);
+	mutex_exit(&vn->vn_lock);
+	if (error != 0)
+		goto abort;
+
+	vf = kmem_zalloc(sizeof(*vf), KM_SLEEP);
+	vf->vf_node = vn;
+	vf->vf_dev = dev;
+	return fd_clone(fp, fd, flags, &video_fileops, vf);
+
+abort:
+	fd_abort(curproc, fp, fd);
+	video_node_rele(vn);
+	return error;
 }
 
 
@@ -1798,75 +2018,170 @@ videoopen(dev_t dev, int flags, int ifmt, struct lwp *l)
 		video_m2m_node_rele(node);
 		return error;
 	}
-	int error = sc->sc_dying ? EIO : video_capture_open(sc, flags);
+	int error = video_file_open(sc, dev, flags);
 	device_release(self);
 	return error;
 }
 
-int
-videoclose(dev_t dev, int flags, int ifmt, struct lwp *l)
+static int
+video_fo_close(file_t *fp)
 {
-	struct video_softc *sc;
-	const struct video_hw_if *hw;
+	struct video_file *vf = fp->f_data;
+	struct video_node *vn = vf->vf_node;
+	struct video_softc *sc = NULL;
 
-	sc = device_private(device_lookup(&video_cd, VIDEOUNIT(dev)));
-	if (sc == NULL)
-		return ENXIO;
+	KERNEL_LOCK(1, NULL);
+	mutex_enter(&vn->vn_lock);
+	while (vn->vn_changing)
+		cv_wait(&vn->vn_cv, &vn->vn_lock);
+	if (!vn->vn_dying) {
+		sc = vn->vn_sc;
+		vn->vn_changing = true;
+	}
+	mutex_exit(&vn->vn_lock);
 
-	DPRINTF(("videoclose: sc=%p\n", sc));
-
-	hw = sc->hw_if;
-	if (hw == NULL)
-		return ENXIO;
-
-	device_active(sc->sc_dev, DVA_SYSTEM);
-
-	video_stream_off(sc, sc->sc_stream_in.vs_type);
-
-	/* ignore error */
-	if (hw->close != NULL)
-		hw->close(sc->hw_softc);
-
-	video_stream_teardown_bufs(&sc->sc_stream_in);
-
-	sc->sc_open = 0;
-	sc->sc_opencnt--;
-
+	/* After detach there is nothing left to close. */
+	if (sc != NULL) {
+		if (--sc->sc_opencnt == 0)
+			video_capture_close(sc);
+		mutex_enter(&vn->vn_lock);
+		vn->vn_changing = false;
+		cv_broadcast(&vn->vn_cv);
+		mutex_exit(&vn->vn_lock);
+	}
+	video_node_rele(vn);
+	KERNEL_UNLOCK_ONE(NULL);
+	kmem_free(vf, sizeof(*vf));
 	return 0;
 }
 
-
-int
-videoread(dev_t dev, struct uio *uio, int ioflag)
+/*
+ * close() of a descriptor on which another thread works.  That thread may not
+ * sleep yet, so the request stays until the operations on the file are over.
+ */
+static void
+video_fo_restart(file_t *fp)
 {
-	struct video_softc *sc;
-	struct video_stream *vs;
-	struct video_buffer *vb;
-	struct scatter_io sio;
-	int err;
-	size_t len, done;
-	off_t offset;
+	struct video_file *vf = fp->f_data;
+	struct video_node *vn = vf->vf_node;
+	struct video_softc *sc = NULL;
 
-	sc = device_private(device_lookup(&video_cd, VIDEOUNIT(dev)));
-	if (sc == NULL)
-		return ENXIO;
+	KERNEL_LOCK(1, NULL);
+	mutex_enter(&vn->vn_lock);
+	if (!vn->vn_dying) {
+		vn->vn_busy++;
+		sc = vn->vn_sc;
+	}
+	mutex_exit(&vn->vn_lock);
 
-	if (sc->hw_if == NULL)
-		return ENXIO;
+	if (sc != NULL) {
+		mutex_enter(&sc->sc_stream_in.vs_lock);
+		vf->vf_restart = true;
+		cv_broadcast(&sc->sc_stream_in.vs_sample_cv);
+		mutex_exit(&sc->sc_stream_in.vs_lock);
+
+		mutex_enter(&vn->vn_lock);
+		if (--vn->vn_busy == 0)
+			cv_broadcast(&vn->vn_cv);
+		mutex_exit(&vn->vn_lock);
+	}
+	KERNEL_UNLOCK_ONE(NULL);
+}
+
+static int
+video_fo_stat(file_t *fp, struct stat *st)
+{
+	const struct video_file *vf = fp->f_data;
+
+	memset(st, 0, sizeof(*st));
+	st->st_dev = st->st_rdev = vf->vf_dev;
+	st->st_mode = S_IFCHR;
+	st->st_uid = kauth_cred_geteuid(fp->f_cred);
+	st->st_gid = kauth_cred_getegid(fp->f_cred);
+	return 0;
+}
+
+/*
+ * Sleep until a buffer changes.  Detach and close() of a descriptor wake the
+ * sleeper.  The caller holds vs_lock and looks at the stream again.
+ */
+static int
+video_stream_wait(struct video_softc *sc, struct video_stream *vs,
+    const struct video_file *vf)
+{
+
 	if (sc->sc_dying)
 		return EIO;
+	if (vf->vf_restart)
+		return ERESTART;
+	if (cv_wait_sig(&vs->vs_sample_cv, &vs->vs_lock) != 0)
+		return EINTR;
+	if (sc->sc_dying)
+		return EIO;
+	if (vf->vf_restart)
+		return ERESTART;
+	return 0;
+}
 
-	vs = &sc->sc_stream_in;
+/* The buffers or the method changed: each sleeper looks again. */
+static void
+video_stream_wakeup(struct video_stream *vs)
+{
+
+	KASSERT(mutex_owned(&vs->vs_lock));
+	cv_broadcast(&vs->vs_sample_cv);
+	selnotify(&vs->vs_sel, 0, 0);
+}
+
+/* read() and poll() set the buffers up and start the stream on their own. */
+static int
+video_stream_start_read(struct video_softc *sc)
+{
+	struct video_stream *vs = &sc->sc_stream_in;
+	int err;
+
+	err = video_stream_setup_bufs(vs, VIDEO_STREAM_METHOD_READ,
+	    VIDEO_NUM_BUFS);
+	if (err == EALREADY)
+		return 0;	/* that thread starts the stream */
+	if (err != 0)
+		return err;
+
+	err = video_stream_on(sc, vs->vs_type);
+	/* Nobody must wait for frames of a stream that is off. */
+	if (err != 0 && vs->vs_method == VIDEO_STREAM_METHOD_READ &&
+	    !vs->vs_streaming)
+		video_stream_teardown_bufs(vs);
+	return err;
+}
+
+/* A read() copies from a buffer. */
+static bool
+video_stream_busy(struct video_stream *vs)
+{
+	bool busy = false;
+	int i;
+
+	mutex_enter(&vs->vs_lock);
+	for (i = 0; i < vs->vs_nbufs; ++i)
+		busy |= vs->vs_buf[i]->busy > 0;
+	mutex_exit(&vs->vs_lock);
+	return busy;
+}
+
+static int
+video_read(struct video_softc *sc, const struct video_file *vf,
+    struct uio *uio, bool nonblock)
+{
+	struct video_stream *vs = &sc->sc_stream_in;
+	struct video_buffer *vb;
+	int err;
+	size_t len, done, resid;
+	off_t offset;
 
 	/* userspace has chosen read() method */
 	if (vs->vs_method == VIDEO_STREAM_METHOD_NONE) {
-		err = video_stream_setup_bufs(vs,
-					      VIDEO_STREAM_METHOD_READ,
-					      VIDEO_NUM_BUFS);
-		if (err != 0)
-			return err;
-
-		err = video_stream_on(sc, vs->vs_type);
+		err = video_stream_start_read(sc);
 		if (err != 0)
 			return err;
 	} else if (vs->vs_method != VIDEO_STREAM_METHOD_READ) {
@@ -1876,26 +2191,26 @@ videoread(dev_t dev, struct uio *uio, int ioflag)
 	mutex_enter(&vs->vs_lock);
 
 retry:
+	/* The buffers can change while this thread sleeps. */
+	if (vs->vs_method != VIDEO_STREAM_METHOD_READ) {
+		mutex_exit(&vs->vs_lock);
+		return EBUSY;
+	}
 	if (SIMPLEQ_EMPTY(&vs->vs_egress)) {
-		if (vs->vs_flags & O_NONBLOCK) {
+		if (nonblock) {
 			mutex_exit(&vs->vs_lock);
 			return EAGAIN;
 		}
 
 		/* Block until we have a sample */
-		while (SIMPLEQ_EMPTY(&vs->vs_egress)) {
-			err = cv_wait_sig(&vs->vs_sample_cv,
-					  &vs->vs_lock);
-			if (err != 0) {
-				mutex_exit(&vs->vs_lock);
-				return EINTR;
-			}
+		err = video_stream_wait(sc, vs, vf);
+		if (err != 0) {
+			mutex_exit(&vs->vs_lock);
+			return err;
 		}
-
-		vb = SIMPLEQ_FIRST(&vs->vs_egress);
-	} else {
-	        vb = SIMPLEQ_FIRST(&vs->vs_egress);
+		goto retry;
 	}
+	vb = SIMPLEQ_FIRST(&vs->vs_egress);
 
 	/* Oops, empty sample buffer. */
 	if (vb->vb_buf->bytesused == 0) {
@@ -1905,21 +2220,21 @@ retry:
 		goto retry;
 	}
 
-	if (vb->busy) {
-		if (vs->vs_flags & O_NONBLOCK) {
+	if (vb->busy > 0) {
+		/* Another read() copies from this buffer. */
+		if (nonblock) {
 			mutex_exit(&vs->vs_lock);
 			return EAGAIN;
 		}
-
-		while (vb->busy > 0) {
-			err = cv_wait_sig(&vs->vs_sample_cv, &vs->vs_lock);
-			if (err != 0) {
-				mutex_exit(&vs->vs_lock);
-				return EINTR;
-			}
+		err = video_stream_wait(sc, vs, vf);
+		if (err != 0) {
+			mutex_exit(&vs->vs_lock);
+			return err;
 		}
+		goto retry;
 	}
 
+	/* A busy buffer keeps the buffers and their memory in place. */
 	vb->busy++;
 
 	len = uimin(uio->uio_resid, vb->vb_buf->bytesused - vs->vs_bytesread);
@@ -1927,27 +2242,21 @@ retry:
 
 	mutex_exit(&vs->vs_lock);
 
-	done = 0;
-	if (scatter_io_init(&vs->vs_data, offset, len, &sio)) {
-		err = scatter_io_uiomove(&sio, uio);
-		if (err == EFAULT) {
-			mutex_enter(&vs->vs_lock);
-			if (--vb->busy <= 0)
-				cv_signal(&vs->vs_sample_cv);
-			mutex_exit(&vs->vs_lock);
-			return EFAULT;
-		}
-		done = len - sio.sio_resid;
-	} else {
-		DPRINTF(("video: invalid read\n"));
-	}
+	resid = uio->uio_resid;
+	err = uiomove(vs->vs_mem.vm_va + offset, len, uio);
+	done = resid - uio->uio_resid;
 
 	/* Move the sample to the ingress queue if everything has
 	 * been read */
 	mutex_enter(&vs->vs_lock);
 
 	if (--vb->busy <= 0)
-		cv_signal(&vs->vs_sample_cv);
+		cv_broadcast(&vs->vs_sample_cv);
+
+	if (err != 0 && done == 0) {
+		mutex_exit(&vs->vs_lock);
+		return err;
+	}
 
 	vs->vs_bytesread += done;
 	if (vs->vs_bytesread >= vb->vb_buf->bytesused) {
@@ -1961,10 +2270,26 @@ retry:
 	return 0;
 }
 
-
-int
-videowrite(dev_t dev, struct uio *uio, int ioflag)
+static int
+video_fo_read(file_t *fp, off_t *offp, struct uio *uio, kauth_cred_t cred,
+    int flags)
 {
+	struct video_softc *sc = video_enter(fp);
+	int error;
+
+	if (sc == NULL)
+		return EIO;
+	error = video_read(sc, fp->f_data, uio,
+	    (fp->f_flag & FNONBLOCK) != 0);
+	video_leave(fp);
+	return error;
+}
+
+static int
+video_fo_write(file_t *fp, off_t *offp, struct uio *uio, kauth_cred_t cred,
+    int flags)
+{
+
 	return ENXIO;
 }
 
@@ -2019,10 +2344,11 @@ buftobuf50(void *data, const struct v4l2_buffer *buf)
 }
 #endif
 
-int
-videoioctl(dev_t dev, u_long cmd, void *data, int flag, struct lwp *l)
+static int
+video_ioctl(struct video_softc *sc, struct video_file *vf, u_long cmd,
+    void *data, int flag)
 {
-	struct video_softc *sc;
+	const bool nonblock = (flag & FNONBLOCK) != 0;
 	const struct video_hw_if *hw;
 	struct v4l2_capability *cap;
 	struct v4l2_fmtdesc *fmtdesc;
@@ -2047,15 +2373,10 @@ videoioctl(dev_t dev, u_long cmd, void *data, int flag, struct lwp *l)
 	int error;
 #endif
 
-	sc = device_lookup_private(&video_cd, VIDEOUNIT(dev));
-	if (sc == NULL)
-		return ENXIO;
 	if (sc->sc_dying)
 		return EIO;
 
 	hw = sc->hw_if;
-	if (hw == NULL)
-		return ENXIO;
 
 	switch (cmd) {
 	case VIDIOC_QUERYCAP:
@@ -2188,11 +2509,11 @@ videoioctl(dev_t dev, u_long cmd, void *data, int flag, struct lwp *l)
 #endif
 	case VIDIOC_DQBUF:
 		buf = data;
-		return video_dequeue_buf(sc, buf);
+		return video_dequeue_buf(sc, vf, buf, nonblock);
 #ifndef _LP64
 	case VIDIOC_DQBUF50:
 		buf50tobuf(data, buf = &bufspace);
-		if ((error = video_dequeue_buf(sc, buf)) != 0)
+		if ((error = video_dequeue_buf(sc, vf, buf, nonblock)) != 0)
 			return error;
 		buftobuf50(data, buf);
 		return 0;
@@ -2214,6 +2535,23 @@ videoioctl(dev_t dev, u_long cmd, void *data, int flag, struct lwp *l)
 			 video_ioctl_str(cmd), cmd));
 		return EINVAL;
 	}
+}
+
+static int
+video_fo_ioctl(file_t *fp, u_long cmd, void *data)
+{
+	struct video_softc *sc;
+	int error;
+
+	/* sys_ioctl() already changed f_flag. */
+	if (cmd == FIONBIO)
+		return 0;
+	sc = video_enter(fp);
+	if (sc == NULL)
+		return EIO;
+	error = video_ioctl(sc, fp->f_data, cmd, data, fp->f_flag);
+	video_leave(fp);
+	return error;
 }
 
 #ifdef VIDEO_DEBUG
@@ -2404,56 +2742,90 @@ video_ioctl_str(u_long cmd)
 #endif
 
 
-int
-videopoll(dev_t dev, int events, struct lwp *l)
+static int
+video_poll(struct video_softc *sc, int events, struct lwp *l)
 {
-	struct video_softc *sc;
-	struct video_stream *vs;
-	int err, revents = 0;
+	struct video_stream *vs = &sc->sc_stream_in;
+	int revents = 0;
 
-	sc = device_private(device_lookup(&video_cd, VIDEOUNIT(dev)));
-	if (sc == NULL || sc->hw_if == NULL || sc->sc_dying)
-		return (POLLHUP);
-	vs = &sc->sc_stream_in;
+	if (sc->sc_dying)
+		return POLLHUP;
 
 	/* userspace has chosen read() method */
 	if (vs->vs_method == VIDEO_STREAM_METHOD_NONE) {
-		err = video_stream_setup_bufs(vs,
-					      VIDEO_STREAM_METHOD_READ,
-					      VIDEO_NUM_BUFS);
-		if (err != 0)
-			return POLLERR;
-
-		err = video_stream_on(sc, vs->vs_type);
-		if (err != 0)
+		if (video_stream_start_read(sc) != 0)
 			return POLLERR;
 	}
 
 	mutex_enter(&vs->vs_lock);
-	if (!SIMPLEQ_EMPTY(&sc->sc_stream_in.vs_egress))
+	/* Detach can have run its wakeup while the stream started. */
+	if (sc->sc_dying)
+		revents = POLLHUP;
+	else if (!SIMPLEQ_EMPTY(&vs->vs_egress))
 		revents |= events & (POLLIN | POLLRDNORM);
 	else
 		selrecord(l, &vs->vs_sel);
 	mutex_exit(&vs->vs_lock);
 
-	return (revents);
+	return revents;
 }
 
+static int
+video_fo_poll(file_t *fp, int events)
+{
+	struct video_softc *sc = video_enter(fp);
+	int revents;
 
-paddr_t
-videommap(dev_t dev, off_t off, int prot)
+	if (sc == NULL)
+		return POLLHUP;
+	revents = video_poll(sc, events, curlwp);
+	video_leave(fp);
+	return revents;
+}
+
+static int
+video_fo_mmap(file_t *fp, off_t *offp, size_t len, int prot, int *flagsp,
+    int *advicep, struct uvm_object **uobjp, int *maxprotp)
 {
 	struct video_softc *sc;
 	struct video_stream *vs;
-	/* paddr_t pa; */
+	int maxprot = 0, error = 0;
 
-	sc = device_lookup_private(&video_cd, VIDEOUNIT(dev));
-	if (sc == NULL || sc->hw_if == NULL || sc->sc_dying)
-		return -1;
+	if (fp->f_flag & FREAD)
+		maxprot |= PROT_READ;
+	if (fp->f_flag & FWRITE)
+		maxprot |= PROT_WRITE;
+	if ((prot & ~maxprot) != 0)
+		return EACCES;
+	if (*offp < 0)
+		return EINVAL;
 
+	sc = video_enter(fp);
+	if (sc == NULL)
+		return ENXIO;
 	vs = &sc->sc_stream_in;
 
-	return scatter_buf_map(&vs->vs_data, off);
+	mutex_enter(&vs->vs_lock);
+	/* Compare as off_t: it is wider than size_t on 32 bit machines. */
+	if (vs->vs_mem.vm_uobj == NULL || len > vs->vs_mem.vm_size ||
+	    *offp > (off_t)(vs->vs_mem.vm_size - len)) {
+		error = EINVAL;
+	} else {
+		/* The mapping keeps this reference until munmap(). */
+		uao_reference(vs->vs_mem.vm_uobj);
+		*uobjp = vs->vs_mem.vm_uobj;
+		*maxprotp = maxprot;
+		*advicep = UVM_ADV_RANDOM;
+		/*
+		 * A private mapping of a device makes no sense.  Some
+		 * programs ask for one; vn_mmap() gives them a shared one.
+		 */
+		*flagsp = (*flagsp & ~MAP_PRIVATE) | MAP_SHARED;
+	}
+	mutex_exit(&vs->vs_lock);
+
+	video_leave(fp);
+	return error;
 }
 
 
@@ -2463,7 +2835,6 @@ void
 video_stream_init(struct video_stream *vs, const char *name)
 {
 	vs->vs_method = VIDEO_STREAM_METHOD_NONE;
-	vs->vs_flags = 0;
 	vs->vs_frameno = -1;
 	vs->vs_sequence = 0;
 	vs->vs_type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -2480,7 +2851,7 @@ video_stream_init(struct video_stream *vs, const char *name)
 	cv_init(&vs->vs_sample_cv, name);
 	selinit(&vs->vs_sel);
 
-	scatter_buf_init(&vs->vs_data, name);
+	memset(&vs->vs_mem, 0, sizeof(vs->vs_mem));
 }
 
 void
@@ -2496,7 +2867,42 @@ video_stream_fini(struct video_stream *vs)
 	cv_destroy(&vs->vs_sample_cv);
 	seldestroy(&vs->vs_sel);
 
-	scatter_buf_destroy(&vs->vs_data);
+	video_mem_free(&vs->vs_mem);
+}
+
+static struct video_buffer **
+video_bufs_alloc(enum v4l2_buf_type type, uint8_t nbufs, size_t len,
+    uint32_t flags)
+{
+	struct video_buffer **bufs;
+	struct v4l2_buffer *buf;
+	int i;
+
+	if (nbufs == 0)
+		return NULL;
+	bufs = kmem_alloc(sizeof(*bufs) * nbufs, KM_SLEEP);
+	for (i = 0; i < nbufs; ++i) {
+		bufs[i] = video_buffer_alloc();
+		buf = bufs[i]->vb_buf;
+		buf->index = i;
+		buf->type = type;
+		buf->flags = flags;
+		buf->memory = V4L2_MEMORY_MMAP;
+		buf->m.offset = i * len;
+		buf->length = len;
+	}
+	return bufs;
+}
+
+static void
+video_bufs_free(struct video_buffer **bufs, uint8_t nbufs)
+{
+	int i;
+
+	for (i = 0; i < nbufs; ++i)
+		video_buffer_free(bufs[i]);
+	if (bufs != NULL)
+		kmem_free(bufs, sizeof(*bufs) * nbufs);
 }
 
 static int
@@ -2504,38 +2910,88 @@ video_stream_setup_bufs(struct video_stream *vs,
 			enum video_stream_method method,
 			uint8_t nbufs)
 {
+	const uint32_t sample_size = vs->vs_format.sample_size;
+	struct video_mem mem, oldmem;
+	struct video_buffer **bufs, **oldbufs;
+	uint8_t oldnbufs;
+	size_t len;
 	int i, err;
+
+	/* All offsets must fit the 32 bit field of struct v4l2_buffer. */
+	if (sample_size > UINT32_MAX / VIDEO_MAX_BUFS - PAGE_SIZE)
+		return ENOMEM;
+
+	/*
+	 * Allocate before the lock: the allocation can sleep for long.  Take
+	 * the size once, because VIDIOC_S_FMT can change it meanwhile.
+	 */
+	len = PAGE_ALIGN(sample_size);
+	err = video_mem_alloc(&mem, len * nbufs);
+	if (err != 0)
+		return err;
+	bufs = video_bufs_alloc(vs->vs_type, nbufs, len,
+	    method == VIDEO_STREAM_METHOD_MMAP ? V4L2_BUF_FLAG_MAPPED : 0);
 
 	mutex_enter(&vs->vs_lock);
 
-	/* Ensure that all allocated buffers are queued and not under
-	 * userspace control. */
-	for (i = 0; i < vs->vs_nbufs; ++i) {
-		if (!(vs->vs_buf[i]->vb_buf->flags & V4L2_BUF_FLAG_QUEUED)) {
-			mutex_exit(&vs->vs_lock);
-			return EBUSY;
-		}
+	/* Another thread set up read() while this one slept. */
+	if (method == VIDEO_STREAM_METHOD_READ &&
+	    vs->vs_method != VIDEO_STREAM_METHOD_NONE) {
+		/* The thread that did it also starts the stream. */
+		err = vs->vs_method == VIDEO_STREAM_METHOD_READ ?
+		    EALREADY : EBUSY;
+		goto discard;
 	}
 
-	/* Allocate the buffers */
-	err = video_stream_realloc_bufs(vs, nbufs);
-	if (err != 0) {
-		mutex_exit(&vs->vs_lock);
-		return err;
+	/*
+	 * The driver must not fill a buffer and read() must not copy from one
+	 * while the buffers are replaced.
+	 */
+	if (vs->vs_streaming)
+		err = EBUSY;
+
+	/* Ensure that all allocated buffers are queued and not under
+	 * userspace control. */
+	for (i = 0; i < vs->vs_nbufs && err == 0; ++i) {
+		if (vs->vs_buf[i]->busy > 0 ||
+		    !(vs->vs_buf[i]->vb_buf->flags & V4L2_BUF_FLAG_QUEUED))
+			err = EBUSY;
 	}
+	if (err != 0)
+		goto discard;
+
+	/* A queue must not keep a buffer that is freed. */
+	SIMPLEQ_INIT(&vs->vs_ingress);
+	SIMPLEQ_INIT(&vs->vs_egress);
+	vs->vs_bytesread = 0;
+
+	oldmem = vs->vs_mem;
+	oldbufs = vs->vs_buf;
+	oldnbufs = vs->vs_nbufs;
+	vs->vs_mem = mem;
+	vs->vs_buf = bufs;
+	vs->vs_nbufs = nbufs;
 
 	/* Queue up buffers for read method.  Other methods are queued
 	 * by VIDIOC_QBUF ioctl. */
 	if (method == VIDEO_STREAM_METHOD_READ) {
 		for (i = 0; i < nbufs; ++i)
-			if (!(vs->vs_buf[i]->vb_buf->flags & V4L2_BUF_FLAG_QUEUED))
-				video_stream_enqueue(vs, vs->vs_buf[i]);
+			video_stream_enqueue(vs, vs->vs_buf[i]);
 	}
 
 	vs->vs_method = method;
+	video_stream_wakeup(vs);
 	mutex_exit(&vs->vs_lock);
 
+	video_bufs_free(oldbufs, oldnbufs);
+	video_mem_free(&oldmem);
 	return 0;
+
+discard:
+	mutex_exit(&vs->vs_lock);
+	video_bufs_free(bufs, nbufs);
+	video_mem_free(&mem);
+	return err;
 }
 
 /* Free all buffer memory in preparation for close().  This should
@@ -2545,7 +3001,9 @@ video_stream_setup_bufs(struct video_stream *vs,
 static void
 video_stream_teardown_bufs(struct video_stream *vs)
 {
-	int err;
+	struct video_mem mem;
+	struct video_buffer **bufs;
+	uint8_t nbufs;
 
 	mutex_enter(&vs->vs_lock);
 
@@ -2554,21 +3012,28 @@ video_stream_teardown_bufs(struct video_stream *vs)
 			 "tearing down bufs while streaming\n"));
 	}
 
-	/* dequeue all buffers */
-	while (SIMPLEQ_FIRST(&vs->vs_ingress) != NULL)
-		SIMPLEQ_REMOVE_HEAD(&vs->vs_ingress, entries);
-	while (SIMPLEQ_FIRST(&vs->vs_egress) != NULL)
-		SIMPLEQ_REMOVE_HEAD(&vs->vs_egress, entries);
+	SIMPLEQ_INIT(&vs->vs_ingress);
+	SIMPLEQ_INIT(&vs->vs_egress);
+	vs->vs_bytesread = 0;
 
-	err = video_stream_free_bufs(vs);
-	if (err != 0) {
-		DPRINTF(("video_stream_teardown_bufs: "
-			 "error releasing buffers: %d\n",
-			 err));
-	}
+	mem = vs->vs_mem;
+	bufs = vs->vs_buf;
+	nbufs = vs->vs_nbufs;
+	memset(&vs->vs_mem, 0, sizeof(vs->vs_mem));
+	vs->vs_buf = NULL;
+	vs->vs_nbufs = 0;
 	vs->vs_method = VIDEO_STREAM_METHOD_NONE;
+	/* The next open starts over, also after a failed stop_transfer(). */
+	vs->vs_streaming = false;
+	vs->vs_drop = false;
+	vs->vs_frameno = -1;
+	vs->vs_sequence = 0;
+	video_stream_wakeup(vs);
 
 	mutex_exit(&vs->vs_lock);
+
+	video_bufs_free(bufs, nbufs);
+	video_mem_free(&mem);
 }
 
 static struct video_buffer *
@@ -2600,71 +3065,6 @@ video_buffer_free_with_ubuf(struct video_buffer *vb)
 {
 }
 */
-
-static int
-video_stream_realloc_bufs(struct video_stream *vs, uint8_t nbufs)
-{
-	int i, err;
-	uint8_t minnbufs, oldnbufs;
-	size_t size;
-	off_t offset;
-	struct video_buffer **oldbuf;
-	struct v4l2_buffer *buf;
-
-	size = PAGE_ALIGN(vs->vs_format.sample_size) * nbufs;
-	err = scatter_buf_set_size(&vs->vs_data, size);
-	if (err != 0)
-		return err;
-
-	oldnbufs = vs->vs_nbufs;
-	oldbuf = vs->vs_buf;
-
-	vs->vs_nbufs = nbufs;
-	if (nbufs > 0) {
-		vs->vs_buf =
-		    kmem_alloc(sizeof(struct video_buffer *) * nbufs, KM_SLEEP);
-	} else {
-		vs->vs_buf = NULL;
-	}
-
-	minnbufs = uimin(vs->vs_nbufs, oldnbufs);
-	/* copy any bufs that will be reused */
-	for (i = 0; i < minnbufs; ++i)
-		vs->vs_buf[i] = oldbuf[i];
-	/* allocate any necessary new bufs */
-	for (; i < vs->vs_nbufs; ++i)
-		vs->vs_buf[i] = video_buffer_alloc();
-	/* free any bufs no longer used */
-	for (; i < oldnbufs; ++i) {
-		video_buffer_free(oldbuf[i]);
-		oldbuf[i] = NULL;
-	}
-
-	/* Free old buffer metadata */
-	if (oldbuf != NULL)
-		kmem_free(oldbuf, sizeof(struct video_buffer *) * oldnbufs);
-
-	/* initialize bufs */
-	offset = 0;
-	for (i = 0; i < vs->vs_nbufs; ++i) {
-		buf = vs->vs_buf[i]->vb_buf;
-		buf->index = i;
-		buf->type = vs->vs_type;
-		buf->bytesused = 0;
-		buf->flags = 0;
-		buf->field = 0;
-		buf->sequence = 0;
-		buf->memory = V4L2_MEMORY_MMAP;
-		buf->m.offset = offset;
-		buf->length = PAGE_ALIGN(vs->vs_format.sample_size);
-		buf->reserved2 = 0;
-		buf->reserved = 0;
-
-		offset += buf->length;
-	}
-
-	return 0;
-}
 
 /* Accepts a video_sample into the ingress queue.  Caller must hold
  * the stream lock. */
@@ -2720,7 +3120,6 @@ video_stream_write(struct video_stream *vs,
 {
 	struct video_buffer *vb;
 	struct v4l2_buffer *buf;
-	struct scatter_io sio;
 
 	mutex_enter(&vs->vs_lock);
 
@@ -2742,20 +3141,10 @@ video_stream_write(struct video_stream *vs,
 		if (payload->size > buf->length - buf->bytesused) {
 			DPRINTF(("video_stream_write: "
 				 "payload would overflow\n"));
-		} else if (scatter_io_init(&vs->vs_data,
-					   buf->m.offset + buf->bytesused,
-					   payload->size,
-					   &sio))
-		{
-			scatter_io_copyin(&sio, payload->data);
-			buf->bytesused += (payload->size - sio.sio_resid);
 		} else {
-			DPRINTF(("video_stream_write: failed to init scatter io "
-				 "vb=%p buf=%p "
-				 "buf->m.offset=%d buf->bytesused=%u "
-				 "payload->size=%zu\n",
-				 vb, buf,
-				 buf->m.offset, buf->bytesused, payload->size));
+			memcpy(vs->vs_mem.vm_va + buf->m.offset +
+			    buf->bytesused, payload->data, payload->size);
+			buf->bytesused += payload->size;
 		}
 	}
 
@@ -2803,195 +3192,50 @@ video_stream_all_queued(struct video_stream *vs)
 */
 
 
-static void
-scatter_buf_init(struct scatter_buf *sb, const char *name)
-{
-	sb->sb_pool = pool_cache_init(PAGE_SIZE, 0, 0, 0,
-				      name, NULL, IPL_VIDEO,
-				      NULL, NULL, NULL);
-	sb->sb_size = 0;
-	sb->sb_npages = 0;
-	sb->sb_page_ary = NULL;
-}
-
-static void
-scatter_buf_destroy(struct scatter_buf *sb)
-{
-	/* Do we need to return everything to the pool first? */
-	scatter_buf_set_size(sb, 0);
-	pool_cache_destroy(sb->sb_pool);
-	sb->sb_pool = 0;
-	sb->sb_npages = 0;
-	sb->sb_page_ary = NULL;
-}
-
-/* Increase or decrease the size of the buffer */
+/*
+ * uao_create() gives zeroed pages.  The kernel mapping is wired because the
+ * driver writes to it from interrupt context.  msync() and madvise() of a
+ * process only deactivate the pages of this object.
+ */
 static int
-scatter_buf_set_size(struct scatter_buf *sb, size_t sz)
+video_mem_alloc(struct video_mem *vm, size_t size)
 {
-	int i;
-	size_t npages, minpages, oldnpages;
-	uint8_t **old_ary;
+	struct uvm_object *uobj;
+	vaddr_t va = 0;
+	int error;
 
-	npages = (sz >> PAGE_SHIFT) + ((sz & PAGE_MASK) > 0);
-
-	if (sb->sb_npages == npages) {
+	memset(vm, 0, sizeof(*vm));
+	if (size == 0)
 		return 0;
+
+	uobj = uao_create(size, 0);
+	error = uvm_map(kernel_map, &va, size, uobj, 0, 0,
+	    UVM_MAPFLAG(UVM_PROT_RW, UVM_PROT_RW, UVM_INH_NONE,
+	    UVM_ADV_RANDOM, 0));
+	if (error != 0) {
+		uao_detach(uobj);
+		return error;
 	}
-
-	oldnpages = sb->sb_npages;
-	old_ary = sb->sb_page_ary;
-
-	sb->sb_npages = npages;
-	if (npages > 0) {
-		sb->sb_page_ary =
-		    kmem_alloc(sizeof(uint8_t *) * npages, KM_SLEEP);
-	} else {
-		sb->sb_page_ary = NULL;
+	error = uvm_map_pageable(kernel_map, va, va + size, false, 0);
+	if (error != 0) {
+		uvm_unmap(kernel_map, va, va + size);
+		return error;
 	}
-
-	minpages = uimin(npages, oldnpages);
-	/* copy any pages that will be reused */
-	for (i = 0; i < minpages; ++i)
-		sb->sb_page_ary[i] = old_ary[i];
-	/* allocate any new pages */
-	for (; i < npages; ++i)
-		sb->sb_page_ary[i] = pool_cache_get(sb->sb_pool, PR_WAITOK);
-	/* return any pages no longer needed */
-	for (; i < oldnpages; ++i)
-		pool_cache_put(sb->sb_pool, old_ary[i]);
-
-	if (old_ary != NULL)
-		kmem_free(old_ary, sizeof(uint8_t *) * oldnpages);
-
-	sb->sb_size = sb->sb_npages << PAGE_SHIFT;
-
+	vm->vm_uobj = uobj;
+	vm->vm_va = (uint8_t *)va;
+	vm->vm_size = size;
 	return 0;
 }
 
-
-static paddr_t
-scatter_buf_map(struct scatter_buf *sb, off_t off)
-{
-	size_t pg;
-	paddr_t pa;
-
-	pg = off >> PAGE_SHIFT;
-
-	if (pg >= sb->sb_npages)
-		return -1;
-	else if (!pmap_extract(pmap_kernel(), (vaddr_t)sb->sb_page_ary[pg], &pa))
-		return -1;
-
-	return atop(pa);
-}
-
-/* Initialize data for an io operation on a scatter buffer. Returns
- * true if the transfer is valid, or false if out of range. */
-static bool
-scatter_io_init(struct scatter_buf *sb,
-		    off_t off, size_t len,
-		    struct scatter_io *sio)
-{
-	if ((off + len) > sb->sb_size) {
-		DPRINTF(("video: scatter_io_init failed: off=%" PRId64
-			 " len=%zu sb->sb_size=%zu\n",
-			 off, len, sb->sb_size));
-		return false;
-	}
-
-	sio->sio_buf = sb;
-	sio->sio_offset = off;
-	sio->sio_resid = len;
-
-	return true;
-}
-
-/* Store the pointer and size of the next contiguous segment.  Returns
- * true if the segment is valid, or false if all has been transferred.
- * Does not check for overflow. */
-static bool
-scatter_io_next(struct scatter_io *sio, void **p, size_t *sz)
-{
-	size_t pg, pgo;
-
-	if (sio->sio_resid == 0)
-		return false;
-
-	pg = sio->sio_offset >> PAGE_SHIFT;
-	pgo = sio->sio_offset & PAGE_MASK;
-
-	*sz = uimin(PAGE_SIZE - pgo, sio->sio_resid);
-	*p = sio->sio_buf->sb_page_ary[pg] + pgo;
-
-	sio->sio_offset += *sz;
-	sio->sio_resid -= *sz;
-
-	return true;
-}
-
-/* Semi-undo of a failed segment copy.  Updates the scatter_io
- * struct to the previous values prior to a failed segment copy. */
+/* Drop the kernel mapping.  The pages stay while a process maps them. */
 static void
-scatter_io_undo(struct scatter_io *sio, size_t sz)
+video_mem_free(struct video_mem *vm)
 {
-	sio->sio_offset -= sz;
-	sio->sio_resid += sz;
-}
+	const vaddr_t va = (vaddr_t)vm->vm_va;
 
-/* Copy data from src into the scatter_buf as described by io. */
-static void
-scatter_io_copyin(struct scatter_io *sio, const void *p)
-{
-	void *dst;
-	const uint8_t *src = p;
-	size_t sz;
-
-	while(scatter_io_next(sio, &dst, &sz)) {
-		memcpy(dst, src, sz);
-		src += sz;
-	}
-}
-
-/* --not used; commented to avoid compiler warnings--
-static void
-scatter_io_copyout(struct scatter_io *sio, void *p)
-{
-	void *src;
-	uint8_t *dst = p;
-	size_t sz;
-
-	while(scatter_io_next(sio, &src, &sz)) {
-		memcpy(dst, src, sz);
-		dst += sz;
-	}
-}
-*/
-
-/* Performat a series of uiomove calls on a scatter buf.  Returns
- * EFAULT if uiomove EFAULTs on the first segment.  Otherwise, returns
- * an incomplete transfer but with no error. */
-static int
-scatter_io_uiomove(struct scatter_io *sio, struct uio *uio)
-{
-	void *p;
-	size_t sz;
-	bool first = true;
-	int err;
-
-	while(scatter_io_next(sio, &p, &sz)) {
-		err = uiomove(p, sz, uio);
-		if (err == EFAULT) {
-			scatter_io_undo(sio, sz);
-			if (first)
-				return EFAULT;
-			else
-				return 0;
-		}
-		first = false;
-	}
-
-	return 0;
+	if (vm->vm_uobj != NULL)
+		uvm_unmap(kernel_map, va, va + vm->vm_size);
+	memset(vm, 0, sizeof(*vm));
 }
 
 #endif /* NVIDEO > 0 */
