@@ -191,7 +191,14 @@ littlefs_do_rename(struct mount *mp, kauth_cred_t cred,
 		change->next = changes;
 		changes = change;
 	}
+	/* A rename that replaces a file can free space, so permit it always. */
+	if (tvp == NULL) {
+		error = littlefs_metadata_space(lm);
+		if (error)
+			goto out;
+	}
 	error = littlefs_error(lfs_rename(&lm->lfs, oldpath, path));
+	littlefs_metadata_changed(lm);
 	if (!error) {
 		if (tvp != NULL) {
 			VTOLITTLEFS(tvp)->entry->removed = true;

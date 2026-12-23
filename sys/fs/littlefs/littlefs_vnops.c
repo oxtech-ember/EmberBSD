@@ -6,6 +6,7 @@
 #include <sys/buf.h>
 #include <sys/dirent.h>
 #include <sys/fcntl.h>
+#include <sys/fstrans.h>
 #include <sys/kauth.h>
 #include <sys/kernel.h>
 #include <sys/kmem.h>
@@ -17,12 +18,19 @@
 #include <sys/stat.h>
 #include <sys/unistd.h>
 #include <sys/vnode.h>
-#include <uvm/uvm_extern.h>
+#include <uvm/uvm.h>
 #include <miscfs/genfs/genfs.h>
+#include <fs/littlefs/littlefs_core.h>
 #include <miscfs/specfs/specdev.h>
 #include <miscfs/fifofs/fifo.h>
 
 static int littlefs_fsync(void *);
+
+/* New file data in the page cache before it goes to the medium. */
+#define LITTLEFS_WRITE_BEHIND (64 * 1024)
+/* The same for changes that are not in sequence, before an fsync. */
+#define LITTLEFS_CHANGE_LIMIT (256 * 1024)
+
 int littlefs_rename(void *);
 
 static int
@@ -162,17 +170,86 @@ littlefs_getattr(void *v)
 	return 0;
 }
 
+/*
+ * The page daemon does not take the vnode lock.  It can store an old page while
+ * a file gets shorter, and littlefs then has more data than the file.
+ */
 static int
-littlefs_resize(struct vnode *vp, off_t size)
+littlefs_trim(struct littlefs_node *node, off_t size)
+{
+	struct littlefs_mount *lm = node->mount;
+
+	KASSERT(mutex_owned(&lm->lock));
+	if (lfs_file_size(&lm->lfs, &node->file) <= size)
+		return 0;
+	return littlefs_error(lfs_file_truncate(&lm->lfs, &node->file, size));
+}
+
+/*
+ * Reserve the space for a change of the pages, and extend the file for it.  This
+ * writes nothing: the pages get their blocks in littlefs_strategy(), and
+ * littlefs_fsync() fills a hole at the end with zeros.  To write these zeros
+ * here would write each new block twice.
+ */
+static int
+littlefs_prepare_change(struct vnode *vp, off_t start, off_t end)
 {
 	struct littlefs_node *node = VTOLITTLEFS(vp);
 	struct littlefs_mount *lm = node->mount;
+	const off_t size = MAX(end, vp->v_size);
+	int error;
+
+	genfs_node_wrlock(vp);
+	mutex_enter(&lm->lock);
+	error = littlefs_writable(node);
+	if (!error)
+		error = littlefs_trim(node, vp->v_size);
+	if (!error)
+		error = littlefs_reserve(node, start, end, size);
+	mutex_exit(&lm->lock);
+	if (!error && size > vp->v_size) {
+		uvm_vnp_setsize(vp, size);
+		littlefs_touch(node, GOP_UPDATE_MODIFIED);
+	}
+	genfs_node_unlock(vp);
+	return error;
+}
+
+static int
+littlefs_resize(struct vnode *vp, off_t size, bool undo)
+{
+	struct littlefs_node *node = VTOLITTLEFS(vp);
+	struct littlefs_mount *lm = node->mount;
+	bool chain;
 	int error;
 
 	if (size < 0 || (uint64_t)size > LFS_FILE_MAX)
 		return EFBIG;
 	if (vp->v_type != VREG)
 		return vp->v_type == VDIR ? EISDIR : EINVAL;
+	if (size > vp->v_size) {
+		error = littlefs_prepare_change(vp, vp->v_size, size);
+		if (error != ENOSPC)
+			return error;
+		/* The old blocks of earlier changes are free after this. */
+		error = VOP_FSYNC(vp, curlwp->l_cred, FSYNC_WAIT, 0, 0);
+		if (error)
+			return error;
+		return littlefs_prepare_change(vp, vp->v_size, size);
+	}
+	/*
+	 * littlefs completes a chain in progress before a cut.  The changed
+	 * pages before the cut then need another chain, so store them first.
+	 */
+	mutex_enter(&lm->lock);
+	chain = size != 0 && node->reserved != 0 && littlefs_in_chain(node);
+	mutex_exit(&lm->lock);
+	if (chain) {
+		error = VOP_FSYNC(vp, curlwp->l_cred, FSYNC_WAIT, 0, 0);
+		/* After a failed write, remove its data in any case. */
+		if (error && !undo)
+			return error;
+	}
 	if (size < vp->v_size && (size & PAGE_MASK) != 0)
 		ubc_zerorange(&vp->v_uobj, size, PAGE_SIZE - (size & PAGE_MASK),
 		    UBC_VNODE_FLAGS(vp));
@@ -180,9 +257,12 @@ littlefs_resize(struct vnode *vp, off_t size)
 	mutex_enter(&lm->lock);
 	error = littlefs_writable(node);
 	if (!error)
-		error = littlefs_error(lfs_file_truncate(&lm->lfs, &node->file, size));
+		error = littlefs_trim(node, size);
+	if (!error)
+		littlefs_stored(node, MIN(node->low, (uint64_t)size), size);
 	mutex_exit(&lm->lock);
-	if (!error) {
+	/* littlefs_trim() removes data behind the new end later. */
+	if (!error || undo) {
 		uvm_vnp_setsize(vp, size);
 		littlefs_touch(node, GOP_UPDATE_MODIFIED);
 	}
@@ -291,7 +371,7 @@ littlefs_setattr(void *v)
 		error = VOP_ACCESS(vp, VWRITE, cred);
 		if (error)
 			return error;
-		error = littlefs_resize(vp, va->va_size);
+		error = littlefs_resize(vp, va->va_size, false);
 		if (error)
 			return error;
 	}
@@ -328,6 +408,175 @@ littlefs_read(void *v)
 	return error;
 }
 
+/*
+ * Start to store pages.  A page that is on its way can still fail and become a
+ * changed page again, and genfs skips it without an error.  So one thread stores
+ * at a time, and first waits for the end of the asynchronous work.
+ */
+static void
+littlefs_store_enter(struct vnode *vp)
+{
+
+	mutex_enter(&VTOLITTLEFS(vp)->storelock);
+	mutex_enter(vp->v_interlock);
+	while (vp->v_numoutput != 0)
+		cv_wait(&vp->v_cv, vp->v_interlock);
+	mutex_exit(vp->v_interlock);
+}
+
+/*
+ * Store the changed pages of a range in sequence.  The caller holds the vnode
+ * lock.  Other threads and the page daemon can store single pages without it.
+ */
+static int
+littlefs_store_pages(struct vnode *vp, off_t start, off_t end)
+{
+	struct littlefs_node *node = VTOLITTLEFS(vp);
+	int error;
+
+	littlefs_store_enter(vp);
+	node->storer = curlwp;
+	rw_enter(vp->v_uobj.vmobjlock, RW_WRITER);
+	error = VOP_PUTPAGES(vp, start, end, PGO_CLEANIT | PGO_SYNCIO);
+	node->storer = NULL;
+	mutex_exit(&node->storelock);
+	return error;
+}
+
+/*
+ * The caller holds the lock of the pages, and this releases it.  msync(2) comes
+ * without the vnode lock, so the vnode can go away while it waits.  While there
+ * are pages, the node exists, and littlefs_reclaim() waits for "storewaiters".
+ */
+static int
+littlefs_putpages(void *v)
+{
+	struct vop_putpages_args *ap = v;
+	struct vnode *vp = ap->a_vp;
+	krwlock_t *lock = vp->v_uobj.vmobjlock;
+	struct littlefs_node *node;
+	struct mount *mp;
+	int error;
+
+	if ((ap->a_flags & PGO_CLEANIT) == 0 || vp->v_uobj.uo_npages == 0 ||
+	    VTOLITTLEFS(vp)->storer == curlwp)
+		return genfs_putpages(v);
+	if (uvm_lwp_is_pagedaemon(curlwp)) {
+		/* It must not wait for a thread that can wait for memory. */
+		node = VTOLITTLEFS(vp);
+		if (!mutex_tryenter(&node->storelock)) {
+			rw_exit(lock);
+			return EBUSY;
+		}
+		error = genfs_putpages(v);
+		mutex_exit(&node->storelock);
+		return error;
+	}
+	/* genfs waits here for a suspended filesystem, so do it before storelock. */
+	mp = vp->v_mount;
+	rw_exit(lock);
+	fstrans_start(mp);
+	rw_enter(lock, RW_WRITER);
+	if (vp->v_mount != mp || vp->v_uobj.uo_npages == 0) {
+		error = genfs_putpages(v);
+		fstrans_done(mp);
+		return error;
+	}
+	node = VTOLITTLEFS(vp);
+	node->storewaiters++;
+	rw_exit(lock);
+	littlefs_store_enter(vp);
+	if (ap->a_flags & PGO_RECLAIM) {
+		/* All pages of a vnode that nobody else can use. */
+		node->storer = curlwp;
+	} else {
+		/*
+		 * uvm frees the page also if the store failed.  The cache is
+		 * always coherent, so there is no need to free it.
+		 */
+		ap->a_flags &= ~PGO_FREE;
+	}
+	rw_enter(lock, RW_WRITER);
+	error = genfs_putpages(v);
+	if (ap->a_flags & PGO_RECLAIM)
+		node->storer = NULL;
+	mutex_exit(&node->storelock);
+	rw_enter(lock, RW_WRITER);
+	node->storewaiters--;
+	rw_exit(lock);
+	fstrans_done(mp);
+	return error;
+}
+
+/*
+ * Store the changed pages before this offset, if there are many of them.  In
+ * sequence they make one chain.  The page daemon would store them in any order,
+ * and littlefs then copies the data behind each page.
+ */
+static int
+littlefs_write_behind(struct vnode *vp, off_t end)
+{
+	struct littlefs_node *node = VTOLITTLEFS(vp);
+	off_t start;
+	int error;
+
+	end = trunc_page(end);
+	mutex_enter(&node->mount->lock);
+	start = node->reserved != node->chain && node->sequence ?
+	    node->low : end;
+	mutex_exit(&node->mount->lock);
+	if (end < start + LITTLEFS_WRITE_BEHIND)
+		return 0;
+	error = littlefs_store_pages(vp, start, end);
+	if (!error) {
+		mutex_enter(&node->mount->lock);
+		littlefs_stored(node, end, vp->v_size);
+		mutex_exit(&node->mount->lock);
+	}
+	return error;
+}
+
+/*
+ * Copy one part of a write into the page cache.  If the space is not enough for
+ * the changes together, store the earlier ones first.  Their old blocks are then
+ * free.  A single page needs the least space, and goes to the medium at once.
+ */
+static int
+littlefs_write_part(struct vnode *vp, struct uio *uio, int ioflag,
+    kauth_cred_t cred)
+{
+	struct littlefs_node *node = VTOLITTLEFS(vp);
+	const off_t start = uio->uio_offset;
+	size_t n = MIN(uio->uio_resid,
+	    LITTLEFS_WRITE_BEHIND - (start & (LITTLEFS_WRITE_BEHIND - 1)));
+	bool tight = false;
+	int error;
+
+	error = littlefs_prepare_change(vp, start, start + n);
+	if (error == ENOSPC) {
+		error = VOP_FSYNC(vp, cred, FSYNC_WAIT, 0, 0);
+		if (error)
+			return error;
+		tight = true;
+		n = MIN(n, PAGE_SIZE - (start & PAGE_MASK));
+		error = littlefs_prepare_change(vp, start, start + n);
+	}
+	if (error)
+		return error;
+	error = ubc_uiomove(&vp->v_uobj, uio, n, IO_ADV_DECODE(ioflag),
+	    UBC_WRITE | UBC_VNODE_FLAGS(vp));
+	if (error)
+		return error;
+	/*
+	 * Without space for a second chain, the page daemon cannot store the
+	 * pages.  So limit them here, or they can fill the memory.
+	 */
+	node->changed += n;
+	if (tight || (!node->sequence && node->changed >= LITTLEFS_CHANGE_LIMIT))
+		return VOP_FSYNC(vp, cred, FSYNC_WAIT, 0, 0);
+	return littlefs_write_behind(vp, uio->uio_offset);
+}
+
 static int
 littlefs_write(void *v)
 {
@@ -336,7 +585,7 @@ littlefs_write(void *v)
 	struct littlefs_node *node = VTOLITTLEFS(vp);
 	struct uio *uio = ap->a_uio;
 	int error;
-	off_t end, oldsize, start;
+	off_t oldsize, start;
 	size_t resid;
 
 	if (vp->v_type != VREG)
@@ -357,14 +606,9 @@ littlefs_write(void *v)
 	oldsize = vp->v_size;
 	start = uio->uio_offset;
 	resid = uio->uio_resid;
-	end = uio->uio_offset + uio->uio_resid;
-	if (end > vp->v_size) {
-		error = littlefs_resize(vp, end);
-		if (error)
-			return error;
-	}
-	error = ubc_uiomove(&vp->v_uobj, uio, uio->uio_resid,
-	    IO_ADV_DECODE(ap->a_ioflag), UBC_WRITE | UBC_VNODE_FLAGS(vp));
+	do {
+		error = littlefs_write_part(vp, uio, ap->a_ioflag, ap->a_cred);
+	} while (!error && uio->uio_resid != 0);
 	if (resid != uio->uio_resid) {
 		mutex_enter(&node->mount->lock);
 		/* Data modification must not retain privilege bits. */
@@ -378,11 +622,12 @@ littlefs_write(void *v)
 	if (error && (ap->a_ioflag & IO_UNIT)) {
 		/* Match the BSD write contract: undo extension and reported progress. */
 		if (vp->v_size > oldsize)
-			(void)littlefs_resize(vp, oldsize);
+			(void)littlefs_resize(vp, oldsize, true);
 		uio->uio_offset = start;
 		uio->uio_resid = resid;
 	} else if (error && vp->v_size > MAX(oldsize, uio->uio_offset)) {
-		(void)littlefs_resize(vp, MAX(oldsize, uio->uio_offset));
+		(void)littlefs_resize(vp, MAX(oldsize, uio->uio_offset),
+		    true);
 	}
 	return error;
 }
@@ -414,6 +659,7 @@ littlefs_strategy(void *v)
 	struct littlefs_mount *lm = node->mount;
 	off_t off = (off_t)bp->b_blkno << DEV_BSHIFT;
 	lfs_ssize_t result;
+	lfs_soff_t stored;
 	size_t len;
 	int error = 0;
 
@@ -424,19 +670,32 @@ littlefs_strategy(void *v)
 	}
 	len = MIN((off_t)bp->b_bcount, MAX(vp->v_writesize - off, 0));
 	mutex_enter(&lm->lock);
-	if (!(bp->b_flags & B_READ))
+	if (!(bp->b_flags & B_READ)) {
 		error = littlefs_writable(node);
+		if (!error && len != 0)
+			error = littlefs_store_space(node, off, len,
+			    node->storer == curlwp);
+	}
 	if (!error && !node->fileopen)
 		error = EIO;
-	if (!error) {
-		result = lfs_file_seek(&lm->lfs, &node->file, off, LFS_SEEK_SET);
-		error = littlefs_error(result);
+	if (!error && (bp->b_flags & B_READ)) {
+		/* The file can be longer than the stored data: read zeros. */
+		stored = lfs_file_size(&lm->lfs, &node->file);
+		len = MIN((off_t)len, MAX(stored - off, 0));
 	}
 	if (!error) {
-		if (bp->b_flags & B_READ)
-			result = lfs_file_read(&lm->lfs, &node->file, bp->b_data, len);
-		else
-			result = lfs_file_write(&lm->lfs, &node->file, bp->b_data, len);
+		if (len == 0)
+			result = 0;
+		else if (bp->b_flags & B_READ)
+			result = littlefs_file_read_at(&lm->lfs, &node->file,
+			    off, bp->b_data, len);
+		else {
+			result = lfs_file_seek(&lm->lfs, &node->file, off,
+			    LFS_SEEK_SET);
+			if (result >= 0)
+				result = lfs_file_write(&lm->lfs, &node->file,
+				    bp->b_data, len);
+		}
 		error = littlefs_error(result);
 		if (!error && result != len)
 			error = EIO;
@@ -445,6 +704,18 @@ littlefs_strategy(void *v)
 				memset((uint8_t *)bp->b_data + len, 0, bp->b_bcount - len);
 			bp->b_resid = 0;
 		}
+	}
+	if (error && !(bp->b_flags & B_READ)) {
+		/*
+		 * A store out of sequence, for example by the page daemon or
+		 * msync(2), only tries.  After ENOMEM, uvm keeps the page, so
+		 * that a later fsync in sequence can store it.  After other
+		 * errors the data is lost, so the next fsync must fail.
+		 */
+		if (error == ENOSPC && node->storer != curlwp)
+			error = ENOMEM;
+		else
+			node->storeerror = error;
 	}
 	mutex_exit(&lm->lock);
 done:
@@ -492,24 +763,38 @@ littlefs_fsync(void *v)
 	struct vop_fsync_args *ap = v;
 	struct vnode *vp = ap->a_vp;
 	struct littlefs_node *node = VTOLITTLEFS(vp);
-	int error;
+	int error = 0, olderror;
 
 	if (vp->v_mount->mnt_flag & MNT_RDONLY)
 		return 0;
 	if (vp->v_type == VREG) {
-		rw_enter(vp->v_uobj.vmobjlock, RW_WRITER);
-		error = VOP_PUTPAGES(vp, trunc_page(ap->a_offlo),
-		    ap->a_offhi ? round_page(ap->a_offhi) : 0,
-		    PGO_CLEANIT | PGO_SYNCIO);
-		if (error)
-			return error;
+		/* All pages: a part would leave a hole, or make two chains. */
+		error = littlefs_store_pages(vp, 0, 0);
 	}
 	mutex_enter(&node->mount->lock);
-	error = littlefs_node_sync(node);
+	olderror = node->storeerror;
+	/* Without FSYNC_WAIT nobody gets the error, so keep it for a program. */
+	if ((ap->a_flags & FSYNC_WAIT) != 0)
+		node->storeerror = 0;
+	if (!error && vp->v_type == VREG && node->fileopen && node->writable &&
+	    !node->entry->removed) {
+		error = littlefs_trim(node, vp->v_size);
+		/* No page at the end was written: it has only zeros. */
+		if (!error && lfs_file_size(&node->mount->lfs, &node->file) <
+		    vp->v_size)
+			error = littlefs_error(lfs_file_truncate(
+			    &node->mount->lfs, &node->file, vp->v_size));
+	}
+	if (!error)
+		error = littlefs_node_sync(node);
+	if (!error && vp->v_type == VREG)
+		littlefs_stored(node, vp->v_size, vp->v_size);
+	node->changed = 0;
 	if (!error)
 		error = littlefs_error(littlefs_sync_device(&node->mount->cfg));
 	mutex_exit(&node->mount->lock);
-	return error;
+	/* An earlier error does not stop the commit of the other data. */
+	return error ? error : olderror;
 }
 
 static int
@@ -543,6 +828,9 @@ littlefs_construct(struct vnode *dvp, struct vnode **vpp,
 		error = ENOSPC;
 		goto out;
 	}
+	error = littlefs_metadata_space(lm);
+	if (error)
+		goto out;
 	attr.ino = lm->nextino++;
 	/* Reserve identity before publishing any inode; interrupted creates leave gaps. */
 	littlefs_le64enc(next, lm->nextino);
@@ -592,6 +880,9 @@ littlefs_construct(struct vnode *dvp, struct vnode **vpp,
 		error = littlefs_error(lfs_rename(&lm->lfs, staging, path));
 	if (error && made)
 		(void)lfs_remove(&lm->lfs, staging);
+	/* The counter, the new entry, a directory, and the name. */
+	for (int i = 0; i < 4; i++)
+		littlefs_metadata_changed(lm);
 	if (!error) {
 		littlefs_touch(dir, GOP_UPDATE_MODIFIED);
 		error = littlefs_entry_hold_path(lm, path, &entry);
@@ -847,7 +1138,7 @@ littlefs_inactive(void *v)
 	int error = 0;
 	*ap->a_recycle = VTOLITTLEFS(ap->a_vp)->entry->removed;
 	if (!*ap->a_recycle)
-		error = VOP_FSYNC(ap->a_vp, NOCRED, FSYNC_WAIT, 0, 0);
+		error = VOP_FSYNC(ap->a_vp, NOCRED, FSYNC_LAZY, 0, 0);
 	return error;
 }
 
@@ -860,6 +1151,7 @@ littlefs_reclaim(void *v)
 	struct littlefs_mount *lm = node->mount;
 
 	mutex_enter(&lm->lock);
+	lm->reserved -= node->reserved;
 	if (node->fileopen)
 		(void)lfs_file_close(&lm->lfs, &node->file);
 	if (node->diropen)
@@ -868,9 +1160,21 @@ littlefs_reclaim(void *v)
 	littlefs_entry_drop(lm, node->entry);
 	mutex_exit(&lm->lock);
 	VOP_UNLOCK(vp);
+	/* There are no pages, so only earlier threads can use the node. */
+	rw_enter(vp->v_uobj.vmobjlock, RW_WRITER);
+	while (node->storewaiters != 0) {
+		rw_exit(vp->v_uobj.vmobjlock);
+		kpause("lfsstore", false, 1, NULL);
+		rw_enter(vp->v_uobj.vmobjlock, RW_WRITER);
+	}
+	rw_exit(vp->v_uobj.vmobjlock);
+	/* The page daemon can hold this lock after it freed the last page. */
+	mutex_enter(&node->storelock);
+	mutex_exit(&node->storelock);
 	genfs_node_destroy(vp);
 	if (node->filebuf != NULL)
 		kmem_free(node->filebuf, lm->cfg.cache_size);
+	mutex_destroy(&node->storelock);
 	kmem_free(node, sizeof(*node));
 	vp->v_data = NULL;
 	return 0;
@@ -942,7 +1246,7 @@ static const struct vnodeopv_entry_desc littlefs_vnodeop_entries[] = {
 	{ &vop_pathconf_desc, littlefs_pathconf },
 	{ &vop_advlock_desc, littlefs_advlock },
 	{ &vop_getpages_desc, genfs_getpages },
-	{ &vop_putpages_desc, genfs_putpages },
+	{ &vop_putpages_desc, littlefs_putpages },
 	{ &vop_bwrite_desc, vn_bwrite },
 	{ &vop_strategy_desc, littlefs_strategy },
 	{ NULL, NULL }

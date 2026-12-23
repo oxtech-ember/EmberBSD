@@ -36,6 +36,9 @@ struct littlefs_mount {
 	struct lfs_config cfg;
 	void *readbuf, *progbuf, *lookbuf;
 	uint64_t nextino;
+	uint32_t freeblocks;	/* or fewer than there are, see littlefs_space.c */
+	uint8_t *usedmap;	/* one bit for each block, to count them */
+	uint32_t reserved;	/* blocks, for all nodes */
 	LIST_HEAD(, littlefs_entry) entries;
 	device_t flashdev;	/* generic flash(4), NULL for block devices */
 	uint64_t mediasize;
@@ -58,6 +61,18 @@ struct littlefs_node {
 	void *filebuf;
 	bool fileopen, diropen, writable, metadirty;
 	volatile unsigned updates;
+	/* The changes in the page cache, see littlefs_space.c. */
+	uint32_t reserved;	/* blocks for all changes and the chain */
+	uint32_t chain;		/* blocks to complete a chain out of sequence */
+	uint64_t low;		/* first page with a change, if there is one */
+	uint64_t next;		/* the end of the last change */
+	uint64_t pendingsize;	/* of the file, with the changes */
+	bool sequence;		/* each change follows the one before */
+	size_t changed;		/* bytes since the last fsync */
+	int storeerror;		/* for the next fsync */
+	kmutex_t storelock;	/* one thread stores pages, before lock */
+	struct lwp *storer;	/* it stores the pages in sequence */
+	unsigned storewaiters;	/* threads in littlefs_putpages() */
 };
 
 #define VFSTOLITTLEFS(mp) ((struct littlefs_mount *)(mp)->mnt_data)
@@ -87,6 +102,13 @@ int littlefs_node_sync(struct littlefs_node *);
 int littlefs_writable(struct littlefs_node *);
 void littlefs_touch(struct littlefs_node *, unsigned);
 void littlefs_update_times(struct littlefs_node *);
+int littlefs_count_free(struct littlefs_mount *);
+int littlefs_metadata_space(struct littlefs_mount *);
+void littlefs_metadata_changed(struct littlefs_mount *);
+int littlefs_reserve(struct littlefs_node *, uint64_t, uint64_t, uint64_t);
+void littlefs_stored(struct littlefs_node *, uint64_t, uint64_t);
+bool littlefs_in_chain(const struct littlefs_node *);
+int littlefs_store_space(struct littlefs_node *, uint64_t, size_t, bool);
 int littlefs_sync_device(const struct lfs_config *);
 int littlefs_device_init(struct littlefs_mount *, uint32_t);
 void littlefs_device_fini(struct littlefs_mount *);

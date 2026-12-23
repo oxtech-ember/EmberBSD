@@ -102,10 +102,39 @@ does some of them. Create and rename remove these entries. An open with
 `O_CREAT` also uses the cache when the name exists: shell scripts open
 `/dev/null` in this way.
 
-`littlefs_core.c` adds two functions to the upstream interface. One reads the
-type, size, and BSD attribute of a path with one search. The other reads the
-attribute of a directory entry without a search. A vnode takes its metadata from
-the lookup before it. `tests/t_stat_attr.py` compares these functions with the
+A write only changes the page cache. The pages get their blocks when they go to
+the medium, so new data is written once. The write first reserves the blocks that
+its file can need until the next synchronization. This is the data from the first
+changed page to the end of the file, because littlefs copies this part. For
+changes that are not in sequence it is two times this part. If there are not
+enough blocks, the write first synchronizes the file, and then stores its pages
+one by one. It fails at once if this is not possible, and does not take blocks
+that another file reserved. `df(1)` shows the reserved blocks as used.
+
+A sequence of changes goes to the medium in steps of 64 KB, because littlefs is
+slow if the page daemon stores the pages in another order. If the page daemon
+finds no space for a page, the page stays in memory for the next `fsync(2)`. The
+same applies to `msync(2)`, which then fails with `ENOMEM`. After
+256 KB of changes that are not in sequence, the write itself synchronizes the file.
+A read does not complete the new chain of blocks (`littlefs_file_read_at()`).
+`fsync(2)` always stores the full file, and fills a hole at its end with zeros. It
+also reports an earlier error of a page that was not stored. After a power
+failure, a file has the size and the data of its last synchronization. This can
+be a part of a write that failed later, if the medium was nearly full.
+
+Changes through `mmap(2)` cannot reserve blocks. If there is no space for them,
+`fsync(2)` fails and these changes are lost. The next `fsync(2)` stores the other
+data. On a full medium, a rename to a new
+name also fails.
+
+`tests/t_space.py` checks `littlefs_space.c` with the upstream code: several
+files with random writes, cuts and directories on a nearly full medium.
+
+`littlefs_core.c` adds three functions to the upstream interface. One reads the
+type, size, and BSD attribute of a path with one search. The second reads the
+attribute of a directory entry without a search. The third reads file data without
+a change of the chain in progress. A vnode takes its metadata from
+the lookup before it. `tests/t_stat_attr.py` compares the first two with the
 upstream functions. The kernel `crc32()` checks the metadata.
 
 The NOR backend reads in 256-byte units so successive metadata lookups can

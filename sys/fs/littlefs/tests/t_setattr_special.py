@@ -27,7 +27,9 @@ while depth:
         depth -= 1
     end += 1
 setattr_function = source[match.start():end]
-resize_match = re.search(r"static int\nlittlefs_resize\(struct vnode \*vp, off_t size\)\n\{", source)
+start = source.index("static int\nlittlefs_trim(")
+helpers = source[start:source.index("static int\nlittlefs_resize(", start)]
+resize_match = re.search(r"static int\nlittlefs_resize\(struct vnode \*vp, off_t size, bool undo\)\n\{", source)
 assert resize_match, "missing production littlefs_resize"
 depth, resize_end = 1, resize_match.end()
 while depth:
@@ -78,6 +80,10 @@ fixture = r"""
 #define KAUTH_VNODE_WRITE_TIMES 32
 #define UBC_VNODE_FLAGS(vp) (0)
 #define VTOLITTLEFS(vp) ((vp)->node)
+#define KASSERT assert
+#define mutex_owned(l) ((void)(l), 1)
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define mutex_enter(p) ((void)(p))
 #define mutex_exit(p) ((void)(p))
 #define genfs_node_wrlock(vp) ((void)(vp))
@@ -109,7 +115,8 @@ struct littlefs_bsd_attr {
 };
 struct littlefs_mount { int lock; int lfs; };
 struct littlefs_node { struct littlefs_mount *mount;
-    struct littlefs_bsd_attr attr; int file; };
+    struct littlefs_bsd_attr attr; int file; uint32_t reserved;
+    uint64_t low; };
 struct vnode { int v_type; struct mount *v_mount; struct littlefs_node *node;
     off_t v_size; int v_uobj; };
 struct vop_setattr_args { struct vnode *a_vp; struct vattr *a_vap;
@@ -140,6 +147,18 @@ static int genfs_can_chtimes(struct vnode *v, kauth_cred_t c, int64_t uid,
     int flags) { (void)v; (void)c; (void)uid; (void)flags; return 0; }
 static void ubc_zerorange(void *u, off_t s, off_t n, int f)
 { (void)u; (void)s; (void)n; (void)f; }
+static off_t stored_size, reserved_for;
+static int reserve_error;
+static bool in_chain;
+static bool littlefs_in_chain(const struct littlefs_node *n)
+{ (void)n; return in_chain; }
+static off_t lfs_file_size(void *l, void *f)
+{ (void)l; (void)f; return stored_size; }
+static int littlefs_reserve(struct littlefs_node *n, uint64_t start,
+    uint64_t end, uint64_t size)
+{ (void)n; assert(start <= end && end <= size); reserved_for = (off_t)size; return reserve_error; }
+static void littlefs_stored(struct littlefs_node *n, uint64_t end, uint64_t size)
+{ (void)n; assert(end <= size); reserved_for = (off_t)size; }
 static int lfs_file_truncate(void *l, void *f, off_t n)
 { (void)l; (void)f; truncated_to = n; truncate_calls++; return truncate_error; }
 static void uvm_vnp_setsize(struct vnode *v, off_t n) { v->v_size = n; }
@@ -151,7 +170,7 @@ static void cache_enter_id(struct vnode *v, unsigned m, int64_t u,
     int64_t g, bool b) { (void)v; (void)m; (void)u; (void)g; (void)b;
     cache_updates++; }
 
-""" + resize_function + "\n" + setattr_function + r"""
+""" + helpers + resize_function + "\n" + setattr_function + r"""
 static void reset(void)
 {
     access_error = auth_error = fsync_error = fsync_calls = access_calls = 0;
@@ -178,7 +197,7 @@ static int setattr(int type, bool readonly, off_t size, off_t oldsize,
     unsigned flags, int mode)
 {
     struct littlefs_mount lm = {0};
-    struct littlefs_node node = { .mount = &lm,
+    struct littlefs_node node = { .mount = &lm, .reserved = in_chain ? 9 : 0,
         .attr = { .uid = 10, .gid = 20, .mode = 0100644,
             .flags = flags, .size = oldsize } };
     struct mount mp = { .mnt_flag = readonly ? MNT_RDONLY : 0 };
@@ -224,8 +243,54 @@ int main(void)
     assert(truncate_calls == 0 && attr_writes == 1);
 
     reset();
+    stored_size = 32;
     assert(setattr(VREG, false, 0, 32, 0, VNOVAL) == 0);
-    assert(truncate_calls == 1 && truncated_to == 0);
+    assert(truncate_calls == 1 && truncated_to == 0 && reserved_for == 0);
+    /* An extension reserves space and writes nothing. */
+    reset();
+    assert(setattr(VREG, false, 9000, 32, 0, VNOVAL) == 0);
+    assert(truncate_calls == 0 && reserved_for == 9000 && attr_writes == 1);
+    /* The page daemon stored an old page after a cut: remove its data first. */
+    reset();
+    stored_size = 4096;
+    assert(setattr(VREG, false, 9000, 32, 0, VNOVAL) == 0);
+    assert(truncate_calls == 1 && truncated_to == 32 && reserved_for == 9000);
+    stored_size = 32;
+    reset();
+    reserve_error = ENOSPC;
+    assert(setattr(VREG, false, 9000, 32, 0, VNOVAL) == ENOSPC);
+    assert(truncate_calls == 0 && attr_writes == 0);
+    reserve_error = 0;
+    /* A cut above the stored data only gives the reservation back. */
+    reset();
+    assert(setattr(VREG, false, 40, 9000, 0, VNOVAL) == 0);
+    assert(truncate_calls == 0 && reserved_for == 40);
+    /* A cut in a chain first synchronizes the pages, but not for size 0. */
+    reset();
+    in_chain = true;
+    stored_size = 9000;
+    assert(setattr(VREG, false, 40, 9000, 0, VNOVAL) == 0);
+    assert(fsync_calls == 1 && truncate_calls == 1 && truncated_to == 40);
+    reset();
+    fsync_error = ENOSPC;
+    assert(setattr(VREG, false, 40, 9000, 0, VNOVAL) == ENOSPC);
+    assert(truncate_calls == 0 && attr_writes == 0);
+    /* The undo of a failed write cuts the file also after this error. */
+    {
+        struct littlefs_mount lm = {0};
+        struct littlefs_node node = { .mount = &lm, .reserved = 9 };
+        struct vnode vp = { .v_type = VREG, .node = &node, .v_size = 9000 };
+
+        assert(littlefs_resize(&vp, 40, true) == 0);
+        assert(truncate_calls == 1 && vp.v_size == 40);
+        truncate_error = ENOSPC;
+        assert(littlefs_resize(&vp, 30, true) == ENOSPC && vp.v_size == 30);
+    }
+    reset();
+    assert(setattr(VREG, false, 0, 9000, 0, VNOVAL) == 0);
+    assert(fsync_calls == 0 && truncate_calls == 1);
+    in_chain = false;
+    stored_size = 32;
     reset();
     assert(setattr(VDIR, false, 0, 0, 0, VNOVAL) == EISDIR);
 

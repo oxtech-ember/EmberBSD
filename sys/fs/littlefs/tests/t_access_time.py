@@ -86,6 +86,7 @@ lfs_setattr(int *lfs, const char *path, int type, const void *buf, size_t len)
 	writes++;
 	return 0;
 }
+static void littlefs_metadata_changed(struct littlefs_mount *m) { (void)m; }
 static int lfs_file_sync(int *l, int *f) { (void)l; (void)f; filesyncs++; return 0; }
 """
 fixture += "\n".join(function(x) for x in (

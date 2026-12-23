@@ -97,6 +97,7 @@ littlefs_writeattr(struct littlefs_node *node)
 		return 0;
 	error = littlefs_error(lfs_setattr(&lm->lfs, node->entry->path,
 	    LITTLEFS_BSD_ATTR, node->attrbuf, sizeof(node->attrbuf)));
+	littlefs_metadata_changed(lm);
 	node->metadirty = error != 0;
 	return error;
 }
@@ -153,6 +154,7 @@ littlefs_node_sync(struct littlefs_node *node)
 		return 0;
 	if (littlefs_bsd_encode(node->attrbuf, &node->attr) != 0)
 		return EINVAL;
+	littlefs_metadata_changed(node->mount);
 	return littlefs_error(lfs_file_sync(&node->mount->lfs, &node->file));
 }
 
@@ -365,6 +367,7 @@ littlefs_loadvnode(struct mount *mp, struct vnode *vp, const void *key,
 	KASSERT(keylen == sizeof(ino));
 	memcpy(&ino, key, sizeof(ino));
 	node = kmem_zalloc(sizeof(*node), KM_SLEEP);
+	mutex_init(&node->storelock, MUTEX_DEFAULT, IPL_NONE);
 	mutex_enter(&lm->lock);
 	LIST_FOREACH(entry, &lm->entries, link) {
 		if (entry->ino == ino)
@@ -438,6 +441,7 @@ fail:
 	mutex_exit(&lm->lock);
 	if (node->filebuf != NULL)
 		kmem_free(node->filebuf, lm->cfg.cache_size);
+	mutex_destroy(&node->storelock);
 	kmem_free(node, sizeof(*node));
 	return error;
 }
@@ -476,17 +480,19 @@ static int
 littlefs_statvfs(struct mount *mp, struct statvfs *sb)
 {
 	struct littlefs_mount *lm = VFSTOLITTLEFS(mp);
-	lfs_ssize_t used;
+	uint32_t avail;
+	int error;
 
 	mutex_enter(&lm->lock);
-	used = lfs_fs_size(&lm->lfs);
+	error = littlefs_count_free(lm);
+	avail = lm->freeblocks - MIN(lm->reserved, lm->freeblocks);
 	mutex_exit(&lm->lock);
-	if (used < 0)
-		return littlefs_error(used);
+	if (error)
+		return error;
 	sb->f_bsize = sb->f_frsize = lm->cfg.block_size;
 	sb->f_iosize = PAGE_SIZE;
 	sb->f_blocks = lm->cfg.block_count;
-	sb->f_bfree = sb->f_bavail = sb->f_blocks - MIN(used, sb->f_blocks);
+	sb->f_bfree = sb->f_bavail = avail;
 	sb->f_bresvd = 0;
 	sb->f_files = sb->f_ffree = sb->f_favail = sb->f_fresvd = 0;
 	sb->f_namemax = lm->lfs.name_max;
@@ -670,7 +676,9 @@ littlefs_sync(struct mount *mp, int waitfor, kauth_cred_t cred)
 	while ((vp = vfs_vnode_iterator_next(iter, NULL, NULL)) != NULL) {
 		error = vn_lock(vp, LK_EXCLUSIVE | LK_RETRY);
 		if (!error) {
-			error = VOP_FSYNC(vp, cred, FSYNC_WAIT, 0, 0);
+			/* sync(2) and the syncer drop the error. */
+			error = VOP_FSYNC(vp, cred,
+			    waitfor == MNT_WAIT ? FSYNC_WAIT : FSYNC_LAZY, 0, 0);
 			VOP_UNLOCK(vp);
 		}
 		vrele(vp);
@@ -691,7 +699,7 @@ littlefs_unmount(struct mount *mp, int flags)
 	int error, close_error;
 
 	error = littlefs_sync(mp, MNT_WAIT, curlwp->l_cred);
-	if (error)
+	if (error && (flags & MNT_FORCE) == 0)
 		return error;
 	error = vflush(mp, NULL, (flags & MNT_FORCE) ? FORCECLOSE : 0);
 	if (error)

@@ -114,6 +114,8 @@ littlefs_device_erase(const struct lfs_config *c, lfs_block_t block)
 		return LFS_ERR_IO;
 	if (!littlefs_bounds(c, block, 0, c->block_size))
 		return LFS_ERR_INVAL;
+	if (lm->freeblocks != 0)
+		lm->freeblocks--;
 #ifdef LITTLEFS_FLASH
 	if (lm->flashdev != NULL) {
 		struct flash_erase_instruction ei = {
@@ -220,6 +222,7 @@ littlefs_device_init(struct littlefs_mount *lm, uint32_t block_size)
 	c->read_buffer = lm->readbuf;
 	c->prog_buffer = lm->progbuf;
 	c->lookahead_buffer = lm->lookbuf;
+	lm->usedmap = kmem_alloc(howmany(c->block_count, 8), KM_SLEEP);
 	return 0;
 }
 
@@ -232,4 +235,6 @@ littlefs_device_fini(struct littlefs_mount *lm)
 		kmem_free(lm->progbuf, lm->cfg.cache_size);
 	if (lm->lookbuf != NULL)
 		kmem_free(lm->lookbuf, lm->cfg.lookahead_size);
+	if (lm->usedmap != NULL)
+		kmem_free(lm->usedmap, howmany(lm->cfg.block_count, 8));
 }
