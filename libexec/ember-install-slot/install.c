@@ -329,49 +329,6 @@ install_copy(const char *srcdir, const char *src, const char *dstdir, const char
 	install_file(a, b, mode, method);
 }
 
-/* Compare class, byte order and machine with the running base userland. */
-static bool
-native_elf(const unsigned char *kernel)
-{
-	unsigned char header[20];
-	int fd = open("/bin/sh", O_RDONLY);
-	if (fd == -1 || read(fd, header, sizeof(header)) != sizeof(header) || close(fd))
-		errx(1, "cannot identify the running ELF ABI");
-	return !memcmp(header, "\177ELF", 4) && !memcmp(kernel, header, 6) &&
-	    !memcmp(kernel + 18, header + 18, 2);
-}
-
-/* Check both kernel file formats and the build ID carried by the booted kernel. */
-void
-install_check_kernel(const char *dir, const char *name, const char *commit, const char *tag, int raw)
-{
-	char path[MAXPATHLEN], id[52] = {0};
-	struct stat st;
-	unsigned char *map;
-	int fd, size;
-
-	slot_path(path, sizeof(path), dir, name);
-	fd = open(path, O_RDONLY | O_NOFOLLOW);
-	if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 64 ||
-	    (uintmax_t)st.st_size > SIZE_MAX ||
-	    (map = mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0)) == MAP_FAILED)
-		err(1, "%s", path);
-	if ((raw == 1 && memcmp(map + 56, "ARMd", 4)) ||
-	    (raw == 2 && memcmp(map, "\x27\x05\x19\x56", 4)) ||
-	    (raw != 0 && raw != 1 && raw != 2) ||
-	    (!raw && !native_elf(map)))
-		errx(1, "unexpected kernel format: %s", path);
-	if (commit) {
-		size = snprintf(id, sizeof(id), "EmberBSD:%s", commit);
-		if (memmem(map, st.st_size, tag, strlen(tag)) == NULL ||
-		    (memmem(map, st.st_size, id, size + 1) == NULL &&
-			(id[size] = '\n', memmem(map, st.st_size, id, size + 2) == NULL)))
-			errx(1, "unexpected kernel or OS build: %s", path);
-	}
-	munmap(map, st.st_size);
-	close(fd);
-}
-
 static bool
 has_attributes(const char *path)
 {
