@@ -98,6 +98,10 @@ the EmberBSD QML runtime: with a longer period two of their frames sometimes go
 into one scan. If a scan takes longer, the worker waits one tick. After a
 transfer error it waits 50 ms.
 
+The text console gets at most 20 scans each second. A line that scrolls the
+screen changes all rows, and at 63 scans each second the startup messages used
+much of the processor.
+
 A second thread sends the windows. The worker prepares the next window in one
 wire buffer while the panel gets the previous one from the other buffer.
 

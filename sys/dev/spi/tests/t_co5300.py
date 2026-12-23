@@ -596,7 +596,12 @@ int main(void) {
     reports=0; waits=0;
     if (setjmp(worker_return)==0) co5300_worker(&sc);
     assert(ncalls==1 && reports==1 && waits==1 && sc.sc_stop);
+    /* Text gets a lower rate than a program that owns the screen. */
     sc.sc_stop=false; ncalls=0; fail_call=0; reports=0; waits=0;
+    expected_wait_ticks=50;
+    if (setjmp(worker_return)==0) co5300_worker(&sc);
+    assert(ncalls==3 && reports==0 && waits==1 && sc.sc_stop && exit_error==0);
+    sc.sc_mapped=true; fb3[0]=0x0f0f; sc.sc_stop=false; ncalls=0; waits=0;
     expected_wait_ticks=16;
     if (setjmp(worker_return)==0) co5300_worker(&sc);
     assert(ncalls==3 && reports==0 && waits==1 && sc.sc_stop && exit_error==0);
@@ -635,7 +640,7 @@ int main(void) {
     expected_wait_ticks=200; ncalls=0;
     if (setjmp(worker_return)==0) co5300_worker(&sc);
     assert(ncalls==0);
-    fake_ticks=108; expected_wait_ticks=16;
+    fake_ticks=108; expected_wait_ticks=50;
 
     /* The thread resets and configures the panel before the first scan. */
     sc.sc_reset=(void *)0x77; sc.sc_init=init; sc.sc_initlen=sizeof(init);

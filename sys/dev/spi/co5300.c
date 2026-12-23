@@ -1085,8 +1085,8 @@ co5300_worker(void *arg)
 		sc->sc_scanning = true;
 		unsigned int scan_start = (unsigned int)getticks();
 		const bool rescan = atomic_swap_uint(&sc->sc_rescan, 0) != 0;
-		const bool tracked = atomic_load_relaxed(&sc->sc_mapped) &&
-		    sc->sc_npages != 0;
+		const bool mapped = atomic_load_relaxed(&sc->sc_mapped);
+		const bool tracked = mapped && sc->sc_npages != 0;
 		/*
 		 * Once a second also look for writes without a page fault.
 		 * This reads all rows, so wait until the picture is still.
@@ -1128,8 +1128,12 @@ co5300_worker(void *arg)
 		sc->sc_scanning = false;
 		cv_broadcast(&sc->sc_cv);
 		if (!sc->sc_stop) {
-			/* A tracked scan of a still image only reads page state. */
-			const unsigned int rate = active || tracked ?
+			/*
+			 * A tracked scan of a still image only reads page state.
+			 * Text that scrolls changes all rows, so the console
+			 * does not get the rate of an animation.
+			 */
+			const unsigned int rate = tracked || (active && mapped) ?
 			    CO5300_ACTIVE_RATE :
 			    scan_start - active_start < (unsigned int)hz ?
 			    CO5300_RATE : CO5300_QUIET_RATE;
