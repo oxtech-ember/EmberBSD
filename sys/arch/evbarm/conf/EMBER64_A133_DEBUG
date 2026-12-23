@@ -7,6 +7,9 @@
 
 include "arch/evbarm/conf/EMBER64_A133"
 
+# Show the boot messages on UART0.
+no options 	BOOT_ARGS
+
 options 	DEBUG
 options 	DIAGNOSTIC
 options 	LOCKDEBUG

@@ -19,6 +19,11 @@ options 	WSDISPLAY_EARLYFB_PRESERVE_SPLASH
 no makeoptions SPLASHSCREEN_IMAGE
 makeoptions SPLASHSCREEN_IMAGE="${S}/../ember/boot/emberbsd-boot-splash-a133-panel.png"
 
+# A silent boot.  The console writes on UART0 are polled, and the 18 KB of
+# autoconfiguration messages take 1.5 seconds at 115200.  The log stays in
+# dmesg.  A panic still prints.
+options 	BOOT_ARGS="\"-z\""
+
 # Touch and Wi-Fi poll intervals assume one millisecond.
 options 	HZ=1000
 
