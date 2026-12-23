@@ -1239,7 +1239,8 @@ _has_rcorder_keyword()
 	local line
 
 	[ -r "$file" ] || return 1
-	while read line; do
+	# -b reads blocks, not single bytes.  A small sh(1) does not have it.
+	while read -b line; do
 		case "${line} " in
 		"# KEYWORD:"*[\ \	]"${word}"[\ \	]*)
 			return 0

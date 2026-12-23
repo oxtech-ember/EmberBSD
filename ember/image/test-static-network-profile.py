@@ -908,6 +908,18 @@ with tempfile.TemporaryDirectory(prefix='static-network-') as temporary:
           (out / 'libexec/dhcpcd-hooks/20-resolv.conf').is_file() and
           (out / 'etc/rc.conf.d/mdnsd').is_file(),
           'selected standard service scripts and DHCP hooks are staged')
+    placeholders = {name: (out / 'etc/rc.network.d' / name).read_text().splitlines()
+                    for name in ('devpubd', 'resize_root', 'swap1')}
+    check(all('# KEYWORD: nostart' in lines and
+              all(line.startswith('#') for line in lines) and
+              any(line in lines for line in
+                  (source / 'etc/rc.d' / name).read_text().splitlines()
+                  if line.startswith('# PROVIDE:'))
+              for name, lines in placeholders.items()) and
+          all((out / 'etc/rc.network.d' / name).read_bytes() ==
+              (source / 'etc/rc.d' / name).read_bytes()
+              for name in ('network', 'ipfilter', 'ipsec')),
+          'rc scripts without a program in the image keep their names but do not run')
     check(sum(line.startswith('_mdnsd:') for line in
               (out / 'etc/master.passwd').read_text().splitlines()) == 1 and
           sum(line.startswith('_dhcpcd:') for line in
@@ -919,6 +931,15 @@ with tempfile.TemporaryDirectory(prefix='static-network-') as temporary:
           'host-from-overlay.local' in (out / 'etc/rc.conf.d/mdnsd').read_text() and
           (out / 'etc/custom-network.conf').is_file(),
           'OS accounts remain default and overlay identity/service settings are staged')
+    site = temporary / 'site-overlay'
+    (site / 'etc/rc.conf.d').mkdir(parents=True)
+    (site / 'etc/rc.conf.d/swap').write_text('no_swap=NO\n')
+    check(profile.site_configures(site, 'swap1') and
+          not profile.site_configures(site, 'devpubd'),
+          'a site that configures a service gets its complete script')
+    (site / 'etc/rc.conf').write_text('devpubd=YES\n')
+    check(profile.site_configures(site, 'devpubd'),
+          'a site rc.conf can enable each service')
     services = temporary / 'root-ssh-logging'
     services.mkdir()
     profile.stage_network(services, source, overlay, 'wifi0', pwd_mkdb, dhcp_dest,

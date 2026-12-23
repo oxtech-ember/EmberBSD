@@ -431,6 +431,12 @@ account database is retained; selecting `mdns` adds the `_mdnsd` service
 account from the selected OS source. Do not boot this profile with `-s`: that explicitly
 selects single-user init and skips the normal rc path.
 
+The image has no programs for the services `devpubd`, `resize_root`, `swap1`,
+`sysdb` and `wscons`. Their files in `/etc/rc.network.d` have only the lines for
+`rcorder(8)` and do not run. To use such a service, supply its program and either
+its script, `/etc/rc.conf.d/NAME` or `/etc/rc.conf` in the overlay. The image then
+gets the complete script. For `swap1`, `NAME` is `swap`.
+
 The network profile is separate from the single-user `console` and compact
 `console-tools` profiles. Those profiles remain bring-up tools and do not start
 network services.

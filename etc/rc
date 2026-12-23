@@ -118,7 +118,7 @@ rc_real_work()
 	# fails, or returns the pid of an ephemeral process that exits
 	# before the "kill" command, then we fall back to using "$$".
 	#
-	RC_PID=$(/bin/sh -c 'ps -p $$ -o ppid=') || RC_PID=$$
+	RC_PID=$(/bin/sh -c 'echo $PPID') || RC_PID=$$
 	kill -0 $RC_PID >/dev/null 2>&1 || RC_PID=$$
 
 	#

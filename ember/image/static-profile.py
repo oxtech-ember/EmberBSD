@@ -245,6 +245,35 @@ def copy_if_different(source, destination):
             os.unlink(temporary)
 
 
+# The programs of these scripts are not in a static network image.  The scripts
+# would do nothing, and each one costs time at each boot.  The scripts ipfilter
+# and ipsec have no program either, but a request for protection must not fail
+# without a message, so they stay complete.
+RC_SCRIPTS_WITHOUT_PROGRAM = frozenset((
+    'devpubd', 'resize_root', 'swap1', 'sysdb', 'wscons'))
+
+
+def site_configures(overlay, name):
+    """Tell whether the site overlay can enable this service."""
+    # The script swap1 reads the settings of the service swap.
+    name = {'swap1': 'swap'}.get(name, name)
+    return any((Path(overlay) / 'etc' / item).exists()
+               for item in ('rc.conf', 'rc.conf.local', 'rc.conf.d/' + name))
+
+
+def stage_rc_placeholder(source, destination):
+    """Stage only the rcorder lines, with a keyword that /etc/rc skips.
+
+    Other scripts require these names, so rcorder must still find them.  A site
+    overlay can replace the file with a complete script.
+    """
+    lines = [line for line in source.read_text().splitlines()
+             if line.startswith(('# PROVIDE:', '# REQUIRE:', '# BEFORE:'))]
+    write_if_different(destination, '\n'.join(
+        ['#!/bin/sh', '# The program of this script is not in the image.',
+         *lines, '# KEYWORD: nostart']) + '\n', mode=0o555)
+
+
 def stage_rc_script(source, destination):
     """Stage an rc.d script with the target's authoritative BINMODE."""
     import os
@@ -921,7 +950,9 @@ def stage_network(root, source, overlay, interface, pwd_mkdb, dhcpcd_dest,
     if logging_enabled:
         scripts += ('sysdb', 'wscons', 'newsyslog', 'syslogd')
     for name in scripts:
-        stage_rc_script(source / 'etc/rc.d' / name, root / 'etc/rc.network.d' / name)
+        stage = (stage_rc_placeholder if name in RC_SCRIPTS_WITHOUT_PROGRAM and
+                 not site_configures(overlay, name) else stage_rc_script)
+        stage(source / 'etc/rc.d' / name, root / 'etc/rc.network.d' / name)
     runtime_dirs = root / 'etc/rc.network.d/network_tmpdirs'
     runtime_dirs_text = (
         '#!/bin/sh\n'
