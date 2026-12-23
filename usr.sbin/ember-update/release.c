@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 #include <sys/stat.h>
+#include <dirent.h>
 #include <err.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -304,6 +305,16 @@ keep_service_slots(const struct eu_json *old, struct eu_json *next)
 	*end = copy_json(list);
 }
 
+/* A delta is optional: an unexpected directory only disables it. */
+static bool
+private_directory(const char *path)
+{
+	struct stat st;
+
+	return lstat(path, &st) == 0 && S_ISDIR(st.st_mode) &&
+	    st.st_uid == 0 && (st.st_mode & 022) == 0;
+}
+
 /* The pack blocks of one release; other releases cannot use them. */
 static const char *
 delta_cache(const struct artifact *pack)
@@ -314,7 +325,8 @@ delta_cache(const struct artifact *pack)
 	for (size_t i = 0; i < 3; i++) {
 		if (mkdir(dirs[i], i ? 0700 : 0755) < 0 && errno != EEXIST)
 			return NULL;
-		trusted(dirs[i], true);
+		if (!private_directory(dirs[i]))
+			return NULL;
 	}
 	if (snprintf(path, sizeof(path), DELTA_CACHE "/%s", pack->sha) >=
 	    (int)sizeof(path))
@@ -329,13 +341,42 @@ drop_delta_cache(void)
 	(void)eu_run(args, NULL, 0);
 }
 
+/* Remove the blocks that this release cannot use; they only take space. */
+static void
+prune_delta_cache(const struct delivery *d, const struct os_update *os)
+{
+	char path[PATH_MAX];
+	struct dirent *e;
+	DIR *dir;
+
+	if (!private_directory(DELTA_CACHE) ||
+	    (dir = opendir(DELTA_CACHE)) == NULL)
+		return;
+	while ((e = readdir(dir)) != NULL) {
+		bool wanted = !strcmp(e->d_name, ".") ||
+		    !strcmp(e->d_name, "..");
+		for (size_t i = 0; !wanted && os != NULL && i < OS_ROLES; i++) {
+			const struct artifact *pack = os->member[i] != NULL ?
+			    companion(d, os->member[i], "pack") : NULL;
+			wanted = pack != NULL && eu_equal(e->d_name, pack->sha);
+		}
+		if (wanted || snprintf(path, sizeof(path), DELTA_CACHE "/%s",
+		    e->d_name) >= (int)sizeof(path))
+			continue;
+		const char *args[] = {"/bin/rm", "-rf", path, NULL};
+		(void)eu_run(args, NULL, 0);
+	}
+	(void)closedir(dir);
+}
+
 /*
- * Rebuild one set from the running system.  False selects the full archive;
- * a transport failure stops the update and keeps what has arrived.
+ * Rebuild one set from the running system.  False selects the full archive.
+ * A transport failure after some data stops the update and keeps the data.
+ * LATER is the size of the downloads that follow this set.
  */
 static bool
 delta_set(const struct delivery *d, const struct hardware *h,
-	  const struct artifact *set, const char *role)
+	  const struct artifact *set, const char *role, uint64_t later)
 {
 	const struct artifact *index = companion(d, set, "index");
 	const struct artifact *pack = companion(d, set, "pack");
@@ -355,10 +396,11 @@ delta_set(const struct delivery *d, const struct hardware *h,
 		return false;
 	}
 	if (eu_payload(d, index, NULL, &data, &n) < 0) {
-		/* A damaged object is not a reason to stop: take the archive. */
-		if (errno == EINVAL || errno == EFBIG)
-			return false;
-		fail("OS delta index download failed");
+		/* The archive reports a lost network itself. */
+		checkpoint();
+		syslog(LOG_WARNING, "OS set %s: no delta index; "
+		    "fetching the full archive", role);
+		return false;
 	}
 	snprintf(output, sizeof(output), INCOMING "/%s.tar.gz", role);
 	struct delta_job job = {
@@ -372,16 +414,26 @@ delta_set(const struct delivery *d, const struct hardware *h,
 		.cache = cache,
 		.output = output,
 		.stop = &stopping,
-		/* Leave room for the logs and state of the running system. */
-		.reserve = 32U << 20,
+		/*
+		 * Leave room for the downloads that follow, and for the logs
+		 * and state of the running system.
+		 */
+		.reserve = later + (32U << 20),
 	};
 	int result = eu_delta_apply(&job, data, n);
 	free(data);
 	if (result == DELTA_FAILED) {
 		checkpoint();
-		fail("OS delta download failed; the next attempt continues it");
+		/* Nothing arrived: the server may never deliver the pack. */
+		if (job.stats.downloaded)
+			fail("OS delta download failed; "
+			    "the next attempt continues it");
 	}
 	if (result != DELTA_DONE) {
+		if (job.stats.no_space) {
+			const char *args[] = {"/bin/rm", "-rf", cache, NULL};
+			(void)eu_run(args, NULL, 0);
+		}
 		syslog(LOG_NOTICE, "OS set %s: %s; fetching the full archive", role,
 		    job.stats.no_space ? "not enough free space for the delta" :
 		    "no usable delta");
@@ -400,15 +452,24 @@ stage(const struct delivery *d, const struct hardware *h,
       size_t len, const struct os_update *os, const struct packages *packages)
 {
 	char path[PATH_MAX];
+	uint64_t later = 0;
+
+	prune_delta_cache(d, head ? os : NULL);
+	for (size_t i = 0; i < packages->updates; i++)
+		later += (uint64_t)packages->order[i]->artifact->size;
 	if (head) {
 		write_descriptor(raw, len);
+		for (size_t i = 0; i < OS_ROLES; i++)
+			if (os->member[i])
+				later += (uint64_t)os->member[i]->size;
 		for (size_t i = 0; i < OS_ROLES; i++) {
 			if (!os->member[i])
 				continue;
 			checkpoint();
+			later -= (uint64_t)os->member[i]->size;
 			/* A new or single root holds no copy to start from. */
 			if (!h->adopt && !h->single &&
-			    delta_set(d, h, os->member[i], os_role[i]))
+			    delta_set(d, h, os->member[i], os_role[i], later))
 				continue;
 			snprintf(path, sizeof(path), INCOMING "/%s.tar.xz", os_role[i]);
 			if (eu_payload(d, os->member[i], path, NULL, NULL) < 0)

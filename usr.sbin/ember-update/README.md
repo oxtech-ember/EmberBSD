@@ -277,20 +277,24 @@ Old and new file of a patch are at most 96 MiB each; a larger file comes whole.
 The client checks the free space before the download.
 It needs room for the new cache blocks and for the rebuilt gzip stream.
 That stream is about two times larger than the `xz` archive.
-It also keeps 32 MiB free.
+It also keeps room for the downloads that follow this set, and 32 MiB free.
 
 The client uses the full archive if one of these conditions is true:
 
 * the release has no delta artifacts for the set;
+* the index does not arrive;
+* an attempt receives no pack data;
 * the delta needs more bytes than the archive;
 * the delta data does not pass a check;
 * the file system does not have the room for the delta;
 * the client cannot use its cache or write the rebuilt stream.
 
 A missing or changed local file is not an error. The client downloads that file.
-A lost connection stops the update. The next attempt continues the download.
+A connection that drops after some data stops the update. The next attempt
+continues the download.
 Verified blocks stay in `/var/cache/ember-update/delta/PACK_SHA256/`.
-The client removes this directory after it prepares the slot.
+The client removes this directory after it prepares the slot. A new download
+stage removes the directories of other releases.
 
 The `etc` set is always a full download. The installer keeps that archive as
 the record of the defaults for the next three-way merge.
