@@ -167,6 +167,7 @@ static const char *gpu_parents[] = { "pll_gpu" };
 	    0,				/* enable */			\
 	    SUNXI_CCU_NM_POWER_OF_TWO)
 
+/* The MMC module clocks have a fixed post-divider of 2 after N and M. */
 #define	A100_MMC(_id, _name, _reg)					\
 	SUNXI_CCU_NM(_id, _name, mod_parents,				\
 	    _reg,			/* reg */			\
@@ -174,7 +175,8 @@ static const char *gpu_parents[] = { "pll_gpu" };
 	    __BITS(3,0),		/* m */				\
 	    __BITS(25,24),		/* sel */			\
 	    __BIT(31),			/* enable */			\
-	    SUNXI_CCU_NM_POWER_OF_TWO|SUNXI_CCU_NM_ROUND_DOWN)
+	    SUNXI_CCU_NM_POWER_OF_TWO|SUNXI_CCU_NM_ROUND_DOWN|	\
+	    SUNXI_CCU_NM_DIVIDE_BY_TWO)
 
 #define	A100_PLL_GPU(_id, _name)					\
 	SUNXI_CCU_NKMP(_id, _name, "hosc",				\
