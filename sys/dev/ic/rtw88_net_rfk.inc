@@ -63,7 +63,7 @@ rtw88_net_rfk_rx_observe(struct rtw88_net *net, const uint8_t *frame, size_t len
 		net->rfk.notice_generation = net->rfk.control_generation;
 		net->rfk.notice_channel = net->rfk.control_channel;
 		net->rfk.notice_pending = 1;
-		softint_schedule(net->softint);
+		rtw88_net_schedule_softint(net);
 		return;
 	}
 	/* Only an exact broadcast beacon can record presence. Probe responses,

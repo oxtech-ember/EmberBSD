@@ -111,7 +111,7 @@ static void if_statadd(struct ifnet *p,int counter,unsigned n)
 { (void)p;(void)counter;route_packets+=n; }
 static void bpf_mtap(void *p,struct mbuf *m,int d) { (void)p;struct bpf_if bp={0};_bpf_mtap(&bp,m,(unsigned)d); }
 static void bpf_mtap3(void *p,struct mbuf *m,int d) { (void)p;struct bpf_if bp={1};_bpf_mtap(&bp,m,(unsigned)d); }
-static void softint_schedule(void *p) { (void)p; }
+static void rtw88_net_schedule_softint(struct rtw88_net *net) { (void)net; }
 static struct ieee80211_node *
 ieee80211_find_txnode(struct ieee80211com *ic, const uint8_t *dest)
 { (void)dest;if(route_no_node)return NULL;

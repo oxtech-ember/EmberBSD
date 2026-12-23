@@ -200,7 +200,7 @@ static inline int kpause(const char *name,bool intr,int ticks,kmutex_t *lock)
 }
 static void callout_stop(callout_t *c) { (void)c; }
 static void callout_schedule(callout_t *c, unsigned n) { (void)c; (void)n; }
-static void softint_schedule(void *cookie) { (void)cookie; }
+static void rtw88_net_schedule_softint(struct rtw88_net *net) { (void)net; }
 static void workqueue_enqueue(struct workqueue *q, struct work *w, void *arg)
 {
 	(void)w; (void)arg; assert(!state_lock.held); q->queued++;

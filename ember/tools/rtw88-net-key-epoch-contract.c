@@ -67,7 +67,7 @@ static int ieee80211_new_state(struct ieee80211com *i,int s,int a){(void)i;(void
 static void ieee80211_drain_ifq(int *q){(void)q;}
 static void mutex_enter(kmutex_t *m){assert(*m==0);*m=1;}
 static void mutex_exit(kmutex_t *m){assert(*m==1);*m=0;}
-static void softint_schedule(void *p){(void)p;wakes++;}
+static void rtw88_net_schedule_softint(struct rtw88_net *net){(void)net;wakes++;}
 static void rtw88_net_tx_pending_discard(struct rtw88_net *n){(void)n;}
 static int drain_error=EIO; static unsigned destroyed,freed;
 static int rtw88_executor_drain(struct rtw88_softc *s){(void)s;return drain_error;}

@@ -235,6 +235,19 @@ rtw88_net_hw_get_locked(struct rtw88_net *net,
 		*hw = net->hw;
 }
 
+/*
+ * The worker and interrupt paths share the network softint.  Its pending
+ * flag is per CPU.  Pin the caller only while selecting and posting it.
+ */
+static inline void
+rtw88_net_schedule_softint(struct rtw88_net *net)
+{
+
+	kpreempt_disable();
+	softint_schedule(net->softint);
+	kpreempt_enable();
+}
+
 static void
 rtw88_net_state_schedule_locked(struct rtw88_net *net)
 {
@@ -408,7 +421,7 @@ rtw88_net_fault(struct rtw88_net *net, int error)
 	if (net->async_fault != 0)
 		return;
 	rtw88_net_fault_locked(net, error);
-	softint_schedule(net->softint);
+	rtw88_net_schedule_softint(net);
 	rtw88_executor_schedule(net->core, RTW88_EXEC_STOP);
 }
 
@@ -546,7 +559,7 @@ rtw88_net_request_control(struct rtw88_net *net,
 		net->policy.accepting = 0;
 	mutex_exit(net->lock);
 	if (wake)
-		softint_schedule(net->softint);
+		rtw88_net_schedule_softint(net);
 	if (error == 0 || repeat_cleanup)
 		rtw88_executor_schedule(net->core, reason);
 	return repeat_cleanup ? 0 : error;
@@ -1047,7 +1060,7 @@ rtw88_net_tx_service(struct rtw88_net *net)
 		mutex_exit(net->lock);
 	}
 	if (wake)
-		softint_schedule(net->softint);
+		rtw88_net_schedule_softint(net);
 	if (stop)
 		rtw88_executor_schedule(sc, RTW88_EXEC_STOP);
 	else if (more)
@@ -1121,7 +1134,7 @@ rtw88_net_key_leave(struct rtw88_net *net)
 	    net->policy.accepting && !net->policy.dying && !net->tx_quiet;
 	mutex_exit(net->lock);
 	if (wake)
-		softint_schedule(net->softint);
+		rtw88_net_schedule_softint(net);
 }
 
 static int
@@ -1359,7 +1372,7 @@ rtw88_net_rxba_timeout(void *cookie)
 		} else {
 			net->rxba_due = net->rxba_token;
 			net->rxba_token = 0;
-			softint_schedule(net->softint);
+			rtw88_net_schedule_softint(net);
 		}
 	}
 	mutex_exit(net->lock);
@@ -2416,7 +2429,7 @@ rtw88_net_state_complete(struct rtw88_net *net,
 	} else {
 		if (request->state == IEEE80211_S_SCAN)
 			callout_schedule(&net->scan, mstohz(200));
-		softint_schedule(net->softint);
+		rtw88_net_schedule_softint(net);
 	}
 	return error;
 }
@@ -2605,7 +2618,7 @@ rtw88_net_state_async(struct rtw88_net *net)
 					net->work_pending = 0;
 				}
 				mutex_exit(net->lock);
-				softint_schedule(net->softint);
+				rtw88_net_schedule_softint(net);
 			}
 			goto complete;
 		}
@@ -3319,7 +3332,7 @@ rtw88_net_state_work(struct work *work, void *cookie)
 					}
 					if (state == IEEE80211_S_SCAN)
 						callout_schedule(&net->scan, mstohz(200));
-					softint_schedule(net->softint);
+					rtw88_net_schedule_softint(net);
 				}
 			}
 		}
@@ -3403,7 +3416,7 @@ rtw88_net_newstate_async(struct ieee80211com *ic, enum ieee80211_state state,
 	rtw88_net_state_schedule_locked(net);
 	mutex_exit(net->lock);
 	if (wake)
-		softint_schedule(net->softint);
+		rtw88_net_schedule_softint(net);
 	return quiet_error != 0 ? quiet_error : error;
 }
 
@@ -3615,7 +3628,7 @@ rtw88_net_rx_frame(void *cookie, const uint8_t *frame, size_t len,
 	rx->quality = info->signal.valid && info->signal.quality <= 100 &&
 	    info->signal.generation == rx->generation ? info->signal.quality : 0;
 	net->rx_tail = (net->rx_tail + 1) % RTW88_NET_RX_LIMIT;
-	softint_schedule(net->softint);
+	rtw88_net_schedule_softint(net);
 }
 
 /* The sleeping-bus owner enters without the short net admission lock. */
@@ -3639,7 +3652,7 @@ rtw88_net_tx_complete(void *cookie, unsigned count)
 	if (count != 0 && !net->policy.dying)
 		net->tx_completed += count;
 	if (count != 0 && !net->policy.dying)
-		softint_schedule(net->softint);
+		rtw88_net_schedule_softint(net);
 }
 
 /* The sleeping-bus owner enters without the short net admission lock. */
@@ -3874,7 +3887,7 @@ rtw88_net_softintr(void *cookie)
 		for (n = 0; n < RTW88_NTXQ; n++)
 			outstanding += net->core->sc_txq[n].queued;
 	if (net->policy.queued != 0 && !net->policy.dying)
-		softint_schedule(net->softint);
+		rtw88_net_schedule_softint(net);
 	mutex_exit(net->lock);
 	if (completed != 0) {
 		if_statadd(ifp, if_opackets, completed);
@@ -4448,7 +4461,7 @@ rtw88_net_start_async(struct ifnet *ifp)
 	net->tx_producers--;
 	mutex_exit(net->lock);
 	if (n == RTW88_NET_TX_BUDGET)
-		softint_schedule(net->softint);
+		rtw88_net_schedule_softint(net);
 }
 
 static void
@@ -4652,7 +4665,7 @@ rtw88_net_start(struct ifnet *ifp)
 			return;
 		}
 	}
-	softint_schedule(net->softint);
+	rtw88_net_schedule_softint(net);
 }
 
 /* Giant requests stop; the executor retains all sleeping bus ownership. */
