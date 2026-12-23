@@ -260,7 +260,8 @@ sched_enqueue(struct lwp *l)
 
 /*
  * Remove an LWP from the run queue it's on.  The LWP must be in state
- * LSRUN.
+ * LSRUN.  A migration that is under way (spc_migrating) stays so: after a
+ * change of priority the LWP goes back on the same queue.
  */
 void
 sched_dequeue(struct lwp *l)
@@ -275,9 +276,6 @@ sched_dequeue(struct lwp *l)
 	KASSERT(eprio <= spc->spc_maxpriority);
 	KASSERT(spc->spc_bitmap[eprio >> BITMAP_SHIFT] != 0);
 	KASSERT(spc->spc_count > 0);
-
-	if (spc->spc_migrating == l)
-		spc->spc_migrating = NULL;
 
 	spc->spc_count--;
 	if ((l->l_pflag & LP_BOUND) == 0) {
@@ -701,7 +699,13 @@ sched_catchlwp(struct cpu_info *ci)
 			continue;
 		}
 
-		/* Grab the thread, and move to the local run queue */
+		/*
+		 * Grab the thread, and move to the local run queue.  If it
+		 * was to migrate, that is done with: this CPU will do.
+		 */
+		if (spc->spc_migrating == l)
+			spc->spc_migrating = NULL;
+		l->l_target_cpu = NULL;
 		sched_dequeue(l);
 		l->l_cpu = curci;
 		lwp_unlock_to(l, curspc->spc_mutex);
