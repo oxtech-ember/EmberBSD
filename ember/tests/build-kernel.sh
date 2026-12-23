@@ -92,8 +92,8 @@ if [ "${FAIL_AT:-}" = dma-memory-contract.sh ]; then
 fi
 SH
 chmod +x "$work/src/ember/tools/dma-memory-contract.sh"
-# These two read kernel sources that this fixture does not have.  They log
-# outside the counted prefixes, and run on each change: no recorded inputs.
+# These read kernel sources that this fixture does not have.  They log
+# outside the counted prefixes.
 cat > "$work/src/ember/tools/device-property-contract.sh" <<'SH'
 #!/bin/sh
 set -eu
@@ -117,7 +117,8 @@ if [ "${FAIL_AT:-}" = "${0##*/}" ]; then
     exit 1
 fi
 SH
-cat > "$work/src/ember/tools/specfs-rdev-contract.sh" <<'SH'
+for contract in specfs-rdev pglist-single; do
+cat > "$work/src/ember/tools/$contract-contract.sh" <<'SH'
 #!/bin/sh
 set -eu
 echo "sys-contract ${0##*/} $*" >> "$TEST_LOG"
@@ -129,6 +130,7 @@ if [ "${FAIL_AT:-}" = "${0##*/}" ]; then
     exit 1
 fi
 SH
+done
 cp "$repo/sys/arch/evbarm/conf/EMBER64" "$repo/sys/arch/evbarm/conf/GENERIC" \
     "$work/src/sys/arch/evbarm/conf/"
 for config in EMBER64_A133 EMBER64_A133_DEBUG; do
@@ -748,6 +750,7 @@ count_contracts() {
     test "$(grep -c '^sys-contract device-property-contract.sh ' "$TEST_LOG")" -eq 1
     test "$(grep -c '^sys-contract dw-apb-uart-fifo-contract.sh ' "$TEST_LOG")" -eq 1
     test "$(grep -c '^sys-contract specfs-rdev-contract.sh ' "$TEST_LOG")" -eq 1
+    test "$(grep -c '^sys-contract pglist-single-contract.sh ' "$TEST_LOG")" -eq 1
 }
 # The build runs only its DTB boot-mode contract and the shared source check.
 # check-kernel.sh then runs the source contracts: $1 Python contracts on
