@@ -92,9 +92,24 @@ The governor has no timer while the rate is low. An idle CPU has no clock
 tick, so it adds no wakeups. Voltage order and the 80 C limit stay in the
 `cpufreq` driver.
 
+## Trial result
+
+The same tablet ran a kernel from `12ecc55ce` on 23 December 2026:
+
+- a load raised the rate to 1512 MHz in 9.5 to 10.8 ms (9 of 10 runs; in the
+  tenth run the rate was already high);
+- the rate returned to 816 MHz after 1.5 s (2.2 s in one run);
+- idle for 10 minutes: CPU 45 to 47 C;
+- in 60 s of idle the demand was up in 7 samples of 60 (3 raises).
+
+The application was not checked with a finger. Interrupt rates with the
+governor on and off were not compared in the same screen state.
+
 ## Measure
 
-A shell command is itself a load and can raise the demand. Use
+A shell command is itself a load and can raise the demand. `sysctl
+machdep.cpufreq.cpu0.current` therefore reports the target rate on an idle
+tablet. Use
 `ember/tools/cpugov-probe.c`: it stays running and sleeps between samples.
 
 ```sh
