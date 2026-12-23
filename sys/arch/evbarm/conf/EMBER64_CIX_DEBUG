@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Origin: EmberBSD (AI-assisted).
+#
+# The debug kernel that a CIX P1 board (Orange Pi 6 Plus) keeps next to
+# EMBER64, with the same devices.  DIAGNOSTIC already comes from
+# GENERIC.common.  Modules built for it are not loaded by another kernel.
+# It is too slow for performance measurements.
+
+include "arch/evbarm/conf/EMBER64"
+
+options 	DEBUG
+options 	LOCKDEBUG
+options 	MSGBUFSIZE=1048576

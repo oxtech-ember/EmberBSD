@@ -5,6 +5,12 @@ They are selected by EMBER64. Registration does not activate the codec.
 The [VPU attachment](cix-vpu.md) has no operational DMA or firmware path.
 Its optional `flags 0x1` query does not activate the block or prove its physical power state.
 
+## Debug kernel
+
+[`EMBER64_CIX_DEBUG`](../../../arch/evbarm/conf/EMBER64_CIX_DEBUG) is `EMBER64` with `DEBUG` and `LOCKDEBUG`.
+`GENERIC.common` already enables `DIAGNOSTIC`. Keep it next to the working kernel, not in place of it.
+The configuration has not yet been built or booted.
+
 ## Clock provider
 
 `cixclk_acpi` matches CIXHA010 with UID 0. It registers without calling GCLK
