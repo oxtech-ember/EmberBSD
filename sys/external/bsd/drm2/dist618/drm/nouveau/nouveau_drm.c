@@ -605,11 +605,11 @@ nouveau_drm_device_fini(struct nouveau_drm *drm)
 	nouveau_hwmon_fini(dev);
 	nouveau_debugfs_fini(drm);
 
-#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
-	if (dev->mode_config.num_crtc)
-		nouveau_display_fini(dev, false, false);
-	nouveau_display_destroy(dev);
-#endif
+	if (drm->display != NULL) {
+		if (dev->mode_config.num_crtc)
+			nouveau_display_fini(dev, false, false);
+		nouveau_display_destroy(dev);
+	}
 
 	nouveau_accel_fini(drm);
 #if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
@@ -696,17 +696,23 @@ nouveau_drm_device_init(struct nouveau_drm *drm)
 
 	nouveau_accel_init(drm);
 
-#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
-	ret = nouveau_display_create(dev);
-	if (ret)
+	ret = nouveau_modeset != 2 ? nouveau_display_create(dev) : 0;
+	if (ret) {
+		NV_ERROR(drm, "display: create failed %d\n", ret);
 		goto fail_dispctor;
+	}
+	if (drm->display != NULL)
+		NV_INFO(drm, "display: outputs %#lx, %d heads, %d connectors%s\n",
+		    nouveau_display(dev)->disp.outp_mask,
+		    dev->mode_config.num_crtc,
+		    dev->mode_config.num_connector,
+		    drm->headless ? ", headless" : "");
 
 	if (dev->mode_config.num_crtc) {
 		ret = nouveau_display_init(dev, false, false);
 		if (ret)
 			goto fail_dispinit;
 	}
-#endif
 
 	nouveau_debugfs_init(drm);
 	nouveau_hwmon_init(dev);
@@ -730,13 +736,11 @@ nouveau_drm_device_init(struct nouveau_drm *drm)
 	}
 
 	return 0;
-#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
 fail_dispinit:
 	nouveau_display_destroy(dev);
 fail_dispctor:
 	nouveau_accel_fini(drm);
 	nouveau_bios_takedown(dev);
-#endif
 fail_bios:
 	nouveau_ttm_fini(drm);
 fail_ttm:
@@ -988,13 +992,25 @@ nouveau_drm_pci_attach(struct pci_dev *pdev)
 	bool master;
 	int ret;
 
-	if (parent == NULL || nouveau_modeset != 2 ||
+	if (parent == NULL || nouveau_modeset == 0 ||
 	    PCI_VENDOR(pa->pa_id) != PCI_VENDOR_NVIDIA ||
 	    PCI_PRODUCT(pa->pa_id) != 0x2c18 ||
 	    PCI_CLASS(pa->pa_class) != PCI_CLASS_DISPLAY)
 		return -ENODEV;
 	if (pci_get_drvdata(pdev) != NULL || drm618_pci_is_boot_display(pdev))
 		return -EBUSY;
+#ifdef __NetBSD__
+	/*
+	 * The module property kms asks for the display.  Its nv50 code is
+	 * atomic: upstream offers that to clients with nouveau.atomic=1 only,
+	 * here kms means both.
+	 */
+	if (nouveau_modeset != 2) {
+		driver_pci.driver_features |= DRIVER_MODESET | DRIVER_ATOMIC;
+		driver_pci.dumb_create = nouveau_display_dumb_create;
+		driver_pci.dumb_map_offset = drm_gem_ttm_dumb_map_offset;
+	}
+#endif
 	ret = pci_get_powerstate(pa->pa_pc, pa->pa_tag, &state);
 	if (ret != 0)
 		return -ret;
@@ -1088,16 +1104,12 @@ nouveau_do_suspend(struct nouveau_drm *drm, bool runtime)
 	nouveau_dmem_suspend(drm);
 	nouveau_led_suspend(dev);
 
-#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
 	if (dev->mode_config.num_crtc) {
 		NV_DEBUG(drm, "suspending display...\n");
 		ret = nouveau_display_suspend(dev, runtime);
 		if (ret)
 			return ret;
 	}
-#else
-	(void)runtime;
-#endif
 
 	NV_DEBUG(drm, "evicting buffers...\n");
 
@@ -1137,12 +1149,10 @@ fail_client:
 		nouveau_fence(drm)->resume(drm);
 
 fail_display:
-#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
 	if (dev->mode_config.num_crtc) {
 		NV_DEBUG(drm, "resuming display...\n");
 		nouveau_display_resume(dev, runtime);
 	}
-#endif
 	return ret;
 }
 
@@ -1165,12 +1175,12 @@ nouveau_do_resume(struct nouveau_drm *drm, bool runtime)
 
 #if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
 	nouveau_run_vbios_init(dev);
+#endif
 
 	if (dev->mode_config.num_crtc) {
 		NV_DEBUG(drm, "resuming display...\n");
 		nouveau_display_resume(dev, runtime);
 	}
-#endif
 
 	nouveau_led_resume(dev);
 	nouveau_dmem_resume(drm);

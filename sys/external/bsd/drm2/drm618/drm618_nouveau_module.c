@@ -246,15 +246,24 @@ nouveaukms_offer_genfb(void)
 	deviter_release(&iter);
 }
 
+extern int nouveau_modeset;
+
 static int
-nouveau618_modcmd(modcmd_t command, void *arg __unused)
+nouveau618_modcmd(modcmd_t command, void *arg)
 {
 	int error;
+	bool kms = false;
 
 	switch (command) {
 	case MODULE_CMD_INIT:
 		drm618_nouveau_shm_init();
 		nouveau_drm_pci_module_init();
+		/* The default stays headless: compute only, no display. */
+		if (arg != NULL &&
+		    prop_dictionary_get_bool(arg, "kms", &kms) && kms) {
+			nouveau_modeset = 1;
+			aprint_normal("nouveau618: KMS requested\n");
+		}
 		error = config_init_component(cfdriver_ioconf_nouveau618,
 		    cfattach_ioconf_nouveau618, cfdata_ioconf_nouveau618);
 		if (error != 0) {

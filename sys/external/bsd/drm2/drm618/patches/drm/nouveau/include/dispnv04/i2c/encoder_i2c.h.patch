@@ -1,0 +1,15 @@
+--- a/drm/nouveau/include/dispnv04/i2c/encoder_i2c.h
++++ b/drm/nouveau/include/dispnv04/i2c/encoder_i2c.h
+@@ -213,12 +213,10 @@
+ {
+ 	struct nouveau_i2c_encoder *encoder = to_encoder_i2c(drm_encoder);
+ 	struct i2c_client *client = nouveau_i2c_encoder_get_client(drm_encoder);
+-	struct module *module = client->dev.driver->owner;
+ 
+ 	i2c_unregister_device(client);
+ 	encoder->i2c_client = NULL;
+ 
+-	module_put(module);
+ }
+ 
+ /*

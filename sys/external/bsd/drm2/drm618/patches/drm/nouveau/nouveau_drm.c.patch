@@ -47,18 +47,27 @@
  static u64
  nouveau_pci_name(struct pci_dev *pdev)
  {
-@@ -155,0 +166,2 @@
+@@ -153,6 +163,8 @@
+ 		return nouveau_platform_name(to_platform_device(dev->dev));
+ }
+ 
 +#endif
 +
+ static inline bool
+ nouveau_cli_work_ready(struct dma_fence *fence)
+ {
 @@ -593,15 +605,22 @@
  	nouveau_hwmon_fini(dev);
  	nouveau_debugfs_fini(drm);
  
-+#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
- 	if (dev->mode_config.num_crtc)
- 		nouveau_display_fini(dev, false, false);
- 	nouveau_display_destroy(dev);
-+#endif
+-	if (dev->mode_config.num_crtc)
+-		nouveau_display_fini(dev, false, false);
+-	nouveau_display_destroy(dev);
++	if (drm->display != NULL) {
++		if (dev->mode_config.num_crtc)
++			nouveau_display_fini(dev, false, false);
++		nouveau_display_destroy(dev);
++	}
  
  	nouveau_accel_fini(drm);
 +#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
@@ -88,7 +97,7 @@
  	if (!drm->sched_wq)
  		return -ENOMEM;
  
-@@ -652,18 +674,29 @@
+@@ -652,21 +674,39 @@
  	if (drm->client.device.info.chipset == 0xc1)
  		nvif_mask(&drm->client.device.object, 0x00088080, 0x00000800, 0x00000000);
  
@@ -115,29 +124,23 @@
  
  	nouveau_accel_init(drm);
  
-+#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
- 	ret = nouveau_display_create(dev);
- 	if (ret)
+-	ret = nouveau_display_create(dev);
+-	if (ret)
++	ret = nouveau_modeset != 2 ? nouveau_display_create(dev) : 0;
++	if (ret) {
++		NV_ERROR(drm, "display: create failed %d\n", ret);
  		goto fail_dispctor;
-@@ -673,6 +706,7 @@
- 		if (ret)
- 			goto fail_dispinit;
- 	}
-+#endif
++	}
++	if (drm->display != NULL)
++		NV_INFO(drm, "display: outputs %#lx, %d heads, %d connectors%s\n",
++		    nouveau_display(dev)->disp.outp_mask,
++		    dev->mode_config.num_crtc,
++		    dev->mode_config.num_connector,
++		    drm->headless ? ", headless" : "");
  
- 	nouveau_debugfs_init(drm);
- 	nouveau_hwmon_init(dev);
-@@ -696,15 +730,20 @@
- 	}
- 
- 	return 0;
-+#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
- fail_dispinit:
- 	nouveau_display_destroy(dev);
- fail_dispctor:
- 	nouveau_accel_fini(drm);
- 	nouveau_bios_takedown(dev);
-+#endif
+ 	if (dev->mode_config.num_crtc) {
+ 		ret = nouveau_display_init(dev, false, false);
+@@ -704,7 +744,10 @@
  fail_bios:
  	nouveau_ttm_fini(drm);
  fail_ttm:
@@ -149,7 +152,7 @@
  	nouveau_cli_fini(&drm->client);
  fail_wq:
  	destroy_workqueue(drm->sched_wq);
-@@ -749,18 +788,25 @@
+@@ -749,18 +792,25 @@
  	drm->dev = drm_dev_alloc(drm_driver, parent);
  	if (IS_ERR(drm->dev)) {
  		ret = PTR_ERR(drm->dev);
@@ -176,7 +179,7 @@
  	if (ret)
  		goto done;
  
-@@ -797,6 +843,7 @@
+@@ -797,6 +847,7 @@
  	return ret ? ERR_PTR(ret) : drm;
  }
  
@@ -184,7 +187,7 @@
  /*
   * On some Intel PCIe bridge controllers doing a
   * D0 -> D3hot -> D3cold -> D0 sequence causes Nvidia GPUs to not reappear.
-@@ -915,6 +962,8 @@
+@@ -915,6 +966,8 @@
  	return ret;
  }
  
@@ -193,7 +196,10 @@
  void
  nouveau_drm_device_remove(struct nouveau_drm *drm)
  {
-@@ -929,0 +979,87 @@
+@@ -927,6 +980,105 @@
+ 	nvkm_device_del(&device);
+ }
+ 
 +#if defined(__NetBSD__)
 +int
 +nouveau_drm_pci_attach(struct pci_dev *pdev)
@@ -206,13 +212,25 @@
 +	bool master;
 +	int ret;
 +
-+	if (parent == NULL || nouveau_modeset != 2 ||
++	if (parent == NULL || nouveau_modeset == 0 ||
 +	    PCI_VENDOR(pa->pa_id) != PCI_VENDOR_NVIDIA ||
 +	    PCI_PRODUCT(pa->pa_id) != 0x2c18 ||
 +	    PCI_CLASS(pa->pa_class) != PCI_CLASS_DISPLAY)
 +		return -ENODEV;
 +	if (pci_get_drvdata(pdev) != NULL || drm618_pci_is_boot_display(pdev))
 +		return -EBUSY;
++#ifdef __NetBSD__
++	/*
++	 * The module property kms asks for the display.  Its nv50 code is
++	 * atomic: upstream offers that to clients with nouveau.atomic=1 only,
++	 * here kms means both.
++	 */
++	if (nouveau_modeset != 2) {
++		driver_pci.driver_features |= DRIVER_MODESET | DRIVER_ATOMIC;
++		driver_pci.dumb_create = nouveau_display_dumb_create;
++		driver_pci.dumb_map_offset = drm_gem_ttm_dumb_map_offset;
++	}
++#endif
 +	ret = pci_get_powerstate(pa->pa_pc, pa->pa_tag, &state);
 +	if (ret != 0)
 +		return -ret;
@@ -281,7 +299,10 @@
 +	return 0;
 +}
 +#else
-@@ -939,6 +1075,8 @@
+ static void
+ nouveau_drm_remove(struct pci_dev *pdev)
+ {
+@@ -939,6 +1091,8 @@
  	pci_disable_device(pdev);
  }
  
@@ -290,52 +311,17 @@
  static int
  nouveau_do_suspend(struct nouveau_drm *drm, bool runtime)
  {
-@@ -950,12 +1088,16 @@
- 	nouveau_dmem_suspend(drm);
- 	nouveau_led_suspend(dev);
- 
-+#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
- 	if (dev->mode_config.num_crtc) {
- 		NV_DEBUG(drm, "suspending display...\n");
- 		ret = nouveau_display_suspend(dev, runtime);
- 		if (ret)
- 			return ret;
- 	}
-+#else
-+	(void)runtime;
-+#endif
- 
- 	NV_DEBUG(drm, "evicting buffers...\n");
- 
-@@ -995,10 +1137,12 @@
- 		nouveau_fence(drm)->resume(drm);
- 
- fail_display:
-+#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
- 	if (dev->mode_config.num_crtc) {
- 		NV_DEBUG(drm, "resuming display...\n");
- 		nouveau_display_resume(dev, runtime);
- 	}
-+#endif
- 	return ret;
- }
- 
-@@ -1019,12 +1163,14 @@
+@@ -1019,7 +1173,9 @@
  	if (drm->fence && nouveau_fence(drm)->resume)
  		nouveau_fence(drm)->resume(drm);
  
 +#if !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
  	nouveau_run_vbios_init(dev);
++#endif
  
  	if (dev->mode_config.num_crtc) {
  		NV_DEBUG(drm, "resuming display...\n");
- 		nouveau_display_resume(dev, runtime);
- 	}
-+#endif
- 
- 	nouveau_led_resume(dev);
- 	nouveau_dmem_resume(drm);
-@@ -1032,6 +1178,25 @@
+@@ -1032,6 +1188,25 @@
  	return 0;
  }
  
@@ -361,10 +347,16 @@
  int
  nouveau_pmops_suspend(struct device *dev)
  {
-@@ -1186,0 +1352,2 @@
+@@ -1184,6 +1359,8 @@
+ 	return 1;
+ }
+ 
 +#endif
 +
-@@ -1331,7 +1498,9 @@
+ static int
+ nouveau_drm_open(struct drm_device *dev, struct drm_file *fpriv)
+ {
+@@ -1331,7 +1508,9 @@
  	.driver_features = DRIVER_GEM |
  			   DRIVER_SYNCOBJ | DRIVER_SYNCOBJ_TIMELINE |
  			   DRIVER_GEM_GPUVA |
@@ -374,7 +366,7 @@
  			   DRIVER_RENDER,
  	.open = nouveau_drm_open,
  	.postclose = nouveau_drm_postclose,
-@@ -1346,10 +1515,12 @@
+@@ -1346,10 +1525,12 @@
  
  	.gem_prime_import_sg_table = nouveau_gem_prime_import_sg_table,
  
@@ -387,7 +379,7 @@
  
  	.name = DRIVER_NAME,
  	.desc = DRIVER_DESC,
-@@ -1358,6 +1529,21 @@
+@@ -1358,6 +1539,21 @@
  	.patchlevel = DRIVER_PATCHLEVEL,
  };
  
@@ -409,7 +401,7 @@
  static struct pci_device_id
  nouveau_drm_pci_table[] = {
  	{
-@@ -1509,6 +1695,7 @@
+@@ -1509,6 +1705,7 @@
  module_exit(nouveau_drm_exit);
  
  MODULE_DEVICE_TABLE(pci, nouveau_drm_pci_table);

@@ -25,12 +25,14 @@ CPPFLAGS+=	-I${NOUVEAU_PORT}/nvkm -I${NOUVEAU_PORT}
 CPPFLAGS+=	-I${NOUVEAU_SRC}/include -I${NOUVEAU_SRC}/include/nvkm
 CPPFLAGS+=	-I${NOUVEAU_SRC}/nvkm -I${NOUVEAU_SRC}/nvkm/subdev/gsp
 CPPFLAGS+=	-I${NOUVEAU_SRC} -include ${DRM618}/include/drm618_nouveau_prefix.h
+CPPFLAGS+=	-include ${NOUVEAU_PORT}/include/drm618_nouveau_kms.h
 CFLAGS+=	-ffunction-sections -fdata-sections
 CWARNFLAGS+=	-Wno-sign-compare -Wno-pointer-arith
 # Preserve Linux format diagnostics and unused inline functions during import.
 CWARNFLAGS+=	-Wno-error=format -Wno-error=unused-function
 LDFLAGS+=	-Wl,--gc-sections
 
+COPTS.nouveau_connector.c+=	-Wno-error=cast-qual
 COPTS.nvif_fifo.c+=	-Wno-error=gnu-variable-sized-type-not-at-end
 COPTS.nvkm_falcon_base.c+=	-Wno-error=cast-qual
 COPTS.nvkm_falcon_gm200.c+=	-Wno-error=cast-qual
@@ -39,6 +41,7 @@ COPTS.nvkm_falcon_gp102.c+=	-Wno-error=cast-qual
 .PATH:	${DRM618}
 SRCS+=	drm618_nouveau_module.c
 SRCS+=	drm618_nouveau_shm.c
+SRCS+=	drm618_nouveau_kms.c
 SRCS+=	drm618_nouveau_perf.c
 
 # Give each object a unique name so similarly named source files stay separate.

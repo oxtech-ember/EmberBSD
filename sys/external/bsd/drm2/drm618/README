@@ -200,8 +200,32 @@ temperature limits stay with the firmware.
 The telemetry and boost_seconds worked on a GB203.  The hold and hold_mode 1
 were not tried on a GPU.
 
-The module has loaded and unloaded in QEMU without an NVIDIA device.
-GSP initialization and compute on the target hardware remain unverified.
+By default the module is headless: a render node for compute and Vulkan.
+"modload -b kms=true nouveau618" adds the display of the GPU: KMS with
+atomic commits and dumb buffers.  Its sources are in the lists of the
+module; the pre-NV50 display and the ACPI EDID are stubs
+(drm618_nouveau_kms.c).
+
+Fifteen display headers of Linux carry no licence text, so they are not
+imported: dispnv50/{atom,base,core,curs,disp,head,lut,oimm,ovly,wimm,wndw}.h
+and nvif/{push507c,pushc37b,pushc97b,timer}.h.  drm618/nouveau has
+BSD-2-Clause rewrites under the same names, written from the uses in the
+MIT-licensed sources; gpl-only.tsv lists them.  The structures and
+nvif_chan_wait() are EmberBSD design.  Some values follow the behaviour of a
+module built with the upstream headers: the notifier offsets, the widths of the
+bit fields, the unsigned window position and the six entries of the image
+handles and offsets.  A comparison of the machine code of the two modules gave
+them; the upstream headers were not read.  These headers have not run on a
+GPU.
+
+A dumb buffer lives in video memory.  Its CPU mapping goes through the BAR1
+window; before that mapping KWin needed KWIN_FORCE_SW_CURSOR=1 for its cursor.
+The mapping has not been tried on a GPU.
+
+With the upstream display headers, the GSP start, NVK rendering and one HDMI
+output (1280x1024, a mirror of the Intel panel) have run on a RTX 5090
+Laptop.  Other connectors, hot
+plug, audio over HDMI and suspend have not.
 
 The virtio-gpu driver (sys/modules/virtiogpu618)
 ------------------------------------------------

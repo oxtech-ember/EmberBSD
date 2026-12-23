@@ -1,0 +1,16 @@
+--- a/drm/nouveau/nouveau_display.c
++++ b/drm/nouveau/nouveau_display.c
+@@ -734,6 +734,13 @@
+ disp_create_err:
+ 	drm_kms_helper_poll_fini(dev);
+ 	drm_mode_config_cleanup(dev);
++#ifdef __NetBSD__
++	/* nouveau_drm_device_fini() destroys what drm->display names. */
++	if (ret) {
++		kfree(disp);
++		drm->display = NULL;
++	}
++#endif
+ 	return ret;
+ }
+ 

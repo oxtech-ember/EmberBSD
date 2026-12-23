@@ -1,0 +1,15 @@
+--- a/drm/nouveau/nvif/conn.c
++++ b/drm/nouveau/nvif/conn.c
+@@ -40,7 +40,12 @@
+ 	args_conn->types = types;
+ 
+ 	ret = nvif_event_ctor_(&conn->object, name ?: "nvifConnHpd", nvif_conn_id(conn),
++#ifdef __NetBSD__
++			       /* linux/overflow.h here: __struct_size() is a function. */
++			       func, true, args, sizeof(args_u), false, event);
++#else
+ 			       func, true, args, __struct_size(args), false, event);
++#endif
+ 	NVIF_DEBUG(&conn->object, "[NEW EVENT:HPD types:%02x]", types);
+ 	return ret;
+ }
