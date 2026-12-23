@@ -26,6 +26,10 @@
  * SUCH DAMAGE.
  */
 
+#ifdef _KERNEL_OPT
+#include "opt_cpu_governor.h"
+#endif
+
 #include <sys/cdefs.h>
 __KERNEL_RCSID(0, "$NetBSD: cpufreq_dt.c,v 1.21 2026/10/17 21:04:44 yurix Exp $");
 
@@ -40,6 +44,9 @@ __KERNEL_RCSID(0, "$NetBSD: cpufreq_dt.c,v 1.21 2026/10/17 21:04:44 yurix Exp $"
 #include <sys/queue.h>
 #include <sys/once.h>
 #include <sys/cpu.h>
+#ifdef CPU_GOVERNOR
+#include <sys/cpugov.h>
+#endif
 
 #include <dev/fdt/fdtvar.h>
 #include <dev/fdt/fdt_opp.h>
@@ -71,6 +78,8 @@ struct cpufreq_dt_softc {
 	ssize_t			sc_nopp;
 
 	u_int			sc_freq_target;
+	u_int			sc_freq_idle;	/* 0: no load governor */
+	bool			sc_freq_lowered;	/* by the governor */
 	bool			sc_freq_throttle;
 	bool			sc_keep_boot_rate;
 
@@ -80,6 +89,7 @@ struct cpufreq_dt_softc {
 	int			sc_node_target;
 	int			sc_node_current;
 	int			sc_node_available;
+	int			sc_node_idle;
 
 	uint32_t		*sc_cpus;
 	u_int			sc_ncpu;
@@ -175,6 +185,101 @@ cpufreq_dt_set_rate(struct cpufreq_dt_softc *sc, u_int freq_khz)
 	return 0;
 }
 
+/* Set an available point by its rate in MHz.  The caller holds sc_busy. */
+static int
+cpufreq_dt_set_mhz(struct cpufreq_dt_softc *sc, u_int mhz)
+{
+	ssize_t n;
+
+	for (n = 0; n < sc->sc_nopp; n++)
+		if (sc->sc_opp[n].freq_khz / 1000 == mhz)
+			return cpufreq_dt_set_rate(sc, sc->sc_opp[n].freq_khz);
+	return EINVAL;
+}
+
+/* True when the load governor asks for the idle rate. */
+static bool
+cpufreq_dt_idle(struct cpufreq_dt_softc *sc)
+{
+
+#ifdef CPU_GOVERNOR
+	return sc->sc_freq_idle != 0 && cpugov_idle();
+#else
+	return false;
+#endif
+}
+
+/*
+ * Set the rate that the settings and the load governor ask for.  The caller
+ * holds sc_busy.
+ */
+static int
+cpufreq_dt_set_wanted(struct cpufreq_dt_softc *sc)
+{
+	const bool idle = cpufreq_dt_idle(sc);
+	const u_int mhz = idle ?
+	    MIN(sc->sc_freq_idle, sc->sc_freq_target) : sc->sc_freq_target;
+	int error;
+
+	/* A change that fails half way leaves the clock possibly low. */
+	if (idle)
+		sc->sc_freq_lowered = true;
+	error = cpufreq_dt_set_mhz(sc, mhz);
+	if (error == 0)
+		sc->sc_freq_lowered = idle;
+	return error;
+}
+
+static void
+cpufreq_dt_lock(struct cpufreq_dt_softc *sc)
+{
+
+	while (atomic_cas_uint(&sc->sc_busy, 0, 1) != 0)
+		kpause("cpufreq", false, 1, NULL);
+}
+
+#ifdef CPU_GOVERNOR
+/*
+ * The default rate without load: the fastest point that needs no more than
+ * the lowest voltage, so a short task ends sooner there.  Without different
+ * voltages, the slowest point.
+ */
+static u_int
+cpufreq_dt_idle_mhz(struct cpufreq_dt_softc *sc)
+{
+	u_int min_uv = UINT_MAX, max_uv = 0, slow = UINT_MAX, fast = 0;
+	ssize_t n;
+
+	for (n = 0; n < sc->sc_nopp; n++) {
+		min_uv = MIN(min_uv, sc->sc_opp[n].voltage_target_uv);
+		max_uv = MAX(max_uv, sc->sc_opp[n].voltage_target_uv);
+		slow = MIN(slow, sc->sc_opp[n].freq_khz);
+	}
+	if (min_uv == max_uv)
+		return slow / 1000;
+	for (n = 0; n < sc->sc_nopp; n++) {
+		if (sc->sc_opp[n].voltage_target_uv == min_uv)
+			fast = MAX(fast, sc->sc_opp[n].freq_khz);
+	}
+	return fast / 1000;
+}
+
+static int
+cpufreq_dt_governor_apply(void *arg)
+{
+	struct cpufreq_dt_softc * const sc = arg;
+	int error = 0;
+
+	cpufreq_dt_lock(sc);
+	/* A domain that the governor never lowered keeps its rate. */
+	if (!sc->sc_freq_throttle &&
+	    (cpufreq_dt_idle(sc) || sc->sc_freq_lowered))
+		error = cpufreq_dt_set_wanted(sc);
+	atomic_dec_uint(&sc->sc_busy);
+	return error;
+}
+#endif
+
 static void
 cpufreq_dt_throttle_enable(device_t dev)
 {
@@ -185,8 +290,7 @@ cpufreq_dt_throttle_enable(device_t dev)
 
 	const u_int freq_khz = sc->sc_opp[sc->sc_nopp - 1].freq_khz;
 
-	while (atomic_cas_uint(&sc->sc_busy, 0, 1) != 0)
-		kpause("throttle", false, 1, NULL);
+	cpufreq_dt_lock(sc);
 
 	/* Remember the rate to restore before it is lowered. */
 	if (sc->sc_freq_target == 0)
@@ -209,14 +313,10 @@ cpufreq_dt_throttle_disable(device_t dev)
 	if (!sc->sc_freq_throttle)
 		return;
 
-	while (atomic_cas_uint(&sc->sc_busy, 0, 1) != 0)
-		kpause("throttle", false, 1, NULL);
+	cpufreq_dt_lock(sc);
 
-	const u_int freq_khz = sc->sc_freq_target * 1000;
-
-	if (cpufreq_dt_set_rate(sc, freq_khz) == 0) {
-		aprint_debug_dev(sc->sc_dev, "throttle disabled (%u.%03u MHz)\n",
-		    freq_khz / 1000, freq_khz % 1000);
+	if (cpufreq_dt_set_wanted(sc) == 0) {
+		aprint_debug_dev(sc->sc_dev, "throttle disabled\n");
 		sc->sc_freq_throttle = false;
 	}
 
@@ -228,48 +328,52 @@ cpufreq_dt_sysctl_helper(SYSCTLFN_ARGS)
 {
 	struct cpufreq_dt_softc * const sc = rnode->sysctl_data;
 	struct sysctlnode node;
-	u_int fq, oldfq = 0;
+	u_int fq, oldfq, *setting = NULL;
 	int error, n;
 
 	node = *rnode;
 	node.sysctl_data = &fq;
 
-	if (rnode->sysctl_num == sc->sc_node_target) {
-		if (sc->sc_freq_target == 0)
-			sc->sc_freq_target = clk_get_rate(sc->sc_clk) / 1000000;
-		fq = sc->sc_freq_target;
-	} else
-		fq = clk_get_rate(sc->sc_clk) / 1000000;
+	if (sc->sc_freq_target == 0)
+		sc->sc_freq_target = clk_get_rate(sc->sc_clk) / 1000000;
 
 	if (rnode->sysctl_num == sc->sc_node_target)
-		oldfq = fq;
-
-	if (sc->sc_freq_target == 0)
-		sc->sc_freq_target = fq;
+		setting = &sc->sc_freq_target;
+#ifdef CPU_GOVERNOR
+	else if (rnode->sysctl_num == sc->sc_node_idle)
+		setting = &sc->sc_freq_idle;
+#endif
+	fq = setting != NULL ? *setting : clk_get_rate(sc->sc_clk) / 1000000;
+	oldfq = fq;
 
 	error = sysctl_lookup(SYSCTLFN_CALL(&node));
-	if (error || newp == NULL)
+	if (error || newp == NULL || setting == NULL)
 		return error;
 
-	if (rnode->sysctl_num != sc->sc_node_target ||
-	    (fq == oldfq && fq == clk_get_rate(sc->sc_clk) / 1000000))
+	/* Writing the running target again has nothing to do. */
+	if (setting == &sc->sc_freq_target && fq == oldfq &&
+	    fq == clk_get_rate(sc->sc_clk) / 1000000)
 		return 0;
 
-	for (n = 0; n < sc->sc_nopp; n++)
-		if (sc->sc_opp[n].freq_khz / 1000 == fq)
-			break;
-	if (n == sc->sc_nopp)
-		return EINVAL;
+	/* The idle rate 0 turns the load governor off for this domain. */
+	if (setting != &sc->sc_freq_idle || fq != 0) {
+		for (n = 0; n < sc->sc_nopp; n++)
+			if (sc->sc_opp[n].freq_khz / 1000 == fq)
+				break;
+		if (n == sc->sc_nopp)
+			return EINVAL;
+	}
 
-	if (atomic_cas_uint(&sc->sc_busy, 0, 1) != 0)
-		return EBUSY;
+	cpufreq_dt_lock(sc);
 
-	if (sc->sc_freq_throttle)
-		error = 0;
-	else
-		error = cpufreq_dt_set_rate(sc, fq * 1000);
-	if (error == 0)
-		sc->sc_freq_target = fq;
+	oldfq = *setting;
+	*setting = fq;
+	/* A new idle rate alone does not move a domain that stays busy. */
+	if (!sc->sc_freq_throttle && (setting == &sc->sc_freq_target ||
+	    cpufreq_dt_idle(sc) || sc->sc_freq_lowered))
+		error = cpufreq_dt_set_wanted(sc);
+	if (error != 0)
+		*setting = oldfq;
 
 	atomic_dec_uint(&sc->sc_busy);
 
@@ -305,6 +409,21 @@ cpufreq_dt_cpu_lookup(cpuid_t mpidr)
 	}
 
 	return NULL;
+}
+
+/*
+ * The fastest point that is not above the rate, or the slowest point.  The
+ * points are sorted, fastest first.
+ */
+static u_int
+cpufreq_dt_point_mhz(struct cpufreq_dt_softc *sc, u_int khz)
+{
+	ssize_t n;
+
+	for (n = 0; n < sc->sc_nopp - 1; n++)
+		if (sc->sc_opp[n].freq_khz <= khz)
+			break;
+	return sc->sc_opp[n].freq_khz / 1000;
 }
 
 static void
@@ -396,6 +515,17 @@ cpufreq_dt_init_sysctl(struct cpufreq_dt_softc *sc)
 		if (error)
 			goto sysctl_failed;
 	}
+
+#ifdef CPU_GOVERNOR
+	error = sysctl_createv(&cpufreq_log, 0, &cpunode, &node,
+	    CTLFLAG_READWRITE, CTLTYPE_INT, "idle",
+	    SYSCTL_DESCR("MHz without load (kern.cpugov), 0: target"),
+	    cpufreq_dt_sysctl_helper, 0, (void *)sc, 0,
+	    CTL_CREATE, CTL_EOL);
+	if (error)
+		goto sysctl_failed;
+	sc->sc_node_idle = node->sysctl_num;
+#endif
 
 	error = sysctl_createv(&cpufreq_log, 0, &cpunode, &node,
 	    0, CTLTYPE_STRUCT, "cpus", SYSCTL_DESCR("CPU indices in this domain"),
@@ -643,16 +773,9 @@ cpufreq_dt_init(device_t self)
 
 	if (sc->sc_nopp > 0 && sc->sc_keep_boot_rate) {
 		const u_int boot_khz = clk_get_rate(sc->sc_clk) / 1000;
-		ssize_t n;
 
-		/*
-		 * Throttling restores this point: the highest one that is
-		 * not above the boot rate.
-		 */
-		for (n = 0; n < sc->sc_nopp - 1; n++)
-			if (sc->sc_opp[n].freq_khz <= boot_khz)
-				break;
-		sc->sc_freq_target = sc->sc_opp[n].freq_khz / 1000;
+		/* Throttling restores this point. */
+		sc->sc_freq_target = cpufreq_dt_point_mhz(sc, boot_khz);
 		aprint_normal_dev(sc->sc_dev,
 		    "boot rate kept: %u MHz, points up to %u MHz\n",
 		    boot_khz / 1000, sc->sc_opp[0].freq_khz / 1000);
@@ -662,8 +785,22 @@ cpufreq_dt_init(device_t self)
 		aprint_normal_dev(sc->sc_dev, "rate: %u.%03u MHz, %u uV\n",
 		    opp->freq_khz / 1000, opp->freq_khz % 1000,
 		    opp->voltage_target_uv);
-		cpufreq_dt_set_rate(sc, opp->freq_khz);
+		/*
+		 * Keep the target on a point: the clock can report a rate
+		 * that is rounded down.
+		 */
+		if (cpufreq_dt_set_rate(sc, opp->freq_khz) == 0)
+			sc->sc_freq_target = opp->freq_khz / 1000;
+		else
+			sc->sc_freq_target = cpufreq_dt_point_mhz(sc,
+			    clk_get_rate(sc->sc_clk) / 1000);
 	}
+#ifdef CPU_GOVERNOR
+	if (sc->sc_nopp > 0) {
+		sc->sc_freq_idle = cpufreq_dt_idle_mhz(sc);
+		cpugov_register(cpufreq_dt_governor_apply, sc);
+	}
+#endif
 	atomic_dec_uint(&sc->sc_busy);
 }
 

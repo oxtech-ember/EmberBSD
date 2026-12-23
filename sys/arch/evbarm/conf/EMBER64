@@ -79,6 +79,9 @@ pseudo-device	btuart
 # and thermal throttling lowers it.
 options 	SUN50I_A133_CPU_DVFS
 
+# Lower the CPU rate without load; off until kern.cpugov.enable=1.
+options 	CPU_GOVERNOR
+
 # Touchscreen, volume keys and audio on supported tablets.
 gt9xx*		at iic?
 wsmouse*	at gt9xx? mux 1

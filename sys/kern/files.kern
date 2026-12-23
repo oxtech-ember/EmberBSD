@@ -37,6 +37,7 @@ file	kern/kern_auth.c		kern
 file	kern/kern_cfglock.c		kern
 file	kern/kern_clock.c		kern
 defflag opt_clockintr.h		CLOCKINTR
+defflag opt_cpu_governor.h	CPU_GOVERNOR
 file	kern/kern_clockintr.c		kern & clockintr
 file	kern/kern_condvar.c		kern
 file	kern/kern_core.c		coredump
@@ -113,6 +114,7 @@ file	kern/subr_callback.c		kern
 file	kern/subr_cprng.c		kern
 file	kern/subr_cpu.c			kern
 file	kern/subr_cpufreq.c		kern
+file	kern/subr_cpugov.c		kern & cpu_governor
 file	kern/subr_copy.c		kern
 file	kern/subr_csan.c		kcsan
 file	kern/subr_debug.c		debug

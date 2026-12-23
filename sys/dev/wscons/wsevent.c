@@ -108,11 +108,15 @@ __KERNEL_RCSID(0, "$NetBSD: wsevent.c,v 1.47 2021/09/26 01:16:10 thorpej Exp $")
 
 #ifdef _KERNEL_OPT
 #include "opt_compat_netbsd.h"
+#include "opt_cpu_governor.h"
 #include "opt_modular.h"
 #endif
 
 #include <sys/param.h>
 #include <sys/kernel.h>
+#ifdef CPU_GOVERNOR
+#include <sys/cpugov.h>
+#endif
 #include <sys/fcntl.h>
 #include <sys/kmem.h>
 #include <sys/proc.h>
@@ -361,6 +365,10 @@ wsevent_kqfilter(struct wseventvar *ev, struct knote *kn)
 void
 wsevent_wakeup(struct wseventvar *ev)
 {
+#ifdef CPU_GOVERNOR
+	/* The user is waiting for the next frame. */
+	cpugov_activity();
+#endif
 
 	selnotify(&ev->sel, 0, 0);
 

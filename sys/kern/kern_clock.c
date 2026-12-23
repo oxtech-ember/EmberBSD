@@ -72,6 +72,7 @@
 __KERNEL_RCSID(0, "$NetBSD: kern_clock.c,v 1.151 2023/09/02 17:44:59 riastradh Exp $");
 
 #ifdef _KERNEL_OPT
+#include "opt_cpu_governor.h"
 #include "opt_dtrace.h"
 #include "opt_gprof.h"
 #include "opt_multiprocessor.h"
@@ -94,6 +95,9 @@ __KERNEL_RCSID(0, "$NetBSD: kern_clock.c,v 1.151 2023/09/02 17:44:59 riastradh E
 #include <sys/atomic.h>
 #include <sys/rndsource.h>
 #include <sys/heartbeat.h>
+#ifdef CPU_GOVERNOR
+#include <sys/cpugov.h>
+#endif
 
 #ifdef GPROF
 #include <sys/gmon.h>
@@ -350,6 +354,10 @@ hardclock(struct clockframe *frame)
 	l = ci->ci_onproc;
 
 	ptimer_tick(l, CLKF_USERMODE(frame));
+
+#ifdef CPU_GOVERNOR
+	cpugov_tick(ci, l != ci->ci_data.cpu_idlelwp);
+#endif
 
 	/*
 	 * If no separate statistics clock is available, run it from here.

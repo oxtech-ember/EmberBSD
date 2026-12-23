@@ -60,13 +60,63 @@ that the tablet still answers.
 
 Send back the full output of each step.
 
+## Rate by load
+
+Do not keep a fixed rate of 1512 MHz. The tablet must stay cool when it is
+idle. `EMBER64` has `options CPU_GOVERNOR` for that. It is off at boot.
+
+```sh
+sysctl -w machdep.cpufreq.cpu0.target=1512
+sysctl -w kern.cpugov.enable=1
+```
+
+`target` is the rate under load. `idle` is the rate without load. Its default
+is 816 MHz here: the fastest rate at the lowest voltage.
+
+| Node | Meaning |
+|---|---|
+| `kern.cpugov.enable` | 1: the governor moves the rate. 0: the rate is `target` |
+| `machdep.cpufreq.cpu0.idle` | rate without load; 0 keeps `target` |
+| `kern.cpugov.up_ms` | busy window that raises the rate (at most 32 clock ticks) |
+| `kern.cpugov.hold_ms` | quiet time before the rate drops |
+| `kern.cpugov.demand` | 1 while full speed is needed |
+| `kern.cpugov.raises` | number of raises since boot |
+| `kern.cpugov.last_up_us`, `max_up_us` | time from the cause to the applied rate |
+
+A raise needs one of these:
+
+- a CPU was busy for three quarters of the last `up_ms`;
+- a program received keyboard, mouse or touch events.
+
+The governor has no timer while the rate is low. An idle CPU has no clock
+tick, so it adds no wakeups. Voltage order and the 80 C limit stay in the
+`cpufreq` driver.
+
+## Measure
+
+A shell command is itself a load and can raise the demand. Use
+`ember/tools/cpugov-probe.c`: it stays running and sleeps between samples.
+
+```sh
+cc -O2 -o cpugov-probe cpugov-probe.c
+```
+
+1. Leave the tablet idle for 10 minutes. Record the temperature.
+2. Record `vmstat -i`, run `./cpugov-probe idle 60`, record `vmstat -i`
+   again.
+3. Run `./cpugov-probe load 10`. It reports the time from the start of the
+   load to the target rate, and back to the idle rate.
+4. Touch the screen while the application runs. Then record
+   `kern.cpugov.last_up_us` and `max_up_us`.
+
+`./cpugov-probe input DEVICE` checks an input device that no program has
+open.
+
 ## After acceptance
 
-Set the accepted rate in `/etc/sysctl.conf`. Use the node name that
-`sysctl machdep.cpufreq` shows:
+Put these lines in `/etc/sysctl.conf`:
 
 ```
 machdep.cpufreq.cpu0.target=1512
+kern.cpugov.enable=1
 ```
-
-A fixed point also stays in use when the tablet is idle.
