@@ -288,12 +288,16 @@ rc_postprocess_partial_line()
 
 # rc_status_display_metadata event [name [status]]
 #	Show rc stage names and bounded exit codes on the selected terminal.
+#	The result of a stage replaces its "> name" text on the same line,
+#	because each line that scrolls a graphical console delays the startup.
 rc_status_display_metadata()
 {
 	[ -n "${rc_status_display:-}" ] &&
 	    [ -c "$rc_status_display" ] || return 0
 
 	local name="${2##*/}" status="${3:-}" line
+	local begin="${rc_status_open:+\\n}" end='\n'
+	rc_status_open=
 	case "$1" in
 	start) line='EmberBSD - starting services' ;;
 	stage|result)
@@ -303,7 +307,10 @@ rc_status_display_metadata()
 		[ ${#name} -le 24 ] || name=script
 		if [ "$1" = stage ]; then
 			line="> $name"
+			end=
+			rc_status_open=yes
 		else
+			begin="${begin:+\\r}"
 			case "$status" in
 			0) line="ok $name" ;;
 			''|*[!0-9]*|????*) line="FAIL $name" ;;
@@ -326,7 +333,7 @@ rc_status_display_metadata()
 	interrupted) line='Startup interrupted' ;;
 	*) return 0 ;;
 	esac
-	{ printf '%s\n' "$line" > "$rc_status_display"; } 2>/dev/null || :
+	{ printf "${begin}%s${end}" "$line" > "$rc_status_display"; } 2>/dev/null || :
 }
 
 #

@@ -81,6 +81,9 @@ try:
 rc_status_display_metadata stage /etc/rc.d/sshd
 rc_status_display_metadata result /etc/rc.d/sshd 0
 rc_status_display_metadata result 'bad name' 3
+rc_status_display_metadata stage /etc/rc.d/cron
+rc_status_display_metadata result /etc/rc.d/cron 2
+rc_status_display_metadata stage /etc/rc.d/inetd
 rc_status_display_metadata stop 'unexpected exit text'
 rc_status_display_metadata stop 7
 rc_status_display_metadata finish success
@@ -92,10 +95,11 @@ rc_status_display_metadata finish success
     while select.select([master], [], [], 0)[0]:
         screen.extend(os.read(master, 4096))
     check(not run.stdout and not run.stderr and
-          screen.splitlines() == [b'> sshd', b'ok sshd', b'FAIL script rc=3',
-                                  b'Startup stopped', b'Startup stopped rc=7',
-                                  b'Startup complete'],
-          'secondary tty shows sanitized stages and stop codes')
+          bytes(screen) == (b'> sshd\rok sshd\nFAIL script rc=3\n'
+                            b'> cron\rFAIL cron rc=2\n> inetd\n'
+                            b'Startup stopped\nStartup stopped rc=7\n'
+                            b'Startup complete\n'),
+          'secondary tty shows one line for each sanitized stage and stop code')
 finally:
     os.close(slave)
     os.close(master)
