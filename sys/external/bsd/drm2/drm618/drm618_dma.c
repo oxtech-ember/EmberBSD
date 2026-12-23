@@ -615,6 +615,24 @@ drm618_dma_streaming(struct device *dev, bus_dma_tag_t *tag, uint64_t *mask)
 	return error;
 }
 
+/* The same for memory that follows the coherent mask. */
+int
+drm618_dma_coherent(struct device *dev, bus_dma_tag_t *tag, uint64_t *mask)
+{
+	struct dma_dev *dd;
+	int error = ENOENT;
+
+	mutex_lock(&drm618_dma_lock);
+	dd = dd_find(dev);
+	if (dd != NULL) {
+		*mask = dd->cmask;
+		*tag = dma_alloc_tag(dd, *mask);
+		error = *tag == NULL ? EIO : 0;
+	}
+	mutex_unlock(&drm618_dma_lock);
+	return error;
+}
+
 static bool
 dma_address_fits(uint64_t address, size_t size, uint64_t mask)
 {

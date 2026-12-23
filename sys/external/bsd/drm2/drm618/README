@@ -573,6 +573,11 @@ is unloaded (drm618_module.c).  Checks: drm2-i915-layer-c.
 
 Memory, in drm618_page.c, drm618_shrinker.c and drm618_fpu.c (11 names off the list; the
 two __xa_ names stay on it):
+ - drm618_pglistalloc: the pages of alloc_page, alloc_pages and the TTM pool.  It
+   never waits for ever: uvm_pglistalloc() with waitok spins when the range is
+   full and memory above it is free.  Pages that need not be contiguous come in
+   pieces that are kept.  It sleeps between the tries, a signal ends the sleep,
+   and after 2 s without a new piece the answer is ENOMEM.
  - alloc_pages(gfp, order) gives a block of 2^order pages that is contiguous and aligned
    to its size (uvm_pglistalloc, one segment), below 4 GiB for __GFP_DMA32, zeroed for
    __GFP_ZERO; no wait for __GFP_NORETRY.  NULL when there is no such block: the caller

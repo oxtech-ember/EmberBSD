@@ -25,6 +25,7 @@ void	drm618_dma_set_tags(struct device *, bus_dma_tag_t, bus_dma_tag_t);
 
 /* Streaming DMA for page lists. ENOENT means no registered device. */
 int	drm618_dma_streaming(struct device *, bus_dma_tag_t *, uint64_t *);
+int	drm618_dma_coherent(struct device *, bus_dma_tag_t *, uint64_t *);
 
 /* At the detach of the device: forget it; what it left mapped or allocated is unmapped and freed, with a console line. */
 void	drm618_dma_release(struct device *);

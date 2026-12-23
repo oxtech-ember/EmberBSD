@@ -1788,9 +1788,14 @@ nvkm_device_pci_new(struct pci_dev *pci_dev, const char *cfg, const char *dbg,
 		goto fail_device;
 
 #if defined(__NetBSD__)
-	/* The RTX 5090 Laptop GSP boot buffers require DMA32. */
+	/*
+	 * The RTX 5090 Laptop GSP boot buffers require DMA32.  The coherent
+	 * ones get it from the coherent mask, the others ask for GFP_DMA32
+	 * (gsp_dma32).  The streaming mask stays wide: it also places every
+	 * page of every buffer object, and 4 GiB of them are soon gone.
+	 */
 	if (pci_dev->vendor == 0x10de && pci_dev->device == 0x2c18) {
-		ret = nvkm_pci_set_dma_mask(dev, DMA_BIT_MASK(32));
+		ret = dma_set_coherent_mask(dev, DMA_BIT_MASK(32));
 		if (ret)
 			goto fail_device;
 		device->gsp_dma32 = true;

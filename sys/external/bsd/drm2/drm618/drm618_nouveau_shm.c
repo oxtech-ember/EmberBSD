@@ -85,7 +85,7 @@ drm618_nouveau_shm_alloc(struct device *dev, size_t size, dma_addr_t *pages)
 	struct shm *s;
 
 	if (size == 0 || (size & SHM_PAGE_OFFSET) != 0 ||
-	    drm618_dma_streaming(dev, &tag, &mask) != 0)
+	    drm618_dma_coherent(dev, &tag, &mask) != 0)
 		return NULL;
 
 	s = kmem_zalloc(sizeof(*s), KM_SLEEP);

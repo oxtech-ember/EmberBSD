@@ -43,10 +43,12 @@
 
 #include <drm618_file.h>
 #include <drm618_dma.h>
+#include <drm618_page.h>
 #include <drm618_ttm_dma.h>
 #include <linux/dma-mapping.h>
 
 extern struct x86_bus_dma_tag pci_bus_dma_tag;
+extern struct x86_bus_dma_tag pci_bus_dma64_tag;
 
 unsigned long	drm618_ttm_pool_pages(void);
 struct uvm_object	*ttm_bo_uvm_create(struct ttm_buffer_object *);
@@ -79,6 +81,8 @@ t_printfn(struct drm_printer *p __unused, struct va_format *vaf)
 }
 
 static int t_run, t_fail;
+
+#define	T_4G		((paddr_t)1 << 32)
 
 #define	CHECK(cond)	do {						\
 	t_run++;							\
@@ -297,6 +301,124 @@ t_bo_verify(struct t_bo *b, unsigned seed, bool *ok)
 }
 
 int	drm2_ttm_run(void);
+
+/*
+ * ---- 8. every free page below 4 GiB is taken ---------------------------------
+ * A device that addresses 32 bits gets ENOMEM after a bounded wait; a device
+ * that addresses more gets its pages from above.  Neither spins.  The guest
+ * needs memory above 4 GiB.
+ */
+static void
+t_low_memory(void)
+{
+	static struct device *dev = (struct device *)&t_drm;
+	struct pglist low, got;
+	struct ttm_operation_ctx ctx = { false, false };
+	struct ttm_pool pool, pool32;
+	struct ttm_tt tt;
+	unsigned long nlow = 0;
+	struct page *page;
+	unsigned i, n = 256, chunk = 1024;
+	time_t start;
+	int error;
+
+	TAILQ_INIT(&got);
+	if (uvm_pglistalloc(PAGE_SIZE, T_4G, (paddr_t)-1, PAGE_SIZE, 0, &got,
+	    1, 0) != 0) {
+		printf("drm2-ttm: no memory above 4 GiB, low memory not tried\n");
+		return;
+	}
+	uvm_pglistfree(&got);
+
+	CHECK(ttm_pool_mgr_init(1024) == 0);
+	memset(&tt, 0, sizeof(tt));
+	tt.num_pages = n;
+	tt.pages = kzalloc(n * sizeof(*tt.pages), GFP_KERNEL);
+	tt.dma_address = kzalloc(n * sizeof(*tt.dma_address), GFP_KERNEL);
+	drm618_dma_set_tags(dev, &pci_bus_dma64_tag, &pci_bus_dma_tag);
+	ttm_pool_init(&pool, dev, NUMA_NO_NODE, false, false);
+	ttm_pool_init(&pool32, dev, NUMA_NO_NODE, false, true);
+
+	TAILQ_INIT(&low);
+	for (;;) {
+		TAILQ_INIT(&got);
+		if (uvm_pglistalloc((psize_t)chunk << PAGE_SHIFT, 0, T_4G - 1,
+		    PAGE_SIZE, 0, &got, chunk, 0) != 0) {
+			if (chunk == 1)
+				break;
+			chunk /= 2;
+			continue;
+		}
+		TAILQ_CONCAT(&low, &got, pageq.queue);
+		nlow += chunk;
+	}
+	printf("drm2-ttm: %lu pages below 4 GiB taken\n", nlow);
+
+	CHECK(dma_set_mask(dev, DMA_BIT_MASK(47)) == 0);
+	error = ttm_pool_alloc(&pool, &tt, &ctx);
+	CHECK(error == 0);
+	if (error == 0) {
+		for (i = 0; i < n; i++) {
+			CHECK(VM_PAGE_TO_PHYS(&tt.pages[i]->p_vmp) >= T_4G);
+			CHECK(tt.dma_address[i] ==
+			    VM_PAGE_TO_PHYS(&tt.pages[i]->p_vmp));
+		}
+		ttm_pool_free(&pool, &tt);
+	}
+
+	CHECK(dma_set_mask(dev, DMA_BIT_MASK(32)) == 0);
+	start = time_uptime;
+	error = ttm_pool_alloc(&pool, &tt, &ctx);
+	CHECK(error == -ENOMEM);
+	CHECK(time_uptime - start < 20);
+	if (error == 0)
+		ttm_pool_free(&pool, &tt);
+	CHECK(ttm_pool_alloc(&pool32, &tt, &ctx) == -ENOMEM);
+	CHECK(drm618_ttm_pool_pages() == 0);
+	page = alloc_page(GFP_KERNEL | GFP_DMA32);
+	CHECK(page == NULL);
+	if (page != NULL)
+		__free_page(page);
+	page = alloc_page(GFP_KERNEL);
+	CHECK(page != NULL);
+	if (page != NULL)
+		__free_page(page);
+	printf("drm2-ttm: low memory: %jd s\n", (intmax_t)(time_uptime - start));
+
+	/*
+	 * 96 pages come back: a request for more gives back what it took.
+	 * The request for 32 needs as many again for the bounce buffer of
+	 * its map, which waits if it finds none.
+	 */
+	TAILQ_INIT(&got);
+	for (i = 0; i < 96 && !TAILQ_EMPTY(&low); i++) {
+		struct vm_page *pg = TAILQ_FIRST(&low);
+
+		TAILQ_REMOVE(&low, pg, pageq.queue);
+		TAILQ_INSERT_TAIL(&got, pg, pageq.queue);
+	}
+	uvm_pglistfree(&got);
+	CHECK(ttm_pool_alloc(&pool, &tt, &ctx) == -ENOMEM);
+	CHECK(drm618_ttm_pool_pages() == 0);
+	tt.num_pages = 32;
+	error = ttm_pool_alloc(&pool, &tt, &ctx);
+	CHECK(error == 0);
+	if (error == 0)
+		ttm_pool_free(&pool, &tt);
+	tt.num_pages = n;
+
+	uvm_pglistfree(&low);
+	error = ttm_pool_alloc(&pool, &tt, &ctx);
+	CHECK(error == 0);
+	if (error == 0)
+		ttm_pool_free(&pool, &tt);
+	drm618_dma_release(dev);
+	kfree(tt.pages);
+	kfree(tt.dma_address);
+	ttm_pool_fini(&pool);
+	ttm_pool_fini(&pool32);
+	ttm_pool_mgr_fini();
+}
 
 int
 drm2_ttm_run(void)
@@ -803,6 +925,8 @@ pool_done:
 		ttm_pool_fini(&pool);
 		ttm_pool_mgr_fini();
 	}
+
+	t_low_memory();
 
 	printf("drm2-ttm: %d checks, %d failed\n", t_run, t_fail);
 	return t_fail;

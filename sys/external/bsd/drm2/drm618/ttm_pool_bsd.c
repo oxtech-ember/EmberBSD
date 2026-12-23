@@ -45,6 +45,7 @@
 #include <linux/slab.h>
 
 #include <drm618_dma.h>
+#include <drm618_page.h>
 #include <drm618_ttm_dma.h>
 #include <drm/bus_dma_hacks.h>
 #include <drm/ttm/ttm_backup.h>
@@ -234,8 +235,8 @@ tt_alloc(struct ttm_pool *pool, struct ttm_tt *tt, bool require_dma)
 retry:
 	i = 0;
 	TAILQ_INIT(&pgl);
-	error = uvm_pglistalloc((psize_t)tt->num_pages << PAGE_SHIFT, 0, high,
-	    PAGE_SIZE, 0, &pgl, tt->num_pages, 1);
+	error = drm618_pglistalloc((psize_t)tt->num_pages << PAGE_SHIFT, high,
+	    PAGE_SIZE, &pgl, tt->num_pages, true);
 	if (error)
 		return -error;
 	TAILQ_FOREACH(pg, &pgl, pageq.queue) {

@@ -171,6 +171,12 @@ void	*drm618_vmap(struct page **, unsigned int, int /* PMAP_* */, int /* VM_PROT
 
 /* ---- more of what TTM calls ------------------------------------------------- */
 
+/*
+ * uvm_pglistalloc() from the start of memory to high, that never waits for ever:
+ * 0, ENOMEM, or EINTR if a signal ended the wait between two tries.
+ */
+int	drm618_pglistalloc(psize_t, paddr_t, paddr_t, struct pglist *, int, bool);
+
 /* One page of kernel memory: alloc_page (GFP_DMA32 below 4 GiB, __GFP_ZERO zeroed) and __free_page. */
 struct page *alloc_page(gfp_t);
 void	__free_page(struct page *);

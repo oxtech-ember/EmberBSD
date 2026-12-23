@@ -192,6 +192,77 @@ drm618_iounmap(void *addr)
 	kmem_free(r, sizeof(*r));
 }
 
+/* ---- physical pages: a bounded wait ------------------------------------------ */
+
+/*
+ * uvm_pglistalloc() with waitok does not come back while the pages of the range
+ * are all taken and the system has free memory above it: uvm_wait() returns at
+ * once, the thread spins in the kernel and no signal reaches it.  So the call
+ * here never waits.  With retry it sleeps between the calls, a signal ends the
+ * sleep (EINTR), and after DRM618_PGALLOC_TRIES calls the answer is ENOMEM.
+ */
+#define	DRM618_PGALLOC_TRIES	200
+#define	DRM618_PGALLOC_MS	10
+#define	DRM618_PGALLOC_CHUNK	((psize_t)2 << 20)
+
+int
+drm618_pglistalloc(psize_t size, paddr_t high, paddr_t alignment,
+    struct pglist *pgl, int nsegs, bool retry)
+{
+	static struct timeval said;
+	static const struct timeval interval = { 10, 0 };
+	/* Pages that need not be contiguous come in pieces, that are kept. */
+	const bool split = alignment <= PAGE_SIZE &&
+	    (psize_t)nsegs >= size >> PAGE_SHIFT;
+	const unsigned int limit = retry ? DRM618_PGALLOC_TRIES : 1;
+	unsigned int tries = limit;
+	psize_t chunk = split ? DRM618_PGALLOC_CHUNK : size, done = 0;
+	struct pglist part;
+	int error = 0;
+
+	TAILQ_INIT(pgl);
+	while (done < size) {
+		const psize_t want = MIN(chunk, size - done);
+
+		TAILQ_INIT(&part);
+		error = uvm_pglistalloc(want, 0, high, alignment, 0, &part,
+		    split ? (int)(want >> PAGE_SHIFT) : nsegs, 0);
+		if (error == 0) {
+			TAILQ_CONCAT(pgl, &part, pageq.queue);
+			done += want;
+			tries = limit;
+			if (split)
+				chunk = MIN(chunk * 2, DRM618_PGALLOC_CHUNK);
+			continue;
+		}
+		if (error != ENOMEM)
+			break;
+		if (split && want > PAGE_SIZE) {
+			/* round_page() is wrong under the Linux PAGE_MASK. */
+			chunk = (want >> (PAGE_SHIFT + 1)) << PAGE_SHIFT;
+			continue;
+		}
+		if (--tries == 0)
+			break;
+		/* The call above woke the page daemon if it has work. */
+		error = kpause("drmpg", true,
+		    MAX(1, mstohz(DRM618_PGALLOC_MS)), NULL);
+		if (error == EINTR || error == ERESTART) {
+			error = EINTR;
+			break;
+		}
+		error = 0;
+	}
+	if (done == size)
+		return 0;
+	uvm_pglistfree(pgl);
+	TAILQ_INIT(pgl);
+	if (error == ENOMEM && retry && ratecheck(&said, &interval))
+		printf("drm618: no %ju bytes of free pages below %#jx\n",
+		    (uintmax_t)size, (uintmax_t)high);
+	return error;
+}
+
 /* ---- one page of kernel memory ----------------------------------------------- */
 
 struct page *
@@ -202,8 +273,8 @@ alloc_page(gfp_t gfp)
 	paddr_t high = (gfp & __GFP_DMA32) ? 0xffffffffUL : (paddr_t)-1;
 
 	TAILQ_INIT(&pgl);
-	if (uvm_pglistalloc(PAGE_SIZE, 0, high, PAGE_SIZE, 0, &pgl, 1,
-	    (gfp & __GFP_NORETRY) ? 0 : 1) != 0)
+	if (drm618_pglistalloc(PAGE_SIZE, high, PAGE_SIZE, &pgl, 1,
+	    (gfp & __GFP_NORETRY) == 0) != 0)
 		return NULL;
 	pg = TAILQ_FIRST(&pgl);
 	if (gfp & __GFP_ZERO)
@@ -282,8 +353,8 @@ alloc_pages(gfp_t gfp, unsigned int order)
 	size_t size = (size_t)PAGE_SIZE << order;
 
 	TAILQ_INIT(&pgl);
-	if (uvm_pglistalloc(size, 0, high, size, 0, &pgl, 1,
-	    (gfp & __GFP_NORETRY) ? 0 : 1) != 0)
+	if (drm618_pglistalloc(size, high, size, &pgl, 1,
+	    (gfp & __GFP_NORETRY) == 0) != 0)
 		return NULL;
 	pg = TAILQ_FIRST(&pgl);
 	if (gfp & __GFP_ZERO)
