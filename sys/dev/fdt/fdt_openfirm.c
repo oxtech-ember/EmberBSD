@@ -30,6 +30,7 @@
 __KERNEL_RCSID(0, "$NetBSD: fdt_openfirm.c,v 1.2 2015/12/16 12:17:45 jmcneill Exp $");
 
 #include <sys/param.h>
+#include <sys/kernel.h>
 
 #include <libfdt.h>
 #include <dev/fdt/fdtvar.h>
@@ -92,6 +93,66 @@ OF_child(int phandle)
 	return 0;
 }
 
+/*
+ * Origin: EmberBSD.  fdt_parent_offset() scans the tree from its start, and
+ * autoconfiguration asks for parents many times for each node.  On the A133
+ * tablet that took a second of the boot.  Index the parents once.  The
+ * offsets hold while the structure block keeps its size: the phandles of
+ * fdtbus are offsets, so the tree does not move after they are handed out.
+ */
+#define	OF_PARENT_NODES		1024
+#define	OF_PARENT_DEPTH		32
+
+static struct {
+	int	off;
+	int	parent;
+} of_parents[OF_PARENT_NODES];
+static u_int of_nparents;
+static uint32_t of_parents_size;
+
+static void
+of_index_parents(const void *fdt_data)
+{
+	int stack[OF_PARENT_DEPTH];
+	int off, depth = 0;
+
+	of_nparents = 0;
+	for (off = 0; off >= 0 && of_nparents < OF_PARENT_NODES;
+	    off = fdt_next_node(fdt_data, off, &depth)) {
+		/* The walk leaves the root, or goes too deep to follow. */
+		if (depth < 0 || depth >= OF_PARENT_DEPTH)
+			break;
+		stack[depth] = off;
+		of_parents[of_nparents].off = off;
+		of_parents[of_nparents].parent =
+		    depth > 0 ? stack[depth - 1] : -1;
+		of_nparents++;
+	}
+	of_parents_size = fdt_size_dt_struct(fdt_data);
+}
+
+static int
+of_parent_offset(const void *fdt_data, int off)
+{
+	u_int lo, hi, mid;
+
+	/* Only the boot CPU runs while cold. */
+	if (cold && of_parents_size != fdt_size_dt_struct(fdt_data))
+		of_index_parents(fdt_data);
+	if (of_parents_size == fdt_size_dt_struct(fdt_data)) {
+		for (lo = 0, hi = of_nparents; lo < hi;) {
+			mid = lo + (hi - lo) / 2;
+			if (of_parents[mid].off == off)
+				return of_parents[mid].parent;
+			if (of_parents[mid].off < off)
+				lo = mid + 1;
+			else
+				hi = mid;
+		}
+	}
+	return fdt_parent_offset(fdt_data, off);
+}
+
 int
 OF_parent(int phandle)
 {
@@ -107,7 +168,7 @@ OF_parent(int phandle)
 		return -1;
 	}
 
-	off = fdt_parent_offset(fdt_data, off);
+	off = of_parent_offset(fdt_data, off);
 	if (off < 0) {
 		return -1;
 	}
