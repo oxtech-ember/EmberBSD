@@ -34,6 +34,11 @@
  * controller dispatches it; this driver hands out slots, programs the
  * route and masks a slot through its CLIC enable byte.
  *
+ * There are more devices than slots.  When only the slots for exclusive users
+ * are free, sources of device tree nodes with the same level share slots.  Then the handler of a
+ * source runs only while the matrix shows this source.  The Wi-Fi driver masks
+ * its slots itself, so it does not share them.
+ *
  * The device tree gives the matrix and the CLIC a node each.  The driver
  * attaches to the matrix, which the peripherals name as their interrupt
  * parent, and maps the CLIC bank itself.
@@ -48,6 +53,7 @@ __RCSID("$NetBSD$");
 #include <sys/bus.h>
 #include <sys/device.h>
 #include <sys/intr.h>
+#include <sys/kmem.h>
 #include <sys/systm.h>
 
 #include <dev/fdt/fdtvar.h>
@@ -60,6 +66,11 @@ __RCSID("$NetBSD$");
 /* One 32-bit register per source; the low six bits are the CLIC slot. */
 #define	INTMTX_SOURCE(src)	((src) * 4)
 #define	INTMTX_NSOURCES		128
+/*
+ * One bit per source: 1 while the source line is active.  The ESP-IDF header
+ * says the opposite, but the registers are 0 on a board at rest.
+ */
+#define	INTMTX_STATUS(src)	(0x2a8 + (src) / 32 * 4)
 
 /* CLIC supervisor bank: four bytes per slot. */
 #define	CLIC_INTIP(slot)	(0x1000 + (slot) * 4 + 0)
@@ -72,6 +83,8 @@ __RCSID("$NetBSD$");
 /* The kernel takes interrupt codes up to 31. */
 #define	CLIC_SLOT_FIRST		16
 #define	CLIC_SLOT_LAST		31
+/* Slots that wait for users that cannot share: the Wi-Fi driver takes two. */
+#define	CLIC_RESERVED		2
 
 struct espintmtx_softc {
 	device_t		sc_dev;
@@ -81,6 +94,15 @@ struct espintmtx_softc {
 	uint32_t		sc_slots;	/* slots in use */
 	uint32_t		sc_off;		/* slots a driver holds masked */
 	uint8_t			sc_slot[INTMTX_NSOURCES];
+	/* Number of sources and level of a slot that others can share. */
+	uint8_t			sc_sharers[CLIC_SLOT_LAST + 1];
+	int			sc_ipl[CLIC_SLOT_LAST + 1];
+};
+
+struct espintmtx_handler {
+	u_int			ih_src;
+	int			(*ih_func)(void *);
+	void			*ih_arg;
 };
 
 static struct espintmtx_softc *espintmtx_sc;
@@ -101,9 +123,35 @@ espintmtx_mask(u_int slot, bool masked)
 	    masked ? 0 : 1);
 }
 
-void *
-espintmtx_establish_source(u_int src, int ipl, int (*func)(void *), void *arg,
-    const char *xname)
+/*
+ * Return a free slot, or the best one to share, or 0.  The order in which the
+ * drivers start is not fixed, so sharing starts before the last free slot.
+ */
+static u_int
+espintmtx_find_slot(const struct espintmtx_softc *sc, int ipl, bool share)
+{
+	u_int best = 0, empty = 0, nempty = 0;
+
+	for (u_int slot = CLIC_SLOT_FIRST; slot <= CLIC_SLOT_LAST; slot++) {
+		if ((sc->sc_slots & __BIT(slot)) == 0) {
+			if (nempty++ == 0)
+				empty = slot;
+			continue;
+		}
+		if (share && sc->sc_sharers[slot] != 0 &&
+		    sc->sc_ipl[slot] == ipl && (best == 0 ||
+		    sc->sc_sharers[slot] < sc->sc_sharers[best]))
+			best = slot;
+	}
+	/* Without a slot to share, a device tree source also takes these. */
+	if (empty != 0 && (best == 0 || nempty > CLIC_RESERVED))
+		return empty;
+	return best;
+}
+
+static void *
+espintmtx_establish_slot(u_int src, int ipl, int (*func)(void *), void *arg,
+    const char *xname, bool share)
 {
 	struct espintmtx_softc * const sc = espintmtx_sc;
 
@@ -112,16 +160,36 @@ espintmtx_establish_source(u_int src, int ipl, int (*func)(void *), void *arg,
 
 	u_int slot = sc->sc_slot[src];
 	if (slot == 0) {
-		for (slot = CLIC_SLOT_FIRST; slot <= CLIC_SLOT_LAST; slot++) {
-			if ((sc->sc_slots & __BIT(slot)) == 0)
-				break;
-		}
-		if (slot > CLIC_SLOT_LAST) {
+		slot = espintmtx_find_slot(sc, ipl, share);
+		if (slot == 0) {
 			aprint_error_dev(sc->sc_dev, "no free CLIC slot\n");
 			return NULL;
 		}
-		sc->sc_slots |= __BIT(slot);
 		sc->sc_slot[src] = slot;
+		if ((sc->sc_slots & __BIT(slot)) != 0) {
+			/*
+			 * The slot is in operation: count the source first, so
+			 * that the handlers look at the matrix, and route it
+			 * after its handler.
+			 */
+			sc->sc_sharers[slot]++;
+			void * const ih = riscv_intc_establish_source(slot,
+			    ipl, 0, func, arg, xname, espintmtx_mask);
+
+			if (ih == NULL) {
+				sc->sc_sharers[slot]--;
+				sc->sc_slot[src] = 0;
+				return NULL;
+			}
+			bus_space_write_4(sc->sc_bst, sc->sc_mtx_bsh,
+			    INTMTX_SOURCE(src), slot);
+			return ih;
+		}
+		sc->sc_slots |= __BIT(slot);
+		if (share) {
+			sc->sc_sharers[slot] = 1;
+			sc->sc_ipl[slot] = ipl;
+		}
 
 		/* Leave the slot masked until the handler is in place. */
 		bus_space_write_1(sc->sc_bst, sc->sc_clic_bsh,
@@ -140,6 +208,27 @@ espintmtx_establish_source(u_int src, int ipl, int (*func)(void *), void *arg,
 
 	return riscv_intc_establish_source(slot, ipl, 0, func, arg,
 	    xname, espintmtx_mask);
+}
+
+void *
+espintmtx_establish_source(u_int src, int ipl, int (*func)(void *), void *arg,
+    const char *xname)
+{
+
+	return espintmtx_establish_slot(src, ipl, func, arg, xname, false);
+}
+
+static int
+espintmtx_handler(void *arg)
+{
+	struct espintmtx_softc * const sc = espintmtx_sc;
+	const struct espintmtx_handler * const ih = arg;
+
+	if (sc->sc_sharers[sc->sc_slot[ih->ih_src]] > 1 &&
+	    (bus_space_read_4(sc->sc_bst, sc->sc_mtx_bsh,
+	    INTMTX_STATUS(ih->ih_src)) & __BIT(ih->ih_src % 32)) == 0)
+		return 0;
+	return (*ih->ih_func)(ih->ih_arg);
 }
 
 void
@@ -171,7 +260,21 @@ espintmtx_establish(device_t dev, u_int *specifier, int ipl, int flags,
 		return NULL;
 	}
 
-	return espintmtx_establish_source(src, ipl, func, arg, xname);
+	/* A handler without an argument gets the clock frame, not ours. */
+	if (arg == NULL)
+		return espintmtx_establish_slot(src, ipl, func, arg, xname,
+		    false);
+
+	/* This stays, as the handler does. */
+	struct espintmtx_handler * const ih = kmem_alloc(sizeof(*ih), KM_SLEEP);
+	*ih = (struct espintmtx_handler){
+		.ih_src = src, .ih_func = func, .ih_arg = arg,
+	};
+	void * const cookie = espintmtx_establish_slot(src, ipl,
+	    espintmtx_handler, ih, xname, true);
+	if (cookie == NULL)
+		kmem_free(ih, sizeof(*ih));
+	return cookie;
 }
 
 static void
