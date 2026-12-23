@@ -310,7 +310,7 @@ void __assert_func(const char *, int, const char *, const char *) __dead;
 void
 __assert_func(const char *file, int line, const char *func, const char *expr)
 {
-	espwifi_os_log("espwifi: assertion \"%s\" failed: %s:%d %s\n",
+	espwifi_os_error("espwifi: assertion \"%s\" failed: %s:%d %s\n",
 	    expr, file, line, func);
 	espwifi_os_panic("assert");
 	for (;;)
@@ -398,7 +398,7 @@ void
 _esp_error_check_failed(esp_err_t rc, const char *file, int line,
     const char *func, const char *expr)
 {
-	espwifi_os_log("espwifi: error %#x from %s: %s:%d %s\n", rc, expr,
+	espwifi_os_error("espwifi: error %#x from %s: %s:%d %s\n", rc, expr,
 	    file, line, func);
 	espwifi_os_panic("error check");
 	for (;;)
@@ -497,7 +497,10 @@ void
 esp_log_writev(esp_log_level_t level, const char *tag, const char *fmt,
     va_list ap)
 {
-	espwifi_os_vlog(fmt, ap);
+	if (level == ESP_LOG_ERROR)
+		espwifi_os_verror(fmt, ap);
+	else
+		espwifi_os_vlog(fmt, ap);
 }
 
 void
@@ -506,7 +509,7 @@ esp_log_write(esp_log_level_t level, const char *tag, const char *fmt, ...)
 	va_list ap;
 
 	va_start(ap, fmt);
-	espwifi_os_vlog(fmt, ap);
+	esp_log_writev(level, tag, fmt, ap);
 	va_end(ap);
 }
 
@@ -740,7 +743,7 @@ static void
 set_intr_wrapper(int32_t cpu, uint32_t src, uint32_t num, int32_t prio)
 {
 	if (num >= NLINES || lines[num].nsrc == NSOURCES) {
-		espwifi_os_log("espwifi: cannot route source %u to line %u\n",
+		espwifi_os_error("espwifi: cannot route source %u to line %u\n",
 		    (unsigned)src, (unsigned)num);
 		return;
 	}
@@ -761,7 +764,7 @@ static void
 set_isr_wrapper(int32_t n, void *f, void *arg)
 {
 	if (n < 0 || n >= NLINES || lines[n].nsrc == 0) {
-		espwifi_os_log("espwifi: handler for unrouted line %d\n",
+		espwifi_os_error("espwifi: handler for unrouted line %d\n",
 		    (int)n);
 		return;
 	}
@@ -1354,7 +1357,7 @@ esp_phy_enable(esp_phy_modem_t modem)
 			const int rc = register_chipv7_phy(&phy_init_data,
 			    cal, PHY_RF_CAL_FULL);
 			if (rc != 0)
-				espwifi_os_log("espwifi: calibration: %d\n",
+				espwifi_os_error("espwifi: calibration: %d\n",
 				    rc);
 			free(cal);
 			phy_calibrated = true;
@@ -2460,40 +2463,40 @@ espwifi_start_impl(void)
 	espwifi_os_alloc_diag_snapshot(&espwifi_rx_chain_alloc_init);
 #endif
 	if (error != ESP_OK) {
-		espwifi_os_log("espwifi: init: error %#x\n", error);
+		espwifi_os_error("espwifi: init: error %#x\n", error);
 		return error;
 	}
 #ifdef ESPWIFI_EXTERNAL_WPA2
 	{
 		extern int espwifi_wpa2_register(void);
 		if (espwifi_wpa2_register() != 0) {
-			espwifi_os_log("espwifi: external WPA2 callback setup failed\n");
+			espwifi_os_error("espwifi: external WPA2 callback setup failed\n");
 			return ESP_FAIL;
 		}
 	}
 #else
 	error = esp_supplicant_init();
 	if (error != ESP_OK) {
-		espwifi_os_log("espwifi: supplicant: error %#x\n", error);
+		espwifi_os_error("espwifi: supplicant: error %#x\n", error);
 		return error;
 	}
 #endif
 	error = esp_wifi_set_mode(WIFI_MODE_STA);
 	if (error != ESP_OK) {
-		espwifi_os_log("espwifi: station mode: error %#x\n", error);
+		espwifi_os_error("espwifi: station mode: error %#x\n", error);
 		return error;
 	}
 #ifdef ESPWIFI_VENDOR_LEGACY_PHY
 	error = espwifi_rx_legacy_phy_configure();
 	if (error != ESP_OK) {
-		espwifi_os_log("espwifi: legacy PHY setup failed: error %#x\n",
+		espwifi_os_error("espwifi: legacy PHY setup failed: error %#x\n",
 		    (unsigned)error);
 		return error;
 	}
 #endif
 	error = esp_wifi_start();
 	if (error != ESP_OK) {
-		espwifi_os_log("espwifi: start: error %#x\n", error);
+		espwifi_os_error("espwifi: start: error %#x\n", error);
 		return error;
 	}
 #ifdef ESPWIFI_RX_CHAIN_ONCE
@@ -2562,9 +2565,15 @@ espwifi_scan(unsigned int channels)
 	 * wifi_scan_default_params_t and can have fields that this type lacks.
 	 */
 	wifi_scan_config_t config = {
-		.scan_time.active.min = WIFI_ACTIVE_SCAN_MIN_DEFAULT_TIME,
-		.scan_time.active.max = WIFI_ACTIVE_SCAN_MAX_DEFAULT_TIME,
-		.scan_time.passive = WIFI_PASSIVE_SCAN_DEFAULT_TIME,
+		/*
+		 * The defaults stay 120 ms on each active channel, and 360 ms
+		 * on each passive one: 2.5 s.  An empty channel needs only the
+		 * time of a probe response, and a passive one the time of a
+		 * beacon (102.4 ms).  A join scans again if it finds nothing.
+		 */
+		.scan_time.active.min = 40,
+		.scan_time.active.max = 120,
+		.scan_time.passive = 120,
 		.home_chan_dwell_time =
 		    WIFI_SCAN_HOME_CHANNEL_DWELL_DEFAULT_TIME,
 	};
@@ -2574,25 +2583,26 @@ espwifi_scan(unsigned int channels)
 	/* Bits 1..14 are the selected IDF ABI's 2.4 GHz channel bitmap. */
 	if ((channels & ~0x7ffeU) != 0)
 		return -1;
-	config.channel_bitmap.ghz_2_channels = (uint16_t)channels;
+	config.channel_bitmap.ghz_2_channels =
+	    (uint16_t)(channels != 0 ? channels : 0x7ffe);
 	config.channel_bitmap.ghz_5_channels = 1; /* Bypass the unused band. */
 	naps = 0;
 
 	/* The vendor's blocking API has its own timeout and result status. */
-	error = esp_wifi_scan_start(channels != 0 ? &config : NULL, true);
+	error = esp_wifi_scan_start(&config, true);
 	if (error != ESP_OK) {
-		espwifi_os_log("espwifi: scan: error %#x\n", error);
+		espwifi_os_error("espwifi: scan: error %#x\n", error);
 		(void)esp_wifi_clear_ap_list();
 		return -1;
 	}
 	error = esp_wifi_scan_get_ap_records(&n, aps);
 	if (error != ESP_OK) {
-		espwifi_os_log("espwifi: scan results: error %#x\n", error);
+		espwifi_os_error("espwifi: scan results: error %#x\n", error);
 		(void)esp_wifi_clear_ap_list();
 		return -1;
 	}
 	if (n > sizeof(aps) / sizeof(aps[0])) {
-		espwifi_os_log("espwifi: scan returned too many records\n");
+		espwifi_os_error("espwifi: scan returned too many records\n");
 		return -1;
 	}
 	naps = n;
@@ -2762,7 +2772,7 @@ espwifi_connect(const char *ssid, const char *psk)
 	if (error == ESP_OK)
 		error = esp_wifi_connect_internal();
 	if (error != ESP_OK) {
-		espwifi_os_log("espwifi: connect: error %#x\n", error);
+		espwifi_os_error("espwifi: connect: error %#x\n", error);
 		return error;
 	}
 	if (!espwifi_os_sem_take(link_change, 2000) || !link_up)

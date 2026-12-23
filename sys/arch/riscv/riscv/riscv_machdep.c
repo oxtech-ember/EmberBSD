@@ -463,6 +463,12 @@ cpu_reboot(int howto, char *bootstr)
 
 	printf("rebooting...\n");
 
+	/*
+	 * The reset clears the output FIFO of the UART.  Without this wait, the
+	 * end of a panic message is lost.
+	 */
+	delay(20000);
+
 	sbi_system_reset(SBI_RESET_TYPE_COLDREBOOT, SBI_RESET_REASON_NONE);
 spin:
 	for (;;) {

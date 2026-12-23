@@ -38,7 +38,7 @@ harness=r'''
 static uint32_t regs[4], saved[3]; static unsigned reads, waits; static unsigned mode;
 static uint32_t rd(uint32_t r) { if(r!=CLOCK_REG)assert(regs[CLOCK_REG]&CLOCK_EN); if(r==TRNG_DATA){assert((regs[TRNG_DATE]&DATE_CLK)!=0);assert((regs[TRNG_CONF]&(CONF_SAMPLE|CONF_NOISE))==(CONF_SAMPLE|CONF_NOISE));assert(waits>reads);reads++;return mode==1?42:mode==2?(reads%4):reads*2654435761U;} return regs[r]; }
 static void wr(uint32_t r,uint32_t v) { assert(r<3);regs[r]=v; if(r==CLOCK_REG && (v&CLOCK_RST)){regs[TRNG_DATE]=0;regs[TRNG_CONF]=0;} }
-static void pause_us(unsigned n) { assert(n>=1000);waits++; }
+static void pause_us(unsigned n) { assert(n>=100);waits++; }
 '''+m.group()+r'''
 int main(void) {
  const struct esp_trng_io io={rd,wr,pause_us}; uint32_t samples[TRNG_SAMPLES];

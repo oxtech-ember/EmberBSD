@@ -68,8 +68,11 @@ esp_trng_collect(const struct esp_trng_io *io, uint32_t *samples)
 	for (unsigned i = 0; i < TRNG_SAMPLES; i++) {
 		unsigned j;
 
-		/* A full millisecond is far slower than IDF's 16 APB cycles. */
-		io->pause_us(1000);
+		/*
+		 * The IDF boot loader takes a byte each 64 us.  This credits
+		 * less than a bit for each wait, which is approximate here.
+		 */
+		io->pause_us(100);
 		samples[i] = io->read(TRNG_DATA);
 		for (j = 0; j < i; j++)
 			if (samples[j] == samples[i])

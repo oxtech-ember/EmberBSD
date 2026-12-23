@@ -53,10 +53,13 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <sys/entropy.h>
 #include <sys/intr.h>
 #include <sys/kernel.h>
+#include <sys/kprintf.h>
 #include <sys/kthread.h>
 #include <sys/malloc.h>
 #include <sys/mutex.h>
 #include <sys/queue.h>
+#include <sys/reboot.h>
+#include <sys/syslog.h>
 #include <sys/time.h>
 #include <sys/vmem.h>
 
@@ -1072,14 +1075,44 @@ espwifi_os_ct_equal(const void *a, const void *b, unsigned long len)
 	return consttime_memequal(a, b, len);
 }
 
+/*
+ * The radio library and the driver trace each step.  The console is a polled
+ * serial line, so this text goes only to the message buffer: see dmesg(8).
+ * Boot with -v to see it on the console.
+ */
 void
 espwifi_os_vlog(const char *fmt, va_list ap)
 {
-	vprintf(fmt, ap);
+
+	if (boothowto & AB_VERBOSE) {
+		vprintf(fmt, ap);
+		return;
+	}
+	vprintf_flags(TOLOG, fmt, ap);
+	if (panicstr == NULL)
+		logwakeup();
 }
 
 void
 espwifi_os_log(const char *fmt, ...)
+{
+	va_list ap;
+
+	va_start(ap, fmt);
+	espwifi_os_vlog(fmt, ap);
+	va_end(ap);
+}
+
+/* A failure goes to the console too. */
+void
+espwifi_os_verror(const char *fmt, va_list ap)
+{
+
+	vprintf(fmt, ap);
+}
+
+void
+espwifi_os_error(const char *fmt, ...)
 {
 	va_list ap;
 

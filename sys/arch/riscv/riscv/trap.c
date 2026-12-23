@@ -387,8 +387,10 @@ trap_pagefault_fixup(struct trapframe *tf, struct pmap *pmap, register_t cause,
 			break;
 		default:
 			panic("%s: Unhandled cause (%#" PRIxREGISTER
-			    ") for addr %" PRIxPTR, __func__, cause,
-			    (uintptr_t)addr);
+			    ") for addr %" PRIxPTR ", pc %#" PRIxREGISTER
+			    ", ra %#" PRIxREGISTER ", pa %#" PRIxPADDR,
+			    __func__, cause, (uintptr_t)tf->tf_tval, tf->tf_pc,
+			    tf->tf_ra, pte_to_paddr(opte));
 		}
 		if (attr == 0)
 			return false;

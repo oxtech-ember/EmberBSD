@@ -152,6 +152,7 @@ static bool vendor_accepts_encrypted_profile(const wifi_config_t *c) {
      c->sta.password[0] != 0;
 }
 static void espwifi_os_log(const char *fmt, ...) { (void)fmt; }
+#define espwifi_os_error espwifi_os_log
 static int esp_wifi_set_config(int ifx,wifi_config_t *c) {
  assert(ifx==0 && c->sta.bssid_set); captured_config=*c;
  assert(c->sta.threshold.authmode==3 || c->sta.threshold.authmode==6);

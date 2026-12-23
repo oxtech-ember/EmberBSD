@@ -251,6 +251,7 @@ static int esp_wifi_internal_set_log_level(int next) {
  return 0;
 }
 static void espwifi_os_log(const char *fmt, ...) { (void)fmt; }
+#define espwifi_os_error espwifi_os_log
 ''' + state.group() + '\n' + function('espwifi_vendor_debug_once_begin',
     r'const unsigned char \*bssid') + '\n' + \
     function('espwifi_vendor_debug_once_end', r'void') + r'''

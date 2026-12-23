@@ -68,25 +68,31 @@ code = r'''
 #include <stddef.h>
 typedef int esp_err_t;
 struct ap { unsigned char ssid[33]; unsigned primary; int rssi,authmode; };
-typedef struct { struct { uint16_t ghz_2_channels,ghz_5_channels; } channel_bitmap; } wifi_scan_config_t;
-#define WIFI_SCAN_PARAMS_DEFAULT_CONFIG() ((wifi_scan_config_t){0})
+typedef struct { struct { struct { unsigned min,max; } active; unsigned passive; } scan_time;
+ uint8_t home_chan_dwell_time;
+ struct { uint16_t ghz_2_channels,ghz_5_channels; } channel_bitmap; } wifi_scan_config_t;
+#define WIFI_SCAN_HOME_CHANNEL_DWELL_DEFAULT_TIME 30
 static struct ap aps[16];static int naps,start_error,records_error,clear_calls,too_many;
-static unsigned passed_channels;static int configured_scan;
+static unsigned passed_channels;
 #define ESP_OK 0
-static int esp_wifi_scan_start(void *p,bool block) { assert(block);configured_scan=p!=NULL;
- if(p){wifi_scan_config_t *c=p;passed_channels=c->channel_bitmap.ghz_2_channels;
- assert(c->channel_bitmap.ghz_5_channels==1);}else passed_channels=0;return start_error; }
+static int esp_wifi_scan_start(void *p,bool block) { assert(block && p!=NULL);
+ const wifi_scan_config_t *c=p;passed_channels=c->channel_bitmap.ghz_2_channels;
+ assert(c->channel_bitmap.ghz_5_channels==1);
+ /* A beacon comes each 102.4 ms.  A probe response needs some milliseconds. */
+ assert(c->scan_time.passive>=110 && c->scan_time.active.min>=30 &&
+  c->scan_time.active.max>=c->scan_time.active.min);return start_error; }
 static int esp_wifi_scan_get_ap_records(uint16_t *n,struct ap *p) {
  assert(*n==16 && p==aps);*n=too_many?17:0;return records_error; }
 static int esp_wifi_clear_ap_list(void) { clear_calls++;return 0; }
 static void espwifi_os_log(const char *fmt,...) { (void)fmt; }
+#define espwifi_os_error espwifi_os_log
 static unsigned espwifi_os_free_heap(void) { return 100; }
 ''' + function('espwifi_scan', 'int') + r'''
 int main(void) {
- start_error=3;assert(espwifi_scan(1U<<6)==-1 && clear_calls==1 && configured_scan && passed_channels==(1U<<6));
+ start_error=3;assert(espwifi_scan(1U<<6)==-1 && clear_calls==1 && passed_channels==(1U<<6));
  start_error=0;records_error=4;assert(espwifi_scan(1U<<11)==-1 && clear_calls==2 && passed_channels==(1U<<11));
- records_error=0;too_many=1;assert(espwifi_scan(0)==-1 && !configured_scan);
- too_many=0;assert(espwifi_scan(0x7ffe)==0 && configured_scan && passed_channels==0x7ffe);
+ records_error=0;too_many=1;assert(espwifi_scan(0)==-1 && passed_channels==0x7ffe);
+ too_many=0;assert(espwifi_scan(0x7ffe)==0 && passed_channels==0x7ffe);
  assert(espwifi_scan(1U<<15)==-1);return 0;
 }
 '''
@@ -119,7 +125,7 @@ struct ieee80211req_sta_mgmt { uint8_t opaque[1100]; };
 struct ieee80211com { struct ifnet *ic_ifp; int ic_flags; enum ieee80211_state ic_state;
  struct ieee80211_node *ic_bss; const uint8_t *ic_opt_ie; unsigned ic_opt_ie_len; };
 struct espwifi_softc { struct ieee80211com sc_ic; struct espwifi_ec sc_ec; int sc_scan_lock;
-	int sc_key_lock;bool sc_key_pending;
+	int sc_key_lock;bool sc_key_pending,sc_action_tx_pending;
  void *sc_scan_ctl_sem; unsigned sc_scan_count; bool sc_scan_enabled,sc_scan_pending,
  sc_scan_busy,sc_radio_ready,sc_attached,sc_sta_started,sc_join_stopped;
  bool sc_sta_scan;uint16_t sc_sta_scan_channels;struct ieee80211req_sta_mgmt sc_sta_scan_req;
@@ -148,6 +154,9 @@ static bool auth_during_scan;
 static jmp_buf done;
 static int espwifi_if_newstate(struct ieee80211com *,enum ieee80211_state,int);
 static void espwifi_if_sta_scan_abort(struct espwifi_softc *sc) { (void)sc; }
+static void espwifi_if_action_tx_invalidate(struct espwifi_softc *sc) { (void)sc; }
+static void espwifi_if_action_tx_report(struct espwifi_softc *sc) { (void)sc; }
+static void espwifi_if_action_tx_control(struct espwifi_softc *sc) { sc->sc_action_tx_pending=false; }
 static void mutex_spin_enter(int *p) { (void)p;assert(!held);held=1; }
 static void mutex_spin_exit(int *p) { (void)p;assert(held);held=0; }
 static void mutex_enter(int *p) { (void)p;assert(!keyheld);keyheld=1; }
@@ -296,11 +305,12 @@ code = r'''
 #include <stdint.h>
 #include <string.h>
 #define ESPWIFI_SCAN_RING 8
+#define ESPWIFI_ACTION_RX_RESERVED 1
 #define ESPWIFI_SCAN_FRAME_MAX 2304
 struct ieee80211_frame { char h[24]; };
-struct espwifi_scan_frame { unsigned len, channel; uint32_t timestamp; uint64_t generation; int rssi; uint8_t data[ESPWIFI_SCAN_FRAME_MAX]; };
+struct espwifi_scan_frame { bool action; unsigned len, channel; uint32_t timestamp; uint64_t generation; int rssi; uint8_t data[ESPWIFI_SCAN_FRAME_MAX]; };
 struct espwifi_softc { bool sc_attached,sc_scan_enabled; int sc_scan_lock; void *sc_scan_sem;
- unsigned sc_scan_count,sc_scan_head; uint64_t sc_scan_active;
+ uint32_t sc_scan_rx_drops; unsigned sc_scan_count,sc_scan_head; uint64_t sc_scan_active;
  struct espwifi_scan_frame sc_scan_ring[ESPWIFI_SCAN_RING]; };
 static struct espwifi_softc espwifi_sc; static int held,signals;
 static void mutex_spin_enter(int *p) { (void)p;assert(!held);held=1; }
@@ -316,7 +326,8 @@ int main(void) {
  espwifi_if_scan_frame(data,23,6,-40,7);espwifi_if_scan_frame(data,2305,6,-40,7);
  espwifi_if_scan_frame(data,sizeof(data),15,-40,7);assert(!signals);
  for (int i=0;i<9;i++) espwifi_if_scan_frame(data,sizeof(data),6,-40,7);
- assert(signals==8 && espwifi_sc.sc_scan_count==8 && !held);
+ /* One place stays free for an action frame. */
+ assert(signals==7 && espwifi_sc.sc_scan_count==7 && espwifi_sc.sc_scan_rx_drops==2 && !held);
  assert(espwifi_sc.sc_scan_ring[0].generation==17 && espwifi_sc.sc_scan_ring[0].rssi==-40 && espwifi_sc.sc_scan_ring[0].timestamp==7);
  assert(!memcmp(data,espwifi_sc.sc_scan_ring[0].data,sizeof(data)));
  return 0;
@@ -340,18 +351,24 @@ code=r'''
 #define KERNEL_LOCK(a,b) ((void)(a),(void)(b))
 #define KERNEL_UNLOCK_ONE(a) ((void)(a))
 #define ESPWIFI_SCAN_RING 8
+#define ESPWIFI_ACTION_RX_RESERVED 1
 #define ESPWIFI_SCAN_FRAME_MAX 2304
 #define IEEE80211_F_SCAN 1
 #define MAX(a,b) ((a)>(b)?(a):(b))
 #define MIN(a,b) ((a)<(b)?(a):(b))
 struct ifnet { int dummy; }; struct mbuf { unsigned char data[64]; };
 struct ieee80211_channel { int dummy; };struct ieee80211_frame_min { int dummy; };
-struct ieee80211_node { int ni_rssi_dbm; bool ni_rssi_dbm_valid; };
-struct ieee80211_frame { uint8_t data[24]; };
-struct ieee80211com { int ic_flags;struct ieee80211_channel *ic_curchan,ic_channels[15]; int ic_scan; };
-struct espwifi_scan_frame { unsigned len,channel; uint32_t timestamp; uint64_t generation; int rssi; uint8_t data[2304]; };
-struct espwifi_softc { void *sc_scan_sem;int sc_scan_lock;bool sc_scan_shutdown,sc_scan_busy,sc_attached,sc_scan_enabled;
- unsigned sc_scan_head,sc_scan_count;uint64_t sc_scan_generation,sc_scan_active;
+enum ieee80211_state { IEEE80211_S_SCAN,IEEE80211_S_RUN };
+#define IEEE80211_CHAN_ANYC ((struct ieee80211_channel *)1)
+#define IEEE80211_ADDR_EQ(a,b) (memcmp(a,b,6)==0)
+#define BPF_D_IN 0
+#define if_statinc(i,w) ((void)(i))
+struct ieee80211_node { struct ieee80211_channel *ni_chan;uint8_t ni_bssid[6];int ni_rssi_dbm; bool ni_rssi_dbm_valid; };
+struct ieee80211_frame { uint8_t i_fc[4],i_addr1[6],i_addr2[6],i_addr3[6],i_seq[2]; };
+struct ieee80211com { int ic_flags;enum ieee80211_state ic_state;struct ieee80211_node *ic_bss;void *ic_rawbpf;struct ieee80211_channel *ic_curchan,ic_channels[15]; int ic_scan; };
+struct espwifi_scan_frame { bool action; unsigned len,channel; uint32_t timestamp; uint64_t generation; int rssi; uint8_t data[2304]; };
+struct espwifi_softc { void *sc_scan_sem;int sc_scan_lock;bool sc_joined,sc_link,sc_scan_shutdown,sc_scan_busy,sc_attached,sc_scan_enabled;
+ uint32_t sc_scan_rx_drops; unsigned sc_scan_head,sc_scan_count;uint64_t sc_scan_generation,sc_scan_active;
  struct espwifi_scan_frame sc_scan_ring[8];struct { struct ifnet ec_if; } sc_ec;
  struct ieee80211com sc_ic; };
 static int takes,locked,received,freed;static struct espwifi_softc *worker;
@@ -369,7 +386,16 @@ static void ieee80211_input(struct ieee80211com *ic,struct mbuf *m,struct ieee80
 static void ieee80211_free_node(struct ieee80211_node *n) { (void)n; }
 static struct ieee80211_node *ieee80211_find_node(int *t,const void *p) { (void)t;(void)p;return NULL; }
 static struct espwifi_softc espwifi_sc;
-''' + kernel_function('espwifi_if_scan_frame','void') + kernel_function('espwifi_if_scanthread','void') + r'''
+''' + r'''
+static int ieee80211_chan2ieee(struct ieee80211com *ic,const struct ieee80211_channel *c) { (void)ic;(void)c;return 6; }
+static void m_set_rcvif(struct mbuf *m,struct ifnet *i) { (void)m;(void)i; }
+static bool bpf_peers_present(void *b) { return b!=NULL; }
+static void bpf_mtap3(void *b,struct mbuf *m,int d) { (void)b;(void)m;(void)d; }
+static int observed;
+static int ieee80211_scan_observe(struct ieee80211com *ic,const uint8_t *d,unsigned l,unsigned c,int q,int r,unsigned t) { (void)ic;(void)d;(void)l;(void)c;(void)q;(void)r;(void)t;observed++;return 0; }
+static void espwifi_if_rx_drop_report(struct espwifi_softc *s) { (void)s; }
+static void espwifi_if_action_rx_process(struct espwifi_softc *s,struct espwifi_scan_frame *f) { (void)s;(void)f;assert(!"no action frame here"); }
+''' + kernel_function('espwifi_if_scan_frame','void') + kernel_function('espwifi_if_scan_frame_process','void') + kernel_function('espwifi_if_scanthread','void') + r'''
 int main(void) {
 	struct espwifi_softc stopped={0};stopped.sc_scan_shutdown=true;worker=&stopped;
 	espwifi_if_scanthread(&stopped);
@@ -378,12 +404,16 @@ int main(void) {
 	struct espwifi_softc *sc=&espwifi_sc;worker=sc;
 	sc->sc_attached=sc->sc_scan_enabled=true;
 	sc->sc_scan_active=sc->sc_scan_generation=17;sc->sc_ic.ic_flags=IEEE80211_F_SCAN;
-	unsigned char data[32]={0};espwifi_if_scan_frame(data,sizeof(data),6,-40,7);
+	unsigned char data[36]={0};espwifi_if_scan_frame(data,sizeof(data),6,-40,7);
 	assert(sc->sc_scan_count==1 && sc->sc_scan_ring[0].generation==17);
  /* Accepted AUTH invalidates queued frames while the old vendor call drains. */
 	sc->sc_scan_generation=18;espwifi_if_scanthread(sc);
-	assert(takes==2 && received==1 && freed==1 && sc->sc_scan_count==0 &&
+	assert(takes==2 && received==0 && observed==0 && sc->sc_scan_count==0 &&
 	    !sc->sc_scan_busy && !locked);
+	/* A frame of the current scan reaches net80211. */
+	takes=0;sc->sc_scan_shutdown=false;sc->sc_scan_active=18;
+	espwifi_if_scan_frame(data,sizeof(data),6,-40,7);espwifi_if_scanthread(sc);
+	assert(observed==1 && received==0 && freed==0 && sc->sc_scan_count==0);
  return 0;
 }
 '''
