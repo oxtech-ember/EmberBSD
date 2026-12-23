@@ -15,7 +15,12 @@ struct clk { const char *name; u_int rate; uint32_t flags; };
 struct sunxi_ccu_softc;
 struct sunxi_ccu_clk;
 typedef struct sunxi_ccu_softc *device_t;
-struct sunxi_ccu_gate { bus_size_t reg; uint32_t mask; const char *parent; };
+struct sunxi_ccu_gate {
+	bus_size_t reg;
+	uint32_t mask;
+	u_int fixed_rate;
+	const char *parent;
+};
 struct sunxi_ccu_reset { bus_size_t reg; uint32_t mask; };
 struct sunxi_ccu_nkmp {
 	bus_size_t reg;
@@ -65,13 +70,23 @@ enum {
 #define SUNXI_CCU_DIV_ZERO_IS_ONE __BIT(1)
 #define SUNXI_CCU_DIV_TIMES_TWO __BIT(2)
 #define SUNXI_CCU_DIV_SET_RATE_PARENT __BIT(3)
+/* Some hosts define these NetBSD macros in their own headers. */
+#undef __arraycount
+#undef __BIT
+#undef __BITS
+#undef __SHIFTOUT
+#undef __SHIFTIN
+#undef __SHIFTOUT_MASK
+#undef howmany
 #define KASSERT(c) assert(c)
 #define device_private(dev) (dev)
 #define __arraycount(a) (sizeof(a) / sizeof((a)[0]))
 #define KM_NOSLEEP 0
 #define CFATTACH_DECL_NEW(n, s, m, a, d, r)
 #define DEVICE_COMPAT_EOL { .compat = NULL }
+#define aprint_error(...) ((void)0)
 #define aprint_error_dev(...) ((void)0)
+#define delay(us) ((void)(us))
 #define aprint_naive(...) ((void)0)
 #define aprint_normal(...) ((void)0)
 #define __BIT(n) (UINT32_C(1) << (n))
@@ -149,6 +164,31 @@ of_compatible_match(int phandle, const struct device_compatible_entry *entries)
 static int sunxi_ccu_attach(struct sunxi_ccu_softc *sc) { return 0; }
 static void sunxi_ccu_print(struct sunxi_ccu_softc *sc) { }
 
+/* The CPU clock report and its sysctl nodes are not under test. */
+struct sysctlnode { void *sysctl_data; size_t sysctl_size; };
+#define SYSCTLFN_ARGS const struct sysctlnode *rnode
+#define SYSCTLFN_CALL(node) (node)
+#define SYSCTL_DESCR(text) (text)
+#define CTLFLAG_READONLY 0
+#define CTLTYPE_NODE 0
+#define CTLTYPE_INT 0
+#define CTLTYPE_STRING 0
+#define CTL_HW 0
+#define CTL_CREATE 0
+#define CTL_EOL 0
+#define A133_CLASS_LEN 3
+#define device_xname(dev) ((void)(dev), "ccu")
+static void aprint_normal_dev(void *dev, const char *format, ...) { }
+static int sysctl_lookup(const struct sysctlnode *node) { return 0; }
+static int sysctl_createv(void *log, int flags, const struct sysctlnode **r,
+    const struct sysctlnode **node, ...) { return 0; }
+static int
+sun50i_a133_speed_class(char name[A133_CLASS_LEN], bool *known,
+    uint32_t raw[4])
+{
+	return ENOENT;
+}
+
 /* Non-G2D clocks are retained in the production arrays but not modeled. */
 #define SUNXI_CCU_FIXED_FACTOR(_id, _name, _parent, _div, _mult) [_id] = {0}
 #define SUNXI_CCU_NKMP(_id, _name, _parent, _reg, _n, _k, _m, _p, \
@@ -162,6 +202,7 @@ static void sunxi_ccu_print(struct sunxi_ccu_softc *sc) { }
 #include "ccu-div.h"
 #include "ccu-gate.h"
 #include <arm/sunxi/sun50i_a100_ccu_gpu.h>
+#include <arm/sunxi/sun50i_a100_cpux.h>
 #include <arm/sunxi/sun50i_a100_ccu.h>
 #include <dt-bindings/clock/sun50i-a100-ccu.h>
 #include <dt-bindings/reset/sun50i-a100-ccu.h>

@@ -25,9 +25,11 @@ sed '/^#include /d; /^__KERNEL_RCSID(/d' \
 awk '/^#define[[:space:]]+SUNXI_CCU_RESET\(/ {copy=1} \
     copy {print; if ($0 !~ /\\$/) exit}' \
     "$src/sys/arch/arm/sunxi/sunxi_ccu.h" > "$work/ccu-g2d-provider.h"
-awk '/^#define[[:space:]]+SUNXI_CCU_GATE\(/ {copy=1} \
-    copy {print; if ($0 !~ /\\$/) exit}' \
-    "$src/sys/arch/arm/sunxi/sunxi_ccu.h" >> "$work/ccu-g2d-provider.h"
+for macro in SUNXI_CCU_GATE_FIXED_RATE SUNXI_CCU_GATE; do
+	awk -v start="^#define[[:space:]]+$macro[(]" '$0 ~ start {copy=1} \
+	    copy {print; if ($0 !~ /\\$/) exit}' \
+	    "$src/sys/arch/arm/sunxi/sunxi_ccu.h" >> "$work/ccu-g2d-provider.h"
+done
 sed '/^#include /d; /^__KERNEL_RCSID(/d' \
     "$src/sys/arch/arm/sunxi/sun50i_a100_ccu.c" > \
     "$work/sun50i_a100_ccu.c"
