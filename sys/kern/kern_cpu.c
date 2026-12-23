@@ -352,13 +352,17 @@ cpu_xc_offline(struct cpu_info *ci, void *unused)
 	KASSERT(target_ci != NULL);
 
 	/*
-	 * Migrate all non-bound threads to the other CPU.  Note that this
-	 * runs from the xcall thread, thus handling of LSONPROC is not needed.
+	 * Migrate all non-bound threads to the other CPU, also those that
+	 * are elsewhere and were to migrate to this one.  From here on
+	 * sched_takecpu() and the like do not choose this CPU, and who chose
+	 * it before had the LWP locked until the choice could be seen.
+	 * Note that this runs from the xcall thread, thus handling of
+	 * LSONPROC is not needed.
 	 */
 	mutex_enter(&proc_lock);
 	LIST_FOREACH(l, &alllwp, l_list) {
 		lwp_lock(l);
-		if (l->l_cpu != ci || (l->l_pflag & (LP_BOUND | LP_INTR))) {
+		if (!sched_goes_to(l, ci)) {
 			lwp_unlock(l);
 			continue;
 		}

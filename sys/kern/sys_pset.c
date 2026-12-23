@@ -381,19 +381,27 @@ sys_pset_assign(struct lwp *l, const struct sys_pset_assign_args *uap,
 		}
 		/*
 		 * Set the processor-set ID.
-		 * Migrate out any threads running on this CPU.
+		 * Migrate out any threads running on this CPU, or on
+		 * their way to it.
 		 */
 		spc->spc_psid = psid;
 
 		LIST_FOREACH(t, &alllwp, l_list) {
 			struct cpu_info *tci;
-			if (t->l_cpu != ci)
-				continue;
-			if (t->l_pflag & (LP_BOUND | LP_INTR))
-				continue;
 			lwp_lock(t);
+			if (!sched_goes_to(t, ci)) {
+				lwp_unlock(t);
+				continue;
+			}
+			/*
+			 * It may stay here if it is bound to the new set,
+			 * and must if its own set has no CPU left.
+			 */
 			tci = sched_takecpu(t);
-			KASSERT(tci != ci);
+			if (tci == ci) {
+				lwp_unlock(t);
+				continue;
+			}
 			lwp_migrate(t, tci);
 		}
 		mutex_exit(&proc_lock);

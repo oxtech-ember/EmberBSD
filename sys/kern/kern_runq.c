@@ -1040,6 +1040,23 @@ sched_vforkexec(struct lwp *l, bool samecpu)
 #endif	/* MULTIPROCESSOR */
 
 /*
+ * Does the LWP belong on the CPU: is it there and may leave, or is it to
+ * migrate there?  For who takes the CPU away: lwp_migrate() then sends the
+ * LWP elsewhere.  One that is bound for now may still have a target, which
+ * it goes to when it is no longer bound.
+ */
+bool
+sched_goes_to(const struct lwp *l, const struct cpu_info *ci)
+{
+
+	KASSERT(lwp_locked(__UNCONST(l), NULL));
+
+	if (l->l_target_cpu != NULL)
+		return l->l_target_cpu == ci;
+	return l->l_cpu == ci && (l->l_pflag & (LP_BOUND | LP_INTR)) == 0;
+}
+
+/*
  * Scheduling statistics and balancing.
  */
 void
