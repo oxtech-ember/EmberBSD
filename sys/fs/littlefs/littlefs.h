@@ -21,6 +21,10 @@ struct littlefs_entry {
 	size_t pathlen;
 	unsigned refs;
 	bool removed;
+	bool fresh;		/* attr, type and size are as on the medium */
+	uint8_t type;
+	lfs_size_t size;
+	struct littlefs_bsd_attr attr;
 	struct littlefs_node *node;
 };
 
@@ -68,7 +72,7 @@ extern const struct genfs_ops littlefs_genfsops;
 int littlefs_error(int);
 int littlefs_readattr(struct littlefs_mount *, const char *,
     struct littlefs_bsd_attr *, struct lfs_info *);
-int littlefs_read_bsd_attr(struct littlefs_mount *, const char *,
+int littlefs_read_direntry_attr(struct littlefs_node *,
     struct littlefs_bsd_attr *, const struct lfs_info *);
 int littlefs_writeattr(struct littlefs_node *);
 int littlefs_getpath(struct mount *, const char *, struct vnode **);

@@ -2,6 +2,7 @@
 /* Copyright (c) 2026 EmberBSD contributors. */
 
 #include <fs/littlefs/littlefs.h>
+#include <fs/littlefs/littlefs_core.h>
 #include <sys/fcntl.h>
 #include <sys/atomic.h>
 #include <sys/kernel.h>
@@ -41,33 +42,46 @@ littlefs_error(int error)
 	}
 }
 
-/* Caller holds lm->lock.  Missing BSD metadata is never treated as root:0777. */
-int
-littlefs_readattr(struct littlefs_mount *lm, const char *path,
-    struct littlefs_bsd_attr *attr, struct lfs_info *info)
+/* Missing BSD metadata is never treated as root:0777. */
+static int
+littlefs_decode_attr(struct littlefs_bsd_attr *attr, const uint8_t *raw,
+    lfs_ssize_t size, const struct lfs_info *info)
 {
-	int error;
 
-	error = lfs_stat(&lm->lfs, path, info);
-	if (error)
-		return littlefs_error(error);
-	return littlefs_read_bsd_attr(lm, path, attr, info);
-}
-
-int
-littlefs_read_bsd_attr(struct littlefs_mount *lm, const char *path,
-    struct littlefs_bsd_attr *attr, const struct lfs_info *info)
-{
-	uint8_t raw[LITTLEFS_BSD_SIZE];
-	int error;
-
-	error = lfs_getattr(&lm->lfs, path, LITTLEFS_BSD_ATTR, raw, sizeof(raw));
-	if (error != sizeof(raw) || littlefs_bsd_decode(attr, raw, sizeof(raw)))
+	if (size != LITTLEFS_BSD_SIZE || littlefs_bsd_decode(attr, raw, size))
 		return EIO;
 	if (IFTOVT(attr->mode) == VNON ||
 	    (info->type == LFS_TYPE_DIR) != S_ISDIR(attr->mode))
 		return EIO;
 	return 0;
+}
+
+/* Caller holds lm->lock. */
+int
+littlefs_readattr(struct littlefs_mount *lm, const char *path,
+    struct littlefs_bsd_attr *attr, struct lfs_info *info)
+{
+	uint8_t raw[LITTLEFS_BSD_SIZE];
+	lfs_ssize_t size;
+
+	size = littlefs_stat_attr(&lm->lfs, path, info, LITTLEFS_BSD_ATTR,
+	    raw, sizeof(raw));
+	if (size < 0 && size != LFS_ERR_NOATTR)
+		return littlefs_error(size);
+	return littlefs_decode_attr(attr, raw, size, info);
+}
+
+/* Caller holds lm->lock.  The entry is the last that lfs_dir_read() gave. */
+int
+littlefs_read_direntry_attr(struct littlefs_node *dir,
+    struct littlefs_bsd_attr *attr, const struct lfs_info *info)
+{
+	uint8_t raw[LITTLEFS_BSD_SIZE];
+	lfs_ssize_t size;
+
+	size = littlefs_direntry_attr(&dir->mount->lfs, &dir->dir,
+	    LITTLEFS_BSD_ATTR, raw, sizeof(raw));
+	return littlefs_decode_attr(attr, raw, size, info);
 }
 
 int
@@ -234,6 +248,17 @@ littlefs_entry_hold_path(struct littlefs_mount *lm, const char *path,
 		memcpy(entry->path, path, entry->pathlen);
 		LIST_INSERT_HEAD(&lm->entries, entry, link);
 	}
+	/*
+	 * Keep the metadata for littlefs_loadvnode(), so that it need not
+	 * search again.  All changes need the vnode, and the last reclaim
+	 * wrote them to the medium before it cleared the node.
+	 */
+	if (entry->node == NULL) {
+		entry->attr = attr;
+		entry->type = info.type;
+		entry->size = info.type == LFS_TYPE_REG ? info.size : 0;
+		entry->fresh = true;
+	}
 	entry->refs++;
 	*result = entry;
 out:
@@ -349,9 +374,17 @@ littlefs_loadvnode(struct mount *mp, struct vnode *vp, const void *key,
 		error = ENOENT;
 		goto fail;
 	}
-	error = littlefs_readattr(lm, entry->path, &node->attr, &info);
-	if (error)
-		goto fail;
+	if (entry->fresh) {
+		/* Use it once: this vnode can change it. */
+		entry->fresh = false;
+		node->attr = entry->attr;
+		info.type = entry->type;
+		info.size = entry->size;
+	} else {
+		error = littlefs_readattr(lm, entry->path, &node->attr, &info);
+		if (error)
+			goto fail;
+	}
 	if (node->attr.ino != ino) {
 		error = EIO;
 		goto fail;

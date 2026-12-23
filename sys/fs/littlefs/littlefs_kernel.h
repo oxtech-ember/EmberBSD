@@ -15,4 +15,12 @@
 #define LFS_NO_ERROR
 #define LFS_ASSERT(test)	KASSERT(test)
 
+/*
+ * Each directory search checks the CRC of all metadata that it reads.  The
+ * kernel function has the same polynomial, but inverts its input and result.
+ * It also returns 0 for a null buffer, which littlefs uses for empty tags.
+ */
+#define LFS_CRC(crc, buffer, size)					\
+	((size) == 0 ? (crc) : ~crc32(~(crc), (buffer), (size)))
+
 #endif /* _FS_LITTLEFS_KERNEL_H_ */

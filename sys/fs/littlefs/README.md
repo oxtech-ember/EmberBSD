@@ -102,6 +102,12 @@ does some of them. Create and rename remove these entries. An open with
 `O_CREAT` also uses the cache when the name exists: shell scripts open
 `/dev/null` in this way.
 
+`littlefs_core.c` adds two functions to the upstream interface. One reads the
+type, size, and BSD attribute of a path with one search. The other reads the
+attribute of a directory entry without a search. A vnode takes its metadata from
+the lookup before it. `tests/t_stat_attr.py` compares these functions with the
+upstream functions. The kernel `crc32()` checks the metadata.
+
 The NOR backend reads in 256-byte units so successive metadata lookups can
 share the littlefs read cache. It uses the device's program and erase sizes.
 The `block_size` passed to `makefs` must match that erase size. The read

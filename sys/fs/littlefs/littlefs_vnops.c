@@ -708,7 +708,7 @@ littlefs_readdir(void *v)
 	struct littlefs_node *node = VTOLITTLEFS(ap->a_vp);
 	struct littlefs_mount *lm = node->mount;
 	struct uio *uio = ap->a_uio;
-	struct lfs_info info;
+	struct lfs_info info, parent;
 	struct littlefs_bsd_attr attr;
 	struct dirent de;
 	char *path;
@@ -759,9 +759,18 @@ littlefs_readdir(void *v)
 			mutex_exit(&lm->lock);
 			continue;
 		}
-		error = littlefs_childpath(node, info.name, strlen(info.name), path);
-		if (!error)
-			error = littlefs_read_bsd_attr(lm, path, &attr, &info);
+		if (!strcmp(info.name, ".")) {
+			attr = node->attr;
+			error = 0;
+		} else if (!strcmp(info.name, "..")) {
+			error = littlefs_childpath(node, info.name,
+			    strlen(info.name), path);
+			if (!error)
+				error = littlefs_readattr(lm, path, &attr,
+				    &parent);
+		} else {
+			error = littlefs_read_direntry_attr(node, &attr, &info);
+		}
 		mutex_exit(&lm->lock);
 		if (error)
 			break;

@@ -90,12 +90,28 @@ static off_t lfs_dir_tell(struct lfs *l, struct lfs_dir *d)
 { (void)d; return l->index; }
 static int littlefs_childpath(struct littlefs_node *n, const char *s,
     size_t z, char *p) { (void)n; (void)z; strcpy(p, s); return 0; }
-static int littlefs_read_bsd_attr(struct littlefs_mount *m, const char *p,
+static unsigned searches;
+static int littlefs_readattr(struct littlefs_mount *m, const char *p,
+    struct littlefs_bsd_attr *a, struct lfs_info *i)
+{
+    (void)m; (void)p;
+    /* The real function also gives the name of the directory that it finds. */
+    strcpy(i->name, "usr");
+    searches++; a->ino = 2; a->mode = 4;
+    return 0;
+}
+static int littlefs_read_direntry_attr(struct littlefs_node *n,
     struct littlefs_bsd_attr *a, const struct lfs_info *i)
-{ (void)m; (void)p; (void)i; a->ino = 2; a->mode = 8; return 0; }
+{ (void)n; assert(i->name[0] != '.'); a->ino = 3; a->mode = 8; return 0; }
 static int littlefs_error(int e) { return e; }
+static char emitted_names[256];
 static int uiomove(void *p, size_t n, struct uio *u)
-{ (void)p; u->uio_resid -= n; return 0; }
+{
+    strcat(emitted_names, ((struct dirent *)p)->d_name);
+    strcat(emitted_names, "/");
+    u->uio_resid -= n;
+    return 0;
+}
 static void littlefs_touch(struct littlefs_node *n, int flags)
 { (void)n; (void)flags; }
 
@@ -141,6 +157,13 @@ int main(void)
     assert(end == 3 && eof && seeks == 0);
     assert(run(three, 3, 128, 1, &end, &eof) == 0);
     assert(end == 3 && eof && seeks == 1);
+    /* Only the parent directory needs a search by name. */
+    const char *dots[] = { ".", "..", "file" };
+    assert(searches == 0);
+    emitted_names[0] = '\0';
+    assert(run(dots, 3, 128, 0, &end, &eof) == 0);
+    assert(end == 3 && eof && searches == 1);
+    assert(strcmp(emitted_names, "./../file/") == 0);
     return 0;
 }
 """
