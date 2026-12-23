@@ -1,10 +1,19 @@
 --- a/drm/nouveau/nouveau_bo.c
 +++ b/drm/nouveau/nouveau_bo.c
-@@ -31,0 +32,3 @@
+@@ -29,6 +29,9 @@
+ 
+ #include <linux/dma-mapping.h>
+ #include <drm/ttm/ttm_tt.h>
 +#ifdef __NetBSD__
 +#include <drm618_ttm_dma.h>
 +#endif
-@@ -709,0 +713,8 @@
+ 
+ #include "nouveau_drv.h"
+ #include "nouveau_chan.h"
+@@ -707,6 +710,14 @@
+ 	if (nvbo->force_coherent)
+ 		return;
+ 
 +#ifdef __NetBSD__
 +	if (!(ttm_dma->page_flags & TTM_TT_FLAG_EXTERNAL)) {
 +		if (ttm_tt_is_populated(ttm_dma) &&
@@ -13,7 +22,13 @@
 +		return;
 +	}
 +#endif
-@@ -745,0 +757,8 @@
+ 	i = 0;
+ 	while (i < ttm_dma->num_pages) {
+ 		struct page *p = ttm_dma->pages[i];
+@@ -743,6 +754,14 @@
+ 	if (nvbo->force_coherent)
+ 		return;
+ 
 +#ifdef __NetBSD__
 +	if (!(ttm_dma->page_flags & TTM_TT_FLAG_EXTERNAL)) {
 +		if (ttm_tt_is_populated(ttm_dma) &&
@@ -22,22 +37,101 @@
 +		return;
 +	}
 +#endif
-@@ -845 +864 @@
+ 	i = 0;
+ 	while (i < ttm_dma->num_pages) {
+ 		struct page *p = ttm_dma->pages[i];
+@@ -842,7 +861,7 @@
+ static struct ttm_tt *
+ nouveau_ttm_tt_create(struct ttm_buffer_object *bo, uint32_t page_flags)
+ {
 -#if IS_ENABLED(CONFIG_AGP)
 +#if IS_ENABLED(CONFIG_AGP) && !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
-@@ -860 +879 @@
+ 	struct nouveau_drm *drm = nouveau_bdev(bo->bdev);
+ 
+ 	if (drm->agp.bridge) {
+@@ -857,12 +876,12 @@
+ nouveau_ttm_tt_bind(struct ttm_device *bdev, struct ttm_tt *ttm,
+ 		    struct ttm_resource *reg)
+ {
 -#if IS_ENABLED(CONFIG_AGP)
 +#if IS_ENABLED(CONFIG_AGP) && !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
-@@ -865 +884 @@
+ 	struct nouveau_drm *drm = nouveau_bdev(bdev);
+ #endif
+ 	if (!reg)
+ 		return -EINVAL;
 -#if IS_ENABLED(CONFIG_AGP)
 +#if IS_ENABLED(CONFIG_AGP) && !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
-@@ -875 +894 @@
+ 	if (drm->agp.bridge)
+ 		return ttm_agp_bind(ttm, reg);
+ #endif
+@@ -872,7 +891,7 @@
+ static void
+ nouveau_ttm_tt_unbind(struct ttm_device *bdev, struct ttm_tt *ttm)
+ {
 -#if IS_ENABLED(CONFIG_AGP)
 +#if IS_ENABLED(CONFIG_AGP) && !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
-@@ -1271 +1290 @@
+ 	struct nouveau_drm *drm = nouveau_bdev(bdev);
+ 
+ 	if (drm->agp.bridge) {
+@@ -1141,6 +1160,31 @@
+ 	*old_tile = new_tile;
+ }
+ 
++#ifdef __NetBSD__
++/*
++ * The wait of a new object.  It has no memory yet, so no job can use it.  An
++ * imported buffer is not new: it keeps the wait for its exporter.  With
++ * NOUVEAU_GEM_DOMAIN_NO_SHARE its reservation is the one of the whole VM, and
++ * ttm_bo_wait_ctx() holds NOUVEAU_GEM_NEW until every job of the client is
++ * done.  The kernel fences are enough: they cover an eviction that still copies
++ * out of the memory the object got.
++ */
++static int
++nouveau_bo_wait_new(struct ttm_buffer_object *bo, struct ttm_operation_ctx *ctx)
++{
++	long left;
++
++	if (ctx->no_wait_gpu)
++		return dma_resv_test_signaled(bo->base.resv,
++		    DMA_RESV_USAGE_KERNEL) ? 0 : -EBUSY;
++	left = dma_resv_wait_timeout(bo->base.resv, DMA_RESV_USAGE_KERNEL,
++	    ctx->interruptible, 15 * HZ);
++	if (left < 0)
++		return left;
++	return left == 0 ? -EBUSY : 0;
++}
++#endif
++
+ static int
+ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
+ 		struct ttm_operation_ctx *ctx,
+@@ -1162,7 +1206,12 @@
+ 
+ 	drm_gpuvm_bo_gem_evict(obj, evict);
+ 	nouveau_bo_move_ntfy(bo, new_reg);
+-	ret = ttm_bo_wait_ctx(bo, ctx);
++#ifdef __NetBSD__
++	if (!old_reg && bo->type != ttm_bo_type_sg)
++		ret = nouveau_bo_wait_new(bo, ctx);
++	else
++#endif
++		ret = ttm_bo_wait_ctx(bo, ctx);
+ 	if (ret)
+ 		goto out_ntfy;
+ 
+@@ -1268,7 +1317,7 @@
+ 		ret = 0;
+ 		goto out;
+ 	case TTM_PL_TT:
 -#if IS_ENABLED(CONFIG_AGP)
 +#if IS_ENABLED(CONFIG_AGP) && !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
-@@ -1359,0 +1379,12 @@
+ 		if (drm->agp.bridge) {
+ 			reg->bus.offset = (reg->start << PAGE_SHIFT) +
+ 				drm->agp.base;
+@@ -1357,6 +1406,18 @@
+ 		}
+ 
+ 	}
 +#ifdef __NetBSD__
 +	/*
 +	 * ttm_mem_io_reserve takes a nonzero offset for a reservation that
@@ -50,12 +144,27 @@
 +		reg->bus.is_iomem = false;
 +	}
 +#endif
-@@ -1437,0 +1469,3 @@
+ 	mutex_unlock(&drm->ttm.io_reserve_mutex);
+ 	return ret;
+ }
+@@ -1435,7 +1496,11 @@
+ 
+ 	drm = nouveau_bdev(bdev);
+ 
 +#ifdef __NetBSD__
 +	return drm618_ttm_dma_alloc(&drm->ttm.bdev.pool, ttm);
 +#else
-@@ -1438,0 +1473 @@
+ 	return ttm_pool_alloc(&drm->ttm.bdev.pool, ttm, ctx);
 +#endif
-@@ -1462 +1497 @@
+ }
+ 
+ static void
+@@ -1459,7 +1524,7 @@
+ nouveau_ttm_tt_destroy(struct ttm_device *bdev,
+ 		       struct ttm_tt *ttm)
+ {
 -#if IS_ENABLED(CONFIG_AGP)
 +#if IS_ENABLED(CONFIG_AGP) && !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
+ 	struct nouveau_drm *drm = nouveau_bdev(bdev);
+ 	if (drm->agp.bridge) {
+ 		ttm_agp_destroy(ttm);

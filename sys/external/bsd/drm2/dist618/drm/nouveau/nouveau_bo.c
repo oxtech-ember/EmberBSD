@@ -1160,6 +1160,31 @@ nouveau_bo_vm_cleanup(struct ttm_buffer_object *bo,
 	*old_tile = new_tile;
 }
 
+#ifdef __NetBSD__
+/*
+ * The wait of a new object.  It has no memory yet, so no job can use it.  An
+ * imported buffer is not new: it keeps the wait for its exporter.  With
+ * NOUVEAU_GEM_DOMAIN_NO_SHARE its reservation is the one of the whole VM, and
+ * ttm_bo_wait_ctx() holds NOUVEAU_GEM_NEW until every job of the client is
+ * done.  The kernel fences are enough: they cover an eviction that still copies
+ * out of the memory the object got.
+ */
+static int
+nouveau_bo_wait_new(struct ttm_buffer_object *bo, struct ttm_operation_ctx *ctx)
+{
+	long left;
+
+	if (ctx->no_wait_gpu)
+		return dma_resv_test_signaled(bo->base.resv,
+		    DMA_RESV_USAGE_KERNEL) ? 0 : -EBUSY;
+	left = dma_resv_wait_timeout(bo->base.resv, DMA_RESV_USAGE_KERNEL,
+	    ctx->interruptible, 15 * HZ);
+	if (left < 0)
+		return left;
+	return left == 0 ? -EBUSY : 0;
+}
+#endif
+
 static int
 nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
 		struct ttm_operation_ctx *ctx,
@@ -1181,7 +1206,12 @@ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
 
 	drm_gpuvm_bo_gem_evict(obj, evict);
 	nouveau_bo_move_ntfy(bo, new_reg);
-	ret = ttm_bo_wait_ctx(bo, ctx);
+#ifdef __NetBSD__
+	if (!old_reg && bo->type != ttm_bo_type_sg)
+		ret = nouveau_bo_wait_new(bo, ctx);
+	else
+#endif
+		ret = ttm_bo_wait_ctx(bo, ctx);
 	if (ret)
 		goto out_ntfy;
 
