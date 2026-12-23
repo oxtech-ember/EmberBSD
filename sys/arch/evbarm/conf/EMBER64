@@ -91,3 +91,11 @@ a133codec*	at fdt?
 
 # RTL8723DS attaches only to a matching SDIO function and host profile.
 rtwsdio*	at sdmmc?
+
+# A133 tablets: GE8300 GPU and the DSI panel.  They attach only to the nodes
+# that the kernel adds to the vendor device tree of an A133.
+options 	SUNXI_A133_GPU_FDT
+options 	PVR_GE8300_DRM
+sun50ippu*	at fdt?
+sun50ia133gpu*	at fdt?
+sun50ia133drm*	at fdt?

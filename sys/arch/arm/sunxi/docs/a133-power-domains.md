@@ -6,14 +6,14 @@ A trial configuration with `options SUNXI_A133_GPU_FDT` and
 `sun50ippu* at fdt?`, with `sun50i-a133-ys-m33-gpu.dts`, selects this provider.
 The ordinary YS-M33 device tree keeps it disabled.
 
-The experimental kernel also selects `SUNXI_A133_GPU_FDT`. The early adapter
+`EMBER64` also selects `SUNXI_A133_GPU_FDT`. The early adapter
 can translate the measured vendor PPU binding in the copied FDT in RAM.
 It preserves the complete board tree, existing domain phandle and GPU supply.
 It adds the native R-CCU binding and reuses the existing SRAM-control register
 range as a syscon provider. It marks GPU power as consumer-managed.
 No DTB partition is written. Unknown resources are rejected before translation;
 re-entry validates the converted providers before returning without changes.
-The ordinary WLAN kernel does not select this adapter.
+It changes only a vendor device tree of an A133.
 
 ## Binding and lifetime
 

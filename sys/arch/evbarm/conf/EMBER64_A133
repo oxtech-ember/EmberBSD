@@ -1,0 +1,25 @@
+# Origin: EmberBSD (AI-assisted).
+#
+# The kernel of the Allwinner A133 tablet YS-M33.  The drivers are in
+# EMBER64.  This file holds only what would harm or change other boards.
+# The tablet boots with the device tree of the vendor firmware.  The root
+# comes from the boot arguments, so both update slots use one kernel.
+
+include "arch/evbarm/conf/EMBER64"
+
+# The splash for the portrait panel.
+no makeoptions SPLASHSCREEN_IMAGE
+makeoptions SPLASHSCREEN_IMAGE="${S}/../ember/boot/emberbsd-boot-splash-a133-panel.png"
+
+# Touch and Wi-Fi poll intervals assume one millisecond.
+options 	HZ=1000
+
+# The early console writes to a fixed address of UART0.
+options 	EARLYCONS=sunxi,CONSADDR=0x05000000
+
+# Wi-Fi keeps the power state that the boot loader left
+# (../../arm/sunxi/docs/a133-wlan-warm.md).
+options 	A133_YS_M33_WLAN_WARM
+
+# Run the CPU governor from boot; the boot-time path waits for a tablet trial.
+options 	CPU_GOVERNOR_DEFAULT_ON

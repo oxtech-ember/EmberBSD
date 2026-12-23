@@ -1,8 +1,9 @@
 <!-- Origin: EmberBSD A133 WLAN warm trial, AI-assisted. -->
 # A133 WLAN warm trial
 
-`options A133_YS_M33_WLAN_WARM` in a trial configuration selects the
-YS-M33 vendor FDT handoff. It is not a cold-boot or release configuration.
+`options A133_YS_M33_WLAN_WARM` selects the YS-M33 vendor FDT handoff.
+The `EMBER64_A133` configuration of the tablet has it. It is not a cold-boot
+sequence and does not qualify a product.
 It requires the bootloader to leave the WLAN power rail and enable signal
 in a usable state. The kernel does not verify that electrical state.
 

@@ -43,24 +43,25 @@ A reset without a confirmation starts the old slot.
 
 ## Kernel
 
-The group description expects the `EMBER64` kernel.
-`EMBER64` does not enable Wi-Fi or the GPU of this tablet.
-These paths are still experimental. A test of them uses a local configuration,
-as [Modify a kernel](../../../development/kernel.md#modify-a-kernel) says:
+The tablet uses two kernels:
 
-```
-include		"arch/evbarm/conf/EMBER64"
-options 	A133_YS_M33_WLAN_WARM
-options 	SUNXI_A133_GPU_FDT
-options 	PVR_GE8300_EXPERIMENTAL
-options 	PVR_GE8300_DRM
-sun50ippu*	at fdt?
-sun50ia133gpu*	at fdt?
-sun50ia133drm*	at fdt?
+| Configuration | Task |
+| --- | --- |
+| `EMBER64_A133` | The normal kernel: screen, GPU, touch, keys, sound and Wi-Fi. |
+| `EMBER64_A133_DEBUG` | The same devices with `DIAGNOSTIC`, `DEBUG` and `LOCKDEBUG`. |
+
+```sh
+ember/build-kernel.sh OUTPUT EMBER64_A133
 ```
 
-The test then needs a copy of the group description with the name of that
-configuration in `kernel`.
+`EMBER64` holds the drivers of the tablet. `EMBER64_A133` adds only the
+panel splash, `HZ=1000`, the early console and the
+[WLAN warm policy](../../../../sys/arch/arm/sunxi/docs/a133-wlan-warm.md).
+Without that policy Wi-Fi does not start. The GPU and Wi-Fi paths are still
+experimental.
+
+The group description still names `EMBER64`. A group for the tablet needs
+`EMBER64_A133` in `kernel`.
 
 ## Limits
 
