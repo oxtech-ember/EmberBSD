@@ -29,7 +29,7 @@
 .\"
 .\"	@(#)fsck.8	8.3 (Berkeley) 11/29/94
 .\"
-.Dd May 4, 2018
+.Dd December 23, 2026
 .Dt FSCK_FFS 8
 .Os
 .Sh NAME
@@ -261,6 +261,11 @@ Normally, if a file system is cleanly unmounted, the kernel will set a
 in the file system super block, and
 .Nm
 will not check the file system.
+If the primary superblock specifies FFSv2ea and the last alternate
+superblock specifies FFSv2,
+.Nm
+checks the file system even when the clean flag is set.
+Phase 5 checks all alternate superblocks.
 This option forces
 .Nm
 to check the file system, regardless of the state of the clean flag.

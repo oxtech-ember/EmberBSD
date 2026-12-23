@@ -32,6 +32,7 @@ IMG=fsimage
 MNT=mnt
 
 atf_test_case newfs_extattr_superblocks
+atf_test_case fsck_extattr_alternates
 atf_test_case fsck_extattr_enable cleanup
 atf_test_case fsck_extattr_enable_corrupted cleanup
 atf_test_case fsck_extattr_disable cleanup
@@ -56,6 +57,39 @@ newfs_extattr_superblocks_body()
 		atf_check -o 'match:^format[[:space:]]+FFSv2ea$' \
 		    dumpfs -F -s "${IMG}.${order}"
 		atf_check -o ignore fsck_ffs -F -fn "${IMG}.${order}"
+	done
+}
+
+fsck_extattr_alternates_head()
+{
+	atf_set "descr" "Check old FFSv2ea alternates before skipping a clean file system"
+}
+
+fsck_extattr_alternates_body()
+{
+	for order in le be; do
+		image="$IMG.$order"
+		atf_check -o ignore newfs -F -B "$order" -O 2 \
+		    -b 8k -f 1k -s 32m "$image"
+		# Reproduce the old layout. Only the primary has FFSv2ea
+		# magic (SBLOCK_UFS2 + offsetof(struct fs, fs_magic)).
+		case "$order" in
+		le) printf '\070\040\001\031' >magic ;;
+		be) printf '\031\001\040\070' >magic ;;
+		esac
+		atf_check -e ignore dd if=magic of="$image" bs=1 \
+		    seek=$((65536 + 1372)) conv=notrunc
+		atf_check cp "$image" before
+		atf_check -s exit:2 -o ignore -e ignore fsck_ffs -F -n "$image"
+		atf_check cmp before "$image"
+		atf_check -o ignore -e ignore fsck_ffs -F -p "$image"
+		atf_check -o ignore -e ignore fsck_ffs -F -fn "$image"
+		atf_check -o save:copies dumpfs -F -as "$image"
+		atf_check awk '$1 == "format" { n++; if ($2 != "FFSv2ea") bad++ }
+		    END { exit (n < 2 || bad) }' copies
+		atf_check cp "$image" clean
+		atf_check -o ignore -e ignore fsck_ffs -F -p "$image"
+		atf_check cmp clean "$image"
 	done
 }
 
@@ -231,6 +265,7 @@ fsck_extattr_disable_cleanup()
 atf_init_test_cases()
 {
 	atf_add_test_case newfs_extattr_superblocks
+	atf_add_test_case fsck_extattr_alternates
 	atf_add_test_case fsck_extattr_enable
 	atf_add_test_case fsck_extattr_enable_corrupted
 	atf_add_test_case fsck_extattr_disable

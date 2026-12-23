@@ -71,7 +71,7 @@ __RCSID("$NetBSD: setup.c,v 1.112 2025/12/18 08:21:44 nia Exp $");
 
 static void badsb(int, const char *);
 static int calcsb(const char *, int, struct fs *);
-static int readsb(int);
+static int readsb(int listerr, int *skipcleanp);
 #ifndef NO_APPLE_UFS
 static int readappleufs(void);
 #endif
@@ -91,7 +91,7 @@ setup(const char *dev, const char *origdev)
 	long size, asked, i, j;
 	size_t bmapsize;
 	struct disk_geom geo;
-	struct dkwedge_info dkw;
+	struct dkwedge_info dkw = { 0 };
 	off_t sizepb;
 	struct stat statb;
 	struct fs proto;
@@ -156,7 +156,7 @@ setup(const char *dev, const char *origdev)
 	/*
 	 * Read in the superblock, looking for alternates if necessary
 	 */
-	if (readsb(1) == 0) {
+	if (readsb(1, &doskipclean) == 0) {
 		if (bflag || preen || forceimage ||
 		    calcsb(dev, fsreadfd, &proto) == 0)
 			return(0);
@@ -164,7 +164,7 @@ setup(const char *dev, const char *origdev)
 			return (0);
 		for (cg = 0; cg < proto.fs_ncg; cg++) {
 			bflag = FFS_FSBTODB(&proto, cgsblock(&proto, cg));
-			if (readsb(0) != 0)
+			if (readsb(0, &doskipclean) != 0)
 				break;
 		}
 		if (cg >= proto.fs_ncg) {
@@ -796,7 +796,7 @@ static off_t sblock_try[] = SBLOCKSEARCH;
  * Read in the super block and its summary info.
  */
 static int
-readsb(int listerr)
+readsb(int listerr, int *skipcleanp)
 {
 	daddr_t super = 0;
 	struct fs *fs;
@@ -852,10 +852,9 @@ readsb(int listerr)
 	memmove(sblock, sblk.b_un.b_fs, SBLOCKSIZE);
 	if (needswap)
 		ffs_sb_swap(sblk.b_un.b_fs, sblock);
-	if (sblock->fs_magic == FS_UFS2EA_MAGIC) {
-		is_ufs2ea = 1;
+	is_ufs2ea = sblock->fs_magic == FS_UFS2EA_MAGIC;
+	if (is_ufs2ea)
 		sblock->fs_magic = FS_UFS2_MAGIC;
-	}
 	is_ufs2 = sblock->fs_magic == FS_UFS2_MAGIC;
 
 	/* change on-disk magic if asked */
@@ -892,11 +891,18 @@ readsb(int listerr)
 	memmove(altsblock, asblk.b_un.b_fs, sblock->fs_sbsize);
 	if (needswap)
 		ffs_sb_swap(asblk.b_un.b_fs, altsblock);
-	if (altsblock->fs_magic == FS_UFS2EA_MAGIC) {
+	/*
+	 * Older newfs wrote FFSv2 magic to the alternates of an FFSv2ea
+	 * file system.  If the last copy has this mismatch, let pass 5
+	 * check all copies even when the primary is marked clean.
+	 * Keep the cached bytes intact for a single cylinder group.
+	 */
+	if (is_ufs2ea && altsblock->fs_magic == FS_UFS2_MAGIC)
+		*skipcleanp = 0;
+	if (altsblock->fs_magic == FS_UFS2EA_MAGIC)
 		altsblock->fs_magic = FS_UFS2_MAGIC;
-	}
-	/* change on-disk magic if asked */
-	cvt_magic(asblk.b_un.b_fs);
+	if (doswap || doing2ea || doing2noea)
+		cvt_magic(asblk.b_un.b_fs);
 	if (cmpsblks(sblock, altsblock)) {
 		if (debug) {
 			uint32_t *nlp, *olp, *endlp;
