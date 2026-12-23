@@ -238,15 +238,35 @@ new version instead.
 Before doing so, all packages that depend on the
 pkg being upgraded are checked if they also work with the new version.
 If that test is not successful, the dependent packages are updated first.
-The replacing is then prepared by moving an existing
+The installed version stays until the new one is ready.
+.Nm
+first checks the package and all missing dependencies, and installs the
+dependencies.
+It then writes all new files under temporary names,
+.Pa .pkg_add.* ,
+next to their final places.
+A file conflict, an error in the package or a full disk at this point
+leaves the installed version as it was.
+An update therefore needs disk space for both versions at the same time.
+If a new dependency needs the installed version to be gone, for example
+because it takes over one of its files, the dependencies are installed
+after the removal instead.
+.Pp
+The replacing is then done by moving an existing
 .Pa +REQUIRED_BY
-file aside (if it exists), and running
+file aside (if it exists), running
 .Xr pkg_delete 1
-on the installed package.
-Installation then proceeds as if the package
-was not installed, and restores the
+on the installed package, and moving the new files into place.
+The
 .Pa +REQUIRED_BY
-file afterwards.
+file is restored.
+A
+.Nm
+that is stopped, or an install script that fails, after the removal
+can still leave neither version complete.
+Install the new version again with
+.Fl U
+in that case.
 .It
 The package build information is extracted from the
 .Pa +BUILD_INFO

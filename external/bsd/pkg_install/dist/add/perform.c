@@ -43,6 +43,9 @@ __RCSID("$NetBSD: perform.c,v 1.15 2026/12/08 20:26:41 wiz Exp $");
 
 #include <sys/utsname.h>
 #include <sys/stat.h>
+#if HAVE_DIRENT_H
+#include <dirent.h>
+#endif
 #if HAVE_ERR_H
 #include <err.h>
 #endif
@@ -50,7 +53,18 @@ __RCSID("$NetBSD: perform.c,v 1.15 2026/12/08 20:26:41 wiz Exp $");
 #if HAVE_FCNTL_H
 #include <fcntl.h>
 #endif
+#if HAVE_GRP_H
+#include <grp.h>
+#endif
 #include <limits.h>
+#ifndef NETBSD
+#include <nbcompat/md5.h>
+#else
+#include <md5.h>
+#endif
+#if HAVE_PWD_H
+#include <pwd.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -82,6 +96,15 @@ struct pkg_meta {
 	char *meta_installed_info;
 };
 
+/* A file of an update, written beside its place before the old version goes. */
+struct staged_file {
+	const char *name;	/* from the packing list */
+	char *path;		/* NULL after it moved into place */
+	/* An owner that did not exist yet, for PRE-INSTALL can add it. */
+	char *uname, *gname;
+	mode_t mode;
+};
+
 struct pkg_task {
 	char *pkgname;
 
@@ -104,6 +127,14 @@ struct pkg_task {
 
 	size_t dep_length, dep_allocated;
 	char **dependencies;
+
+	struct staged_file *staged;
+	size_t staged_length, staged_allocated;
+
+	/* Of the version that goes, while the new files are staged. */
+	package_t old_plist;
+
+	int quiet;	/* a look ahead, without warnings that do not stop */
 };
 
 static const struct pkg_meta_desc {
@@ -683,9 +714,248 @@ copy_data_to_disk(struct archive *reader, struct archive *writer,
 	}
 }
 
+/* Is this symbolic link a file of the version that the update removes? */
+static int
+is_old_link(struct pkg_task *pkg, const char *path, const char *rel)
+{
+	struct stat sb;
+	char *key, *owner;
+	int rv;
+
+	if (lstat(path, &sb) == -1 || !S_ISLNK(sb.st_mode))
+		return 0;
+	key = xasprintf("%s/%s", pkg->prefix, rel);
+	owner = pkgdb_retrieve(key);
+	rv = owner != NULL && strcmp(owner, pkg->other_version) == 0;
+	free(key);
+	return rv;
+}
+
+/* Does pkg_delete keep this file, because it changed after installation? */
+static int
+is_modified(const package_t *old, const char *path, const char *rel)
+{
+	char digest[LegibleChecksumLen], target[MaxPathSize];
+	const char *value;
+	plist_t *p;
+	ssize_t len;
+
+	for (p = old->head; p != NULL; p = p->next) {
+		if (p->type == PLIST_IGNORE) {
+			p = p->next;
+			continue;
+		}
+		if (p->type != PLIST_FILE || strcmp(p->name, rel) != 0)
+			continue;
+		if (p->next == NULL || p->next->type != PLIST_COMMENT)
+			return 0;
+		value = p->next->name;
+		if (strncmp(value, CHECKSUM_HEADER, ChecksumHeaderLen) == 0)
+			return MD5File(path, digest) == NULL ||
+			    strcmp(digest, value + ChecksumHeaderLen) != 0;
+		if (strncmp(value, SYMLINK_HEADER, SymlinkHeaderLen) == 0) {
+			len = readlink(path, target, sizeof(target) - 1);
+			if (len < 0)
+				return 1;
+			target[len] = '\0';
+			return strcmp(target, value + SymlinkHeaderLen) != 0;
+		}
+		return 0;
+	}
+	return 0;
+}
+
+/* The packing list of an installed package. */
+static int
+read_installed_plist(const char *pkgname, package_t *plist)
+{
+	char *filename;
+	FILE *f;
+
+	filename = pkgdb_pkg_file(pkgname, CONTENTS_FNAME);
+	f = fopen(filename, "r");
+	free(filename);
+	if (f == NULL)
+		return -1;
+	read_plist(plist, f);
+	fclose(f);
+	return 0;
+}
+
+/* Does the removal of the old version take all files of this directory? */
+static int
+only_old_files(struct pkg_task *pkg, const package_t *old, const char *path,
+    const char *rel)
+{
+	DIR *dir;
+	struct dirent *de;
+	struct stat sb;
+	char *sub, *sub_rel, *owner, *key;
+	int rv = 1;
+
+	if ((dir = opendir(path)) == NULL)
+		return 0;
+	while (rv && (de = readdir(dir)) != NULL) {
+		if (strcmp(de->d_name, ".") == 0 ||
+		    strcmp(de->d_name, "..") == 0)
+			continue;
+		sub = xasprintf("%s/%s", path, de->d_name);
+		sub_rel = xasprintf("%s/%s", rel, de->d_name);
+		if (lstat(sub, &sb) == -1) {
+			rv = 0;
+		} else if (S_ISDIR(sb.st_mode)) {
+			rv = only_old_files(pkg, old, sub, sub_rel);
+		} else {
+			key = xasprintf("%s/%s", pkg->prefix, sub_rel);
+			owner = pkgdb_retrieve(key);
+			rv = owner != NULL &&
+			    strcmp(owner, pkg->other_version) == 0 &&
+			    !is_modified(old, sub, sub_rel);
+			free(key);
+		}
+		free(sub);
+		free(sub_rel);
+	}
+	closedir(dir);
+	return rv;
+}
+
+/*
+ * The temporary name of a file of an update.  It is in the nearest directory
+ * that exists and that the removal of the old version keeps, so the file
+ * moves into place without a copy.  A file or a directory that would still
+ * be in the way after the removal is an error now.
+ */
+static char *
+staged_path(struct pkg_task *pkg, const char *name)
+{
+	struct stat sb;
+	char *path, *slash, *result, *key, *owner;
+	const char *rel;
+	size_t root;
+
+	root = strlen(pkg->install_prefix) + 1;
+	path = xasprintf("%s/%s", pkg->install_prefix, name);
+	if (lstat(path, &sb) == 0 && S_ISDIR(sb.st_mode) &&
+	    !only_old_files(pkg, &pkg->old_plist, path, name)) {
+		warnx("%s: a directory is in the way of the file %s",
+		    pkg->pkgname, path);
+		free(path);
+		return NULL;
+	}
+	for (;;) {
+		if ((slash = strrchr(path, '/')) == NULL || slash == path)
+			break;
+		*slash = '\0';
+		if (strlen(path) < root)
+			break;
+		rel = path + root;
+		if (stat(path, &sb) == -1) {
+			if (errno != ENOENT && errno != ENOTDIR) {
+				warn("%s: %s", pkg->pkgname, path);
+				free(path);
+				return NULL;
+			}
+			/* A link that leads nowhere is in the way, too. */
+			if (lstat(path, &sb) == -1 || !S_ISLNK(sb.st_mode))
+				continue;
+		}
+		if (is_old_link(pkg, path, rel))
+			continue;
+		if (S_ISDIR(sb.st_mode))
+			break;
+		/* A file in the way of a directory. */
+		key = xasprintf("%s/%s", pkg->prefix, rel);
+		owner = pkgdb_retrieve(key);
+		free(key);
+		if (!Force && (owner == NULL ||
+		    strcmp(owner, pkg->other_version) != 0)) {
+			warnx("%s: a file is in the way of the directory %s",
+			    pkg->pkgname, path);
+			free(path);
+			return NULL;
+		}
+	}
+	result = xasprintf("%s/.pkg_add.%s.%zu", path, pkg->pkgname,
+	    pkg->staged_length);
+	free(path);
+	return result;
+}
+
+/* Give the current entry a temporary name. */
+static int
+stage_entry(struct pkg_task *pkg, const char *name)
+{
+	const char *target, *uname, *gname;
+	struct staged_file *staged;
+	char *path;
+	size_t i;
+
+	if ((path = staged_path(pkg, name)) == NULL)
+		return -1;
+	if ((target = archive_entry_hardlink(pkg->entry)) != NULL) {
+		for (i = 0; i < pkg->staged_length; ++i) {
+			if (strcmp(pkg->staged[i].name, target) == 0)
+				break;
+		}
+		if (i == pkg->staged_length) {
+			warnx("%s: %s is a link to %s, which is not before it",
+			    pkg->pkgname, name, target);
+			free(path);
+			return -1;
+		}
+		archive_entry_copy_hardlink(pkg->entry, pkg->staged[i].path);
+	}
+	archive_entry_copy_pathname(pkg->entry, path);
+
+	if (pkg->staged_length == pkg->staged_allocated) {
+		pkg->staged_allocated = 2 * pkg->staged_allocated + 64;
+		pkg->staged = xrealloc(pkg->staged,
+		    pkg->staged_allocated * sizeof(*pkg->staged));
+	}
+	staged = &pkg->staged[pkg->staged_length++];
+	memset(staged, 0, sizeof(*staged));
+	staged->name = name;
+	staged->path = path;
+
+	uname = archive_entry_uname(pkg->entry);
+	gname = archive_entry_gname(pkg->entry);
+	if ((uname != NULL && *uname != '\0' && getpwnam(uname) == NULL) ||
+	    (gname != NULL && *gname != '\0' && getgrnam(gname) == NULL)) {
+		staged->uname = xstrdup(uname != NULL ? uname : "");
+		staged->gname = xstrdup(gname != NULL ? gname : "");
+		staged->mode = archive_entry_mode(pkg->entry);
+	}
+	return 0;
+}
+
+/* Remove the temporary files that did not move into place. */
+static void
+free_staged(struct pkg_task *pkg)
+{
+	size_t i;
+
+	for (i = 0; i < pkg->staged_length; ++i) {
+		free(pkg->staged[i].uname);
+		free(pkg->staged[i].gname);
+		if (pkg->staged[i].path == NULL)
+			continue;
+		if (unlink(pkg->staged[i].path) == -1 && errno != ENOENT)
+			warn("%s: can't remove %s", pkg->pkgname,
+			    pkg->staged[i].path);
+		free(pkg->staged[i].path);
+	}
+	free(pkg->staged);
+	pkg->staged = NULL;
+	pkg->staged_length = pkg->staged_allocated = 0;
+}
+
 /*
  * Extract package.
  * Any misordered, missing or unlisted file in the package is an error.
+ *
+ * With stage, write each file under a temporary name and change nothing else.
+ * install_staged() does the rest after the old version is gone.
  */
 
 static const int extract_flags = ARCHIVE_EXTRACT_OWNER |
@@ -693,7 +963,7 @@ static const int extract_flags = ARCHIVE_EXTRACT_OWNER |
     ARCHIVE_EXTRACT_ACL | ARCHIVE_EXTRACT_FFLAGS | ARCHIVE_EXTRACT_XATTR;
 
 static int
-extract_files(struct pkg_task *pkg)
+extract_files(struct pkg_task *pkg, int stage)
 {
 	char    cmd[MaxPathSize];
 	const char *owner, *group, *permissions;
@@ -712,7 +982,21 @@ extract_files(struct pkg_task *pkg)
 		return -1;
 	}
 
-	if (!NoRecord && !pkgdb_open(ReadWrite)) {
+	if (stage) {
+		/*
+		 * The database says which files the old version owns.  Read
+		 * both before the chdir: -K can name a relative directory.
+		 */
+		if (read_installed_plist(pkg->other_version, &pkg->old_plist)) {
+			warn("%s: can't read the packing list of %s",
+			    pkg->pkgname, pkg->other_version);
+			return -1;
+		}
+		if (!pkgdb_open(ReadOnly)) {
+			warn("%s: can't open pkgdb", pkg->pkgname);
+			return -1;
+		}
+	} else if (!NoRecord && !pkgdb_open(ReadWrite)) {
 		warn("%s: can't open pkgdb for writing", pkg->pkgname);
 		return -1;
 	}
@@ -760,14 +1044,22 @@ extract_files(struct pkg_task *pkg)
 				    p->name, archive_entry_pathname(pkg->entry));
 				goto out;
 			}
-			fullpath = xasprintf("%s/%s", pkg->prefix, p->name);
-			pkgdb_store(fullpath, pkg->pkgname);
-			free(fullpath);
+			if (stage) {
+				if (stage_entry(pkg, p->name))
+					goto out;
+			} else {
+				fullpath = xasprintf("%s/%s", pkg->prefix,
+				    p->name);
+				pkgdb_store(fullpath, pkg->pkgname);
+				free(fullpath);
+			}
 			if (Verbose)
 				printf("%s", p->name);
 			break;
 
 		case PLIST_PKGDIR:
+			if (stage)
+				continue;
 			fullpath = xasprintf("%s/%s", pkg->prefix, p->name);
 			mkdir_p(fullpath);
 			free(fullpath);
@@ -775,6 +1067,8 @@ extract_files(struct pkg_task *pkg)
 			continue;
 
 		case PLIST_CMD:
+			if (stage)
+				continue;
 			if (format_cmd(cmd, sizeof(cmd), p->name, pkg->prefix, last_file))
 				return -1;
 			printf("Executing '%s'\n", cmd);
@@ -805,8 +1099,7 @@ extract_files(struct pkg_task *pkg)
 		r = archive_write_header(writer, pkg->entry);
 		if (r != ARCHIVE_OK) {
 			warnx("%s: failed to write %s: %s",
-			    pkg->pkgname,
-			    archive_entry_pathname(pkg->entry),
+			    pkg->pkgname, p->name,
 			    archive_error_string(writer));
 			goto out;
 		}
@@ -823,10 +1116,17 @@ extract_files(struct pkg_task *pkg)
 			archive_entry_set_mode(pkg->entry, mode);
 		}
 
-		r = copy_data_to_disk(pkg->archive, writer,
-		    archive_entry_pathname(pkg->entry));
+		r = copy_data_to_disk(pkg->archive, writer, p->name);
 		if (r)
 			goto out;
+		/* A full disk can show up only here. */
+		r = archive_write_finish_entry(writer);
+		if (r != ARCHIVE_OK) {
+			warnx("%s: failed to write %s: %s", pkg->pkgname,
+			    p->name, archive_error_string(writer));
+			if (r < ARCHIVE_WARN)
+				goto out;
+		}
 		if (Verbose)
 			printf("\n");
 
@@ -853,13 +1153,164 @@ extract_files(struct pkg_task *pkg)
 	status = 0;
 
 out:
-	if (!NoRecord)
+	if (stage || !NoRecord)
 		pkgdb_close();
 	archive_write_free(writer);
 
 	fchdir(workdir);
 	close(workdir);
 
+	return status;
+}
+
+/*
+ * Move a temporary file into its place, the old version being gone.  Clear
+ * the way as the extraction does: the removal keeps a changed file, and -f
+ * overrides a file of nobody, where a directory belongs.
+ */
+static int
+place_file(const char *path, const char *name)
+{
+	struct stat sb;
+	char *dir, *slash;
+
+	if (rename(path, name) == 0)
+		return 0;
+	dir = xstrdup(name);
+	for (slash = strchr(dir, '/'); slash != NULL;
+	    slash = strchr(slash + 1, '/')) {
+		*slash = '\0';
+		if (lstat(dir, &sb) == 0 && !S_ISDIR(sb.st_mode) &&
+		    (stat(dir, &sb) == -1 || !S_ISDIR(sb.st_mode))) {
+			warnx("removing %s, which is in the way of a directory",
+			    dir);
+			(void)unlink(dir);
+		}
+		if (mkdir(dir, 0777) == -1 && errno != EEXIST) {
+			free(dir);
+			return -1;
+		}
+		*slash = '/';
+	}
+	free(dir);
+	/* An empty directory of the old version. */
+	if (lstat(name, &sb) == 0 && S_ISDIR(sb.st_mode))
+		(void)rmdir(name);
+	return rename(path, name);
+}
+
+/* Give a file the owner that PRE-INSTALL has added by now. */
+static void
+set_late_owner(const struct staged_file *staged, const char *name)
+{
+	struct passwd *pw;
+	struct group *gr;
+	struct stat sb;
+
+	if (staged->uname == NULL)
+		return;
+	pw = getpwnam(staged->uname);
+	gr = getgrnam(staged->gname);
+	if (pw == NULL && gr == NULL)
+		return;
+	if (lchown(name, pw != NULL ? pw->pw_uid : (uid_t)-1,
+	    gr != NULL ? gr->gr_gid : (gid_t)-1) == -1) {
+		warn("can't set the owner of %s", name);
+		return;
+	}
+	/* chown clears the set-id bits. */
+	if (lstat(name, &sb) == 0 && !S_ISLNK(sb.st_mode) &&
+	    chmod(name, staged->mode & 07777) == -1)
+		warn("can't set the mode of %s", name);
+}
+
+/*
+ * The second half of an update: the files are on disk under temporary names.
+ * Give them their names and do what extract_files() left out, in the order of
+ * the packing list.
+ */
+static int
+install_staged(struct pkg_task *pkg)
+{
+	char cmd[MaxPathSize];
+	const char *last_file;
+	char *fullpath;
+	plist_t *p;
+	size_t i;
+	int workdir, status;
+
+	workdir = open(".", O_RDONLY|O_CLOEXEC|O_DIRECTORY);
+	if (workdir == -1) {
+		warn("%s: can't open current working directory", pkg->pkgname);
+		return -1;
+	}
+	/* Open before the chdir: -K can name a relative directory. */
+	if (!NoRecord && !pkgdb_open(ReadWrite)) {
+		warn("%s: can't open pkgdb for writing", pkg->pkgname);
+		close(workdir);
+		return -1;
+	}
+
+	status = -1;
+	/* The removal can take an empty prefix with it. */
+	(void)mkdir_p(pkg->install_prefix);
+	if (chdir(pkg->install_prefix) == -1) {
+		warn("%s: can't change into prefix: %s", pkg->pkgname,
+		    pkg->install_prefix);
+		goto close_db;
+	}
+
+	last_file = NULL;
+	i = 0;
+	for (p = pkg->plist.head; p != NULL; p = p->next) {
+		switch (p->type) {
+		case PLIST_FILE:
+			last_file = p->name;
+			if (place_file(pkg->staged[i].path, p->name)) {
+				warn("%s: can't install %s", pkg->pkgname,
+				    p->name);
+				goto close_db;
+			}
+			set_late_owner(&pkg->staged[i], p->name);
+			free(pkg->staged[i].path);
+			pkg->staged[i++].path = NULL;
+			fullpath = xasprintf("%s/%s", pkg->prefix, p->name);
+			pkgdb_store(fullpath, pkg->pkgname);
+			free(fullpath);
+			break;
+
+		case PLIST_PKGDIR:
+			fullpath = xasprintf("%s/%s", pkg->prefix, p->name);
+			mkdir_p(fullpath);
+			free(fullpath);
+			add_pkgdir(pkg->pkgname, pkg->prefix, p->name);
+			break;
+
+		case PLIST_CMD:
+			if (format_cmd(cmd, sizeof(cmd), p->name, pkg->prefix,
+			    last_file))
+				goto close_db;
+			printf("Executing '%s'\n", cmd);
+			if (system(cmd))
+				warnx("%s: command '%s' failed", pkg->pkgname,
+				    cmd);
+			break;
+
+		case PLIST_IGNORE:
+			p = p->next;
+			break;
+
+		default:
+			break;
+		}
+	}
+	status = 0;
+
+close_db:
+	if (!NoRecord)
+		pkgdb_close();
+	fchdir(workdir);
+	close(workdir);
 	return status;
 }
 
@@ -955,9 +1406,10 @@ check_platform(struct pkg_task *pkg)
 	else
 		fatal = 0;
 
-	if (fatal ||
+	if ((fatal ||
 	    compatible_platform(effective_opsys, effective_os_version,
-				pkg->buildinfo[BI_OS_VERSION]) != 1) {
+				pkg->buildinfo[BI_OS_VERSION]) != 1) &&
+	    !(pkg->quiet && (Force || !fatal))) {
 		warnx("%s: %s: was built for a different platform:", pkg->pkgname,
 		    !Force && fatal ? "error" : "warning");
 		warnx("%s/%s %s (pkg) vs. %s/%s %s (this host)",
@@ -980,7 +1432,8 @@ check_pkgtools_version(struct pkg_task *pkg)
 	int version;
 
 	if (val == NULL) {
-		warnx("%s: warning: lacks pkg_install version data",
+		if (!pkg->quiet)
+			warnx("%s: warning: lacks pkg_install version data",
 		    pkg->pkgname);
 		return 0;
 	}
@@ -1298,7 +1751,7 @@ check_dependencies(struct pkg_task *pkg)
 }
 
 static int
-preserve_meta_data_file(struct pkg_task *pkg, const char *name)
+preserve_meta_data_file(struct pkg_task *pkg, const char *name, int *moved)
 {
 	char *old_file, *new_file;
 	int rv;
@@ -1309,7 +1762,9 @@ preserve_meta_data_file(struct pkg_task *pkg, const char *name)
 	old_file = pkgdb_pkg_file(pkg->other_version, name);
 	new_file = xasprintf("%s/%s", pkg->install_logdir, name);
 	rv = 0;
-	if (rename(old_file, new_file) == -1 && errno != ENOENT) {
+	if (rename(old_file, new_file) == 0)
+		*moved = 1;
+	else if (errno != ENOENT) {
 		warn("%s: can't move %s from %s to %s", pkg->pkgname, name, old_file, new_file);
 		rv = -1;
 	}
@@ -1318,20 +1773,35 @@ preserve_meta_data_file(struct pkg_task *pkg, const char *name)
 	return rv;
 }
 
+/* Give the old version its records back, if it could not be removed. */
+static void
+restore_meta_data_file(struct pkg_task *pkg, const char *name)
+{
+	char *old_file, *new_file;
+
+	old_file = pkgdb_pkg_file(pkg->other_version, name);
+	new_file = xasprintf("%s/%s", pkg->install_logdir, name);
+	if (rename(new_file, old_file) == -1 && errno != ENOENT)
+		warn("%s: can't move %s back to %s", pkg->pkgname, new_file,
+		    old_file);
+	free(old_file);
+	free(new_file);
+}
+
 static int
 start_replacing(struct pkg_task *pkg)
 {
 	int result = 0;
+	int required_by = 0, preserve = 0, installed_info = 0;
 
-	if (preserve_meta_data_file(pkg, REQUIRED_BY_FNAME))
-		return -1;
-
-	if (preserve_meta_data_file(pkg, PRESERVE_FNAME))
-		return -1;
-
-	if (pkg->meta_data.meta_installed_info == NULL &&
-	    preserve_meta_data_file(pkg, INSTALLED_INFO_FNAME))
-		return -1;
+	if (preserve_meta_data_file(pkg, REQUIRED_BY_FNAME, &required_by) ||
+	    preserve_meta_data_file(pkg, PRESERVE_FNAME, &preserve) ||
+	    (pkg->meta_data.meta_installed_info == NULL &&
+	    preserve_meta_data_file(pkg, INSTALLED_INFO_FNAME,
+	    &installed_info))) {
+		result = -1;
+		goto restore;
+	}
 
 	if (Verbose || Fake) {
 		printf("%s/pkg_delete -K %s -p %s%s%s '%s'\n",
@@ -1351,6 +1821,15 @@ start_replacing(struct pkg_task *pkg)
 		}
 	}
 
+restore:
+	if (result != 0) {
+		if (required_by)
+			restore_meta_data_file(pkg, REQUIRED_BY_FNAME);
+		if (preserve)
+			restore_meta_data_file(pkg, PRESERVE_FNAME);
+		if (installed_info)
+			restore_meta_data_file(pkg, INSTALLED_INFO_FNAME);
+	}
 	return result;
 }
 
@@ -1532,11 +2011,164 @@ struct preflight {
 	lpkg_head_t seen;	/* dependency patterns that were looked at */
 	lpkg_head_t planned;	/* packages that are installed before the rest */
 	lpkg_head_t leaving;	/* packages that are removed before the rest */
+	const char *update, *old;	/* the new and the old version */
+	package_t old_plist;
+	/* The dependencies need the old version gone before they come. */
+	int old_first;
 };
 
 static int check_new_dependencies(struct pkg_task *, struct preflight *);
 
 /* The queue macros use their argument more than once. */
+struct new_conflict {
+	struct preflight *run;
+	struct pkg_task *pkg;
+	const char *pattern;
+};
+
+static int
+new_conflict_iter(const char *cur_pkg, void *cookie)
+{
+	struct new_conflict *data = cookie;
+
+	if (data->pkg->other_version != NULL &&
+	    strcmp(data->pkg->other_version, cur_pkg) == 0)
+		return 0;
+	if (strcmp(data->run->old, cur_pkg) == 0) {
+		data->run->old_first = 1;
+		return 0;
+	}
+	if (find_on_queue(&data->run->leaving, cur_pkg) != NULL)
+		return 0;
+	warnx("%s: conflicts with `%s', and `%s' is installed.",
+	    data->pkg->pkgname, data->pattern, cur_pkg);
+	return 1;
+}
+
+/*
+ * Is a file of the old version where the new dependency wants a directory,
+ * or a directory of the old version where it wants a file?
+ */
+static int
+old_in_the_way(struct pkg_task *pkg, struct preflight *run, const char *name)
+{
+	struct stat sb;
+	char *path, *slash, *owner;
+	size_t len = strlen(name);
+	plist_t *p;
+	int rv = 0;
+
+	path = xasprintf("%s/%s", pkg->install_prefix, name);
+	if (lstat(path, &sb) == 0 && S_ISDIR(sb.st_mode)) {
+		for (p = run->old_plist.head; p != NULL; p = p->next) {
+			if (p->type == PLIST_FILE &&
+			    strncmp(p->name, name, len) == 0 &&
+			    p->name[len] == '/')
+				rv = 1;
+		}
+	}
+	free(path);
+
+	path = xasprintf("%s/%s", pkg->prefix, name);
+	while (!rv && (slash = strrchr(path, '/')) != NULL && slash != path) {
+		*slash = '\0';
+		owner = pkgdb_retrieve(path);
+		rv = owner != NULL && strcmp(owner, run->old) == 0;
+	}
+	free(path);
+	return rv;
+}
+
+/* The conflict checks of pkg_do() for a new dependency. */
+static int
+check_new_conflicts(struct pkg_task *pkg, struct preflight *run)
+{
+	struct new_conflict data;
+	char *installed, *pattern, *path, *owner;
+	plist_t *p;
+	int status = 0;
+
+	data.run = run;
+	data.pkg = pkg;
+	for (p = pkg->plist.head; p != NULL; p = p->next) {
+		if (p->type == PLIST_IGNORE) {
+			p = p->next;
+			continue;
+		}
+		if (p->type != PLIST_PKGCFL)
+			continue;
+		data.pattern = p->name;
+		if (match_installed_pkgs(p->name, new_conflict_iter, &data))
+			return -1;
+	}
+	if (some_installed_package_conflicts_with(pkg->pkgname,
+	    pkg->other_version, &installed, &pattern)) {
+		if (strcmp(installed, run->old) == 0)
+			run->old_first = 1;
+		else if (find_on_queue(&run->leaving, installed) == NULL) {
+			warnx("%s: Installed package `%s' conflicts with `%s'.",
+			    pkg->pkgname, installed, pattern);
+			status = -1;
+		}
+		free(installed);
+		free(pattern);
+	}
+
+	if (status != 0 || !pkgdb_open(ReadOnly))
+		return status;
+	for (p = pkg->plist.head; p != NULL; p = p->next) {
+		if (p->type == PLIST_IGNORE) {
+			p = p->next;
+			continue;
+		} else if (p->type != PLIST_FILE)
+			continue;
+		if (old_in_the_way(pkg, run, p->name))
+			run->old_first = 1;
+		path = xasprintf("%s/%s", pkg->prefix, p->name);
+		owner = pkgdb_retrieve(path);
+		free(path);
+		if (owner == NULL || (pkg->other_version != NULL &&
+		    strcmp(pkg->other_version, owner) == 0))
+			continue;
+		if (strcmp(run->old, owner) == 0) {
+			run->old_first = 1;
+			continue;
+		}
+		if (find_on_queue(&run->leaving, owner) != NULL)
+			continue;
+		warnx("%s: conflicting PLIST with %s: %s", pkg->pkgname,
+		    owner, p->name);
+		if (!Force) {
+			status = -1;
+			break;
+		}
+	}
+	pkgdb_close();
+	return status;
+}
+
+/*
+ * Does the old version need the installed package that this one replaces?
+ * Then that package cannot change while the old version is installed.
+ */
+static int
+old_holds_previous(struct pkg_task *pkg, struct preflight *run)
+{
+	plist_t *p;
+
+	for (p = run->old_plist.head; p != NULL; p = p->next) {
+		if (p->type == PLIST_IGNORE) {
+			p = p->next;
+			continue;
+		} else if (p->type != PLIST_PKGDEP)
+			continue;
+		if (pkg_match(p->name, pkg->other_version) == 1 &&
+		    pkg_match(p->name, pkg->pkgname) != 1)
+			return 1;
+	}
+	return 0;
+}
+
 static void
 queue_name(lpkg_head_t *queue, const char *name)
 {
@@ -1557,6 +2189,7 @@ check_new_dependency(const char *pattern, struct preflight *run)
 	int damaged, invalid_sig, is_signed, status = -1;
 
 	pkg = xcalloc(1, sizeof(*pkg));
+	pkg->quiet = 1;
 
 	pkg->archive = find_archive(pattern, 0, &archive_name);
 	if (pkg->archive == NULL) {
@@ -1590,6 +2223,11 @@ check_new_dependency(const char *pattern, struct preflight *run)
 			goto out;
 		}
 	}
+
+	if (check_new_conflicts(pkg, run))
+		goto out;
+	if (pkg->other_version != NULL && old_holds_previous(pkg, run))
+		run->old_first = 1;
 
 	/*
 	 * An update registers the new package before its dependencies, a new
@@ -1648,6 +2286,9 @@ check_new_dependencies(struct pkg_task *pkg, struct preflight *run)
 			free(installed);
 			continue;
 		}
+		/* A dependency that needs the new version: register it first. */
+		if (pkg_match(p->name, run->update) == 1)
+			run->old_first = 1;
 		if (is_planned(run, p->name) ||
 		    find_on_queue(&run->seen, p->name) != NULL)
 			continue;
@@ -1673,13 +2314,13 @@ free_queue(lpkg_head_t *queue)
 }
 
 /*
- * An update removes the old version before it installs new dependencies,
- * because a new dependency can take over files of the old version.  A
- * dependency that cannot be installed would then leave no version.  Look at
- * all of them first.  Conflicts and errors during extraction are not seen.
+ * Look at all missing dependencies of an update before it changes anything.
+ * Find out whether they can come while the old version is still installed.
+ * If one takes over a file of the old version, or needs it gone otherwise,
+ * the old version has to go first.
  */
 static int
-check_update_dependencies(struct pkg_task *pkg)
+check_update_dependencies(struct pkg_task *pkg, int *old_first)
 {
 	struct preflight run;
 	int status;
@@ -1687,12 +2328,22 @@ check_update_dependencies(struct pkg_task *pkg)
 	TAILQ_INIT(&run.seen);
 	TAILQ_INIT(&run.planned);
 	TAILQ_INIT(&run.leaving);
+	run.update = pkg->pkgname;
+	run.old = pkg->other_version;
+	run.old_first = 0;
+	if (read_installed_plist(run.old, &run.old_plist)) {
+		warn("%s: can't read the packing list of %s", pkg->pkgname,
+		    run.old);
+		return -1;
+	}
 	queue_name(&run.planned, pkg->pkgname);
 	queue_name(&run.leaving, pkg->other_version);
 	status = check_new_dependencies(pkg, &run);
 	free_queue(&run.seen);
 	free_queue(&run.planned);
 	free_queue(&run.leaving);
+	free_plist(&run.old_plist);
+	*old_first = run.old_first;
 	return status;
 }
 #endif
@@ -1705,6 +2356,7 @@ pkg_do(const char *pkgpath, int mark_automatic, int top_level)
 {
 	char *archive_name = NULL;
 	int status, invalid_sig, is_signed = 0;
+	int old_first = 1, stage;
 	struct pkg_task *pkg;
 
 	pkg = xcalloc(1, sizeof(*pkg));
@@ -1818,12 +2470,13 @@ pkg_do(const char *pkgpath, int mark_automatic, int top_level)
 	}
 
 	if (pkg->other_version != NULL && !Fake && !NoRecord &&
-	    !ForceDepends && check_update_dependencies(pkg)) {
+	    !ForceDepends && check_update_dependencies(pkg, &old_first)) {
 		warnx("%s: nothing was changed", pkg->pkgname);
 		goto clean_memory;
 	}
 #endif
 
+	stage = pkg->other_version != NULL && !Fake;
 	if (pkg->other_version != NULL) {
 		/*
 		 * If we're upgrading then close stdout to avoid repeating
@@ -1833,10 +2486,26 @@ pkg_do(const char *pkgpath, int mark_automatic, int top_level)
 		HideStdout = TRUE;
 
 		/*
-		 * Replacing an existing package.
-		 * Write meta-data, get rid of the old version,
-		 * install/update dependencies and finally extract.
+		 * Replacing an existing package.  The old version stays
+		 * until the new one is ready: install/update dependencies,
+		 * unless they need the old version gone, and write the new
+		 * files under temporary names.  Then write meta-data, get
+		 * rid of the old version and move the files into place.
 		 */
+		if (!old_first &&
+		    (check_dependencies(pkg) || check_requires(pkg))) {
+			warnx("%s: %s stays installed", pkg->pkgname,
+			    pkg->other_version);
+			goto clean_memory;
+		}
+		HideStdout = TRUE;
+
+		if (stage && extract_files(pkg, 1)) {
+			warnx("%s: %s stays installed", pkg->pkgname,
+			    pkg->other_version);
+			goto clean_memory;
+		}
+
 		if (write_meta_data(pkg))
 			goto nuke_pkgdb;
 
@@ -1850,10 +2519,8 @@ pkg_do(const char *pkgpath, int mark_automatic, int top_level)
 			pkg->install_logdir_real = NULL;
 		}
 
-		if (check_dependencies(pkg))
-			goto nuke_pkgdb;
-
-		if (check_requires(pkg))
+		if (old_first &&
+		    (check_dependencies(pkg) || check_requires(pkg)))
 			goto nuke_pkgdb;
 	} else {
 		/*
@@ -1874,7 +2541,7 @@ pkg_do(const char *pkgpath, int mark_automatic, int top_level)
 	if (run_install_script(pkg, "PRE-INSTALL"))
 		goto nuke_pkgdb;
 
-	if (extract_files(pkg))
+	if (stage ? install_staged(pkg) : extract_files(pkg, 0))
 		goto nuke_pkg;
 
 	if (run_install_script(pkg, "POST-INSTALL"))
@@ -1924,6 +2591,8 @@ clean_memory:
 		if (recursive_remove(pkg->install_logdir, 1))
 			warn("%s: couldn't remove %s", pkg->pkgname, pkg->install_logdir);
 	}
+	free_staged(pkg);
+	free_plist(&pkg->old_plist);
 	free(pkg->install_prefix);
 	free(pkg->install_logdir_real);
 	free(pkg->install_logdir);
