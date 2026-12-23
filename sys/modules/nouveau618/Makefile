@@ -39,6 +39,7 @@ COPTS.nvkm_falcon_gp102.c+=	-Wno-error=cast-qual
 .PATH:	${DRM618}
 SRCS+=	drm618_nouveau_module.c
 SRCS+=	drm618_nouveau_shm.c
+SRCS+=	drm618_nouveau_perf.c
 
 # Give each object a unique name so similarly named source files stay separate.
 # The source directory remains in the quote include path for every object.

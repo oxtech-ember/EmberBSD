@@ -15,6 +15,7 @@
 
 #include <linux/pci.h>
 
+#include <drm618_nouveau_perf.h>
 #include <drm618_nouveau_shm.h>
 #include <drm618_pci.h>
 #include "nouveau_drv.h"
@@ -31,6 +32,8 @@ struct nouveaukms_softc {
 	bool sc_pmf;
 	bool sc_attached;
 	bool sc_detaching;
+	struct drm618_nouveau_perf *sc_perf;
+	struct drm618_nouveau_perf_keep sc_perf_keep;
 };
 
 static int nouveaukms_match(device_t, cfdata_t, void *);
@@ -69,8 +72,13 @@ nouveaukms_suspend(device_t self, const pmf_qual_t *qual __unused)
 	bool ok;
 
 	mutex_enter(&sc->sc_pmf_lock);
-	ok = !sc->sc_detaching && !atomic_load_acquire(&sc->sc_pending) &&
-	    (!sc->sc_attached || nouveau_drm_pci_suspend(&sc->sc_pdev) == 0);
+	ok = !sc->sc_detaching && !atomic_load_acquire(&sc->sc_pending);
+	if (ok && sc->sc_attached) {
+		drm618_nouveau_perf_suspend(sc->sc_perf);
+		ok = nouveau_drm_pci_suspend(&sc->sc_pdev) == 0;
+		if (!ok)
+			drm618_nouveau_perf_resume(sc->sc_perf);
+	}
 	mutex_exit(&sc->sc_pmf_lock);
 	return ok;
 }
@@ -84,6 +92,8 @@ nouveaukms_resume(device_t self, const pmf_qual_t *qual __unused)
 	mutex_enter(&sc->sc_pmf_lock);
 	ok = !sc->sc_detaching && !atomic_load_acquire(&sc->sc_pending) &&
 	    (!sc->sc_attached || nouveau_drm_pci_resume(&sc->sc_pdev) == 0);
+	if (ok)
+		drm618_nouveau_perf_resume(sc->sc_perf);
 	mutex_exit(&sc->sc_pmf_lock);
 	return ok;
 }
@@ -118,6 +128,8 @@ nouveaukms_probe_thread(void *arg)
 		goto done;
 	}
 	sc->sc_attached = true;
+	sc->sc_perf = drm618_nouveau_perf_attach(
+	    pci_get_drvdata(&sc->sc_pdev), self, &sc->sc_perf_keep);
 done:
 	atomic_store_release(&sc->sc_pending, false);
 	kthread_exit(0);
@@ -174,8 +186,14 @@ nouveaukms_detach(device_t self, int flags __unused)
 	sc->sc_detaching = true;
 	mutex_exit(&sc->sc_pmf_lock);
 	if (sc->sc_attached) {
+		/* while the firmware still answers */
+		drm618_nouveau_perf_detach(sc->sc_perf, &sc->sc_perf_keep);
+		sc->sc_perf = NULL;
 		error = nouveau_drm_pci_detach(&sc->sc_pdev);
 		if (error != 0) {
+			sc->sc_perf = drm618_nouveau_perf_attach(
+			    pci_get_drvdata(&sc->sc_pdev), self,
+			    &sc->sc_perf_keep);
 			mutex_enter(&sc->sc_pmf_lock);
 			sc->sc_detaching = false;
 			mutex_exit(&sc->sc_pmf_lock);

@@ -181,6 +181,15 @@ the boot framebuffer on a different PCI genfb device.  The firmware path
 uses the nouveaukms cfdriver and the requested nvidia/<chip>/gsp names.
 Mesa NVK supplies the Vulkan userspace driver separately.
 
+With a running GSP (firmware 570.144) the module adds hw.nouveaukms0:
+target clocks, P-state, the reasons of clock limits, utilization, temperature
+and power.  The firmware writes them into a page of system memory (RM user
+shared data) every 500 ms.  clocks gives the clock domains of the performance
+level clock_level as raw values: the open NVIDIA headers name no domains and
+no unit.  Only the superuser reads clocks.  A write of 1..3600 to boost_seconds asks the firmware to hold the
+highest P-state for that long, 0 ends it.  Voltages and the power and
+temperature limits stay with the firmware.  Not tried on a GPU.
+
 The module has loaded and unloaded in QEMU without an NVIDIA device.
 GSP initialization and compute on the target hardware remain unverified.
 
