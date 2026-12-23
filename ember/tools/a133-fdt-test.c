@@ -191,10 +191,10 @@ main(void)
 		    "fixed-clock") == 0);
 	}
 	cells = fdt_getprop(fdt, mmc, "max-frequency", NULL);
-	assert(cells != NULL && fdt32_to_cpu(*cells) == 25000000);
+	assert(cells != NULL && fdt32_to_cpu(*cells) == 52000000);
 	assert(fdt_getprop(fdt, mmc, "mmc-hs400-1_8v", NULL) == NULL);
 	assert(fdt_getprop(fdt, mmc, "mmc-hs200-1_8v", NULL) == NULL);
-	assert(fdt_getprop(fdt, mmc, "mmc-ddr-1_8v", NULL) == NULL);
+	assert(fdt_getprop(fdt, mmc, "mmc-ddr-1_8v", NULL) != NULL);
 	cells = fdt_getprop(fdt, mmc, "pinctrl-0", &len);
 	assert(cells != NULL && len == 4);
 	assert(fdt_node_offset_by_phandle(fdt, fdt32_to_cpu(*cells)) >= 0);

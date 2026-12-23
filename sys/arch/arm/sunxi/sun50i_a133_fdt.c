@@ -1341,7 +1341,7 @@ sun50i_a133_fdt_fixup(void *fdt)
 	static const char mmc_pins[] = "PC0\0PC1\0PC5\0PC6\0PC8\0PC9\0"
 	    "PC10\0PC11\0PC13\0PC14\0PC15\0PC16";
 	static const char *fast_modes[] = {
-		"mmc-hs400-1_8v", "mmc-hs200-1_8v", "mmc-ddr-1_8v"
+		"mmc-hs400-1_8v", "mmc-hs200-1_8v"
 	};
 	const fdt32_t *rate;
 	fdt32_t cells[6], cell;
@@ -1408,7 +1408,11 @@ sun50i_a133_fdt_fixup(void *fdt)
 	A133_STRING(MMC, "reset-names", "ahb");
 	A133_CELL(MMC, "pinctrl-0", pins);
 	A133_STRING(MMC, "pinctrl-names", "default");
-	A133_CELL(MMC, "max-frequency", 25000000);
+	/*
+	 * High speed up to 52 MHz, with DDR52.  HS200 and HS400 need tuning.
+	 * On a data error the MMC driver stays at 25 MHz.
+	 */
+	A133_CELL(MMC, "max-frequency", 52000000);
 	for (unsigned int i = 0; i < sizeof(fast_modes) / sizeof(fast_modes[0]); i++) {
 		node = fdt_path_offset(fdt, MMC);
 		error = fdt_delprop(fdt, node, fast_modes[i]);
