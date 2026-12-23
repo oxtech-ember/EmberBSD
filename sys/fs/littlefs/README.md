@@ -98,7 +98,9 @@ IMAGE_SIZE=10m
 
 The adapter keeps names that do not exist in the name cache. A search for such a
 name reads all metadata of the directory from the medium, and each program start
-does some of them. Create and rename remove these entries.
+does some of them. Create and rename remove these entries. An open with
+`O_CREAT` also uses the cache when the name exists: shell scripts open
+`/dev/null` in this way.
 
 The NOR backend reads in 256-byte units so successive metadata lookups can
 share the littlefs read cache. It uses the device's program and erase sizes.

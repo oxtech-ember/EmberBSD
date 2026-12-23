@@ -31,6 +31,10 @@ rename = rename[start:rename.index("\n}\n", start)]
 assert "PNBUF_PUT(path);\n\t/*" in rename
 assert "\n\tgenfs_rename_cache_purge(fdvp, fvp, tdvp, tvp);\n\treturn error;" \
     in rename
+# A removal can also fail after the name is gone.
+start = source.index("\nlittlefs_remove_node(")
+remove = source[start:source.index("\n}\n", start)]
+assert remove.endswith("\n\tcache_purge(vp);\n\treturn error;")
 
 fixture = r"""
 #include <assert.h>
@@ -73,8 +77,11 @@ cache_lookup(struct vnode *dvp, const char *name, size_t len, int op,
 {
 	(void)dvp;
 	(void)white;
-	(void)flags;
-	assert(op == LOOKUP && len == 1 && name[0] == 'x');
+	assert((op == LOOKUP || op == CREATE || !(flags & ISLASTCN)) &&
+	    len == 1 && name[0] == 'x');
+	/* As in vfs_cache.c: a creation removes an entry without a vnode. */
+	if (cached && cached_vp == NULL && op == CREATE && (flags & ISLASTCN))
+		cached = false;
 	if (cached)
 		*vpp = cached_vp;
 	return cached;
@@ -124,8 +131,7 @@ main(void)
 	assert(cached && cached_vp == NULL);
 	assert(look(LOOKUP, ISLASTCN | MAKEENTRY) == ENOENT && searches == 1);
 	assert(found == NULL);
-	/* The preparation of a new name does not use or make such an entry. */
-	cached = false;
+	/* The preparation of a new name removes the entry and makes none. */
 	assert(look(CREATE, ISLASTCN | MAKEENTRY) == EJUSTRETURN && !cached);
 	access_error = EACCES;
 	assert(look(RENAME, ISLASTCN | MAKEENTRY) == EACCES && !cached);
@@ -139,6 +145,15 @@ main(void)
 	assert(look(LOOKUP, ISLASTCN | MAKEENTRY) == 0 && found == &file);
 	assert(cached && cached_vp == &file);
 	assert(look(LOOKUP, ISLASTCN | MAKEENTRY) == 0 && searches == 1);
+	/* Opening an existing file with O_CREAT does not search again. */
+	assert(look(CREATE, ISLASTCN | MAKEENTRY) == 0 && searches == 1);
+	assert(found == &file);
+	/* Nor does a directory on the way to a name to remove or rename. */
+	assert(look(DELETE, MAKEENTRY) == 0 && look(RENAME, MAKEENTRY) == 0);
+	assert(searches == 1);
+	/* The last name of a removal or rename is always searched for. */
+	assert(look(DELETE, ISLASTCN) == 0 && searches == 2);
+	assert(look(RENAME, ISLASTCN) == 0 && searches == 3);
 	puts("littlefs name cache handling passed");
 	return 0;
 }

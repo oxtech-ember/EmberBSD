@@ -37,7 +37,14 @@ littlefs_lookup(void *v)
 	error = VOP_ACCESS(ap->a_dvp, VEXEC, cnp->cn_cred);
 	if (error)
 		return error;
-	if (cnp->cn_nameiop == LOOKUP &&
+	/*
+	 * A shell opens /dev/null for output with the CREATE operation, so use
+	 * the cache for it too: cache_lookup() removes an entry for a name that
+	 * does not exist before a creation.  Only the last name of a removal or
+	 * rename needs a search.
+	 */
+	if ((cnp->cn_nameiop == LOOKUP || cnp->cn_nameiop == CREATE ||
+	    (cnp->cn_flags & ISLASTCN) == 0) &&
 	    cache_lookup(ap->a_dvp, cnp->cn_nameptr, cnp->cn_namelen,
 	    cnp->cn_nameiop, cnp->cn_flags, NULL, ap->a_vpp))
 		return *ap->a_vpp == NULL ? ENOENT : 0;
@@ -658,8 +665,8 @@ littlefs_remove_node(struct vnode *dvp, struct vnode *vp,
 		littlefs_touch(dir, GOP_UPDATE_MODIFIED);
 	}
 	mutex_exit(&lm->lock);
-	if (!error)
-		cache_purge(vp);
+	/* A late error can come after the name is gone from the medium. */
+	cache_purge(vp);
 	return error;
 }
 
