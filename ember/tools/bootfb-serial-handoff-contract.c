@@ -517,6 +517,25 @@ bcmv3d_kms_bind(struct bcmv3d_device *r, int (*detect)(void *, bool *), void *ar
 	kms_detect_read = false;
 	return kms_bind_error;
 }
+static int probe_error, console_error;
+static unsigned probe_calls, console_calls;
+/* The profile reads have their own contract. Only the decision matters here. */
+static int
+bcmv3d_bootfb_probe(struct bcmv3d_softc *sc)
+{
+	CHECK(sc == &gpu_sc && sc->sc_bootfb.phase == BCMV3D_BOOTFB_CLAIMED);
+	CHECK(!cn_publication_closed() && firmware_calls == 0);
+	probe_calls++;
+	return probe_error;
+}
+static int
+bcmv3d_console_attach(struct bcmv3d_device *r, struct wsdisplay_bootfb_lease *l)
+{
+	CHECK(giant == 1 && r == fixture_renderer);
+	CHECK(l == gpu_sc.sc_bootfb.lease);
+	console_calls++;
+	return console_error;
+}
 #include "native-job.h"
 
 
@@ -568,6 +587,7 @@ display_initialize();
 	range_check_calls = 0; range_check_error = 0; vblank_calls = 0; scanout_calls = 0;
 	kms_bind_calls = kms_hpd_reads = 0; kms_detect_read = false;
 	kms_hpd_error = kms_bind_error = 0; kms_hpd_value = 1;
+	probe_error = console_error = 0; probe_calls = console_calls = 0;
 	hvs_profile_fault = hvs_read_fault = hvs_write_fault = hvs_ignore_write = 0;
 	hvs_query_error = 0; hvs_cxm = 1024; hvs_timeout = hvs_eof = false; hvs_busy[0] = hvs_busy[1] = 0; hvs_callback_case = 0;
 	config_finalize_done = 0; init_started = false; joined = 0;
@@ -1206,6 +1226,43 @@ for (unsigned variant = 0x53; variant <= 0x54; variant++) {
 	hvs_profile_boot(0x54,false); hvs_query_error = EIO; native_finish(); p = &gpu_sc.sc_bootfb.publish;
 	CHECK(p->fault == EIO && p->status.complete && p->progress_error == EIO && !p->progress_valid[1]); hvs_retry(EIO);
 }
+/* The native console: refusal before the takeover, and the end of the close. */
+static void
+tests_console(void)
+{
+	struct wsdisplay_bootfb_lease foreign = {0}, *lease;
+	unsigned puts;
+
+	native_initialize(false); probe_error = EOPNOTSUPP; expect_closed = false;
+	native_finish();
+	CHECK(gpu_sc.sc_bootfb.phase == BCMV3D_BOOTFB_CANCELED && probe_calls == 1);
+	CHECK(!cn_publication_closed() && !serial_fixture_held() && barriers == 0);
+	CHECK(firmware_calls == 0 && kms_bind_calls == 0 && console_calls == 0);
+	CHECK(fallback_calls != 0); fallback_calls = 0;
+
+	hvs_profile_boot(0x54, false); kms_bind_error = EIO; native_finish();
+	CHECK(kms_bind_calls == 1 && console_calls == 0);
+	hvs_profile_boot(0x54, false); console_error = EIO; native_finish();
+	CHECK(console_calls == 1 && gpu_sc.sc_bootfb.first_error == 0);
+	CHECK(cn_publication_closed());
+
+	hvs_profile_boot(0x54, false); native_finish();
+	CHECK(console_calls == 1 && cn_publication_closed());
+	lease = gpu_sc.sc_bootfb.lease;
+	CHECK(wsdisplay_early_reopen(lease) == EDEADLK);
+	KERNEL_LOCK(1, NULL);
+	CHECK(wsdisplay_early_reopen(&foreign) == ENXIO && cn_publication_closed());
+	wsdisplay_cons_pollmode = 1;
+	CHECK(wsdisplay_early_reopen(lease) == EBUSY && cn_publication_closed());
+	wsdisplay_cons_pollmode = 0;
+	CHECK(wsdisplay_early_reopen(lease) == 0 && !cn_publication_closed());
+	CHECK(wsdisplay_early_reopen(lease) == EBUSY);
+	/* No console yet: the serial console still gets the output. */
+	puts = serial_puts; wsdisplay_cnputc(0, 'r');
+	CHECK(serial_puts == puts + 1 && output_calls == 0);
+	CHECK(cn_publication_enter() == 0); cn_publication_exit();
+	KERNEL_UNLOCK_ONE(NULL);
+}
 static void
 tests_kms_detect(void)
 {
@@ -1272,7 +1329,7 @@ int main(void)
 	pthread_mutexattr_t a;
 	CHECK(pthread_mutexattr_init(&a) == 0 && pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE) == 0);
 	CHECK(pthread_mutex_init(&giant_mutex, &a) == 0 && pthread_mutexattr_destroy(&a) == 0);
-	tests_native(); tests_firmware(); tests_display(); tests_mmu4(); tests_hvs(); tests_kms_detect();
+	tests_native(); tests_firmware(); tests_display(); tests_mmu4(); tests_hvs(); tests_console(); tests_kms_detect();
 	CHECK(giant == 0 && read_depth == 0 && creates == destroys && init_started);
 	(void)bootfb_mmu4_reboot();
 	display_initialize();

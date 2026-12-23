@@ -1,8 +1,7 @@
 # Native fixed-mode BCM2712 KMS
 
-The [display trial configuration](../../../../../arch/arm/broadcom/docs/bcm2712-display-contract.md#display-trial-configuration) adds one primary plane, CRTC,
-TMDS encoder and HDMI-A connector to the native V3D DRM device. The ordinary
-render profile keeps its existing feature set. The display uses the same native
+The [display configuration](../../../../../arch/arm/broadcom/docs/bcm2712-display-contract.md#display-configuration) adds one primary plane, CRTC,
+TMDS encoder and HDMI-A connector to the native V3D DRM device. The display uses the same native
 GEM objects as V3D. HVS has a separate MMU4 consumer mapping for each frame.
 
 The supported mode is 1920x1080 at 60 Hz with the standard 148.5 MHz timing.
@@ -39,6 +38,36 @@ HPD is read through the canonical retained HDMI0 map and clock owners. The DRM
 poll helper detects connector changes. Persistent HPD IRQ/DDC integration and
 additional EDID-selected timings remain separate work. No new mapper or clock
 provider is created by connector detection.
+
+## Text console
+
+`bcmv3d_fb.c` attaches the text console after the KMS bind. It allocates one
+1920x1080 buffer and attaches `wsdisplay` through `drmfb`. The buffer is not
+cached, so the console draws into a shadow framebuffer first. The console exists
+also when no monitor is connected during the boot.
+
+`wsdisplay_early_reopen` ends the closed state of the boot framebuffer. Output
+goes to the serial console until the new console attaches. A failed attachment
+keeps the serial console and the KMS device.
+
+A DRM master owns the screen. When the master closes the device, a work item
+draws the text and commits the console buffer. The DRM core refuses this commit
+while there is a master. The first master also ends the boot splash.
+
+A modeset is not possible after a panic. The console then copies its text into
+the buffer that the HVS shows. This needs a console screen in text mode. If the
+debugger starts, it selects that screen itself.
+
+## Display mode check
+
+`bcmv3d_bootfb_probe` reads the running firmware display before the takeover. It
+compares the timing, link and HVS profile with the profile that the
+[HVS publication](bcmv3d-hvs-publish.md) needs. Another mode, or an output on
+HDMI1, keeps the firmware framebuffer and its console. The kernel prints the
+first register that does not match. In that case there is no KMS output.
+
+The firmware also runs the second pipeline when no monitor is connected to HDMI1.
+The takeover stops both pipelines. A monitor on HDMI1 then has no signal.
 
 ## Commit and buffer ownership
 

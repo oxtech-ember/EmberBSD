@@ -23,6 +23,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <sys/device.h>
 #include <sys/endian.h>
 #include <sys/kernel.h>
+#include <sys/kmem.h>
 #include <sys/pserialize.h>
 #include <sys/systm.h>
 
@@ -79,6 +80,7 @@ int bcmv3d_takeover_probe(device_t, bus_space_tag_t);
 #include <external/bsd/drm2/bcmv3d/bcmv3d_vblank_native.h>
 #include <external/bsd/drm2/bcmv3d/bcmv3d_scanout.h>
 #include <external/bsd/drm2/bcmv3d/bcmv3d_kms.h>
+#include <external/bsd/drm2/bcmv3d/bcmv3d_fb.h>
 #include <external/bsd/drm2/bcmv3d/bcmv3d_mmu4_check.h>
 #ifndef BCM2712_DISPLAY_COMPONENTS
 #error "BCM2712 native handoff requires the builtin display components"
@@ -1013,6 +1015,79 @@ bcmv3d_bootfb_start_vblank(struct bcmv3d_softc *sc)
 		aprint_normal_dev(sc->sc_dev, "native DRM/KMS bind: error %d; "
 		    "fixed1080p60, real PV0/HVS, HPD polling\n", error);
 	}
+	if (error == 0) {
+		/* KMS works without the console. Report only. */
+		const int console = bcmv3d_console_attach(owner->renderer,
+		    owner->lease);
+
+		if (console != 0)
+			aprint_error_dev(sc->sc_dev,
+			    "no text console on the native display: error %d\n",
+			    console);
+	}
+	return error;
+}
+
+/* Temporary read-only maps for the check before the takeover. */
+struct bcmv3d_bootfb_probe {
+	struct bcmv3d_softc *sc;
+	struct bcm2712_display_contract contract;
+	bus_space_handle_t maps[BCMV3D_PUBLISH_WINDOWS];
+	uint32_t mapped;
+	struct bcmv3d_hvs_publish_status status;
+};
+
+static int
+bcmv3d_bootfb_probe_read(void *arg, enum bcmv3d_hvs_publish_window window,
+    uint32_t offset, uint32_t *out)
+{
+	struct bcmv3d_bootfb_probe *p = arg;
+	const struct bcm2712_display_memory *memory =
+	    &p->contract.memory[bcmv3d_publish_indices[window]];
+	int error;
+
+	if (memory->length < 4 || offset > memory->length - 4)
+		return EINVAL;
+	if ((p->mapped & (1U << window)) == 0) {
+		error = bus_space_map(p->sc->sc_bst, memory->address,
+		    memory->length, 0, &p->maps[window]);
+		if (error != 0)
+			return error;
+		p->mapped |= 1U << window;
+	}
+	return bus_space_peek_4(p->sc->sc_bst, p->maps[window], offset, out) == 0 ?
+	    0 : EIO;
+}
+
+/* The takeover cannot be undone. Refuse an unknown display mode before it. */
+static int
+bcmv3d_bootfb_probe(struct bcmv3d_softc *sc)
+{
+	static const struct bcmv3d_hvs_publish_io io = {
+		.read = bcmv3d_bootfb_probe_read
+	};
+	struct bcmv3d_bootfb_probe *p;
+	unsigned int i;
+	int error;
+
+	p = kmem_zalloc(sizeof(*p), KM_SLEEP);
+	p->sc = sc;
+	error = bcm2712_display_acpi_resources(sc->sc_dev, sc->sc_handle,
+	    &p->contract);
+	if (error == 0)
+		error = bcmv3d_hvs_probe_1080p60(&io, p, &p->status);
+	if (error != 0)
+		aprint_normal_dev(sc->sc_dev, "keep the firmware framebuffer: "
+		    "error %d, window %u offset %#x value %#x mask %#x "
+		    "expected %#x\n", error, p->status.window, p->status.offset,
+		    p->status.raw, p->status.reject_mask,
+		    p->status.reject_expected);
+	for (i = 0; i < BCMV3D_PUBLISH_WINDOWS; i++) {
+		if ((p->mapped & (1U << i)) != 0)
+			bus_space_unmap(sc->sc_bst, p->maps[i],
+			    p->contract.memory[bcmv3d_publish_indices[i]].length);
+	}
+	kmem_free(p, sizeof(*p));
 	return error;
 }
 
@@ -1090,6 +1165,11 @@ bcmv3d_bootfb_claim_job(device_t dev)
 	owner->framebuffer = framebuffer;
 	owner->phase = BCMV3D_BOOTFB_CLAIMED;
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
+	error = bcmv3d_bootfb_probe(sc);
+	if (error != 0) {
+		bcmv3d_bootfb_cancel(sc, error);
+		return;
+	}
 	/* This pending job joins before either finalizer and before init console. */
 	error = simplefb_console_close_serial(lease);
 	owner->first_error = error;

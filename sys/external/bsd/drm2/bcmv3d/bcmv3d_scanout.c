@@ -949,6 +949,16 @@ bcmv3d_scanout_retirement_check(struct bcmv3d_scanout_frame *f,
 	return error;
 }
 
+struct drm_gem_object *
+bcmv3d_scanout_panic_object(const struct bcmv3d_scanout *n)
+{
+	const int slot = n->flip.pending_slot >= 0 ? n->flip.pending_slot :
+	    n->flip.current_slot;
+
+	return slot < 0 || slot >= (int)BCMV3D_FLIP_GEM_SLOTS ? NULL :
+	    n->frame[slot].object;
+}
+
 int
 bcmv3d_scanout_cached_status(struct bcmv3d_scanout *n,
     struct bcmv3d_scanout_status *out)

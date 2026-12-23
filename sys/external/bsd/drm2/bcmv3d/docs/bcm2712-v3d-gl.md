@@ -89,9 +89,8 @@ after the originating handles and descriptors close.
 
 The [fixed-mode KMS layer](bcmv3d-kms.md) adds a primary plane, CRTC, TMDS
 encoder and HDMI-A connector to the same DRM device. The
-[display trial configuration](../../../../../arch/arm/broadcom/docs/bcm2712-display-contract.md#display-trial-configuration) binds the existing native HVS/PV0 owners
-after the boot console handoff. Ordinary profiles do not select that display
-ownership path.
+[display configuration](../../../../../arch/arm/broadcom/docs/bcm2712-display-contract.md#display-configuration) binds the existing native HVS/PV0 owners
+after the boot console handoff.
 
 The supported output is 1920x1080 at 60 Hz. The primary plane accepts
 XRGB8888/LINEAR, pitch 7680, offset zero and full-screen placement. It publishes

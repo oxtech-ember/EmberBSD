@@ -2,7 +2,7 @@
 
 This source-only component combines native backing, the fixed MMU4 sequencer
 and the shared ICAC executor. Default profiles do not call it. The
-[display trial configuration](../../../../../arch/arm/broadcom/docs/bcm2712-display-contract.md#display-trial-configuration) calls it after its same-owner dual-pipeline stop.
+[display configuration](../../../../../arch/arm/broadcom/docs/bcm2712-display-contract.md#display-configuration) calls it after its same-owner dual-pipeline stop.
 Completion does not prove physical translation, scanout, display ownership or AXI drain.
 
 The canonical BCMV3D ACPI attachment passes its actual `aa_memt` through the sole
@@ -13,7 +13,7 @@ stay unchanged. The adapter, backing and frame-helper TUs require all three
 existing selectors: `bcmv3drender`, `bcm2712_display_components` and
 `bcm2712iommuc_acpi`. The provider alone has no DRM dependency.
 
-The [display trial configuration](../../../../../arch/arm/broadcom/docs/bcm2712-display-contract.md#display-trial-configuration) without `WSDISPLAY_BOOTFB_HANDOFF`
+The [display configuration](../../../../../arch/arm/broadcom/docs/bcm2712-display-contract.md#display-configuration) without `WSDISPLAY_BOOTFB_HANDOFF`
 attaches the ICAC software owner and selects `WSDISPLAY_BOOTFB_DEFER`.
 It links the three adapter translation units with the cold framebuffer issuer.
 It is an integration profile. It does not select an exclusive console path,

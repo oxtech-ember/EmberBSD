@@ -87,6 +87,12 @@ bool bcmv3d_scanout_matches(struct bcmv3d_scanout_frame *,
  */
 int bcmv3d_scanout_submit(struct bcmv3d_scanout *,
     struct bcmv3d_scanout_frame *);
+/*
+ * Panic only: the buffer that the HVS shows now or next, without a reference.
+ * All other CPUs are stopped, so this takes no lock. NULL if there is none.
+ */
+struct drm_gem_object *bcmv3d_scanout_panic_object(
+    const struct bcmv3d_scanout *);
 int bcmv3d_scanout_cached_status(struct bcmv3d_scanout *,
     struct bcmv3d_scanout_status *);
 

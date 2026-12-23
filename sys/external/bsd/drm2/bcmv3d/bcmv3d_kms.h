@@ -12,4 +12,10 @@ int bcmv3d_kms_init(struct bcmv3d_device *);
 void bcmv3d_kms_fini(struct bcmv3d_device *);
 /* Bind only the existing admitted HVS/PV0 owners. Lifetime ends at reboot. */
 int bcmv3d_kms_bind(struct bcmv3d_device *, bcmv3d_kms_detect_fn, void *);
+struct bcmv3d_bo;
+struct drm_framebuffer;
+/* Success moves the BO reference to the framebuffer. Positive BSD errno. */
+int bcmv3d_kms_console_fb(struct bcmv3d_device *, struct bcmv3d_bo *,
+    struct drm_framebuffer **);
+void bcmv3d_kms_console_force(struct bcmv3d_device *, bool);
 #endif

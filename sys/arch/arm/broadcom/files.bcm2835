@@ -41,7 +41,8 @@ attach	bcmpmwdog at acpinodebus with bcmpmwdog_acpi
 file	arch/arm/broadcom/bcm2835_pmwdog_acpi.c	bcmpmwdog_acpi
 
 # Passive BCM2712 V3D identification; requires the mailbox and PM providers.
-device	bcmv3d
+define	bcmv3dfbbus { }
+device	bcmv3d: bcmv3dfbbus
 attach	bcmv3d at acpinodebus with bcmv3d_acpi
 file	arch/arm/broadcom/bcm2712_v3d_acpi.c	bcmv3d_acpi
 file	arch/arm/broadcom/bcm2712_display.c	bcmv3d_acpi
@@ -82,6 +83,7 @@ file	external/bsd/drm2/bcmv3d/bcmv3d_flip.c	bcmv3drender & bcm2712_display_compo
 file	external/bsd/drm2/bcmv3d/bcmv3d_scanout.c	bcmv3drender & bcm2712_display_components & bcm2712iommuc_acpi & wsdisplay_bootfb_handoff
 file	external/bsd/drm2/bcmv3d/bcmv3d_kms.c	bcmv3drender & bcm2712_display_components & bcm2712iommuc_acpi & wsdisplay_bootfb_handoff
 file	external/bsd/drm2/bcmv3d/bcmv3d_kms_event.c	bcmv3drender & bcm2712_display_components & bcm2712iommuc_acpi & wsdisplay_bootfb_handoff
+file	external/bsd/drm2/bcmv3d/bcmv3d_fb.c	bcmv3drender & bcm2712_display_components & bcm2712iommuc_acpi & wsdisplay_bootfb_handoff
 
 # Explicit DDC0 API only. No default attachment or interrupt activation.
 defflag opt_bcm2712_ddc.h BCM2712_DISPLAY_DDC: brcmstb_i2c, i2cexec, edid
@@ -100,6 +102,10 @@ define bcmv3drender: drmkms
 defflag opt_bcmv3d.h BCM2712_V3D_RENDER: BCM2712_V3D_TAKEOVER, bcmv3drender
 makeoptions bcmv3drender "CPPFLAGS.bcmv3drender"+="${CPPFLAGS.drmkms}"
 file external/bsd/drm2/bcmv3d/bcmv3d_drv.c bcmv3drender
+# The text console on the native display.
+device	bcmv3dfb: drmfb, wsemuldisplaydev
+attach	bcmv3dfb at bcmv3dfbbus
+makeoptions bcmv3dfb "CPPFLAGS.bcmv3dfb"+="${CPPFLAGS.drmkms}"
 file external/bsd/drm2/bcmv3d/bcmv3d_bo.c bcmv3drender
 file external/bsd/drm2/bcmv3d/bcmv3d_job.c bcmv3drender
 file external/bsd/drm2/bcmv3d/bcmv3d_resv.c bcmv3drender

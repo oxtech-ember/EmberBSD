@@ -152,6 +152,42 @@ kms_fb_create(struct drm_device *dev, struct drm_file *file,
 	return fb;
 }
 
+/* The kernel console uses the same checked geometry as userspace. */
+int
+bcmv3d_kms_console_fb(struct bcmv3d_device *sc, struct bcmv3d_bo *bo,
+    struct drm_framebuffer **out)
+{
+	const struct drm_mode_fb_cmd2 cmd = {
+		.width = 1920, .height = 1080,
+		.pixel_format = DRM_FORMAT_XRGB8888,
+		.flags = DRM_MODE_FB_MODIFIERS,
+		.pitches = { 7680 }, .modifier = { DRM_FORMAT_MOD_LINEAR }
+	};
+	struct drm_framebuffer *fb;
+	int ret;
+
+	fb = kzalloc(sizeof(*fb), GFP_KERNEL);
+	if (fb == NULL)
+		return ENOMEM;
+	drm_helper_mode_fill_fb_struct(sc->drm, fb, &cmd);
+	fb->obj[0] = &bo->cma.base;
+	ret = drm_framebuffer_init(sc->drm, fb, &kms_fb_funcs);
+	if (ret != 0) {
+		kfree(fb);
+		return -ret;
+	}
+	*out = fb;
+	return 0;
+}
+
+/* A console must also exist when no monitor is connected during boot. */
+void
+bcmv3d_kms_console_force(struct bcmv3d_device *sc, bool on)
+{
+
+	sc->kms->connector.force = on ? DRM_FORCE_ON : DRM_FORCE_UNSPECIFIED;
+}
+
 static void
 kms_plane_cleanup(struct drm_plane *plane, struct drm_plane_state *state)
 {

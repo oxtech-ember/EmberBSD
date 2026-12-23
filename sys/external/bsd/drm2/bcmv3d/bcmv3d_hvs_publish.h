@@ -103,5 +103,12 @@ struct bcmv3d_hvs_publish_status {
 int bcmv3d_hvs_publish_1080p60(struct bcmv3d_mmu4_native *,
     const struct bcmv3d_hvs_publish_io *, void *,
     const struct bcm2712_hvs_frame *, struct bcmv3d_hvs_publish_status *);
+/*
+ * Check the running firmware display against the profile that the publication
+ * needs. Only reads, before any takeover step. EOPNOTSUPP means another mode
+ * or output: keep the firmware framebuffer. Use separate zeroed status storage.
+ */
+int bcmv3d_hvs_probe_1080p60(const struct bcmv3d_hvs_publish_io *, void *,
+    struct bcmv3d_hvs_publish_status *);
 
 #endif /* _BCMV3D_HVS_PUBLISH_H_ */

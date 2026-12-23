@@ -22,6 +22,7 @@
 #include "bcmv3d_scanout.h"
 #include "bcmv3d_dumb.h"
 #include "bcmv3d_kms.h"
+#include "bcmv3d_fb.h"
 #endif
 
 /* Compute the total BO budget once, before the first reservation. */
@@ -212,6 +213,8 @@ static struct drm_driver bcmv3d_driver = {
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
 	.dumb_create = bcmv3d_dumb_create,
 	.dumb_map_offset = bcmv3d_dumb_map_offset,
+	.master_set = bcmv3d_console_master_set,
+	.master_drop = bcmv3d_console_master_drop,
 #endif
 	.ioctls = bcmv3d_ioctls,
 	.num_ioctls = __arraycount(bcmv3d_ioctls),

@@ -162,53 +162,6 @@ publish_write(const struct bcmv3d_hvs_publish_io *io, void *arg,
 	return 0;
 }
 
-int
-bcmv3d_hvs_publish_1080p60(struct bcmv3d_mmu4_native *native,
-    const struct bcmv3d_hvs_publish_io *io, void *arg,
-    const struct bcm2712_hvs_frame *frame, struct bcmv3d_hvs_publish_status *s)
-{
-	struct bcm2712_hvs_dlist list;
-	struct bcm2712_pv0_timing pv;
-	struct bcm2712_hdmi0_timing hdmi;
-	const struct publish_profile_word *word;
-	static const uint32_t pv_offsets[] = { 4, 8, 0xc, 0x10, 0x14, 0x18 };
-	static const uint32_t hdmi_offsets[] = {
-		0xec, 0xf0, 0xf4, 0x100, 0xf8, 0x104
-	};
-	uint32_t ctrl, stat, stride, lptr, cob, dl, pri, value, scale, offset;
-	uint32_t horza, horzb;
-	unsigned int i, poll;
-	bool bypass;
-	int error;
-
-	if (native == NULL || io == NULL || frame == NULL || s == NULL ||
-	    io->read == NULL || io->write == NULL || io->barrier == NULL ||
-	    io->delay == NULL)
-		return EINVAL;
-	if (s->attempted || s->complete || s->first_error != 0)
-		return s->first_error != 0 ? s->first_error : EBUSY;
-	if (frame->dma_base != 0 || frame->dma_span != PUBLISH_FRAME_BYTES)
-		return EINVAL;
-	error = bcm2712_hvs_encode_1080p60(frame, &list);
-	if (error != 0)
-		return error;
-	error = bcm2712_pv0_encode_1080p60(&pv);
-	if (error != 0)
-		return error;
-	error = bcm2712_hdmi0_encode_1080p60(&hdmi);
-	if (error != 0)
-		return error;
-	s->attempted = true;
-	s->frame = *frame;
-	s->list = list;
-	s->stage = BCMV3D_PUBLISH_NATIVE;
-	error = bcmv3d_mmu4_native_cached_status(native, &s->native);
-	if (error != 0)
-		goto done;
-	s->native_valid = true;
-	error = publish_native(&s->native);
-	if (error != 0)
-		goto done;
 #define READ(w, o) do { \
 	error = publish_read(io, arg, s, (w), (o)); \
 	if (error != 0) goto done; \
@@ -225,48 +178,33 @@ bcmv3d_hvs_publish_1080p60(struct bcmv3d_mmu4_native *native,
 	error = publish_write(io, arg, s, (w), (o), (v)); \
 	if (error != 0) goto done; \
 } while (0)
-	s->stage = BCMV3D_PUBLISH_PROFILE;
-	/* VERSION precedes every generation-dependent register access. */
-	READ(BCMV3D_PUBLISH_HVS, 0);
-	s->version = s->raw;
-	s->reject_mask = 0xff;
-	s->reject_expected = frame->variant;
-	switch (s->version & 0xff) {
-	case BCM2712_HVS_C0:
-		ctrl = 0x30;
-		stat = 0x44;
-		stride = 0x20;
-		lptr = 0x3c;
-		cob = 0x40;
-		dl = 0x48;
-		pri = 0xb8;
-		break;
-	case BCM2712_HVS_D0:
-		ctrl = 0x100;
-		stat = 0x118;
-		stride = 0x40;
-		lptr = 0x110;
-		cob = 0x114;
-		dl = 0x11c;
-		pri = 0x38;
-		break;
-	default:
-		error = EOPNOTSUPP;
-		goto done;
-	}
-	if ((s->version & 0xff) != (uint32_t)frame->variant) {
-		error = EAGAIN;
-		goto done;
-	}
-	for (i = 0; i < 3; i++) {
-		/* RESET may remain set after the actual quiesce mechanism. */
-		EXPECT(BCMV3D_PUBLISH_HVS, ctrl + i * stride, 0x80000000, 0);
-		EXPECT(BCMV3D_PUBLISH_HVS, stat + i * stride, 0x6000, 0);
-	}
-	for (i = 0; i < 2; i++) {
-		EXPECT(BCMV3D_PUBLISH_PV0 + i, 0, 1, 0);
-		EXPECT(BCMV3D_PUBLISH_PV0 + i, 4, 1, 0);
-	}
+/*
+ * The one supported mode and link profile. "running" is 1 for the display that
+ * the firmware still drives and 0 after its stop.
+ */
+static int
+publish_profile(const struct bcmv3d_hvs_publish_io *io, void *arg,
+    struct bcmv3d_hvs_publish_status *s, uint32_t pri, uint32_t cob,
+    uint32_t stride, uint32_t running)
+{
+	struct bcm2712_pv0_timing pv;
+	struct bcm2712_hdmi0_timing hdmi;
+	const struct publish_profile_word *word;
+	static const uint32_t pv_offsets[] = { 4, 8, 0xc, 0x10, 0x14, 0x18 };
+	static const uint32_t hdmi_offsets[] = {
+		0xec, 0xf0, 0xf4, 0x100, 0xf8, 0x104
+	};
+	uint32_t value, scale, offset, horza, horzb;
+	unsigned int i;
+	bool bypass;
+	int error;
+
+	error = bcm2712_pv0_encode_1080p60(&pv);
+	if (error != 0)
+		return error;
+	error = bcm2712_hdmi0_encode_1080p60(&hdmi);
+	if (error != 0)
+		return error;
 	/* Match inherited configuration. This does not reserve its storage. */
 	EXPECT(BCMV3D_PUBLISH_HVS, 0x20, 0x807d30f0, 0x802000f0);
 	EXPECT(BCMV3D_PUBLISH_HVS, pri, 0xffffffff, 0xffffffff);
@@ -300,9 +238,10 @@ bcmv3d_hvs_publish_1080p60(struct bcmv3d_mmu4_native *native,
 	/* CSC ENABLE is bit2. Only the complete inherited bypass tuple follows. */
 	bypass = (s->link[8] & 0x7f) == 0x3b;
 	/* Retain FIFO/start policy. Check only format, repetition and route. */
-	EXPECT(BCMV3D_PUBLISH_PV0, 0, 0x00e0003d, pv.control & 0x00e0003d);
+	EXPECT(BCMV3D_PUBLISH_PV0, 0, 0x00e0003d,
+	    (pv.control & 0x00e0003c) | running);
 	/* Exact VCONTROL selects one complete horizontal packing profile. */
-	if (bypass || s->timing.pv[0] == 2) {
+	if (bypass || s->timing.pv[0] == (2 | running)) {
 		value = 2;
 		horza = 0x004a0016;
 		horzb = 0x002c03c0;
@@ -311,7 +250,8 @@ bcmv3d_hvs_publish_1080p60(struct bcmv3d_mmu4_native *native,
 		horza = pv.horza;
 		horzb = pv.horzb;
 	}
-	CACHED(BCMV3D_PUBLISH_PV0, 4, s->timing.pv[0], 0xffffffff, value);
+	CACHED(BCMV3D_PUBLISH_PV0, 4, s->timing.pv[0], 0xffffffff,
+	    value | running);
 	CACHED(BCMV3D_PUBLISH_PV0, 8, s->timing.pv[1], 0xffffffff, pv.vsyncd_even);
 	CACHED(BCMV3D_PUBLISH_PV0, 0xc, s->timing.pv[2], 0xffffffff, horza);
 	CACHED(BCMV3D_PUBLISH_PV0, 0x10, s->timing.pv[3], 0xffffffff, horzb);
@@ -365,6 +305,123 @@ bcmv3d_hvs_publish_1080p60(struct bcmv3d_mmu4_native *native,
 		CACHED(BCMV3D_PUBLISH_CSC0, 0x18,
 		    s->link[__arraycount(publish_link) + 5], 0xffffffff, offset | scale);
 	}
+	error = 0;
+done:
+	return error;
+}
+
+int
+bcmv3d_hvs_probe_1080p60(const struct bcmv3d_hvs_publish_io *io, void *arg,
+    struct bcmv3d_hvs_publish_status *s)
+{
+	uint32_t pri, cob, stride;
+	int error;
+
+	if (io == NULL || io->read == NULL || s == NULL)
+		return EINVAL;
+	s->stage = BCMV3D_PUBLISH_PROFILE;
+	READ(BCMV3D_PUBLISH_HVS, 0);
+	s->version = s->raw;
+	switch (s->version & 0xff) {
+	case BCM2712_HVS_C0:
+		stride = 0x20;
+		cob = 0x40;
+		pri = 0xb8;
+		break;
+	case BCM2712_HVS_D0:
+		stride = 0x40;
+		cob = 0x114;
+		pri = 0x38;
+		break;
+	default:
+		return EOPNOTSUPP;
+	}
+	/* A stopped output can have no clock. Check this before HDMI and PHY. */
+	EXPECT(BCMV3D_PUBLISH_PV0, 0, 1, 1);
+	EXPECT(BCMV3D_PUBLISH_PV0, 4, 1, 1);
+	/* The firmware also runs PV1 when no monitor is connected to HDMI1. */
+	error = publish_profile(io, arg, s, pri, cob, stride, 1);
+done:
+	return error;
+}
+
+int
+bcmv3d_hvs_publish_1080p60(struct bcmv3d_mmu4_native *native,
+    const struct bcmv3d_hvs_publish_io *io, void *arg,
+    const struct bcm2712_hvs_frame *frame, struct bcmv3d_hvs_publish_status *s)
+{
+	struct bcm2712_hvs_dlist list;
+	uint32_t ctrl, stat, stride, lptr, cob, dl, pri, value;
+	unsigned int i, poll;
+	int error;
+
+	if (native == NULL || io == NULL || frame == NULL || s == NULL ||
+	    io->read == NULL || io->write == NULL || io->barrier == NULL ||
+	    io->delay == NULL)
+		return EINVAL;
+	if (s->attempted || s->complete || s->first_error != 0)
+		return s->first_error != 0 ? s->first_error : EBUSY;
+	if (frame->dma_base != 0 || frame->dma_span != PUBLISH_FRAME_BYTES)
+		return EINVAL;
+	error = bcm2712_hvs_encode_1080p60(frame, &list);
+	if (error != 0)
+		return error;
+	s->attempted = true;
+	s->frame = *frame;
+	s->list = list;
+	s->stage = BCMV3D_PUBLISH_NATIVE;
+	error = bcmv3d_mmu4_native_cached_status(native, &s->native);
+	if (error != 0)
+		goto done;
+	s->native_valid = true;
+	error = publish_native(&s->native);
+	if (error != 0)
+		goto done;
+	s->stage = BCMV3D_PUBLISH_PROFILE;
+	/* VERSION precedes every generation-dependent register access. */
+	READ(BCMV3D_PUBLISH_HVS, 0);
+	s->version = s->raw;
+	s->reject_mask = 0xff;
+	s->reject_expected = frame->variant;
+	switch (s->version & 0xff) {
+	case BCM2712_HVS_C0:
+		ctrl = 0x30;
+		stat = 0x44;
+		stride = 0x20;
+		lptr = 0x3c;
+		cob = 0x40;
+		dl = 0x48;
+		pri = 0xb8;
+		break;
+	case BCM2712_HVS_D0:
+		ctrl = 0x100;
+		stat = 0x118;
+		stride = 0x40;
+		lptr = 0x110;
+		cob = 0x114;
+		dl = 0x11c;
+		pri = 0x38;
+		break;
+	default:
+		error = EOPNOTSUPP;
+		goto done;
+	}
+	if ((s->version & 0xff) != (uint32_t)frame->variant) {
+		error = EAGAIN;
+		goto done;
+	}
+	for (i = 0; i < 3; i++) {
+		/* RESET may remain set after the actual quiesce mechanism. */
+		EXPECT(BCMV3D_PUBLISH_HVS, ctrl + i * stride, 0x80000000, 0);
+		EXPECT(BCMV3D_PUBLISH_HVS, stat + i * stride, 0x6000, 0);
+	}
+	for (i = 0; i < 2; i++) {
+		EXPECT(BCMV3D_PUBLISH_PV0 + i, 0, 1, 0);
+		EXPECT(BCMV3D_PUBLISH_PV0 + i, 4, 1, 0);
+	}
+	error = publish_profile(io, arg, s, pri, cob, stride, 0);
+	if (error != 0)
+		goto done;
 
 	s->stage = BCMV3D_PUBLISH_DLIST;
 	for (i = 0; i < BCM2712_HVS_DLIST_WORDS; i++)

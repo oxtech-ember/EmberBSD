@@ -16,10 +16,9 @@ display notification. It links only with `bcmv3d_acpi`. It adds no attachment,
 mailbox transaction or MMIO invocation. Linking these APIs does not grant display
 ownership or enable scanout. `BCM2712_DISPLAY_DDC` remains a separate option.
 
-## Display trial configuration
+## Display configuration
 
-The native display handoff path needs all of these on top of `EMBER64`.
-Without `BCM2712_DISPLAY_COMPONENTS` the renderer does not build.
+`EMBER64` selects the native display path with all of these lines. Without `BCM2712_DISPLAY_COMPONENTS` the renderer does not build.
 
 ```
 options BCM2712_V3D_TAKEOVER
@@ -27,6 +26,7 @@ options BCM2712_V3D_RENDER
 options BCM2712_DISPLAY_DDC
 options BCM2712_DISPLAY_COMPONENTS
 bcm2712iommuc* at acpi?
+bcmv3dfb* at bcmv3d?
 options WSDISPLAY_BOOTFB_DEFER
 options WSDISPLAY_BOOTFB_HANDOFF
 ```
