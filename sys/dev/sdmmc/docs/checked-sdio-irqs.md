@@ -52,6 +52,13 @@ Commands from those handlers must preserve that mask until the task acknowledges
 The [Allwinner host](../../../arch/arm/sunxi/sunxi_mmc.c) also collects CMD53 completion with the data interrupt.
 It still waits for a late command and for receive DMA. A response timeout ends the data wait.
 
+The same host polls short SDIO commands. These are CMD52 and a one-block CMD53 of 32 bytes or less.
+The controller interrupt is off during the poll, which lasts 40 microseconds at most.
+A slow or failed command then completes through the interrupt.
+This removes an interrupt, a wakeup and often an IPI from each register access.
+Frame transfers and memory commands keep the interrupt.
+[The host test](../../../arch/arm/sunxi/tests/sunxi-mmc-dma.py) runs the command path with a simulated controller.
+
 ## Checks
 
 `ember/tools/sdmmc-irq-contract.py SOURCE OUTPUT` tests the production functions.

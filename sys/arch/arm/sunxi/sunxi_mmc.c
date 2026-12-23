@@ -106,6 +106,10 @@ static int	sunxi_mmc_host_maxblklen(sdmmc_chipset_handle_t);
 static int	sunxi_mmc_card_detect(sdmmc_chipset_handle_t);
 static int	sunxi_mmc_write_protect(sdmmc_chipset_handle_t);
 static int	sunxi_mmc_bus_power(sdmmc_chipset_handle_t, uint32_t);
+/* Short SDIO commands: the longest poll and the largest data length. */
+#define SUNXI_MMC_POLL_US		40
+#define SUNXI_MMC_POLL_DATALEN		32
+
 static int	sunxi_mmc_bus_clock(sdmmc_chipset_handle_t, int, bool);
 static int	sunxi_mmc_bus_width(sdmmc_chipset_handle_t, int);
 static int	sunxi_mmc_bus_rod(sdmmc_chipset_handle_t, int);
@@ -704,6 +708,110 @@ sunxi_mmc_cmd53_done(struct sunxi_mmc_softc *sc)
 	return 0;
 }
 
+/*
+ * Apply latched status to the running command.  The interrupt handler and
+ * the poll of a short command use it.
+ */
+static void
+sunxi_mmc_command_status(struct sunxi_mmc_softc *sc, struct sdmmc_command *cmd,
+    uint32_t idst, uint32_t mint)
+{
+	uint32_t imask;
+	const uint32_t dmadone_mask =
+	    SUNXI_MMC_INT_AUTO_CMD_DONE | SUNXI_MMC_INT_DATA_OVER;
+
+	/* Error interrupts take priority over command and transfer interrupts */
+	if ((mint & SUNXI_MMC_INT_ERROR) != 0) {
+		imask = MMC_READ(sc, SUNXI_MMC_IMASK);
+		MMC_WRITE(sc, SUNXI_MMC_IMASK, imask & ~SUNXI_MMC_INT_ERROR);
+		if ((mint & SUNXI_MMC_INT_RESP_TIMEOUT) != 0) {
+			cmd->c_error = ETIMEDOUT;
+			/* Wait for command to complete */
+			sc->sc_wait_data = sc->sc_wait_dma = false;
+			if (cmd->c_opcode != SD_IO_SEND_OP_COND &&
+			    cmd->c_opcode != SD_IO_RW_DIRECT &&
+			    !ISSET(cmd->c_flags, SCF_TOUT_OK))
+				device_printf(sc->sc_dev, "host controller timeout, mint=0x%08x\n", mint);
+		} else {
+			device_printf(sc->sc_dev, "host controller error, mint=0x%08x\n", mint);
+			cmd->c_error = EIO;
+			SET(cmd->c_flags, SCF_ITSDONE);
+			return;
+		}
+	}
+
+	if ((idst & SUNXI_MMC_IDST_RECEIVE_INT) != 0) {
+		MMC_WRITE(sc, SUNXI_MMC_IDIE, 0);
+		if (sc->sc_wait_dma == false)
+			device_printf(sc->sc_dev, "unexpected DMA receive interrupt\n");
+		sc->sc_wait_dma = false;
+	}
+
+	if ((mint & SUNXI_MMC_INT_CMD_DONE) != 0) {
+		imask = MMC_READ(sc, SUNXI_MMC_IMASK);
+		MMC_WRITE(sc, SUNXI_MMC_IMASK, imask & ~SUNXI_MMC_INT_CMD_DONE);
+		if (sc->sc_wait_cmd == false)
+			device_printf(sc->sc_dev, "unexpected command complete interrupt\n");
+		sc->sc_wait_cmd = false;
+	}
+
+	if ((mint & dmadone_mask) != 0) {
+		imask = MMC_READ(sc, SUNXI_MMC_IMASK);
+		MMC_WRITE(sc, SUNXI_MMC_IMASK, imask & ~dmadone_mask);
+		if (sc->sc_wait_data == false)
+			device_printf(sc->sc_dev, "unexpected data complete interrupt\n");
+		sc->sc_wait_data = false;
+	}
+
+	if (sc->sc_wait_dma == false &&
+	    sc->sc_wait_cmd == false &&
+	    sc->sc_wait_data == false) {
+		SET(cmd->c_flags, SCF_ITSDONE);
+	}
+}
+
+/*
+ * An SDIO register access takes a few microseconds.  Its interrupt costs
+ * more: the handler, a wakeup and often an IPI to an idle CPU.  Poll the
+ * latched status of such a command with the controller interrupt off.
+ * The interrupt path takes a slow or failed command.
+ */
+static bool
+sunxi_mmc_short_sdio(const struct sdmmc_command *cmd)
+{
+
+	if (cmd->c_opcode == SD_IO_RW_DIRECT)
+		return true;
+	/* One block, so that data over ends the transfer. */
+	return cmd->c_opcode == SD_IO_RW_EXTENDED && cmd->c_datalen > 0 &&
+	    cmd->c_datalen <= SUNXI_MMC_POLL_DATALEN &&
+	    cmd->c_datalen <= cmd->c_blklen;
+}
+
+static void
+sunxi_mmc_poll(struct sunxi_mmc_softc *sc, struct sdmmc_command *cmd,
+    uint32_t want, uint32_t idwant)
+{
+	uint32_t idst, rint;
+	int us;
+
+	for (us = 0; us < SUNXI_MMC_POLL_US; us++) {
+		rint = MMC_READ(sc, SUNXI_MMC_RINT) &
+		    (want | SUNXI_MMC_INT_ERROR);
+		if ((rint & SUNXI_MMC_INT_ERROR) != 0)
+			return;
+		idst = idwant != 0 ? MMC_READ(sc, SUNXI_MMC_IDST) & idwant : 0;
+		if (rint == want && idst == idwant) {
+			/* The card interrupt stays with its handler. */
+			MMC_WRITE(sc, SUNXI_MMC_IDST, idst);
+			MMC_WRITE(sc, SUNXI_MMC_RINT, rint);
+			sunxi_mmc_command_status(sc, cmd, idst, rint);
+			return;
+		}
+		delay(1);
+	}
+}
+
 static int
 sunxi_mmc_intr(void *priv)
 {
@@ -739,59 +847,10 @@ sunxi_mmc_intr(void *priv)
 		sdmmc_card_intr(sc->sc_sdmmc_dev);
 	}
 
-	/* Error interrupts take priority over command and transfer interrupts */
-	if (cmd != NULL && (mint & SUNXI_MMC_INT_ERROR) != 0) {
-		imask = MMC_READ(sc, SUNXI_MMC_IMASK);
-		MMC_WRITE(sc, SUNXI_MMC_IMASK, imask & ~SUNXI_MMC_INT_ERROR);
-		if ((mint & SUNXI_MMC_INT_RESP_TIMEOUT) != 0) {
-			cmd->c_error = ETIMEDOUT;
-			/* Wait for command to complete */
-			sc->sc_wait_data = sc->sc_wait_dma = false;
-			if (cmd->c_opcode != SD_IO_SEND_OP_COND &&
-			    cmd->c_opcode != SD_IO_RW_DIRECT &&
-			    !ISSET(cmd->c_flags, SCF_TOUT_OK))
-				device_printf(sc->sc_dev, "host controller timeout, mint=0x%08x\n", mint);
-		} else {
-			device_printf(sc->sc_dev, "host controller error, mint=0x%08x\n", mint);
-			cmd->c_error = EIO;
-			SET(cmd->c_flags, SCF_ITSDONE);
-			goto done;
-		}
-	}
-
-	if (cmd != NULL && (idst & SUNXI_MMC_IDST_RECEIVE_INT) != 0) {
-		MMC_WRITE(sc, SUNXI_MMC_IDIE, 0);
-		if (sc->sc_wait_dma == false)
-			device_printf(sc->sc_dev, "unexpected DMA receive interrupt\n");
-		sc->sc_wait_dma = false;
-	}
-
-	if (cmd != NULL && (mint & SUNXI_MMC_INT_CMD_DONE) != 0) {
-		imask = MMC_READ(sc, SUNXI_MMC_IMASK);
-		MMC_WRITE(sc, SUNXI_MMC_IMASK, imask & ~SUNXI_MMC_INT_CMD_DONE);
-		if (sc->sc_wait_cmd == false)
-			device_printf(sc->sc_dev, "unexpected command complete interrupt\n");
-		sc->sc_wait_cmd = false;
-	}
-
-	if (cmd != NULL && (mint & dmadone_mask) != 0) {
-		imask = MMC_READ(sc, SUNXI_MMC_IMASK);
-		MMC_WRITE(sc, SUNXI_MMC_IMASK, imask & ~dmadone_mask);
-		if (sc->sc_wait_data == false)
-			device_printf(sc->sc_dev, "unexpected data complete interrupt\n");
-		sc->sc_wait_data = false;
-	}
-
-	if (cmd != NULL &&
-	    sc->sc_wait_dma == false &&
-	    sc->sc_wait_cmd == false &&
-	    sc->sc_wait_data == false) {
-		SET(cmd->c_flags, SCF_ITSDONE);
-	}
-
-done:
-	if (cmd != NULL && ISSET(cmd->c_flags, SCF_ITSDONE)) {
-		cv_broadcast(&sc->sc_intr_cv);
+	if (cmd != NULL) {
+		sunxi_mmc_command_status(sc, cmd, idst, mint);
+		if (ISSET(cmd->c_flags, SCF_ITSDONE))
+			cv_broadcast(&sc->sc_intr_cv);
 	}
 
 	mutex_exit(&sc->sc_intr_lock);
@@ -1225,7 +1284,8 @@ sunxi_mmc_exec_command(sdmmc_chipset_handle_t sch, struct sdmmc_command *cmd)
 {
 	struct sunxi_mmc_softc *sc = sch;
 	uint32_t cmdval = SUNXI_MMC_CMD_START;
-	uint32_t imask;
+	uint32_t imask, want = 0, idwant = 0;
+	bool poll;
 	int retry, error;
 
 	DPRINTF(sc->sc_dev,
@@ -1306,7 +1366,25 @@ sunxi_mmc_exec_command(sdmmc_chipset_handle_t sch, struct sdmmc_command *cmd)
 
 	DPRINTF(sc->sc_dev, "cmdval = %08x\n", cmdval);
 
+	poll = sunxi_mmc_short_sdio(cmd);
+	if (poll) {
+		/* The poll takes the command and data status together. */
+		want = SUNXI_MMC_INT_CMD_DONE |
+		    (imask & SUNXI_MMC_INT_DATA_OVER);
+		if (cmd->c_datalen > 0 && ISSET(cmd->c_flags, SCF_CMD_READ))
+			idwant = SUNXI_MMC_IDST_RECEIVE_INT;
+		MMC_WRITE(sc, SUNXI_MMC_GCTRL,
+		    MMC_READ(sc, SUNXI_MMC_GCTRL) & ~SUNXI_MMC_GCTRL_INTEN);
+	}
+
 	MMC_WRITE(sc, SUNXI_MMC_CMD, cmdval | cmd->c_opcode);
+
+	if (poll) {
+		sunxi_mmc_poll(sc, cmd, want, idwant);
+		/* A status that is still latched interrupts at once. */
+		MMC_WRITE(sc, SUNXI_MMC_GCTRL,
+		    MMC_READ(sc, SUNXI_MMC_GCTRL) | SUNXI_MMC_GCTRL_INTEN);
+	}
 
 	struct bintime timeout = { .sec = 15, .frac = 0 };
 	const struct bintime epsilon = { .sec = 1, .frac = 0 };
