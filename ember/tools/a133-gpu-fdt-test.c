@@ -14,6 +14,30 @@
 
 int sun50i_a133_gpu_fdt_fixup(void *);
 
+/*
+ * The adapter is built with these two libfdt calls renamed, to count them.
+ * Each one scans the tree.
+ */
+int a133_test_parent_offset(const void *, int);
+int a133_test_offset_by_phandle(const void *, uint32_t);
+static unsigned scans;
+
+int
+a133_test_parent_offset(const void *fdt, int node)
+{
+
+	scans++;
+	return fdt_parent_offset(fdt, node);
+}
+
+int
+a133_test_offset_by_phandle(const void *fdt, uint32_t phandle)
+{
+
+	scans++;
+	return fdt_node_offset_by_phandle(fdt, phandle);
+}
+
 static void
 gpu_fixture(void *fdt)
 {
@@ -107,6 +131,33 @@ gpu_fixture(void *fdt)
 	assert(node >= 0);
 	assert(fdt_setprop(fdt, node, "panel-pmic-mcu", "\1\0\377\3\0\4", 6) == 0);
 	assert(sun50i_a133_fdt_fixup(fdt) == 0);
+}
+
+/* Scans of the tree for a fixup with this many more clock consumers. */
+static unsigned
+fixup_scans(unsigned consumers)
+{
+	unsigned char fdt[32768];
+	fdt32_t cells[2];
+	uint32_t ccu;
+	char name[24];
+	int node;
+
+	gpu_fixture(fdt);
+	assert(fdt_open_into(fdt, fdt, sizeof(fdt)) == 0);
+	ccu = fdt_get_phandle(fdt, fdt_path_offset(fdt, CCU));
+	assert(ccu != 0);
+	cells[0] = cpu_to_fdt32(ccu);
+	cells[1] = cpu_to_fdt32(5);
+	for (unsigned i = 0; i < consumers; i++) {
+		snprintf(name, sizeof(name), "consumer-%u", i);
+		node = fdt_add_subnode(fdt, 0, name);
+		assert(node >= 0);
+		assert(fdt_setprop(fdt, node, "clocks", cells, 8) == 0);
+	}
+	scans = 0;
+	assert(sun50i_a133_gpu_fdt_fixup(fdt) == 0);
+	return scans;
 }
 
 static uint32_t
@@ -302,6 +353,8 @@ main(void)
 		assert(sun50i_a133_gpu_fdt_fixup(fdt) == -FDT_ERR_BADVALUE);
 		assert(memcmp(before, fdt, sizeof(fdt)) == 0);
 	}
+	/* The boot must not slow down with each consumer of the clocks. */
+	assert(fixup_scans(64) == fixup_scans(0));
 	puts("PASS: vendor PPU resources, ownership, preservation and idempotence");
 	return 0;
 }

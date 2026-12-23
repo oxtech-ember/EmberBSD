@@ -594,21 +594,70 @@ a133_gpu_unique(const void *fdt, const char *compat, int expected)
 }
 
 /* Resource checks precede every mutation, including an owned re-entry. */
+/* The status of one node, without its parents. */
 static bool
-a133_gpu_node_active(const void *fdt, int node)
+a133_gpu_status_ok(const void *fdt, int node)
 {
 	const char *status;
 	int len;
 
-	for (; node >= 0; node = fdt_parent_offset(fdt, node)) {
-		status = fdt_getprop(fdt, node, "status", &len);
-		if (status != NULL && !((len == 5 && memcmp(status, "okay", 5) == 0) ||
-		    (len == 3 && memcmp(status, "ok", 3) == 0)))
+	status = fdt_getprop(fdt, node, "status", &len);
+	if (status == NULL)
+		return len == -FDT_ERR_NOTFOUND;
+	return (len == 5 && memcmp(status, "okay", 5) == 0) ||
+	    (len == 3 && memcmp(status, "ok", 3) == 0);
+}
+
+static bool
+a133_gpu_node_active(const void *fdt, int node)
+{
+
+	for (; node >= 0; node = fdt_parent_offset(fdt, node))
+		if (!a133_gpu_status_ok(fdt, node))
 			return false;
-		if (status == NULL && len != -FDT_ERR_NOTFOUND)
-			return false;
-	}
 	return true;
+}
+
+/*
+ * The inventory resolves a phandle for nearly every consumer in the tree.  A
+ * scan of the tree for each one took 2.7 s of the boot, so index them once.
+ */
+#define	A133_PHANDLES	1024
+#define	A133_DEPTH	32
+
+static int a133_phandle_offset[A133_PHANDLES];
+static uint8_t a133_phandle_uses[A133_PHANDLES];
+
+static void
+a133_phandle_index(const void *fdt)
+{
+	uint32_t phandle;
+	int node = -1;
+
+	memset(a133_phandle_uses, 0, sizeof(a133_phandle_uses));
+	while ((node = fdt_next_node(fdt, node, NULL)) >= 0) {
+		phandle = fdt_get_phandle(fdt, node);
+		if (phandle == 0 || phandle >= A133_PHANDLES ||
+		    a133_phandle_uses[phandle] > 1)
+			continue;
+		if (a133_phandle_uses[phandle]++ == 0)
+			a133_phandle_offset[phandle] = node;
+	}
+}
+
+/* The one node with this phandle, or a negative value. */
+static int
+a133_phandle_target(const void *fdt, uint32_t phandle)
+{
+	int node;
+
+	if (phandle < A133_PHANDLES)
+		return a133_phandle_uses[phandle] == 1 ?
+		    a133_phandle_offset[phandle] : -FDT_ERR_NOTFOUND;
+	node = fdt_node_offset_by_phandle(fdt, phandle);
+	if (node < 0 || a133_phandle_node(fdt, node) != phandle)
+		return -FDT_ERR_NOTFOUND;
+	return node;
 }
 
 static bool
@@ -631,8 +680,8 @@ a133_gpu_refs(const void *fdt, const fdt32_t *v, int len,
 		return true;
 	for (i = 0; i < n;) {
 		ph = fdt32_to_cpu(v[i++]);
-		p = fdt_node_offset_by_phandle(fdt, ph);
-		if (p < 0 || a133_phandle_node(fdt, p) != ph)
+		p = a133_phandle_target(fdt, ph);
+		if (p < 0)
 			return false;
 		pc = fdt_getprop(fdt, p, cells_name, &plen);
 		if (pc == NULL || plen != 4 || (count = fdt32_to_cpu(*pc)) > 8 ||
@@ -658,15 +707,23 @@ a133_gpu_inventory(const void *fdt, int gpu, uint32_t ccu, uint32_t domain,
 	const fdt32_t *v;
 	const char *name;
 	uint64_t base, size, end;
-	int node = -1, parent, soc, off, len, n, i;
+	int node = -1, soc, off, len, n, i, depth = -1;
+	int parents[A133_DEPTH];
+	bool active[A133_DEPTH];
 	size_t namelen;
 
 	soc = fdt_path_offset(fdt, SOC);
-	while ((node = fdt_next_node(fdt, node, NULL)) >= 0) {
-		if (node == gpu || !a133_gpu_node_active(fdt, node))
+	a133_phandle_index(fdt);
+	while ((node = fdt_next_node(fdt, node, &depth)) >= 0 && depth >= 0) {
+		if (depth >= A133_DEPTH)
+			return false;
+		parents[depth] = node;
+		active[depth] = (depth == 0 || active[depth - 1]) &&
+		    a133_gpu_status_ok(fdt, node);
+		if (node == gpu || !active[depth])
 			continue;
-		parent = fdt_parent_offset(fdt, node);
-		if (parent == 0 || parent == soc) {
+		if (depth > 0 && (parents[depth - 1] == 0 ||
+		    parents[depth - 1] == soc)) {
 			v = fdt_getprop(fdt, node, "reg", &len);
 			if (v != NULL) {
 				if (len <= 0 || len % 16 != 0)
@@ -716,7 +773,8 @@ a133_gpu_inventory(const void *fdt, int gpu, uint32_t ccu, uint32_t domain,
 			}
 		}
 	}
-	return node == -FDT_ERR_NOTFOUND;
+	/* The walk ends after the root node or at the end of the tree. */
+	return depth < 0 || node == -FDT_ERR_NOTFOUND;
 }
 
 /* Translate only the measured vendor binding in an explicit GPU kernel. */
