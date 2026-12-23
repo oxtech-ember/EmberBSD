@@ -51,6 +51,7 @@ void	a133_vin_enable(struct a133_vin *);
 void	a133_vin_disable(struct a133_vin *);
 void	a133_vin_start(struct a133_vin *, const struct a133_vin_mode *,
 	    bus_addr_t);
+void	a133_vin_quiet(struct a133_vin *);
 void	a133_vin_stop(struct a133_vin *);
 void	a133_vin_set_buffer(struct a133_vin *, const struct a133_vin_mode *,
 	    bus_addr_t);

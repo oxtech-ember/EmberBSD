@@ -540,7 +540,12 @@ a133cam_stop_transfer(void *arg)
 	if (sc->sc_streaming) {
 		if (sc->sc_frames == 0)
 			a133_vin_report(&sc->sc_vin, sc->sc_dev);
+		/*
+		 * The line is level triggered and the handler acknowledges
+		 * only while streaming.  Mask it in the same step.
+		 */
 		mutex_spin_enter(&sc->sc_intr_lock);
+		a133_vin_quiet(&sc->sc_vin);
 		sc->sc_streaming = false;
 		mutex_spin_exit(&sc->sc_intr_lock);
 		workqueue_wait(sc->sc_wq, &sc->sc_work);
@@ -1027,6 +1032,8 @@ a133cam_release(struct a133cam_softc *sc)
 	mutex_destroy(&sc->sc_lock);
 }
 
+static bool	a133cam_suspend(device_t, const pmf_qual_t *);
+
 static void
 a133cam_attach(device_t parent, device_t self, void *aux)
 {
@@ -1034,6 +1041,9 @@ a133cam_attach(device_t parent, device_t self, void *aux)
 	int csi, mipi, iommu, i;
 
 	sc->sc_dev = self;
+#ifdef A133CAM_DEBUG
+	sc->sc_probe = -1;	/* detach also follows a failed attach */
+#endif
 	sc->sc_node = a133cam_find_node();
 	sc->sc_dmat = &arm_generic_dma_tag;
 	sc->sc_vin.bst = &arm_generic_bs_tag;
@@ -1091,12 +1101,21 @@ a133cam_attach(device_t parent, device_t self, void *aux)
 		return;
 	}
 
-	if (!pmf_device_register(self, NULL, NULL))
+	if (!pmf_device_register(self, a133cam_suspend, NULL))
 		aprint_error_dev(self, "couldn't establish power handler\n");
 	sc->sc_video = video_attach_mi(&a133cam_hw_if, self, sc);
 #ifdef A133CAM_DEBUG
 	a133cam_sysctl_setup(sc);
 #endif
+}
+
+/* There is no resume of a stream: an open camera refuses the suspend. */
+static bool
+a133cam_suspend(device_t self, const pmf_qual_t *qual)
+{
+	struct a133cam_softc *sc = device_private(self);
+
+	return !sc->sc_powered;
 }
 
 static int
@@ -1113,11 +1132,14 @@ a133cam_detach(device_t self, int flags)
 #ifdef A133CAM_DEBUG
 	if (sc->sc_log != NULL)
 		sysctl_teardown(&sc->sc_log);
+#endif
+	/* An open can race with the check above: power off in any case. */
 	mutex_enter(&sc->sc_lock);
+#ifdef A133CAM_DEBUG
 	a133cam_probe_off(sc);
+#endif
 	a133cam_power_off(sc);
 	mutex_exit(&sc->sc_lock);
-#endif
 	pmf_device_deregister(self);
 	a133cam_release(sc);
 	return 0;

@@ -354,6 +354,15 @@ a133_vin_start(struct a133_vin *vin, const struct a133_vin_mode *mode,
 	a133_vin_parser_start(vin, mode);
 }
 
+/* Mask and acknowledge the writer.  Only registers: safe with a spin lock. */
+void
+a133_vin_quiet(struct a133_vin *vin)
+{
+
+	WR(vin, A133_VIN_DMA, DMA_INT_EN, 0);
+	WR(vin, A133_VIN_DMA, DMA_INT_STA, DMA_INT_ALL);
+}
+
 /* Call after the sensor stopped.  No write to memory follows. */
 void
 a133_vin_stop(struct a133_vin *vin)
@@ -365,8 +374,7 @@ a133_vin_stop(struct a133_vin *vin)
 	VIN_CLR(vin, A133_VIN_PORT, PORT_CTL, PORT_CTL_ENABLE);
 	VIN_CLR(vin, A133_VIN_DPHY, DPHY_CTL, DPHY_CTL_PHY0);
 	VIN_CLR(vin, A133_VIN_DMA, DMA_EN, DMA_EN_TOP);
-	WR(vin, A133_VIN_DMA, DMA_INT_EN, 0);
-	WR(vin, A133_VIN_DMA, DMA_INT_STA, DMA_INT_ALL);
+	a133_vin_quiet(vin);
 	VIN_CLR(vin, A133_VIN_DMA, DMA_EN, DMA_EN_DMA | DMA_EN_FRAME_COUNT);
 }
 
