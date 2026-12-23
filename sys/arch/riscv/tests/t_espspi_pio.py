@@ -62,6 +62,10 @@ typedef unsigned int bus_size_t;
 #define ESPSPI_TRACE_TEXT_SIZE 16384
 typedef int kmutex_t; typedef int kcondvar_t; typedef int bus_dma_tag_t;
 #define MAX(a,b) ((a) > (b) ? (a) : (b))
+#ifndef howmany
+#define howmany(x,y) (((x) + (y) - 1) / (y))
+#endif
+#define __SHIFTIN(v,m) ((uint32_t)(v) * ((m) & -(m)))
 #define ESPSPI_DMA_MIN 256
 #define PAGE_SIZE 4096
 #define __UNCONST(a) ((void *)(uintptr_t)(a))
@@ -98,7 +102,7 @@ struct sysctlnode { void *sysctl_data; size_t sysctl_size; };
 #define SYSCTLFN_ARGS struct sysctlnode *rnode
 #define SYSCTLFN_CALL(node) node
 #define KM_SLEEP 0
-struct esp_spi_softc { void *sc_syscon; struct spi_controller sc_spi; unsigned int sc_clkrst,sc_source_hz,sc_speed; uint32_t sc_clock,sc_user,sc_misc; kmutex_t sc_trace_lock; u_int sc_trace_sequence,sc_trace_command_count; struct esp_spi_trace_chunk sc_trace_commands[ESPSPI_TRACE_COMMANDS],sc_trace_pixel,sc_trace_latest; struct esp_spi_trace_block sc_trace_error_block; bool sc_trace_error_block_valid; int sc_trace_last_error; bus_dma_tag_t sc_dmat; bus_dmamap_t sc_dmamap; struct fdtbus_dma *sc_dma; kmutex_t sc_dma_lock; kcondvar_t sc_dma_cv; bool sc_dma_done; };
+struct esp_spi_softc { void *sc_syscon; struct spi_controller sc_spi; unsigned int sc_clkrst,sc_source_hz,sc_pll_hz,sc_speed; uint32_t sc_divsel; uint32_t sc_clock,sc_user,sc_misc; kmutex_t sc_trace_lock; u_int sc_trace_sequence,sc_trace_command_count; struct esp_spi_trace_chunk sc_trace_commands[ESPSPI_TRACE_COMMANDS],sc_trace_pixel,sc_trace_latest; struct esp_spi_trace_block sc_trace_error_block; bool sc_trace_error_block_valid; int sc_trace_last_error; bus_dma_tag_t sc_dmat; bus_dmamap_t sc_dmamap; struct fdtbus_dma *sc_dma; kmutex_t sc_dma_lock; kcondvar_t sc_dma_cv; bool sc_dma_done; };
 static uint32_t regs[64], sysreg;
 static unsigned int clocks, done_count, reset_count, writes, ctrl_writes, lockdepth;
 static uint32_t last_ctrl;
@@ -226,6 +230,47 @@ int main(void) {
     assert((uint64_t)hz<=13333333 && (uint64_t)13333333*div>=40000000);
     assert(esp_spi_clock(40000000,39062,&c,&hz)==EINVAL);
     assert(esp_spi_clock(40000000,39063,&c,&hz)==0);
+    /* The PLL gives 48 MHz: 480 MHz / 5 / 2.  XTAL stays for 40 MHz. */
+    uint32_t sel;
+    assert(esp_spi_source(40000000,480000000,48000000,&sel,&c,&hz)==0 &&
+        sel==((2U<<4)|(4U<<7)|(1U<<15)) && c==ESPSPI_CLOCK_DIRECT && hz==48000000);
+    assert(esp_spi_source(40000000,480000000,40000000,&sel,&c,&hz)==0 &&
+        sel==0 && hz==40000000);
+    assert(esp_spi_source(40000000,0,48000000,&sel,&c,&hz)==0 &&
+        sel==0 && hz==40000000);
+    /* The controller accepts at most 160 MHz and then 80 MHz. */
+    assert(esp_spi_source(40000000,480000000,240000000,&sel,&c,&hz)==0 &&
+        sel==((2U<<4)|(2U<<7)|(1U<<15)) && hz==80000000);
+    /* No even divisor of the PLL gives more than XTAL here. */
+    assert(esp_spi_source(40000000,480000000,41000000,&sel,&c,&hz)==0 &&
+        sel==0 && hz==40000000);
+    /* Slow devices stay on XTAL, and below the limit for receive. */
+    assert(esp_spi_source(40000000,480000000,12000000,&sel,&c,&hz)==0 &&
+        sel==0 && hz==10000000);
+    for (u_int limit=1000; limit<=100000000; limit+=limit/7+1) {
+        uint32_t c1; u_int hz1; const int e1=esp_spi_clock(40000000,limit,&c1,&hz1);
+        const int e2=esp_spi_source(40000000,480000000,limit,&sel,&c,&hz);
+        assert(e1!=0 || (e2==0 && hz>=hz1));
+        if (e2==0) assert(hz!=0 && hz<=limit && hz<=80000000);
+        if (e2==0 && sel!=0) {
+            const u_int hs=(sel>>7&255)+1, mst=(sel>>15&255)+1;
+            assert(mst==2 && limit>40000000 && 480000000/hs<=160000000 && 480000000/(hs*mst)==hz &&
+                (sel&~ESPSPI_CLKRST_DIVSEL)==0);
+        }
+    }
+    {
+        struct esp_spi_softc pll={ .sc_source_hz=40000000, .sc_pll_hz=480000000,
+            .sc_spi.sct_nslaves=1 };
+        const uint32_t before=sysreg;
+        assert(esp_spi_configure(&pll,0,SPI_MODE_0,48000000)==0 &&
+            (sysreg&ESPSPI_CLKRST_DIVSEL)==pll.sc_divsel && pll.sc_divsel!=0);
+        /* A reset keeps the source. */
+        esp_spi_reset(&pll);
+        assert((sysreg&ESPSPI_CLKRST_DIVSEL)==pll.sc_divsel && !(sysreg&ESPSPI_CLKRST_RESET));
+        assert(esp_spi_configure(&pll,0,SPI_MODE_0,10000000)==0 &&
+            (sysreg&ESPSPI_CLKRST_DIVSEL)==0 && pll.sc_divsel==0);
+        sysreg=before;
+    }
     assert(esp_spi_configure(&sc,0,SPI_MODE_0,10000000)==0);
     assert(sc.sc_user & UINT32_C(0x00000040));
     const int sizes[]={1,3,63,64,65};
@@ -444,7 +489,7 @@ int main(void) {
 a.work.mkdir(parents=True, exist_ok=True)
 cfile = a.work / 'esp-spi-fixture.c'
 exe = a.work / 'esp-spi-fixture'
-cfile.write_text(prefix + '\n' + reg + '\n' + model + '\n' + '\n'.join(extract(x) for x in ('esp_spi_trace_hash', 'esp_spi_uptime_us', 'esp_spi_trace_time_start', 'esp_spi_trace_time_end', 'esp_spi_sysctl_trace', 'esp_spi_reset', 'esp_spi_clock', 'esp_spi_configure', 'esp_spi_wait', 'esp_spi_trace_init', 'esp_spi_block', 'esp_spi_intr', 'esp_spi_can_dma', 'esp_spi_dma_write', 'esp_spi_transfer')) + suffix)
+cfile.write_text(prefix + '\n' + reg + '\n' + model + '\n' + '\n'.join(extract(x) for x in ('esp_spi_trace_hash', 'esp_spi_uptime_us', 'esp_spi_trace_time_start', 'esp_spi_trace_time_end', 'esp_spi_sysctl_trace', 'esp_spi_reset', 'esp_spi_clock', 'esp_spi_source', 'esp_spi_configure', 'esp_spi_wait', 'esp_spi_trace_init', 'esp_spi_block', 'esp_spi_intr', 'esp_spi_can_dma', 'esp_spi_dma_write', 'esp_spi_transfer')) + suffix)
 compile = [str(cc), '-fuse-ld=lld', '-std=c11', '-Wall', '-Werror', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all']
 if a.timeout_errno is not None:
     compile.append(f'-DESPSPI_TEST_ETIMEDOUT={a.timeout_errno}')

@@ -10,7 +10,8 @@ The FDT node requires:
 - `compatible = "espressif,esp32s31-spi2"` or `"espressif,esp32s31-spi3"`;
 - `reg` covering the controller registers;
 - `espressif,syscon` referencing the HP clock/reset register bank;
-- a fixed XTAL input in `clocks`, named `xtal` in `clock-names`;
+- a fixed XTAL input in `clocks`, named `xtal` in `clock-names`, and
+  optionally the 480 MHz PLL, named `pll`;
 - `pinctrl-0` routing the selected clock, data and chip-select signals;
 - normal SPI child address cells and `spi-max-frequency` properties.
 
@@ -18,8 +19,10 @@ For transmit DMA, the node also has `dmas` with the name `tx` and the controller
 interrupt. Without `dmas`, or if a DMA resource is not available, all transfers
 use the FIFO.
 
-The driver selects XTAL with upstream divisors of one. Clock/reset
-registers are changed under the shared syscon lock. It supports SPI
+The driver selects XTAL with upstream divisors of one. If the
+`spi-max-frequency` of a device is above XTAL and the PLL can give more than
+XTAL, it selects the PLL and its upstream divisors. For example, a limit of
+48 MHz gives 48 MHz with the PLL, and 40 MHz without it. Clock/reset registers are changed under the shared syscon lock. It supports SPI
 modes 0–3, single-line transmit/receive and dual/quad transmit. GPSPI2
 has six hardware chip selects; GPSPI3 has three. Receive is limited to
 10 MHz until GPIO input timing compensation is implemented and checked.

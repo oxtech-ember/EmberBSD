@@ -75,7 +75,8 @@ struct esp_spi_softc {
 	struct syscon *sc_syscon;
 	struct spi_controller sc_spi;
 	bus_size_t sc_clkrst;
-	u_int sc_source_hz;
+	u_int sc_source_hz, sc_pll_hz;
+	uint32_t sc_divsel;	/* source and its divisors, 0 for XTAL */
 	u_int sc_speed;
 	uint32_t sc_clock;
 	uint32_t sc_user;
@@ -355,14 +356,14 @@ esp_spi_reset(struct esp_spi_softc *sc)
 	syscon_lock(sc->sc_syscon);
 	control = syscon_read_4(sc->sc_syscon, sc->sc_clkrst);
 	control &= ~(ESPSPI_CLKRST_DIVSEL | ESPSPI_CLKRST_RESET);
-	control |= ESPSPI_CLKRST_ENABLE;
+	control |= ESPSPI_CLKRST_ENABLE | sc->sc_divsel;
 	syscon_write_4(sc->sc_syscon, sc->sc_clkrst,
 	    control | ESPSPI_CLKRST_RESET);
 	(void)syscon_read_4(sc->sc_syscon, sc->sc_clkrst);
 	syscon_write_4(sc->sc_syscon, sc->sc_clkrst, control);
 	syscon_unlock(sc->sc_syscon);
 
-	/* XTAL source, both upstream dividers one, no DMA or interrupts. */
+	/* No DMA or interrupts. */
 	ESPSPI_WRITE(sc, ESPSPI_CLK_GATE, ESPSPI_CLK_ENABLE);
 	ESPSPI_WRITE(sc, ESPSPI_SLAVE, 0);
 	ESPSPI_WRITE(sc, ESPSPI_CTRL, ESPSPI_CTRL_IDLE_HIGH);
@@ -435,7 +436,7 @@ esp_spi_attach(device_t parent, device_t self, void *aux)
 	struct esp_spi_softc *sc = device_private(self);
 	struct fdt_attach_args *faa = aux;
 	const struct device_compatible_entry *dce;
-	struct clk *xtal;
+	struct clk *xtal, *pll;
 	bus_addr_t addr;
 	bus_size_t size;
 	int phandle = faa->faa_phandle;
@@ -451,6 +452,10 @@ esp_spi_attach(device_t parent, device_t self, void *aux)
 		aprint_error(": missing clock/reset controller or XTAL clock\n");
 		return;
 	}
+	/* Optional, for frequencies that XTAL cannot give. */
+	pll = fdtbus_clock_get(phandle, "pll");
+	if (pll != NULL)
+		sc->sc_pll_hz = clk_get_rate(pll);
 	if (fdtbus_get_reg(phandle, 0, &addr, &size) != 0 ||
 	    size < ESPSPI_REG_SIZE ||
 	    bus_space_map(sc->sc_bst, addr, size, 0, &sc->sc_bsh) != 0) {
@@ -472,7 +477,8 @@ esp_spi_attach(device_t parent, device_t self, void *aux)
 	sc->sc_spi.sct_transfer = esp_spi_transfer;
 	sc->sc_spi.sct_caps = SPI_CAP_DUAL_TX | SPI_CAP_QUAD_TX |
 	    SPI_CAP_3WIRE;
-	aprint_normal(": GPSPI, XTAL %u Hz\n", sc->sc_source_hz);
+	aprint_normal(": GPSPI, XTAL %u Hz%s\n", sc->sc_source_hz,
+	    sc->sc_pll_hz != 0 ? ", PLL" : "");
 	esp_spi_dma_attach(sc, phandle, faa->faa_dmat);
 	esp_spi_sysctl_init(sc);
 	spibus_attach(self, &sc->sc_spi);
@@ -510,19 +516,55 @@ esp_spi_clock(u_int source, u_int limit, uint32_t *value, u_int *actual)
 	return 0;
 }
 
+/*
+ * Select the source: XTAL, or the PLL for a device that is faster than XTAL.
+ * The PLL has two divisors before the controller, which accept at most 160 MHz
+ * after the first one and 80 MHz after the second.  The second one is 2, as in
+ * ESP-IDF.  The controller does not divide this clock.
+ */
+static int
+esp_spi_source(u_int xtal, u_int pll, u_int limit, uint32_t *divsel,
+    uint32_t *value, u_int *actual)
+{
+	u_int div;
+
+	*divsel = 0;
+	if (pll == 0 || limit <= xtal)
+		return esp_spi_clock(xtal, limit, value, actual);
+	div = howmany(pll, 2 * MIN(limit, 80000000U));
+	if (div > 256 || pll / (2 * div) <= xtal)
+		return esp_spi_clock(xtal, limit, value, actual);
+	*divsel = ESPSPI_CLKRST_PLL | ESPSPI_CLKRST_HS_DIV(div) |
+	    ESPSPI_CLKRST_MST_DIV(2);
+	*value = ESPSPI_CLOCK_DIRECT;
+	*actual = pll / (2 * div);
+	return 0;
+}
+
 static int
 esp_spi_configure(void *cookie, int slave, int mode, int speed)
 {
 	struct esp_spi_softc *sc = cookie;
+	uint32_t divsel;
 	int error;
 
 	if (slave < 0 || slave >= sc->sc_spi.sct_nslaves ||
 	    mode < SPI_MODE_0 || mode > SPI_MODE_3 || speed <= 0)
 		return EINVAL;
-	error = esp_spi_clock(sc->sc_source_hz, speed,
-	    &sc->sc_clock, &sc->sc_speed);
+	error = esp_spi_source(sc->sc_source_hz, sc->sc_pll_hz, speed,
+	    &divsel, &sc->sc_clock, &sc->sc_speed);
 	if (error != 0)
 		return error;
+	if (divsel != sc->sc_divsel) {
+		uint32_t control;
+
+		sc->sc_divsel = divsel;
+		syscon_lock(sc->sc_syscon);
+		control = syscon_read_4(sc->sc_syscon, sc->sc_clkrst);
+		syscon_write_4(sc->sc_syscon, sc->sc_clkrst,
+		    (control & ~ESPSPI_CLKRST_DIVSEL) | divsel);
+		syscon_unlock(sc->sc_syscon);
+	}
 	sc->sc_misc = ESPSPI_CS_DISABLE & ~__BIT(slave);
 	if (mode & SPI_MODE_CPOL)
 		sc->sc_misc |= ESPSPI_CK_IDLE_EDGE;

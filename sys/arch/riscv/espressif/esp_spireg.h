@@ -68,6 +68,9 @@
 #define ESPSPI3_CLKRST		0x70
 #define ESPSPI_CLKRST_RESET	__BIT(2)
 #define ESPSPI_CLKRST_DIVSEL	(__BITS(22, 7) | __BITS(5, 4))
+#define ESPSPI_CLKRST_PLL	__SHIFTIN(2, __BITS(5, 4))
+#define ESPSPI_CLKRST_HS_DIV(n)	__SHIFTIN((n) - 1, __BITS(14, 7))
+#define ESPSPI_CLKRST_MST_DIV(n) __SHIFTIN((n) - 1, __BITS(22, 15))
 #define ESPSPI_CLKRST_ENABLE	(__BIT(0) | __BIT(1) | __BIT(6) | __BIT(23))
 
 #endif

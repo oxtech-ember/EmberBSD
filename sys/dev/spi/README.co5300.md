@@ -122,10 +122,10 @@ regulator remain active for the device lifetime. A shared supply is never
 disabled by an error cleanup. On genfb attachment failure its backing memory
 is retained, because genfb has no unwind API and may retain references to it.
 
-Host tests cover the driver functions. On an ESP-Mosaico board with a 40 MHz bus
-a program that draws the full 480x480 screen all the time gets 34 pictures per
-second on the panel. The bus itself takes 23 ms for each picture. The datasheet
-limits the clock of the four-line interface to 50 MHz.
+Host tests cover the driver functions. On an ESP-Mosaico board with a 48 MHz bus
+the bus takes 19 ms for a full 480x480 picture. A program that copies a full
+picture with the pixel processor all the time gets 37 pictures per second. The
+datasheet limits the clock of the four-line interface to 50 MHz.
 
 The protocol opcodes follow Espressif's Apache-2.0
 [CO5300 SPI implementation](https://github.com/espressif/esp-iot-solution/blob/8eee17c20da66048faa20c683ffeb80bfa85d723/components/display/lcd/esp_lcd_co5300/esp_lcd_co5300_spi.c).

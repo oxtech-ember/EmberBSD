@@ -47,6 +47,13 @@
 		#clock-cells = <0>;
 	};
 
+	/* The firmware starts it, for the flash memory and the buses. */
+	bbpll_480m: clock-480000000 {
+		compatible = "fixed-clock";
+		clock-frequency = <480000000>;
+		#clock-cells = <0>;
+	};
+
 	soc {
 		compatible = "simple-bus";
 		#address-cells = <1>;
@@ -113,8 +120,8 @@
 			interrupt-parent = <&intmtx>;
 			interrupts = <4 4>;
 			espressif,syscon = <&hp_clkrst>;
-			clocks = <&xtal_40m>;
-			clock-names = "xtal";
+			clocks = <&xtal_40m>, <&bbpll_480m>;
+			clock-names = "xtal", "pll";
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";

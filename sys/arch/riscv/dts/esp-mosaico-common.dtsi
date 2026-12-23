@@ -264,7 +264,8 @@
 	display@0 {
 		compatible = "chipone,co5300";
 		reg = <0>;
-		spi-max-frequency = <40000000>;
+		/* The panel accepts 50 MHz on four lines. */
+		spi-max-frequency = <48000000>;
 		spi-tx-bus-width = <4>;
 		width = <480>;
 		height = <480>;
