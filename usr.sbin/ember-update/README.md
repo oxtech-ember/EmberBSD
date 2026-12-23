@@ -140,8 +140,9 @@ the trial confirmation. It writes only update records into that root:
 * A setting in `/etc/rc.conf.d/ember_update` when the client of that root does
   not read `hold.json`. Such a service writes every slot of this installation,
   so it would overwrite the system that you left. The setting gives
-  `ember_update=NO` only while the installed client is that old. The boot
-  script still checks the trial.
+  `ember_update=NO` only while the installed client is that old. It does not
+  turn on a service that the site keeps off. The boot script still checks the
+  trial.
 
 The plan of an image root has `from_image`. The service does not write such a
 root.
@@ -675,6 +676,8 @@ Run `tests/handoff-copy.sh` to check a complete receipt and a short read
 with an I/O error. The importer must stop at the first read error.
 Run `tests/args.sh` to check which operation and restart consent each command line selects.
 Run `tests/consent.sh` to check who may overwrite the other slot.
+Run `libexec/ember-install-slot/tests/oldservice.sh`, from the source root, to
+check the service setting that a rollback leaves for an older client.
 The adoption tests are in `libexec/ember-install-slot/tests` (see the section on moving a single-root system).
 Run `tests/signed.sh ROOT.pem current.p7m release.p7m` with real published
 envelopes and a separate local copy of the release anchor. The test checks

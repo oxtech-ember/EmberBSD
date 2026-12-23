@@ -16,7 +16,6 @@
 #include <sys/param.h>
 #include <sys/disk.h>
 #include <sys/ioctl.h>
-#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -609,79 +608,10 @@ leave_newer(const struct eu_json *profile, const struct eu_json *receipt)
 	eu_json_free(bad);
 }
 
-/* The client of this root reads hold.json and writes only its own slot. */
-static bool
-client_holds(void)
-{
-	static const char record[] = "/" DATABASE_DIR "/hold.json";
-	char path[MAXPATHLEN];
-	struct stat st;
-	void *map;
-	bool found = false;
-	int fd;
-
-	previous_path(path, "usr/sbin/ember-update");
-	if ((fd = open(path, O_RDONLY | O_NOFOLLOW)) < 0) {
-		if (errno == ENOENT)
-			return true;	/* no client, no service */
-		err(1, "%s", path);
-	}
-	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 &&
-	    (map = mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0)) !=
-	    MAP_FAILED) {
-		found = memmem(map, st.st_size, record, sizeof(record)) != NULL;
-		(void)munmap(map, st.st_size);
-	}
-	(void)close(fd);
-	return found;
-}
-
-/*
- * The service of an older client writes every slot of this installation.
- * After a rollback that slot holds the system that the user left, with its
- * changes.  Turn the service off in the older root.  Its boot script still
- * checks the trial.
- */
-static void
-stop_old_service(int dest)
-{
-	/*
-	 * A later update copies this file to the slot that it prepares, so
-	 * the setting tests the client of the system that reads it.
-	 */
-	static const char off[] = "# ember-update rollback: the service of an "
-	    "older client overwrites the\n# newer slot.\n"
-	    "/usr/bin/grep -qF /var/db/ember-update/hold.json "
-	    "/usr/sbin/ember-update ||\n\tember_update=NO\n";
-	char path[MAXPATHLEN], old[8192];
-	ssize_t n;
-	int fd;
-
-	install_mkdirs(previous_root, "etc/rc.conf.d");
-	previous_path(path, "etc/rc.conf.d/ember_update");
-	if ((fd = open(path, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW,
-	    0644)) < 0 || (n = read(fd, old, sizeof(old) - 1)) < 0) {
-		if (fd >= 0)
-			(void)close(fd);
-		err(1, "%s", path);
-	}
-	old[n] = '\0';
-	if (strstr(old, off) == NULL &&
-	    (dprintf(fd, "%s%s", n && old[n - 1] != '\n' ? "\n" : "",
-	    off) < 0 || fsync(fd))) {
-		(void)close(fd);
-		err(1, "%s", path);
-	}
-	if (close(fd))
-		err(1, "%s", path);
-	warnx("the update service of slot %c is older and would overwrite this "
-	    "system; it is off there (see /etc/rc.conf.d/ember_update)",
-	    'A' + dest);
-}
-
 /*
  * Make the previous system ready for a trial.  Only its update records and, for
- * an older client, the setting of its update service change.  The caller arms the trial.
+ * an older client, the setting of its update service change.  The caller arms
+ * the trial.
  */
 void
 install_revert(const struct slot *s, int dest)
@@ -724,8 +654,13 @@ install_revert(const struct slot *s, int dest)
 	if (entry(previous_root, DATABASE_DIR "/installed.json", &st))
 		image_plan(profile, receipt);
 	leave_newer(profile, receipt);
-	if (!client_holds())
-		stop_old_service(dest);
+	if (!install_client_holds(previous_root)) {
+		install_mkdirs(previous_root, "etc/rc.conf.d");
+		install_stop_old_service(previous_root);
+		warnx("the update service of slot %c is older and would "
+		    "overwrite this system; it is off there "
+		    "(see /etc/rc.conf.d/ember_update)", 'A' + dest);
+	}
 	/* Its own unfinished records describe the time before the update. */
 	discard(DATABASE_DIR "/attempt.json");
 	discard(DATABASE_DIR "/confirm.json");

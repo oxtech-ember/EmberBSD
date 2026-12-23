@@ -26,6 +26,9 @@ void install_inspect(const struct slot *, int);
 void install_claim(const struct slot *, int, bool);
 void install_release_claim(const struct slot *);
 void install_revert(const struct slot *, int);
+/* The rollback to a system with an older update client. */
+bool install_client_holds(const char *);
+void install_stop_old_service(const char *);
 int loader_present(const struct slot *, int);
 void install_delta(const char *, char *);
 /*
