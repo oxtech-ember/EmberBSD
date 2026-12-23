@@ -20,6 +20,9 @@ setenv ember_c -
 setenv ember_trial no
 setenv ember_ok no
 setenv ember_armed no
+setenv ember_tries 0
+setenv ember_count no
+setenv ember_watch no
 
 # One-byte marker files. A marker is valid only when its size is 1.
 setenv e_good 'fatload ${ember_dev} @MARKER_ADDRESS@ osgood.dat 2'
@@ -49,6 +52,44 @@ setenv e_trial 'setenv ember_trial yes'
 setenv e_take 'setenv ember_slot ${ember_c}'
 setenv p_trial 'run e_have e_hc e_diff e_dash e_write e_zero e_next e_one e_isd e_take e_trial'
 
+# Boot limit. The loader adds one to attempts.dat before each boot of the good
+# slot, and a health check in the system writes "0". After three boots that
+# nothing cleared, the script starts the backup slot when it differs, or else
+# it returns to the factory boot. A missing file means no limit. A trial is
+# not counted.
+setenv e_ntri 'itest.s ${ember_trial} != yes'
+setenv e_att 'fatload ${ember_dev} @MARKER_ADDRESS@ attempts.dat 2'
+setenv e_counted 'setenv ember_count yes'
+setenv e_count 'itest.s ${ember_count} == yes'
+setenv e_is0 'itest.b *@MARKER_ADDRESS@ == 0x30'
+setenv e_is1 'itest.b *@MARKER_ADDRESS@ == 0x31'
+setenv e_is2 'itest.b *@MARKER_ADDRESS@ == 0x32'
+setenv e_is3 'itest.b *@MARKER_ADDRESS@ == 0x33'
+setenv e_t1 'setenv ember_tries 1'
+setenv e_t2 'setenv ember_tries 2'
+setenv e_t3 'setenv ember_tries 3'
+setenv p_att 'run e_have e_ntri e_att e_counted'
+setenv p_tries 'run e_count e_is1 e_t1; run e_count e_is2 e_t2; run e_count e_is3 e_t3'
+
+setenv e_full 'itest.s x${ember_tries} == x3'
+setenv e_bad 'setenv ember_bad ${ember_slot}'
+setenv e_clear 'setenv ember_slot -'
+setenv e_same 'itest.s x${ember_slot} == x${ember_bad}'
+setenv e_nocount 'setenv ember_count no'
+setenv p_full 'run e_full e_bad e_clear; run e_full p_back; run e_full e_same e_clear; run e_full e_nocount'
+
+setenv e_c0 'itest.s x${ember_tries} == x0'
+setenv e_c1 'itest.s x${ember_tries} == x1'
+setenv e_c2 'itest.s x${ember_tries} == x2'
+setenv e_w1 'mw.b @MARKER_ADDRESS@ 31 1'
+setenv e_w2 'mw.b @MARKER_ADDRESS@ 32 1'
+setenv e_w3 'mw.b @MARKER_ADDRESS@ 33 1'
+setenv e_save 'fatwrite ${ember_dev} @MARKER_ADDRESS@ attempts.dat 1'
+setenv e_watched 'setenv ember_watch yes'
+setenv p_inc 'run e_count e_c0 e_w1; run e_count e_c1 e_w2; run e_count e_c2 e_w3'
+setenv p_save 'run e_count e_save e_watched'
+setenv p_wtrial 'run e_tri e_watched'
+
 # Load an Android boot header, the slot kernel and the device tree of this
 # tablet. The header fixes the kernel size at 32 MiB, so the offsets are
 # constant: header at 0x45000000, kernel at +0x800, tree at +0x2000800.
@@ -65,10 +106,12 @@ setenv e_isB 'itest.s x${ember_slot} == xB'
 setenv p_loada 'run e_isA e_hdr e_ka e_small e_dtb e_ra e_okset'
 setenv p_loadb 'run e_isB e_hdr e_kb e_small e_dtb e_rb e_okset'
 
-# A trial runs only with the SoC watchdog armed for a system reset. The
-# kernel finds the mark in /chosen and keeps the timer until "confirm".
+# A trial and a counted boot run with the SoC watchdog armed for a system
+# reset. The kernel finds the mark in /chosen and keeps the timer until a
+# confirmation or a health check stops it.
 setenv e_ok 'itest.s ${ember_ok} == yes'
 setenv e_tri 'itest.s ${ember_trial} == yes'
+setenv e_wat 'itest.s ${ember_watch} == yes'
 setenv e_wcfg 'mw.l 0x030090b4 1'
 setenv e_wmode 'mw.l 0x030090b8 0xb1'
 setenv e_wkick 'mw.l 0x030090b0 0x14af'
@@ -80,9 +123,9 @@ setenv e_mark 'fdt set /chosen emberbsd,trial-watchdog'
 setenv e_vt 'fdt addr ${fdtcontroladdr}'
 setenv e_marked 'setenv ember_marked yes'
 setenv ember_marked no
-setenv p_arm 'run e_ok e_tri e_wcfg e_wmode e_wkick e_wchk e_armed'
-setenv p_mark 'run e_ok e_tri e_at e_ar e_mark e_marked'
-setenv p_vmark 'run e_ok e_tri e_vt e_mark'
+setenv p_arm 'run e_ok e_wat e_wcfg e_wmode e_wkick e_wchk e_armed'
+setenv p_mark 'run e_ok e_wat e_at e_ar e_mark e_marked'
+setenv p_vmark 'run e_ok e_wat e_vt e_mark'
 
 # A trial that cannot start goes back to the good slot through a reset.
 setenv e_unarmed 'itest.s ${ember_armed} != yes'
@@ -92,10 +135,14 @@ setenv e_reset 'reset'
 setenv p_guard1 'run e_tri e_notok e_reset; run e_tri e_unarmed e_reset'
 setenv p_guard2 'run e_tri e_unmarked e_reset'
 
+# A counted boot without the mark stops the timer: nothing would keep it.
+setenv e_woff 'mw.l 0x030090b8 0xb0'
+setenv p_guard3 'run e_wat e_unmarked e_woff'
+
 # Restart the 16-second period immediately before the kernel. If "bootm"
-# returns, a trial goes back through a reset.
+# returns, a watched boot goes back through a reset.
 setenv e_go 'bootm 45000000'
-setenv p_boot 'run e_ok e_tri e_wkick; run e_ok e_go; run e_tri e_reset'
+setenv p_boot 'run e_ok e_wat e_wkick; run e_ok e_go; run e_ok e_wat e_reset'
 
 # The only line that can fail. A failure ends "source", so it is the last one.
-run p_good; run p_back; run p_next; run p_trial; run p_loada; run p_loadb; run p_arm; run p_mark; run p_vmark; run p_guard1; run p_guard2; run p_boot
+run p_good; run p_back; run p_next; run p_trial; run p_att; run p_tries; run p_full; run p_inc; run p_loada; run p_loadb; run p_save; run p_wtrial; run p_arm; run p_mark; run p_vmark; run p_guard1; run p_guard2; run p_guard3; run p_boot

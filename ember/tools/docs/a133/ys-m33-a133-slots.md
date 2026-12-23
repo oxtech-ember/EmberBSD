@@ -30,8 +30,9 @@ The vendor U-Boot parser is not `hush`. Keep these rules in the selector.
 - `run` takes variable names only. A variable holds `reset`.
 
 The board started slot B with this selector from the FAT partition. The trial
-path ran on the board only with `echo` in place of the writes, the watchdog,
-`reset`, and `bootm`.
+path and the boot limit passed on the board on 23 December 2026. For the
+limit, one panic, one hang and one more panic in a row ended in the factory
+boot.
 
 ## Trial boot
 
@@ -40,6 +41,34 @@ It arms the SoC watchdog for a system reset. Then it sets
 `/chosen/emberbsd,trial-watchdog`. The `sunxiwdt` driver keeps that timer.
 `ember-update confirm` records the good slot and stops the timer.
 A reset without a confirmation starts the old slot.
+
+## Boot limit
+
+`attempts.dat` on the FAT partition turns on a limit for the good slot.
+The selector adds one before each boot and arms the watchdog as for a trial.
+When the product is on screen,
+`ember/boot/a133-boot-health.rc` stops the boot timer and writes `0`:
+
+```sh
+wdogctl -d && wdogctl -k -p 16 sunxiwdt0
+printf 0 > /boot/attempts.dat
+```
+
+Enable it in `rc.conf`, and name the line that the product writes when its
+screen is ready:
+
+```sh
+a133_boot_health=YES
+a133_boot_health_log=/var/log/product.log
+a133_boot_health_pattern='first frame'
+```
+
+The kernel keeps the timer for 120 seconds. A hang or a panic therefore
+restarts the board. After three boots that nothing cleared, the selector
+starts the backup slot when it differs, or else it returns to the factory
+boot. It stays there until a person or a tool writes `0`. Three power losses
+before the health check also count. An installation without the file has no
+limit and no watchdog.
 
 ## Kernel
 

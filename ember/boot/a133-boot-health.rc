@@ -1,0 +1,64 @@
+#!/bin/sh
+# Origin: EmberBSD - clear the A133 boot limit when the product is on screen.
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The slot selector adds one to attempts.dat on the FAT partition and arms the
+# watchdog. This script waits for one new line with the health pattern in the
+# health log. Set both in rc.conf, and order the product after this service. Then it keeps the watchdog in kernel tickle mode and writes "0".
+# Without that line the script does nothing, and the watchdog restarts the
+# board. Without attempts.dat the script leaves the watchdog unchanged.
+
+# PROVIDE: a133_boot_health
+# REQUIRE: mountcritlocal
+# BEFORE: a133_gpu
+
+. /etc/rc.subr
+
+name=a133_boot_health
+rcvar=$name
+start_cmd=a133_boot_health_start
+stop_cmd=:
+: ${a133_boot_health:=NO}
+: ${a133_boot_health_log:=}
+: ${a133_boot_health_pattern:=}
+: ${a133_boot_health_count:=/boot/attempts.dat}
+: ${a133_boot_health_wait:=100}
+
+a133_boot_health_lines()
+{
+	grep -a -c -e "$a133_boot_health_pattern" "$a133_boot_health_log" \
+	    2>/dev/null || :
+}
+
+a133_boot_health_watch()
+{
+	before=$1
+	waited=0
+	while [ $(($(a133_boot_health_lines) + 0)) -le $((before + 0)) ]; do
+		[ $waited -ge "$a133_boot_health_wait" ] && return 1
+		sleep 1
+		waited=$((waited + 1))
+	done
+	# The FAT partition can mount after the screen is ready.
+	while [ ! -f "$a133_boot_health_count" ]; do
+		[ $waited -ge "$a133_boot_health_wait" ] && return 0
+		sleep 1
+		waited=$((waited + 1))
+	done
+	# Stop the boot timer first. If that fails, the count must grow.
+	/sbin/wdogctl -d && /sbin/wdogctl -k -p 16 sunxiwdt0 || return 1
+	printf 0 > "$a133_boot_health_count" && sync
+}
+
+a133_boot_health_start()
+{
+	if [ -z "$a133_boot_health_log" ] || [ -z "$a133_boot_health_pattern" ]; then
+		warn "set a133_boot_health_log and a133_boot_health_pattern"
+		return 1
+	fi
+	before=$(a133_boot_health_lines)
+	a133_boot_health_watch "$before" </dev/null >/dev/null 2>&1 &
+}
+
+load_rc_config "$name"
+run_rc_command "$1"

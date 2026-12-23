@@ -131,7 +131,7 @@ class Machine:
                 self.memory[address] = data[0]
             return True
         if name == 'fatwrite':
-            assert args[3] == 'osnext.dat' and args[4] == '1', args
+            assert args[3] in ('osnext.dat', 'attempts.dat') and args[4] == '1', args
             if self.fault == 'write':
                 return False
             self.writes += 1
@@ -252,6 +252,63 @@ class SlotTests(unittest.TestCase):
 
     def test_broken_good_slot_returns_to_factory_boot(self):
         self.assertEqual(boot(files(**{'netbsd.img': None})).outcome, 'return')
+
+    def watched(self, machine):
+        self.assertEqual(machine.memory.get(WDT_MODE), 0xb1)
+        self.assertIn(0x47000800, machine.marks)
+
+    def test_counted_boot_is_watched(self):
+        state = files(good=b'B', back=b'B', **{'attempts.dat': b'0'})
+        for count in (b'1', b'2', b'3'):
+            machine = boot(state)
+            self.assertEqual(machine.outcome, 'boot')
+            self.assertEqual(machine.loaded[0x45000800], 'os-b/netbsd.img')
+            self.assertEqual(machine.files['attempts.dat'], count)
+            self.watched(machine)
+            state = machine.files
+
+    def test_fourth_boot_returns_to_factory_boot(self):
+        machine = boot(files(good=b'B', back=b'B', **{'attempts.dat': b'3'}))
+        self.assertEqual(machine.outcome, 'return')
+        self.assertEqual(machine.files['attempts.dat'], b'3')
+        self.assertNotIn(WDT_MODE, machine.memory)
+
+    def test_fourth_boot_takes_a_different_backup_slot(self):
+        machine = boot(files(good=b'B', back=b'A', **{'attempts.dat': b'3'}))
+        self.assertEqual(machine.outcome, 'boot')
+        self.assertEqual(machine.loaded[0x45000800], 'netbsd.img')
+        self.assertEqual(machine.files['attempts.dat'], b'3')
+        self.assertNotIn(WDT_MODE, machine.memory)
+
+    def test_hand_written_zero_counts_from_zero(self):
+        machine = boot(files(**{'attempts.dat': b'0\n'}))
+        self.assertEqual(machine.files['attempts.dat'], b'1')
+        self.watched(machine)
+
+    def test_trial_is_not_counted(self):
+        machine = boot(files(requested=b'B', **{'attempts.dat': b'1'}))
+        self.check(machine, 'B', trial=True)
+        self.assertEqual(machine.files['attempts.dat'], b'1')
+
+    def test_failed_count_write_boots_unwatched(self):
+        machine = boot(files(**{'attempts.dat': b'0'}), fault='write')
+        self.check(machine, 'A')
+
+    def test_counted_boot_without_the_mark_stops_the_timer(self):
+        class NoMark(Machine):
+            def command(self, words):
+                if words[0] == 'fdt' and words[1] == 'set':
+                    return False
+                return super().command(words)
+
+        machine = NoMark(files(**{'attempts.dat': b'0'})).source(script())
+        self.assertEqual(machine.outcome, 'boot')
+        self.assertEqual(machine.memory[WDT_MODE], 0xb0)
+
+    def test_broken_counted_slot_returns_to_factory_boot(self):
+        machine = boot(files(**{'attempts.dat': b'0', 'netbsd.img': None}))
+        self.assertEqual(machine.outcome, 'return')
+        self.assertEqual(machine.files['attempts.dat'], b'1')
 
 
 if __name__ == '__main__':
