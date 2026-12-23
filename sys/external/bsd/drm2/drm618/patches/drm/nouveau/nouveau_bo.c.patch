@@ -37,12 +37,25 @@
 @@ -1271 +1290 @@
 -#if IS_ENABLED(CONFIG_AGP)
 +#if IS_ENABLED(CONFIG_AGP) && !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
-@@ -1437,0 +1457,3 @@
+@@ -1359,0 +1379,12 @@
++#ifdef __NetBSD__
++	/*
++	 * ttm_mem_io_reserve takes a nonzero offset for a reservation that
++	 * succeeded: the next user (a GEM mapping) would enter a part of BAR1
++	 * that this object does not own.
++	 */
++	if (ret) {
++		reg->bus.offset = 0;
++		reg->bus.addr = NULL;
++		reg->bus.is_iomem = false;
++	}
++#endif
+@@ -1437,0 +1469,3 @@
 +#ifdef __NetBSD__
 +	return drm618_ttm_dma_alloc(&drm->ttm.bdev.pool, ttm);
 +#else
-@@ -1438,0 +1461 @@
+@@ -1438,0 +1473 @@
 +#endif
-@@ -1462 +1485 @@
+@@ -1462 +1497 @@
 -#if IS_ENABLED(CONFIG_AGP)
 +#if IS_ENABLED(CONFIG_AGP) && !defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)

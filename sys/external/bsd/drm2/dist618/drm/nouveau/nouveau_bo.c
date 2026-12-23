@@ -1376,6 +1376,18 @@ out:
 		}
 
 	}
+#ifdef __NetBSD__
+	/*
+	 * ttm_mem_io_reserve takes a nonzero offset for a reservation that
+	 * succeeded: the next user (a GEM mapping) would enter a part of BAR1
+	 * that this object does not own.
+	 */
+	if (ret) {
+		reg->bus.offset = 0;
+		reg->bus.addr = NULL;
+		reg->bus.is_iomem = false;
+	}
+#endif
 	mutex_unlock(&drm->ttm.io_reserve_mutex);
 	return ret;
 }

@@ -91,12 +91,25 @@ lazily. A mapping holds its file. Only shared mappings exist. A handler that
 needs a second remap_pfn_range range or a zap of single pages fails with
 EOPNOTSUPP.
 
-A GEM driver using drm_gem_ttm_mmap can opt in to shared mappings of managed
-system pages. Its fault callback must verify that the buffer can use a direct
-system-memory mapping. The native pager tracks and revokes those pages, and
-waits for TTM backing outside the UVM map locks. This path refuses apertures
-and imported buffers. The limit of 1 GiB per GEM mapping keeps every mapped
-page revocable on amd64.
+A GEM driver using drm_gem_ttm_mmap can opt in to shared mappings of TTM
+system pages and of TTM_PL_VRAM. Its fault callback must verify that the
+buffer has a direct CPU view. The native pager tracks and revokes the pages,
+and waits for TTM backing and io memory outside the UVM map locks. VRAM is
+entered with the cache attribute of its io memory. The driver registers the
+BAR window of VRAM once (drm618_aperture_register); the pager makes a range of
+it pv tracked (64 MiB pieces, kept until the core is unloaded) before the first
+page of it is entered, so that an eviction, a move or an unplug can take the
+page out of every address space. Imported buffers and device memory outside a
+registered window are refused. A driver that takes io memory from one object
+for another keeps the faulting object out of that choice during the fault. The
+limit of 1 GiB per GEM mapping keeps every mapped page revocable on amd64.
+The kernel test of this path is drm2-ttm-vram.c (below).
+
+The kernel module ttmvram618 (ember/tests/drm2-ttm-vram.c, sys/modules) is a
+TTM driver whose VRAM is a window of the frame buffer BAR of the QEMU device
+bochs-display; ember/tests/drm2-ttm-vram-client.c maps its buffers, forces
+evictions and returns, and checks that every mapping follows its object. Run
+both in an amd64 guest with a kernel that has no 5.6 DRM core.
 
 The dma-buf of the 6.18 core (drm618_dma_buf.c, include/linux/dma-buf.h) is a
 Linux file too, with its own names (drm618_dma_buf_*): the dma-buf of the shared

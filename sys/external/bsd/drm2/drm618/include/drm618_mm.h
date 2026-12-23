@@ -263,6 +263,15 @@ vm_fault_t vmf_insert_page(struct vm_area_struct *, unsigned long, struct page *
 vm_fault_t vmf_insert_pfn(struct vm_area_struct *, unsigned long, unsigned long);
 vm_fault_t vmf_insert_pfn_prot(struct vm_area_struct *, unsigned long, unsigned long, pgprot_t);
 int	drm618_vma_mark_gem(struct vm_area_struct *);
+/*
+ * Device memory that a GEM mapping may enter: a driver registers the window of
+ * a BAR once (page aligned, windows do not overlap).  A range of a window is
+ * made pv tracked before its first page is entered, so that
+ * unmap_mapping_range can take it out of every address space.  Both may sleep.
+ */
+int	drm618_aperture_register(paddr_t, psize_t);
+int	drm618_aperture_track(paddr_t, psize_t);
+bool	drm618_aperture_tracked(paddr_t);	/* a page address */
 void	drm618_vma_defer_fault(struct vm_fault *, vm_fault_t (*)(void *), void *);
 /* From the mmap handler: the whole range is entered lazily by the faults. */
 int	remap_pfn_range(struct vm_area_struct *, unsigned long, unsigned long, unsigned long, pgprot_t);

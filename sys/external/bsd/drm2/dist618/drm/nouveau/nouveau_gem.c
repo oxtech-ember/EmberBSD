@@ -50,12 +50,21 @@ static vm_fault_t nouveau_ttm_fault(struct vm_fault *vmf)
 		return ret;
 
 #if defined(CONFIG_NOUVEAU_EMBER_GB20X_ONLY)
-	/* Only linear system-backed buffers use the native UVM pager. */
-	if (nouveau_bo(bo)->kind)
+	/*
+	 * VRAM is mapped through BAR1, system memory by its pages; a tiled
+	 * buffer in system memory has no linear view.  The object is not on
+	 * the io reserve list meanwhile, so another reservation cannot take
+	 * its BAR1 range away while the page is entered.
+	 */
+	if (!bo->resource ||
+	    (bo->resource->mem_type != TTM_PL_VRAM && nouveau_bo(bo)->kind))
 		ret = VM_FAULT_SIGBUS;
-	else
+	else {
+		nouveau_bo_del_io_reserve_lru(bo);
 		ret = ttm_bo_vm_fault_reserved(vmf, vm_get_page_prot(vma->vm_flags),
 					       TTM_BO_VM_NUM_PREFAULT);
+		nouveau_bo_add_io_reserve_lru(bo);
+	}
 #else
 	ret = nouveau_ttm_fault_reserve_notify(bo);
 	if (ret)

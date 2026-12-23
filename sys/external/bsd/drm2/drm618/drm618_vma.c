@@ -28,6 +28,10 @@
  *     (pmap_enter), and the page is remembered so that unmap_mapping_range
  *     can take it out again.
  *
+ * A GEM mapping holds only pages that can be taken out again: managed pages
+ * (by their pv lists) and device pages of a registered aperture that were made
+ * pv tracked before (drm618_aperture_track).
+ *
  * Private (copy on write) mappings are refused: EINVAL.  A mapping longer
  * than a GEM object, or at an offset that is no object, is the business of the
  * mmap handler and fails before anything is mapped.
@@ -49,6 +53,9 @@
 #include <uvm/uvm.h>
 #include <uvm/uvm_extern.h>
 #include <uvm/uvm_fault.h>
+#ifdef __HAVE_PMAP_PV_TRACK
+#include <uvm/pmap/pmap_pvt.h>
+#endif
 
 #include <drm/drm_drv.h>
 #include <drm/drm_gem.h>
@@ -79,6 +86,23 @@ struct vma_uobj {
 	LIST_ENTRY(vma_uobj)	vu_entry;
 };
 
+/*
+ * The windows of device memory.  A window is tracked in pieces of this size,
+ * on demand and until the core goes away: the pv records cost memory per page
+ * and a BAR may be as large as the whole memory of the card.
+ */
+#define	APERTURE_MAX	4
+#define	APERTURE_PIECE	((paddr_t)64 << 20)
+
+struct vma_aperture {
+	paddr_t		va_base;
+	psize_t		va_size;
+	uint8_t		*va_tracked;	/* one byte per piece */
+};
+
+static struct vma_aperture vma_apertures[APERTURE_MAX];
+static kmutex_t vma_aperture_lock;
+
 static LIST_HEAD(, vma_uobj) vma_list = LIST_HEAD_INITIALIZER(vma_list);
 static kmutex_t vma_list_lock;
 static ONCE_DECL(vma_once);
@@ -89,6 +113,7 @@ vma_init(void)
 {
 
 	mutex_init(&vma_list_lock, MUTEX_DEFAULT, IPL_NONE);
+	mutex_init(&vma_aperture_lock, MUTEX_DEFAULT, IPL_NONE);
 	return 0;
 }
 
@@ -160,6 +185,144 @@ vma_detach(struct uvm_object *uobj)
 		vma_destroy(vu);
 }
 
+/* ---- device memory ------------------------------------------------------ */
+
+static size_t
+aperture_pieces(psize_t size)
+{
+
+	return howmany(size, APERTURE_PIECE);
+}
+
+int
+drm618_aperture_register(paddr_t base, psize_t size)
+{
+#ifdef __HAVE_PMAP_PV_TRACK
+	struct vma_aperture *va, *slot = NULL;
+	uint8_t *tracked;
+	unsigned i;
+	int error = 0;
+
+	if (size == 0 || (base & (PAGE_SIZE - 1)) != 0 ||
+	    (size & (PAGE_SIZE - 1)) != 0 || base + size < base)
+		return -EINVAL;
+	(void)RUN_ONCE(&vma_once, vma_init);
+	tracked = kmem_zalloc(aperture_pieces(size), KM_SLEEP);
+	mutex_enter(&vma_aperture_lock);
+	for (i = 0; i < APERTURE_MAX; i++) {
+		va = &vma_apertures[i];
+		if (va->va_size == 0) {
+			if (slot == NULL)
+				slot = va;
+		} else if (va->va_base == base && va->va_size == size) {
+			goto out;	/* the driver came back */
+		} else if (base < va->va_base + va->va_size &&
+		    va->va_base < base + size) {
+			error = -EBUSY;
+			goto out;
+		}
+	}
+	if (slot == NULL) {
+		error = -ENOSPC;
+		goto out;
+	}
+	slot->va_base = base;
+	slot->va_size = size;
+	slot->va_tracked = tracked;
+	tracked = NULL;
+out:
+	mutex_exit(&vma_aperture_lock);
+	if (tracked != NULL)
+		kmem_free(tracked, aperture_pieces(size));
+	return error;
+#else
+	return -EOPNOTSUPP;
+#endif
+}
+
+int
+drm618_aperture_track(paddr_t pa, psize_t size)
+{
+#ifdef __HAVE_PMAP_PV_TRACK
+	struct vma_aperture *va;
+	psize_t off, len;
+	size_t piece, last;
+	unsigned i;
+
+	(void)RUN_ONCE(&vma_once, vma_init);
+	mutex_enter(&vma_aperture_lock);
+	for (i = 0; i < APERTURE_MAX; i++) {
+		va = &vma_apertures[i];
+		if (va->va_size != 0 && pa >= va->va_base && size != 0 &&
+		    size <= va->va_size && pa - va->va_base <= va->va_size - size)
+			break;
+	}
+	if (i == APERTURE_MAX) {
+		mutex_exit(&vma_aperture_lock);
+		return -EFAULT;
+	}
+	last = (pa - va->va_base + size - 1) / APERTURE_PIECE;
+	for (piece = (pa - va->va_base) / APERTURE_PIECE; piece <= last;
+	    piece++) {
+		if (va->va_tracked[piece])
+			continue;
+		off = (psize_t)piece * APERTURE_PIECE;
+		len = MIN(APERTURE_PIECE, va->va_size - off);
+		pmap_pv_track(va->va_base + off, len);
+		va->va_tracked[piece] = 1;
+	}
+	mutex_exit(&vma_aperture_lock);
+	return 0;
+#else
+	return -EOPNOTSUPP;
+#endif
+}
+
+bool
+drm618_aperture_tracked(paddr_t pa)
+{
+
+#ifdef __HAVE_PMAP_PV_TRACK
+	return pmap_pv_tracked(pa) != NULL;
+#else
+	return false;
+#endif
+}
+
+/* Only when no user mapping is left (drm618_vma_busy). */
+static void
+vma_aperture_fini(void)
+{
+	struct vma_aperture *va;
+	unsigned i;
+
+	for (i = 0; i < APERTURE_MAX; i++) {
+		va = &vma_apertures[i];
+		if (va->va_size == 0)
+			continue;
+#ifdef __HAVE_PMAP_PV_TRACK
+		for (size_t piece = 0; piece < aperture_pieces(va->va_size);
+		    piece++) {
+			psize_t off = (psize_t)piece * APERTURE_PIECE;
+
+			if (va->va_tracked[piece])
+				pmap_pv_untrack(va->va_base + off,
+				    MIN(APERTURE_PIECE, va->va_size - off));
+		}
+#endif
+		kmem_free(va->va_tracked, aperture_pieces(va->va_size));
+		memset(va, 0, sizeof(*va));
+	}
+}
+
+/* A page that unmap_mapping_range can take out again. */
+static bool
+vma_revocable(paddr_t pa)
+{
+
+	return PHYS_TO_VM_PAGE(pa) != NULL || drm618_aperture_tracked(pa);
+}
+
 /* ---- entering pages ---------------------------------------------------- */
 
 static vm_fault_t
@@ -183,7 +346,7 @@ vma_enter(struct vm_area_struct *vma, unsigned long addr, paddr_t pa,
 	vp = ufi->entry->protection;
 	entered = vu->vu_entered;
 	if ((vma->vm_flags & VM_BSD_GEM) != 0 &&
-	    (entered == NULL || PHYS_TO_VM_PAGE(pa) == NULL))
+	    (entered == NULL || !vma_revocable(pa)))
 		return VM_FAULT_SIGBUS;
 	if (entered != NULL)
 		mutex_enter(&vu->vu_lock);
@@ -468,8 +631,8 @@ drm618_vma_mmap(struct DRM618_FILE_TAG *lf, off_t *offp, size_t len, int prot,
 /*
  * Take the pages of a range of the file out of every user mapping of it
  * (holelen 0: to the end).  The pages that were entered through the layer are
- * known. Tracked mappings of managed pages are removed via their PV lists.
- * Mappings that require revocation are restricted to those pages.
+ * known.  Managed pages and pv tracked device pages are removed via their PV
+ * lists.  Mappings that require revocation (GEM) hold no other pages.
  */
 void
 unmap_mapping_range(struct address_space *mapping, loff_t holebegin,
@@ -506,6 +669,10 @@ unmap_mapping_range(struct address_space *mapping, loff_t holebegin,
 			pg = PHYS_TO_VM_PAGE(pa);
 			if (pg != NULL)
 				pmap_page_protect(pg, VM_PROT_NONE);
+#ifdef __HAVE_PMAP_PV_TRACK
+			else if (pmap_pv_tracked(pa) != NULL)
+				pmap_pv_protect(pa, VM_PROT_NONE);
+#endif
 			else {
 				kept++;
 				continue;
@@ -542,6 +709,8 @@ drm618_vma_fini(void)
 {
 
 	if (vma_once.o_status) {
+		vma_aperture_fini();
+		mutex_destroy(&vma_aperture_lock);
 		mutex_destroy(&vma_list_lock);
 		vma_once.o_status = 0;	/* the lock is set up again on the next use */
 	}

@@ -6,10 +6,14 @@
  * (MIT) after the 5.6 replacement ttm/ttm_bo_vm.c of this tree (NetBSD
  * Foundation, BSD-2-Clause) that did the same for the old TTM.
  *
- * GEM maps TTM system pages through drm618_vma.c. The driver supplies the
- * TTM object in the VMA and uses ttm_bo_vm_fault_reserved after acquiring
- * its reservation. Waiting and populating backing pages run outside the UVM
- * map locks.
+ * GEM maps TTM objects through drm618_vma.c. The driver supplies the TTM
+ * object in the VMA and uses ttm_bo_vm_fault_reserved after acquiring its
+ * reservation.  System memory is mapped by its pages; TTM_PL_VRAM by the
+ * frames of the io memory (a BAR window that the driver registered with
+ * drm618_aperture_register).  Waiting, populating backing pages and reserving
+ * io memory run outside the UVM map locks.  A driver whose io_mem_reserve may
+ * take the io memory of another object away must keep the faulting object out
+ * of that choice while it calls ttm_bo_vm_fault_reserved (nouveau does).
  *
  * The standalone TTM UVM pager has its own entry points:
  *
@@ -106,6 +110,56 @@ ttm_bo_vm_sysmem(struct ttm_buffer_object *bo)
 	    tt != NULL && (tt->page_flags & TTM_TT_FLAG_EXTERNAL) == 0;
 }
 
+static bool
+ttm_bo_vm_vram(const struct ttm_buffer_object *bo)
+{
+
+	return bo->resource != NULL && bo->resource->mem_type == TTM_PL_VRAM;
+}
+
+/* The physical frame of page index of an object whose io memory is reserved. */
+static paddr_t
+ttm_bo_vm_io_pa(struct ttm_buffer_object *bo, pgoff_t index)
+{
+
+	if (bo->bdev->funcs->io_mem_pfn != NULL)
+		return (paddr_t)bo->bdev->funcs->io_mem_pfn(bo, index) <<
+		    PAGE_SHIFT;
+	return bo->resource->bus.offset + ((paddr_t)index << PAGE_SHIFT);
+}
+
+/*
+ * Reserve the io memory of an object in VRAM and make its frames pv tracked.
+ * 0, or a negative Linux error; -EAGAIN when the reservation was taken away
+ * again meanwhile (another object needed the space).
+ */
+static int
+ttm_bo_vm_prepare_io(struct ttm_buffer_object *bo)
+{
+	struct ttm_resource *res = bo->resource;
+	size_t npages = res->size >> PAGE_SHIFT, i;
+	paddr_t base;
+	int error;
+
+	error = ttm_mem_io_reserve(bo->bdev, res);
+	if (error)
+		return error;
+	if (!res->bus.is_iomem)
+		return -EINVAL;
+	base = READ_ONCE(res->bus.offset);
+	if (base == 0)
+		return -EAGAIN;
+	if (bo->bdev->funcs->io_mem_pfn == NULL)
+		return drm618_aperture_track(base, res->size);
+	for (i = 0; i < npages; i++) {
+		error = drm618_aperture_track(ttm_bo_vm_io_pa(bo, i),
+		    PAGE_SIZE);
+		if (error)
+			return error;
+	}
+	return 0;
+}
+
 /* The VMA pager invokes this after it drops the UVM map locks. */
 static vm_fault_t
 ttm_bo_vm_prepare(void *arg)
@@ -117,18 +171,23 @@ ttm_bo_vm_prepare(void *arg)
 
 	error = dma_resv_lock_interruptible(bo->base.resv, NULL);
 	if (error == 0) {
-		if (!ttm_bo_vm_sysmem(bo))
+		if (!ttm_bo_vm_sysmem(bo) && !ttm_bo_vm_vram(bo))
 			error = -EINVAL;
 		else {
 			waited = dma_resv_wait_timeout(bo->base.resv,
 			    DMA_RESV_USAGE_KERNEL, true, 15 * HZ);
-			error = waited <= 0 ? -EIO :
-			    ttm_tt_populate(bo->bdev, bo->ttm, &ctx);
+			if (waited <= 0)
+				error = -EIO;
+			else if (ttm_bo_vm_vram(bo))
+				error = ttm_bo_vm_prepare_io(bo);
+			else
+				error = ttm_tt_populate(bo->bdev, bo->ttm,
+				    &ctx);
 		}
 		dma_resv_unlock(bo->base.resv);
 	}
 	drm_gem_object_put(&bo->base);
-	if (error == 0)
+	if (error == 0 || error == -EAGAIN)
 		return VM_FAULT_RETRY;
 	return error == -ENOMEM ? VM_FAULT_OOM : VM_FAULT_SIGBUS;
 }
@@ -157,11 +216,26 @@ ttm_bo_vm_fault_reserved(struct vm_fault *vmf, pgprot_t prot,
 	struct page *page;
 	paddr_t pa;
 
-	if (!ttm_bo_vm_sysmem(bo) || vmf->pgoff < start)
+	if (res == NULL || vmf->pgoff < start)
 		return VM_FAULT_SIGBUS;
 	index = vmf->pgoff - start;
 	if (index >= (bo->base.size >> PAGE_SHIFT) ||
-	    index >= (res->size >> PAGE_SHIFT) || index >= tt->num_pages)
+	    index >= (res->size >> PAGE_SHIFT))
+		return VM_FAULT_SIGBUS;
+	if (ttm_bo_vm_vram(bo)) {
+		if (!dma_resv_test_signaled(bo->base.resv,
+		    DMA_RESV_USAGE_KERNEL) ||
+		    (res->bus.offset == 0 && res->bus.addr == NULL))
+			goto defer;
+		if (!res->bus.is_iomem)
+			return VM_FAULT_SIGBUS;
+		pa = ttm_bo_vm_io_pa(bo, index);
+		if (!drm618_aperture_tracked(pa))
+			goto defer;
+		return vmf_insert_pfn_prot(vma, vmf->address, pa >> PAGE_SHIFT,
+		    ttm_io_prot(bo, res, prot));
+	}
+	if (!ttm_bo_vm_sysmem(bo) || index >= tt->num_pages)
 		return VM_FAULT_SIGBUS;
 	if (!dma_resv_test_signaled(bo->base.resv, DMA_RESV_USAGE_KERNEL) ||
 	    !ttm_tt_is_populated(tt))

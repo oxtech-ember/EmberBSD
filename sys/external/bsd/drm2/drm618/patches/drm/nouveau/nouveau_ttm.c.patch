@@ -1,0 +1,27 @@
+--- a/drm/nouveau/nouveau_ttm.c
++++ b/drm/nouveau/nouveau_ttm.c
+@@ -27,6 +27,9 @@
+ 
+ #include <drm/ttm/ttm_range_manager.h>
+ #include <drm/drm_cache.h>
++#ifdef __NetBSD__
++#include <drm618_mm.h>
++#endif
+ 
+ #include "nouveau_drv.h"
+ #include "nouveau_gem.h"
+@@ -314,6 +317,14 @@
+ 
+ 	arch_io_reserve_memtype_wc(device->func->resource_addr(device, NVKM_BAR1_FB),
+ 				   device->func->resource_size(device, NVKM_BAR1_FB));
++#ifdef __NetBSD__
++	/* The window that GEM mappings of VRAM may enter (ttm_bo_vm_bsd.c). */
++	ret = drm618_aperture_register(
++	    device->func->resource_addr(device, NVKM_BAR1_FB),
++	    device->func->resource_size(device, NVKM_BAR1_FB));
++	if (ret)
++		return ret;
++#endif
+ 
+ 	ret = nouveau_ttm_init_vram(drm);
+ 	if (ret) {
