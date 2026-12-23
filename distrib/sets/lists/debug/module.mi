@@ -468,6 +468,7 @@
 ./usr/libdata/debug/usr/tests/modules/t_kcov.debug			tests-sys-debug	debug,atf,rump
 ./usr/libdata/debug/usr/tests/modules/t_modctl.debug			tests-sys-debug	debug,atf,rump
 ./usr/libdata/debug/usr/tests/modules/t_ufetchstore.debug		tests-sys-debug	debug,atf,rump
+./usr/libdata/debug/usr/tests/modules/t_tc_delta.debug		tests-sys-debug	debug,atf,rump
 ./usr/libdata/debug/usr/tests/modules/t_uvm.debug			tests-sys-debug	debug,atf,rump
 ./usr/libdata/debug/usr/tests/modules/threadpool_tester			tests-sys-debug	atf,debug,rump
 ./usr/libdata/debug/usr/tests/modules/threadpool_tester/threadpool_tester.kmod.debug	tests-sys-debug	atf,debug,rump

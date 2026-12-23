@@ -28,6 +28,7 @@
 ./usr/tests/modules/t_modload			tests-sys-tests		atf,rump
 ./usr/tests/modules/t_threadpool		tests-sys-tests		atf,rump
 ./usr/tests/modules/t_ufetchstore		tests-sys-tests		atf,rump
+./usr/tests/modules/t_tc_delta		tests-sys-tests		atf,rump
 ./usr/tests/modules/t_uvm			tests-sys-tests		atf,rump
 ./usr/tests/modules/threadpool_tester		tests-sys-tests		atf,rump
 ./usr/tests/modules/threadpool_tester/threadpool_tester.kmod tests-sys-tests	atf,rump

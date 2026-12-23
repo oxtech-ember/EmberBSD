@@ -69,6 +69,8 @@ __KERNEL_RCSID(0, "$NetBSD: kern_tc.c,v 1.80 2026/01/04 01:54:31 riastradh Exp $
 #include <sys/timex.h>
 #include <sys/xcall.h>
 
+#include "tc_delta.h"
+
 /*
  * A large step happens on boot.  This constant detects such steps.
  * It is relatively small so that ntp_update_second gets called enough
@@ -520,6 +522,17 @@ tc_mask(const struct timecounter *tc)
 	return tc->tc_counter_mask;
 }
 
+/* Readings older than the last windup are taken as no time passed. */
+static struct evcnt tc_ev_backwards =
+    EVCNT_INITIALIZER(EVCNT_TYPE_MISC, NULL, "timecounter", "went backwards");
+EVCNT_ATTACH_STATIC(tc_ev_backwards);
+
+/* Maximum backward distance in counts, not an event count. */
+static struct evcnt tc_ev_backwards_max =
+    EVCNT_INITIALIZER(EVCNT_TYPE_MISC, NULL, "timecounter",
+    "went backwards by, at most");
+EVCNT_ATTACH_STATIC(tc_ev_backwards_max);
+
 /*
  * Return the difference between the timehands' counter value now and what
  * was when we copied it to the timehands' offset_count.
@@ -528,9 +541,17 @@ static inline uint64_t
 tc_delta(struct timehands *th)
 {
 	struct timecounter *tc;
+	uint64_t backwards, delta;
 
 	tc = th->th_counter;
-	return (tc_read(tc) - th->th_offset_count) & tc_mask(tc);
+	delta = tc_counter_delta(tc_read(tc), th->th_offset_count,
+	    tc_mask(tc), &backwards);
+	if (__predict_false(backwards != 0)) {
+		tc_ev_backwards.ev_count++;
+		if (tc_ev_backwards_max.ev_count < backwards)
+			tc_ev_backwards_max.ev_count = backwards;
+	}
+	return delta;
 }
 
 /*
