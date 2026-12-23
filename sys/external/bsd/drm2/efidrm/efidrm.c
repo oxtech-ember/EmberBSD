@@ -38,6 +38,8 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <linux/err.h>
 #include <linux/spinlock.h>
 #include <linux/mutex.h>
+#include <linux/scatterlist.h>
+#include <linux/vmalloc.h>
 
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
@@ -174,6 +176,21 @@ struct efidrm_bo {
 };
 #define to_bo(obj) container_of(obj, struct efidrm_bo, shmem.base)
 
+#ifdef EFIDRM_CORE618
+/*
+ * A buffer of another device, taken by its dma-buf: a GPU renders into
+ * system memory and the plane copies from there.  The compositor then
+ * needs no read back of the GPU and no copy into a dumb buffer.
+ */
+struct efidrm_import {
+	struct drm_gem_object	base;
+	struct sg_table		*sgt;
+	struct page		**pages;
+	void			*va;	/* all pages, mapped until free */
+};
+#define to_import(obj) container_of(obj, struct efidrm_import, base)
+#endif
+
 static struct efidrm_softc *efidrm_sc;	/* single instance */
 /*
  * No render node by default, like Linux simpledrm: dumb-buffer ioctls are not
@@ -245,6 +262,74 @@ efidrm_gem_create_object(struct drm_device *dev, size_t size)
 	return &bo->shmem.base;
 }
 
+#ifdef EFIDRM_CORE618
+static void
+efidrm_import_free(struct drm_gem_object *obj)
+{
+	struct efidrm_import *imp = to_import(obj);
+
+	vunmap(imp->va);
+	kvfree(imp->pages);
+	drm_prime_gem_destroy(obj, imp->sgt);
+	drm_gem_object_release(obj);
+	kfree(imp);
+}
+
+static const struct drm_gem_object_funcs efidrm_import_funcs = {
+	.free		= efidrm_import_free,
+};
+
+static struct drm_gem_object *
+efidrm_gem_prime_import_sg_table(struct drm_device *dev,
+    struct dma_buf_attachment *attach, struct sg_table *sgt)
+{
+	struct efidrm_import *imp;
+	size_t size = attach->dmabuf->size;
+	struct sg_page_iter iter;
+	unsigned int npages, n = 0;
+	int ret;
+
+	/* A plane takes no more than a dumb buffer can hold. */
+	if (size == 0 || size > EFIDRM_MAX_DUMB ||
+	    (size & (PAGE_SIZE - 1)) != 0)
+		return ERR_PTR(-EINVAL);
+	npages = size >> PAGE_SHIFT;
+
+	imp = kzalloc(sizeof(*imp), GFP_KERNEL);
+	if (imp == NULL)
+		return ERR_PTR(-ENOMEM);
+	imp->pages = kvmalloc_array(npages, sizeof(*imp->pages), GFP_KERNEL);
+	if (imp->pages == NULL) {
+		ret = -ENOMEM;
+		goto fail_imp;
+	}
+	for_each_sgtable_page(sgt, &iter, 0) {
+		if (n == npages)
+			break;
+		imp->pages[n++] = sg_page_iter_page(&iter);
+	}
+	if (n != npages) {
+		ret = -EINVAL;
+		goto fail_pages;
+	}
+	imp->va = vmap(imp->pages, npages, 0, PAGE_KERNEL);
+	if (imp->va == NULL) {
+		ret = -ENOMEM;
+		goto fail_pages;
+	}
+	drm_gem_private_object_init(dev, &imp->base, size);
+	imp->base.funcs = &efidrm_import_funcs;
+	imp->sgt = sgt;
+	return &imp->base;
+
+fail_pages:
+	kvfree(imp->pages);
+fail_imp:
+	kfree(imp);
+	return ERR_PTR(ret);
+}
+#endif
+
 /* Kernel VA of the buffer, mapped once and kept until the object dies. */
 static void *
 efidrm_bo_vaddr(struct drm_gem_object *obj)
@@ -254,6 +339,9 @@ efidrm_bo_vaddr(struct drm_gem_object *obj)
 
 #ifdef EFIDRM_CORE618
 	struct iosys_map map;
+
+	if (obj->funcs == &efidrm_import_funcs)
+		return to_import(obj)->va;
 
 	/* The shmem helper drops this mapping when it frees the object. */
 	if (dma_resv_lock(obj->resv, NULL) != 0)
@@ -898,6 +986,9 @@ static struct drm_driver efidrm_driver = {
 #endif
 	.dumb_create		= efidrm_dumb_create,
 	.gem_create_object	= efidrm_gem_create_object,
+#ifdef EFIDRM_CORE618
+	.gem_prime_import_sg_table = efidrm_gem_prime_import_sg_table,
+#endif
 	.major	= 1,
 	.minor	= 0,
 	.patchlevel = 0,
