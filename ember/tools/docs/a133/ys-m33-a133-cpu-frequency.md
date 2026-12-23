@@ -105,8 +105,21 @@ The same tablet ran a kernel from `12ecc55ce` on 23 December 2026:
 - idle for 10 minutes: CPU 45 to 47 C;
 - in 60 s of idle the demand was up in 7 samples of 60 (3 raises).
 
-The application was not checked with a finger. Interrupt rates with the
-governor on and off were not compared in the same screen state.
+On the same screen of the application, the governor added no interrupts
+(283 and 280 per second off, 272 and 275 on).
+
+A kernel from `e9c8e0a6f0` with `CPU_GOVERNOR_DEFAULT_ON` then started the
+governor at boot, with no `sysctl` setting:
+
+| Idle state | 816 MHz | 1512 MHz | Raised by |
+|---|---|---|---|
+| application on its home screen, 120 s | 106.7 s | 11.9 s | `roomy_tablet` 3, `ioflush` 2 |
+| application stopped, 120 s | 112.5 s | 6.0 s | `ioflush` 4 (each 30 s) |
+| application on its home screen, 600 s | 536 s | 64 s | not recorded |
+
+The CPU stayed at 45 C. The raises are real work and not the measurement.
+One raise of 87 took 20.2 ms (`max_up_us`); the cause is not known. The
+application was not checked with a finger.
 
 ## Measure
 
