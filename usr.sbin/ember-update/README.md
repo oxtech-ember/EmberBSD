@@ -141,7 +141,8 @@ the trial confirmation. It writes only update records into that root:
 Then the receipt names that slot, and the client arms an ordinary trial. The
 previous system confirms itself after its health check, or the loader returns
 to the current one. The current slot is not written, so a second `rollback`
-returns to it. `/home` and `/usr/pkg` on shared data do not move back unless
+returns to it. The previous system runs its own client. A client from before
+this command cannot return; the rolled-back system then stays in its slot. `/home` and `/usr/pkg` on shared data do not move back unless
 the update also changed the package directory.
 
 `install` does not install an OS. Packages do not declare a minimum OS release.

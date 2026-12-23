@@ -165,6 +165,9 @@ and the programs on the root are those of the previous system.
 The current system stays in its slot, so a second
 .Cm rollback
 returns to it.
+The previous system runs its own
+.Nm ,
+and a version from before this command cannot return.
 The previous system rejects the OS generation that it was rolled back from.
 Its update service waits until a user runs
 .Cm apply .
