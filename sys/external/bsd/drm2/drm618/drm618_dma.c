@@ -360,7 +360,12 @@ dma_map_table(struct device *dev, struct scatterlist *sgl, int nents, int dir, u
 	mutex_unlock(&drm618_dma_lock);
 	/* the segment size of the device bounds a segment, and so the merge of entries */
 	maxseg = MIN(maxseg, UINT_MAX);		/* sg_dma_len is an unsigned int */
-	error = bus_dmamap_create(tag, total, nents, MIN(total, maxseg), 0, BUS_DMA_WAITOK, &map);
+	/*
+	 * The 32 bit tag of x86 takes a bounce buffer at the creation; with
+	 * fewer segments than pages it has to be contiguous below 4 GiB.
+	 */
+	error = bus_dmamap_create(tag, total, MAX(nents, howmany(total, PAGE_SIZE)),
+	    MIN(total, maxseg), 0, BUS_DMA_WAITOK, &map);
 	if (error != 0) {
 		DRM618_REFUSE("no DMA map for the table");
 		ret = -ENOMEM;
@@ -668,7 +673,9 @@ dma_alloc_one(struct device *dev, size_t len, dma_addr_t *handle,
 		goto fail1;
 	}
 	memset(kva, 0, size);
-	error = bus_dmamap_create(tag, size, 1, size, 0, BUS_DMA_WAITOK, &a->map);
+	/* a segment per page, for the bounce buffer (see dma_map_table) */
+	error = bus_dmamap_create(tag, size, atop(size), size, 0, BUS_DMA_WAITOK,
+	    &a->map);
 	if (error != 0) {
 		DRM618_REFUSE("no DMA map for the allocation");
 		goto fail2;

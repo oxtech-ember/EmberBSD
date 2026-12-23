@@ -44,6 +44,9 @@
 #include <sys/endian.h>
 #include <sys/exec_elf.h>
 #include <machine/vmparam.h>
+#if defined(__NetBSD__)
+#include <drm618_nouveau_shm.h>
+#endif
 
 extern struct dentry *nouveau_debugfs_root;
 
@@ -290,6 +293,52 @@ nvkm_gsp_mem_ctor(struct nvkm_gsp *gsp, size_t size, struct nvkm_gsp_mem *mem)
 
 	return 0;
 }
+
+#if defined(__NetBSD__)
+/*
+ * The message queues need no contiguous memory: GSP reads them through their
+ * page table, which is their first page.
+ */
+static int
+r535_gsp_shm_ctor(struct nvkm_gsp *gsp, size_t size)
+{
+	struct nvkm_gsp_mem *mem = &gsp->shm.mem;
+	const unsigned int npages = size >> GSP_PAGE_SHIFT;
+	dma_addr_t *pages;
+	unsigned int i;
+
+	if (PAGE_SIZE != GSP_PAGE_SIZE || npages != gsp->shm.ptes.nr)
+		return -EINVAL;
+	pages = kcalloc(npages, sizeof(*pages), GFP_KERNEL);
+	if (!pages)
+		return -ENOMEM;
+	mem->data = drm618_nouveau_shm_alloc(gsp->subdev.device->dev, size, pages);
+	if (!mem->data) {
+		kfree(pages);
+		return -ENOMEM;
+	}
+	mem->addr = pages[0];
+	mem->size = size;
+	mem->dev = get_device(gsp->subdev.device->dev);
+	for (i = 0; i < npages; i++)
+		((u64 *)mem->data)[i] = pages[i];
+	kfree(pages);
+	return 0;
+}
+
+static void
+r535_gsp_shm_dtor(struct nvkm_gsp *gsp)
+{
+	struct nvkm_gsp_mem *mem = &gsp->shm.mem;
+
+	if (mem->data) {
+		memset(mem->data, 0xFF, mem->size);
+		drm618_nouveau_shm_free(mem->data);
+		put_device(mem->dev);
+		memset(mem, 0, sizeof(*mem));
+	}
+}
+#endif
 
 static int
 r535_gsp_postinit(struct nvkm_gsp *gsp)
@@ -1156,7 +1205,7 @@ r535_gsp_shared_init(struct nvkm_gsp *gsp)
 		msgqTxHeader tx;
 		msgqRxHeader rx;
 	} *cmdq, *msgq;
-	int ret, i;
+	int ret, i __maybe_unused;
 
 	gsp->shm.cmdq.size = 0x40000;
 	gsp->shm.msgq.size = 0x40000;
@@ -1165,10 +1214,16 @@ r535_gsp_shared_init(struct nvkm_gsp *gsp)
 	gsp->shm.ptes.nr += DIV_ROUND_UP(gsp->shm.ptes.nr * sizeof(u64), GSP_PAGE_SIZE);
 	gsp->shm.ptes.size = ALIGN(gsp->shm.ptes.nr * sizeof(u64), GSP_PAGE_SIZE);
 
+#if defined(__NetBSD__)
+	ret = r535_gsp_shm_ctor(gsp, gsp->shm.ptes.size +
+				     gsp->shm.cmdq.size +
+				     gsp->shm.msgq.size);
+#else
 	ret = nvkm_gsp_mem_ctor(gsp, gsp->shm.ptes.size +
 				     gsp->shm.cmdq.size +
 				     gsp->shm.msgq.size,
 				&gsp->shm.mem);
+#endif
 	if (ret)
 		return ret;
 
@@ -1176,8 +1231,10 @@ r535_gsp_shared_init(struct nvkm_gsp *gsp)
 	gsp->shm.cmdq.ptr = (u8 *)gsp->shm.ptes.ptr + gsp->shm.ptes.size;
 	gsp->shm.msgq.ptr = (u8 *)gsp->shm.cmdq.ptr + gsp->shm.cmdq.size;
 
+#if !defined(__NetBSD__)
 	for (i = 0; i < gsp->shm.ptes.nr; i++)
 		gsp->shm.ptes.ptr[i] = gsp->shm.mem.addr + (i << GSP_PAGE_SHIFT);
+#endif
 
 	cmdq = gsp->shm.cmdq.ptr;
 	cmdq->tx.version = 0;
@@ -2202,7 +2259,11 @@ r535_gsp_dtor(struct nvkm_gsp *gsp)
 
 	nvkm_gsp_mem_dtor(&gsp->rmargs);
 	nvkm_gsp_mem_dtor(&gsp->wpr_meta);
+#if defined(__NetBSD__)
+	r535_gsp_shm_dtor(gsp);
+#else
 	nvkm_gsp_mem_dtor(&gsp->shm.mem);
+#endif
 
 	r535_gsp_libos_debugfs_fini(gsp);
 

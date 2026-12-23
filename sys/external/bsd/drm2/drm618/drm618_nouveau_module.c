@@ -15,6 +15,7 @@
 
 #include <linux/pci.h>
 
+#include <drm618_nouveau_shm.h>
 #include <drm618_pci.h>
 #include "nouveau_drv.h"
 #include "ioconf.c"
@@ -234,11 +235,13 @@ nouveau618_modcmd(modcmd_t command, void *arg __unused)
 
 	switch (command) {
 	case MODULE_CMD_INIT:
+		drm618_nouveau_shm_init();
 		nouveau_drm_pci_module_init();
 		error = config_init_component(cfdriver_ioconf_nouveau618,
 		    cfattach_ioconf_nouveau618, cfdata_ioconf_nouveau618);
 		if (error != 0) {
 			nouveau_drm_pci_module_fini();
+			drm618_nouveau_shm_fini();
 			return error;
 		}
 		KERNEL_LOCK(1, NULL);
@@ -251,6 +254,7 @@ nouveau618_modcmd(modcmd_t command, void *arg __unused)
 		if (error != 0)
 			return error;
 		nouveau_drm_pci_module_fini();
+		drm618_nouveau_shm_fini();
 		return 0;
 	default:
 		return ENOTTY;
