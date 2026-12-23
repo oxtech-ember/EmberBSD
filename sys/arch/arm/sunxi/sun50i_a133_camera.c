@@ -48,6 +48,8 @@ extern struct arm32_bus_dma_tag arm_generic_dma_tag;
 /* One buffer is written, one is programmed and one is read. */
 #define A133CAM_NBUF		3
 #define A133CAM_NSENSOR		3
+/* Fill of a buffer behind the frame: the writer must not change it. */
+#define A133CAM_GUARD		0xa5
 
 #define A133CAM_VIN_RATE	300000000
 #define A133CAM_MCLK_RATE	24000000
@@ -105,6 +107,7 @@ struct a133cam_softc {
 
 	bool			sc_powered;
 	bool			sc_iommu_clock;
+	bool			sc_guard_seen;	/* a clean run was reported */
 #ifdef A133CAM_DEBUG
 	struct sysctllog	*sc_log;
 	char			sc_result[512];
@@ -404,8 +407,12 @@ free:
 }
 
 /*
- * Room for the largest frame of the known sensors.  The size does not depend
- * on the sensor, so the buffers exist before the first open.
+ * Room for the largest frame of the known sensors in 4:2:2.  The size does
+ * not depend on the sensor, so the buffers exist before the first open.
+ *
+ * A YUV frame has 4:2:0 chroma.  The vendor driver makes it with the scaler,
+ * which this driver does not program, so the writer may write all chroma
+ * lines of the sensor.
  */
 static size_t
 a133cam_buffer_size(void)
@@ -421,11 +428,7 @@ a133cam_buffer_size(void)
 		mode.height = sensors[i]->height;
 		mode.input = sensors[i]->output;
 		a133_vin_mode_layout(&mode);
-#ifdef A133CAM_DEBUG
-		/* Room for a 4:2:2 writer format tried over sysctl. */
-		mode.size = mode.stride * mode.height * 2;
-#endif
-		size = MAX(size, mode.size);
+		size = MAX(size, mode.stride * mode.height * 2);
 	}
 	return round_page(size);
 }
@@ -560,6 +563,34 @@ a133cam_work(struct work *wk, void *arg)
 	    BUS_DMASYNC_PREREAD);
 }
 
+/* Report what the writer did behind the frame.  It is stopped. */
+static void
+a133cam_check_guard(struct a133cam_softc *sc)
+{
+	size_t off, past = 0;
+	u_int i;
+
+	for (i = 0; i < A133CAM_NBUF; i++) {
+		struct a133cam_buffer *b = &sc->sc_buf[i];
+		const uint8_t *p = b->kva;
+
+		bus_dmamap_sync(sc->sc_dmat, b->map, 0, sc->sc_buf_size,
+		    BUS_DMASYNC_POSTREAD);
+		for (off = sc->sc_buf_size; off > sc->sc_mode.size; off--)
+			if (p[off - 1] != A133CAM_GUARD)
+				break;
+		past = MAX(past, off - sc->sc_mode.size);
+	}
+	if (past != 0)
+		aprint_error_dev(sc->sc_dev,
+		    "the writer went %zu bytes past the frame\n", past);
+	else if (!sc->sc_guard_seen && sc->sc_frames != 0) {
+		sc->sc_guard_seen = true;
+		aprint_normal_dev(sc->sc_dev,
+		    "the writer stayed inside the frame\n");
+	}
+}
+
 static int
 a133cam_stop_transfer(void *arg)
 {
@@ -582,6 +613,7 @@ a133cam_stop_transfer(void *arg)
 		    sc->sc_sensor, false);
 		a133_vin_stop(&sc->sc_vin);
 		a133_vin_disable(&sc->sc_vin);
+		a133cam_check_guard(sc);
 		aprint_verbose_dev(sc->sc_dev,
 		    "%u frame starts, %u frames, %u overflows\n",
 		    sc->sc_vsyncs, sc->sc_frames, sc->sc_errors);
@@ -620,9 +652,13 @@ a133cam_start_transfer(void *arg)
 		goto out;
 	}
 
-	for (i = 0; i < A133CAM_NBUF; i++)
+	for (i = 0; i < A133CAM_NBUF; i++) {
+		memset((uint8_t *)sc->sc_buf[i].kva + sc->sc_mode.size,
+		    A133CAM_GUARD, sc->sc_buf_size - sc->sc_mode.size);
 		bus_dmamap_sync(sc->sc_dmat, sc->sc_buf[i].map, 0,
-		    sc->sc_mode.size, BUS_DMASYNC_PREREAD);
+		    sc->sc_buf_size,
+		    BUS_DMASYNC_PREREAD | BUS_DMASYNC_PREWRITE);
+	}
 	a133_vin_enable(&sc->sc_vin);
 	mutex_spin_enter(&sc->sc_intr_lock);
 	sc->sc_streaming = true;

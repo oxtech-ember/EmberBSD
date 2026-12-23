@@ -69,6 +69,12 @@ scaler are not programmed.
 A YUV sensor gives NV12 frames. A raw sensor gives 8-bit Bayer frames. The
 memory writer has no packed YUYV output.
 
+The vendor driver makes 4:2:0 chroma with the scaler. This driver does not
+program the scaler, and it is not known what the writer then does. Each buffer
+therefore has room for a 4:2:2 frame. At the start of a stream the module
+fills the space behind the frame. At the stop it reports a writer that changed
+this space. Use only the luminance until a tablet shows the result.
+
 The module uses three contiguous buffers. At each frame start the interrupt
 handler gives the writer the next buffer. A workqueue copies the complete
 frame to video(4).
@@ -112,6 +118,10 @@ One tablet stopped all programs during a camera check after 1.5 hours of
 other use. That module allocated the buffers at the first open and waited for
 them. A reading of the code gives this as the probable cause. No trace
 confirms it, and the tablet did not test the new allocation.
+
+That module also had 4:2:0 buffers, and no frame was ever captured with them.
+The earlier frames came from a bring-up build with 4:2:2 buffers, in the first
+minutes after a boot.
 
 Not tested: colour, a GC02M1 board, `modunload`, power use and long runs. The
 hardware test used a module without the later changes to the frame number, the
