@@ -7,7 +7,15 @@
 
 include "arch/evbarm/conf/EMBER64"
 
-# The splash for the portrait panel.
+# The panel keeps the picture of the boot loader until an application draws
+# its first frame.  The console stays on UART0.  A console on the panel would
+# draw the splash of the OS there, and MULTICONS would copy text to it.
+no options 	WSDISPLAY_MULTICONS
+options 	WSDISPLAY_EARLYFB_PRESERVE_SPLASH
+
+# The splash for the portrait panel.  It is drawn only when the picture of the
+# boot loader is not kept: single-user, ask, userconf, verbose and debug boots
+# show text, and a boot without a serial console draws this splash.
 no makeoptions SPLASHSCREEN_IMAGE
 makeoptions SPLASHSCREEN_IMAGE="${S}/../ember/boot/emberbsd-boot-splash-a133-panel.png"
 
