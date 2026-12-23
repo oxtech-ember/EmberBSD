@@ -9,6 +9,7 @@ cd "$root"
 cc=${CC:-cc}
 jsmn=${JSMN_DIR:-external/bsd/ntp/dist/libjsmn}
 inc="-Icommon/lib/libemberupdate -Iusr.sbin/ember-update -DJSMN_PARENT_LINKS"
+inc="$inc -DHOLD=\"$tmp/hold.json\""
 "$cc" -Wall -Wextra -Werror $inc -I"$jsmn" -Deu_run=mock_run -Disatty=mock_isatty \
     -c usr.sbin/ember-update/consent.c -o "$tmp/consent.o"
 "$cc" -Wall -Wextra -Werror $inc -I"$jsmn" common/lib/libemberupdate/json.c "$jsmn/jsmn.c" \

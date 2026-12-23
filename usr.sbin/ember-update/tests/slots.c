@@ -34,6 +34,16 @@ static jmp_buf on_error;
 struct eu_json *ui;
 volatile sig_atomic_t stopping;
 struct consent consent;
+static bool previous = true, agree = true;
+static int reverts, holds;
+static const char *reverted;
+
+bool
+rollback_consent(const struct eu_json *slot, const char *running)
+{
+	assert(eu_get(slot, "previous") && eu_equal(running, "B"));
+	return agree;
+}
 
 static struct eu_json *
 json(const char *s)
@@ -111,6 +121,10 @@ mock_stat(const char *s, struct stat *st)
 int
 mock_unlink(const char *s)
 {
+	if (strstr(s, "/hold.json")) {
+		holds++;
+		return 0;
+	}
 	assert(strstr(s, "/confirm.json"));
 	free(confirmation);
 	confirmation = NULL;
@@ -181,8 +195,22 @@ mock_run(const char *const args[], char **output, size_t limit)
 		restarts++;
 		return 0;
 	}
-	if (!strcmp(args[0], INSTALL))
+	if (!strcmp(args[0], INSTALL)) {
+		if (!strcmp(args[1], "inspect")) {
+			assert(!strcmp(args[2], "A"));
+			*output = strdup(previous ?
+			    "{\"slot\":\"A\",\"previous\":true}" :
+			    "{\"slot\":\"A\",\"previous\":false}");
+			return 0;
+		}
+		if (!strcmp(args[1], "revert")) {
+			assert(!strcmp(args[2], "A"));
+			reverts++;
+			status = reverted;
+			return 0;
+		}
 		return fail_install ? -1 : 0;
+	}
 	assert(!strcmp(args[0], BOOT));
 	if (!strcmp(args[1], "status")) {
 		*output = strdup(status);
@@ -382,6 +410,53 @@ main(void)
 	assert(int_field(value, "os_generation") == 0);
 	assert(eu_equal(text_field(value, "switch_profile"), "destination"));
 	eu_json_free(value);
+
+	/* A rollback arms the other slot; it never writes it anew. */
+	static const char stable[] =
+	    "{\"running\":\"B\",\"confirmed\":\"B\",\"next\":null,\"trial\":false,"
+	    "\"prepared\":{\"slot\":\"B\",\"sha256\":\"" HASH "\"}}";
+	static const char ready_a[] =
+	    "{\"running\":\"B\",\"confirmed\":\"B\",\"next\":null,\"trial\":false,"
+	    "\"prepared\":{\"slot\":\"A\",\"sha256\":\"" BAD "\"}}";
+	static const char armed_a[] =
+	    "{\"running\":\"B\",\"confirmed\":\"B\",\"next\":\"A\",\"trial\":false,"
+	    "\"prepared\":{\"slot\":\"A\",\"sha256\":\"" BAD "\"}}";
+	const int armed_before = arms;
+	attempt = NULL;
+	reverted = ready_a;
+	after = armed_a;
+	status = stable;
+	slot_status(&s);
+	previous = false;
+	if (!setjmp(on_error)) {
+		rollback(&s, &hw);
+		assert(0);
+	}
+	assert(!reverts && arms == armed_before);
+	previous = true;
+	agree = false;
+	rollback(&s, &hw);
+	assert(consent.refused && !reverts && arms == armed_before && !attempt);
+	agree = true;
+	consent.refused = false;
+	rollback(&s, &hw);
+	assert(reverts == 1 && arms == armed_before + 1 && !consent.refused);
+	value = json(attempt);
+	assert(eu_equal(text_field(value, "slot"), "A") &&
+	    eu_equal(text_field(value, "sha256"), BAD) &&
+	    eu_equal(text_field(value, "phase"), "armed") &&
+	    int_field(value, "os_generation") == 0);
+	eu_json_free(value);
+	/* A pending trial must finish first. */
+	status = armed_a;
+	slot_status(&s);
+	if (!setjmp(on_error)) {
+		rollback(&s, &hw);
+		assert(0);
+	}
+	assert(reverts == 1);
+	/* Each installation above released the update hold. */
+	assert(holds > 0);
 	eu_json_free(target);
 	eu_json_free(ui);
 	free(recorded);

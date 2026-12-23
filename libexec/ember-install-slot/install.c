@@ -1114,6 +1114,16 @@ main(int argc, char **argv)
 		install_inspect(&s, dest);
 		return 0;
 	}
+	if (argc == 3 && !strcmp(argv[1], "revert")) {
+		if (geteuid() != 0)
+			errx(1, "rollback requires root");
+		slot_lock();
+		slot_layout(&s);
+		dest = slot_id(argv[2]);
+		slot_inactive(&s, dest);
+		install_revert(&s, dest);
+		return 0;
+	}
 	/* The last option allows the loss of a system that is not ours. */
 	bool foreign = argc == 5 && !strcmp(argv[4], "--overwrite-foreign");
 	if (foreign)
@@ -1121,7 +1131,8 @@ main(int argc, char **argv)
 	bool pkg_only = argc == 6 && !strcmp(argv[1], "populate-packages");
 	bool mounted = argc == 6 && (!strcmp(argv[1], "populate") || pkg_only);
 	if (geteuid() != 0 || (!mounted && argc != 4))
-		errx(1, "usage: ember-install-slot packages DIRECTORY | inspect A|B | "
+		errx(1, "usage: ember-install-slot packages DIRECTORY | "
+		    "inspect|revert A|B | "
 		    "prepare|prepare-kernel|prepare-profile A|B DIRECTORY "
 		    "[--overwrite-foreign]");
 	pos = mounted ? 3 : 1;

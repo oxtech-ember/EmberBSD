@@ -25,6 +25,8 @@ int install_files_equal(const char *, const char *);
 void install_inspect(const struct slot *, int);
 void install_claim(const struct slot *, int, bool);
 void install_release_claim(const struct slot *);
+void install_revert(const struct slot *, int);
+int loader_present(const struct slot *, int);
 void install_delta(const char *, char *);
 /*
  * tar makes a directory that an archive implies, but does not record, with the

@@ -25,6 +25,7 @@ usage(FILE *f)
 		   "       ember-update status | check | history | catalog | "
 		   "kernel-mode\n"
 		   "       ember-update apply [-y]\n"
+		   "       ember-update rollback [-y]\n"
 		   "       ember-update install [-y] PKGPATH [--pkgname FULLNAME]\n"
 		   "       ember-update apply-kernel [-y] DIRECTORY\n"
 		   "       ember-update switch-profile [-n] [-r REVIEW] [-y] PROFILE\n"
@@ -119,7 +120,11 @@ cycle(const char *op, const char *directory, bool immediate,
 	bool automatic = eu_equal(op, "auto");
 	consent.automatic = automatic;
 	bool reboot = reboot_policy(op, immediate, policy.window, time(NULL));
-	if (switching) {
+	if (eu_equal(op, "rollback")) {
+		if (hw.single)
+			fail("rollback requires boot slots");
+		rollback(&s, &hw);
+	} else if (switching) {
 		struct eu_json *pending = read_record(ATTEMPT, true);
 		if (hw.single || !eu_equal(s.running, s.confirmed) || s.next[0] ||
 		    !policy.os || (pending && !eu_equal(text_field(pending, "phase"), "failed")))
@@ -371,7 +376,7 @@ main(int argc, char **argv)
 	bool local = eu_equal(op, "apply-kernel") || switching;
 	if (!(now || (local && argc == 3 && (!switching || argv[2][0] == '/')) ||
 	      (argc == 2 && (eu_equal(op, "apply") || eu_equal(op, "check") ||
-			     eu_equal(op, "boot"))))) {
+			     eu_equal(op, "boot") || eu_equal(op, "rollback"))))) {
 		usage(stderr);
 		return 2;
 	}

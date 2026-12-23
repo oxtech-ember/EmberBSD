@@ -114,6 +114,36 @@ an image without `service_slots` needs this for each of its two slots.
 Store can prepare a slot after its authorization dialog. `adopt` keeps its own
 rules.
 
+## Rollback
+
+`ember-update rollback` starts the previous system again. It applies to an
+update that passed its trial. A trial that fails returns by itself.
+
+The other slot is the previous system while nothing wrote it after it made the
+running one. The preparation receipt `osplan.dat` shows this: it names the
+running slot. A new preparation replaces the receipt before it writes.
+
+`ember-install-slot inspect` reports `previous` and `date`. The root must have
+the profile of this disk layout, its update records, a kernel and its boot
+files. After consent, `ember-install-slot revert SLOT` checks the file system
+and these files again. It refuses a root whose kernel or records would fail
+the trial confirmation. It writes only update records into that root:
+
+* `installed.json` for a root from an image, which has no installation plan.
+  The trial confirmation needs one.
+* `os-bad.json` with the OS generation that the device leaves, when that
+  generation is newer and the profile is the same.
+* `hold.json` unless the target is newer. The update service of the previous
+  system then waits for a manual `apply`. A client from before this file
+  ignores it; only the rejected generation protects it.
+* It removes the old `attempt.json` and `confirm.json` of that root.
+
+Then the receipt names that slot, and the client arms an ordinary trial. The
+previous system confirms itself after its health check, or the loader returns
+to the current one. The current slot is not written, so a second `rollback`
+returns to it. `/home` and `/usr/pkg` on shared data do not move back unless
+the update also changed the package directory.
+
 `install` does not install an OS. Packages do not declare a minimum OS release.
 If the signed catalog cannot satisfy the request and the channel has a newer
 OS, the command tells you to run `ember-update apply` first.

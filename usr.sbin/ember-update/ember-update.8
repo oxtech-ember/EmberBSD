@@ -22,6 +22,9 @@
 .Op Fl y
 .Op Fl Fl overwrite-foreign
 .Nm
+.Cm rollback
+.Op Fl y
+.Nm
 .Cm apply-kernel
 .Op Fl y
 .Op Fl Fl overwrite-foreign
@@ -148,6 +151,23 @@ to require the exact version shown by a store.
 The requested package is marked as manually installed.
 A two-slot system prints ready after staging.
 A single-root system prints idle after registration.
+.It Cm rollback
+Start the previous system again.
+The other slot holds it while nothing wrote that slot after the last update.
+The command shows its release and date, and asks on a terminal.
+Without a terminal it needs
+.Fl y .
+It arms one trial and does not restart the system.
+If the health check of the previous system fails, the current system returns.
+.Pa /etc ,
+.Pa /var
+and the programs on the root are those of the previous system.
+The current system stays in its slot, so a second
+.Cm rollback
+returns to it.
+The previous system rejects the OS generation that it was rolled back from.
+Its update service waits until a user runs
+.Cm apply .
 .It Cm apply-kernel
 Stage the local kernel from the specified directory in the inactive slot.
 The OS installer verifies the kernel files.

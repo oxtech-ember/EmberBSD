@@ -17,6 +17,7 @@
 #include <string.h>
 #include <strings.h>
 #include <syslog.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "control.h"
@@ -82,6 +83,50 @@ asked(const char *slot)
  * True allows the installer to overwrite the other slot.  A refusal prints
  * what is there and the command that allows it, and changes nothing.
  */
+/*
+ * Start the previous system.  Nothing is lost, but the computer changes what
+ * it runs, so a user must agree.
+ */
+bool
+rollback_consent(const struct eu_json *slot, const char *running)
+{
+	const char *name = text_field(slot, "slot");
+	time_t when = (time_t)number(slot, "date");
+	struct tm tm;
+	char date[16];
+	bool allowed;
+
+	describe(stderr, slot);
+	if (!when || localtime_r(&when, &tm) == NULL ||
+	    !strftime(date, sizeof(date), "%Y-%m-%d", &tm))
+		strlcpy(date, "that time", sizeof(date));
+	fprintf(stderr,
+	    "The computer restarts into slot %s as a trial.  If its health "
+	    "check fails, slot %s returns.\n"
+	    "That system has its own /etc, /var and programs; it was installed "
+	    "on %s.\n"
+	    "Changes made since the update stay in slot %s; 'ember-update "
+	    "rollback' returns to them.\n",
+	    name, running, date, running);
+	allowed = consent.yes ||
+	    (getenv("PKEXEC_UID") != NULL && !isatty(STDIN_FILENO));
+	if (!allowed && isatty(STDIN_FILENO) && isatty(STDERR_FILENO)) {
+		char answer[8];
+
+		fprintf(stderr, "Roll back to slot %s? [y/N] ", name);
+		if (fflush(stderr) == 0 &&
+		    fgets(answer, sizeof(answer), stdin) != NULL) {
+			answer[strcspn(answer, "\r\n")] = 0;
+			allowed = !strcasecmp(answer, "y") ||
+			    !strcasecmp(answer, "yes");
+		}
+	}
+	if (!allowed)
+		fprintf(stderr, "Nothing is changed.  To roll back, run:\n"
+		    "    %s\n", consent.command);
+	return allowed;
+}
+
 bool
 slot_consent(const struct slots *s)
 {
@@ -89,6 +134,12 @@ slot_consent(const struct slots *s)
 	const char *args[] = {INSTALL, "inspect", other, NULL};
 	char *text = NULL;
 
+	if (consent.automatic && access(HOLD, F_OK) == 0) {
+		consent.reason = "updates are held after a rollback; run "
+		    "'ember-update apply'";
+		syslog(LOG_WARNING, "%s", consent.reason);
+		return false;
+	}
 	trusted(INSTALL, false);
 	if (eu_run(args, &text, 32768) < 0 || text == NULL)
 		fail("cannot inspect the other slot; it stays unchanged");

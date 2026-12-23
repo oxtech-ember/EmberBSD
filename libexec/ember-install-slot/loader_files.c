@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 /* Files consumed by firmware before the kernel opens its FFS root. */
+#include <sys/param.h>
+#include <sys/stat.h>
+
 #include <err.h>
 #include <string.h>
 
@@ -74,4 +77,17 @@ install_loader_files(const struct slot *s, int dest, const char *source, const c
 		}
 		install_copy(src, source ? tree : b, boot, b, 0644, INSTALL_INACTIVE);
 	}
+}
+
+/* The boot files of a slot stay until the installer prepares it again. */
+int
+loader_present(const struct slot *s, int dest)
+{
+	char path[MAXPATHLEN];
+	struct stat st;
+	int raw;
+
+	slot_path(path, sizeof(path), dest ? "/boot/os-b" : "/boot",
+	    loader_kernel(s, &raw));
+	return !lstat(path, &st) && S_ISREG(st.st_mode) && st.st_size > 0;
 }

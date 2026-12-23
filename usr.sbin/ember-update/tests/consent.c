@@ -4,6 +4,7 @@
 
 #include <assert.h>
 #include <err.h>
+#include <fcntl.h>
 #include <setjmp.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -168,6 +169,23 @@ main(void)
 	slot = SLOT("foreign");
 	assert(!ask("", false, false, false));
 	unsetenv("PKEXEC_UID");
+
+	/* A rollback needs -y, the store, or an answer at a terminal. */
+	struct eu_json *previous = eu_json_parse(SLOT("own"), strlen(SLOT("own")));
+	consent = (struct consent){.command = "ember-update rollback -y"};
+	assert(!rollback_consent(previous, "A"));
+	consent.yes = true;
+	assert(rollback_consent(previous, "A"));
+	eu_json_free(previous);
+
+	/* After a rollback the service waits; a user does not. */
+	slot = SLOT("own");
+	assert(close(open(HOLD, O_CREAT | O_WRONLY, 0600)) == 0);
+	assert(!ask("", false, false, true));
+	assert(strstr(consent.reason, "held after a rollback"));
+	assert(ask("", true, false, false));
+	assert(unlink(HOLD) == 0);
+	assert(ask("", false, false, true));
 
 	/* No inspection means no consent. */
 	slot = NULL;

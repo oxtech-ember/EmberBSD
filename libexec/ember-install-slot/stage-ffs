@@ -69,6 +69,7 @@ if [ "$1" = snapshot-paths ]; then
 	    -path './var/cache/?*' -o -path './var/shm/?*' -o \
 	    -path './var/db/ember-update/incoming' -o -path './var/db/ember-os-update/incoming' -o \
 	    -path './var/db/ember-os-update/attempt.json' -o -path './var/db/ember-update/attempt.json' -o \
+	    -path './var/db/ember-update/hold.json' -o -path './var/db/ember-update/rollback.json' -o \
 	    -path './var/db/emberbsd-sdk/client.lock' \) -prune -o -print0
 fi
 

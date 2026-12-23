@@ -15,6 +15,10 @@
 #define RECEIPT DATABASE "/os-release.json"
 #define LOCAL DATABASE "/local-kernel.json"
 #define INSTALLED DATABASE "/installed.json"
+/* A rollback writes it: the service waits for the owner. */
+#ifndef HOLD
+#define HOLD DATABASE "/hold.json"
+#endif
 #define INCOMING DATABASE "/incoming"
 #define DELTA_CACHE "/var/cache/ember-update/delta"
 #define PROFILE "/etc/ember-update-profile.json"
@@ -94,6 +98,8 @@ void handoff(void);
 void load_hardware(struct hardware *);
 void slot_status(struct slots *);
 bool slot_consent(const struct slots *);
+void rollback(const struct slots *, const struct hardware *);
+bool rollback_consent(const struct eu_json *, const char *);
 bool reconcile(const struct slots *, const struct hardware *, bool);
 void slot_healthy(void);
 void prepare(const struct slots *, const char *, const char *, enum install_kind, int64_t, bool,

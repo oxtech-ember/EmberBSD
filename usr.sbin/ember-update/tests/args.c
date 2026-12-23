@@ -80,7 +80,7 @@ struct seen {
 	int releases, reconciles, prepares, policies, kernel_modes, adopts, adopt_options;
 	bool apply, release_reboot, reconcile_reboot, prepare_reboot, immediate, adopt_absolute;
 	bool installer_check, prepared_b, ready, available, reboot_required;
-	int asks;
+	int asks, rollbacks;
 	bool yes, foreign;
 	char command[256];
 };
@@ -106,6 +106,16 @@ slot_consent(const struct slots *s)
 	seen->asks++;
 	record_consent();
 	return !deny;
+}
+
+void
+rollback(const struct slots *s, const struct hardware *h)
+{
+	(void)s;
+	(void)h;
+	seen->rollbacks++;
+	record_consent();
+	consent.refused = deny;
 }
 
 const char *
@@ -361,6 +371,17 @@ main(void)
 	assert(run(0, 2, "check-profile") == 2);
 	assert(run(0, 3, "apply-kernel", "/tmp/kernel") == 0);
 	assert(seen->prepares == 1 && !seen->prepare_reboot && seen->releases == 0);
+
+	/* A rollback neither updates nor restarts, and asks for consent. */
+	assert(run(0, 2, "rollback") == 0);
+	assert(seen->rollbacks == 1 && !seen->releases && !seen->reconciles &&
+	    !seen->prepares && !seen->yes);
+	assert(eu_equal(seen->command, "ember-update rollback -y"));
+	assert(run(0, 3, "rollback", "-y") == 0 && seen->yes);
+	assert(run(0, 3, "rollback", "A") == 2);
+	deny = true;
+	assert(run(0, 2, "rollback") == 3);
+	deny = false;
 
 	/* Without -y no command has consent to overwrite the other slot. */
 	assert(run(0, 2, "apply") == 0 && !seen->yes && !seen->foreign);

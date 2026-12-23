@@ -373,6 +373,73 @@ prepare(const struct slots *s, const char *dir, const char *expected, enum insta
 			      time(NULL));
 	eu_json_free(a);
 	eu_put(ui, "attempt", identity(other, result.digest));
+	/* The owner applied an update again. */
+	if (unlink(HOLD) < 0 && errno != ENOENT)
+		fail("cannot release the update hold");
 	history("prepared", other);
 	ready(reboot);
+}
+
+/*
+ * Start the other slot again while it still holds the system that made the
+ * running one.  It is a trial like any other: it confirms itself, or the
+ * loader returns here.
+ */
+void
+rollback(const struct slots *s, const struct hardware *h)
+{
+	const char *other = *s->running == 'A' ? "B" : "A";
+	const char *inspect[] = {INSTALL, "inspect", other, NULL};
+	const char *revert[] = {INSTALL, "revert", other, NULL};
+	char *text = NULL;
+
+	if (!eu_equal(s->running, s->confirmed) || s->next[0])
+		fail("restart and finish the pending update before a rollback");
+	trusted(INSTALL, false);
+	if (eu_run(inspect, &text, 32768) < 0 || text == NULL)
+		fail("cannot inspect the other slot; nothing is changed");
+	struct eu_json *slot = eu_json_parse(text, strlen(text));
+	free(text);
+	const struct eu_json *previous = slot ? eu_get(slot, "previous") : NULL;
+	if (previous == NULL || previous->type != EU_BOOL || !previous->integer)
+		fail("the other slot does not hold the previous system");
+	bool allowed = rollback_consent(slot, s->running);
+	eu_json_free(slot);
+	if (!allowed) {
+		consent.refused = true;
+		return;
+	}
+	checkpoint();
+	if (eu_run(revert, NULL, 0) < 0)
+		fail("cannot make the previous system ready");
+	struct slots result;
+	slot_status(&result);
+	if (!eu_equal(result.running, s->running) ||
+	    !eu_equal(result.confirmed, s->running) || result.next[0] ||
+	    !eu_equal(result.prepared, other) || !eu_hash(result.digest, 64))
+		fail("the previous system was not recorded for its trial");
+	struct eu_json *a = identity(other, result.digest);
+	char *id = boot_id();
+	eu_put(a, "boot", eu_text(id));
+	free(id);
+	eu_put(a, "profile", eu_text(h->name));
+	/* A failed rollback rejects no generation. */
+	eu_put(a, "os_generation", eu_int(0));
+	eu_put(a, "phase", eu_text("prepared"));
+	if (eu_save(ATTEMPT, a, 0600) < 0)
+		fail_records("cannot record the rollback", a, NULL);
+	boot_command("arm", other);
+	struct slots after;
+	slot_status(&after);
+	if (!eu_equal(after.next, other) || !eu_equal(after.running, s->running) ||
+	    !eu_equal(after.confirmed, s->running))
+		fail_records("check firmware state before restarting: arm readback failed",
+		    a, NULL);
+	eu_put(a, "phase", eu_text("armed"));
+	if (eu_save(ATTEMPT, a, 0600) < 0)
+		fail_records("slot armed: cannot record armed slot", a, NULL);
+	eu_json_free(a);
+	eu_put(ui, "attempt", identity(other, result.digest));
+	history("rollback", other);
+	ready(false);
 }

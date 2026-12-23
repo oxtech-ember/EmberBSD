@@ -9,6 +9,9 @@
  * The update service needs more.  It writes only a slot that the program
  * prepared earlier, or a slot that the profile assigns to it.  An image tool
  * writes no installed.json, so a root from an image is not prepared.
+ *
+ * The other slot is the previous system while nothing wrote it since it made
+ * the running system.  A rollback starts it as an ordinary trial.
  */
 #include <sys/param.h>
 #include <sys/disk.h>
@@ -23,19 +26,24 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <sha2.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <util.h>
 
 #include "install.h"
+#include "local.h"
 
 /*
  * Names the slot that a preparation changes.  The staging script sets it just
  * before the first write.  A power cut leaves it set.
  */
 #define WORK_RECORD	"osprep.dat"
+/* Names a previous system that a rollback made ready for its trial. */
+#define RETURN_RECORD	"var/db/ember-update/rollback.json"
 #define PROFILE_FILE	"etc/ember-update-profile.json"
 #define DATABASE_DIR	"var/db/ember-update"
 #define SCAN_LIMIT	100000
@@ -46,10 +54,10 @@ enum origin { NOT_OURS, FROM_IMAGE, PREPARED };
 
 struct content {
 	const char *state, *reason;
-	bool service;
+	bool service, previous;
 	uint64_t size, used;
 	char release[128], commit[41];
-	int64_t generation;
+	int64_t generation, date;
 	unsigned int unique, packages, scanned;
 	char names[SHOWN][MAXPATHLEN];
 };
@@ -124,6 +132,8 @@ identify(const struct slot *s, const char *root, struct content *c)
 		if (r == NULL)
 			continue;
 		found = i == 0 ? PREPARED : FROM_IMAGE;
+		if (!entry(root, records[i], &st))
+			c->date = st.st_mtime;
 		const struct eu_json *g = eu_get(r, generations[i]);
 		const char *commit = eu_string(eu_get(r, "os_commit"));
 		if (g != NULL && g->type == EU_INTEGER)
@@ -256,6 +266,58 @@ blank(const char *device)
 	return zero;
 }
 
+/*
+ * The last preparation made the running system from the other slot, so that
+ * slot still holds what it was.  A rollback that did not pass its trial can
+ * start again.
+ */
+static bool
+unwritten(const struct slot *s, int dest)
+{
+	struct eu_json *r;
+	const char *name, *sha;
+	bool again;
+
+	if (slot_marker_read(s, WORK_RECORD) == dest)
+		return false;
+	if (s->prepared == s->running)
+		return true;
+	if (s->prepared != dest || (r = record("/", RETURN_RECORD)) == NULL)
+		return false;
+	name = eu_string(eu_get(r, "slot"));
+	sha = eu_string(eu_get(r, "sha256"));
+	again = name != NULL && name[0] == 'A' + dest && name[1] == 0 &&
+	    sha != NULL && strcmp(sha, s->digest) == 0;
+	eu_json_free(r);
+	return again;
+}
+
+/* A trial needs a kernel, the files that confirm it, and its boot files. */
+static const char *
+unbootable(const struct slot *s, int dest, const char *root)
+{
+	static const char *const needed[] = {
+		"netbsd", "sbin/init", "usr/sbin/ember-update",
+		"etc/rc.d/ember_update", "usr/libexec/ember-os-slot",
+		DATABASE_DIR "/os-release.json"
+	};
+	struct stat st;
+	char menu[MAXPATHLEN];
+
+	for (size_t i = 0; i < __arraycount(needed); i++)
+		if (entry(root, needed[i], &st) || !S_ISREG(st.st_mode) ||
+		    st.st_size == 0)
+			return "a required file is missing";
+	if (s->efi) {
+		(void)snprintf(menu, sizeof(menu), "%s/boot-%c.cfg",
+		    s->markers, 'a' + dest);
+		if (lstat(menu, &st) || !S_ISREG(st.st_mode))
+			return "its boot menu is missing";
+	} else if (!loader_present(s, dest))
+		return "its boot files are missing";
+	return NULL;
+}
+
 static void
 inspect(const struct slot *s, int dest, struct content *c)
 {
@@ -318,6 +380,8 @@ inspect(const struct slot *s, int dest, struct content *c)
 			    "install";
 			c->service = false;
 		}
+		c->previous = !ours && origin != NOT_OURS &&
+		    unwritten(s, dest) && unbootable(s, dest, mnt) == NULL;
 	}
 	if (stat(mnt, &st) == 0) {
 		static const char *const user[] = {
@@ -360,10 +424,11 @@ install_inspect(const struct slot *s, int dest)
 	quoted(s->device[dest]);
 	printf(",\"label\":");
 	quoted(s->label[dest]);
-	printf(",\"state\":\"%s\",\"service\":%s,\"reason\":\"%s\",\"size\":%"
-	    PRIu64 ",\"used\":%" PRIu64 ",\"release\":", c.state,
+	printf(",\"state\":\"%s\",\"service\":%s,\"previous\":%s,\"reason\":"
+	    "\"%s\",\"date\":%" PRId64 ",\"size\":%" PRIu64 ",\"used\":%" PRIu64
+	    ",\"release\":", c.state,
 	    c.service && strcmp(c.state, "foreign") ? "true" : "false",
-	    c.reason, c.size, c.used);
+	    c.previous ? "true" : "false", c.reason, c.date, c.size, c.used);
 	quoted(c.release);
 	printf(",\"generation\":%" PRId64 ",\"commit\":", c.generation);
 	quoted(c.commit);
@@ -392,6 +457,9 @@ install_claim(const struct slot *s, int dest, bool overwrite_foreign)
 	inspect(s, dest, &c);
 	if (!strcmp(c.state, "foreign") && !overwrite_foreign)
 		errx(1, "slot %c is protected: %s", 'A' + dest, c.reason);
+	/* A new content of the slot is not the previous system. */
+	if (unlink("/" RETURN_RECORD) && errno != ENOENT)
+		err(1, "/" RETURN_RECORD);
 	slot_path(path, sizeof(path), s->markers, WORK_RECORD);
 	if (setenv("EMBER_SLOT_RECORD", path, 1) ||
 	    setenv("EMBER_SLOT", name, 1))
@@ -403,4 +471,206 @@ void
 install_release_claim(const struct slot *s)
 {
 	slot_record_create(s, WORK_RECORD, "-\n");
+}
+
+static char previous_root[] = "/var/tmp/ember-rollback.XXXXXXXX";
+static bool previous_mounted;
+
+static void
+release_previous(void)
+{
+	if (previous_mounted && unmount(previous_root, 0))
+		warn("cannot unmount %s", previous_root);
+	else
+		(void)rmdir(previous_root);
+	previous_mounted = false;
+}
+
+static int64_t
+generation_of(const struct eu_json *r)
+{
+	const struct eu_json *g = eu_get(r, "generation");
+
+	return g != NULL && g->type == EU_INTEGER && g->integer >= 0 ?
+	    g->integer : -1;
+}
+
+static void
+previous_path(char *path, const char *rel)
+{
+	slot_path(path, MAXPATHLEN, previous_root, rel);
+}
+
+static void
+save(const char *rel, const struct eu_json *value)
+{
+	char path[MAXPATHLEN];
+
+	previous_path(path, rel);
+	if (eu_save(path, value, 0600))
+		err(1, "cannot write %s", rel);
+}
+
+static void
+discard(const char *rel)
+{
+	char path[MAXPATHLEN];
+
+	previous_path(path, rel);
+	if (unlink(path) && errno != ENOENT)
+		err(1, "cannot remove %s", rel);
+}
+
+/*
+ * A root from an image has no installation plan.  The trial confirmation
+ * needs one that names what the root holds.
+ */
+static void
+image_plan(const struct eu_json *profile, const struct eu_json *receipt)
+{
+	const struct eu_json *target = eu_get(profile, "target");
+	struct eu_json *plan = eu_new(EU_OBJECT), *copy = eu_new(EU_OBJECT);
+
+	if (target == NULL || target->type != EU_OBJECT)
+		errx(1, "the previous system has no target in its profile");
+	for (const struct eu_json *p = target->child; p; p = p->next)
+		eu_put(copy, p->key, eu_text(field(target, p->key)));
+	eu_put(plan, "schema", eu_text("emberbsd.install-plan.v1"));
+	eu_put(plan, "profile", eu_text(field(profile, "profile")));
+	eu_put(plan, "target", copy);
+	eu_put(plan, "os_generation", eu_int(generation_of(receipt)));
+	eu_put(plan, "os_commit", eu_text(field(receipt, "os_commit")));
+	eu_put(plan, "os_update_sha256", eu_new(EU_NULL));
+	save(DATABASE_DIR "/installed.json", plan);
+	eu_json_free(plan);
+}
+
+/*
+ * The trial confirmation compares the kernel and the records.  Refuse a root
+ * that cannot pass it, before the restart.
+ */
+static void
+check_records(const struct eu_json *profile, const struct eu_json *receipt)
+{
+	struct eu_json *plan = record(previous_root,
+	    DATABASE_DIR "/installed.json");
+	const char *schema = plan == NULL ? NULL :
+	    eu_string(eu_get(plan, "schema"));
+	const struct eu_json *g = plan == NULL ? NULL :
+	    eu_get(plan, "os_generation");
+	struct stat st;
+
+	if (schema != NULL && !strcmp(schema, "emberbsd.install-plan.v1") &&
+	    (g == NULL || g->type != EU_INTEGER ||
+	    g->integer != generation_of(receipt)))
+		errx(1, "the OS records of the previous system disagree");
+	eu_json_free(plan);
+	if (entry(previous_root, DATABASE_DIR "/local-kernel.json", &st))
+		install_check_kernel(previous_root, "netbsd",
+		    field(receipt, "os_commit"), field(profile, "kernel"), 0);
+}
+
+/*
+ * The previous system must not take again what it is rolled back from: it
+ * rejects the newer OS generation, and its service waits for the owner.
+ */
+static void
+leave_newer(const struct eu_json *profile, const struct eu_json *receipt)
+{
+	struct eu_json *running = record("/", DATABASE_DIR "/os-release.json");
+	struct eu_json *bad = record(previous_root, DATABASE_DIR "/os-bad.json");
+	int64_t here, there = generation_of(receipt);
+
+	if (running == NULL || (here = generation_of(running)) < 0 || there < 0)
+		errx(1, "cannot compare the OS generations");
+	if (here >= there) {
+		struct eu_json *hold = eu_new(EU_OBJECT);
+		eu_put(hold, "generation", eu_int(here));
+		save(DATABASE_DIR "/hold.json", hold);
+		eu_json_free(hold);
+	} else
+		discard(DATABASE_DIR "/hold.json");
+	/* The generations of two profiles belong to different channels. */
+	if (here > there && same_text(eu_get(running, "profile"),
+	    eu_get(profile, "profile")) &&
+	    (bad == NULL || generation_of(bad) < here)) {
+		struct eu_json *floor = eu_new(EU_OBJECT);
+		eu_put(floor, "profile", eu_text(field(profile, "profile")));
+		eu_put(floor, "generation", eu_int(here));
+		save(DATABASE_DIR "/os-bad.json", floor);
+		eu_json_free(floor);
+	}
+	eu_json_free(running);
+	eu_json_free(bad);
+}
+
+/*
+ * Make the previous system ready for a trial.  Nothing but its update records
+ * changes.  The caller arms the trial.
+ */
+void
+install_revert(const struct slot *s, int dest)
+{
+	char raw[MAXPATHLEN], path[MAXPATHLEN], sha[SHA256_DIGEST_STRING_LENGTH];
+	struct eu_json *profile, *receipt, *back;
+	struct ufs_args args;
+	struct stat st;
+	const char *reason;
+
+	if (!unwritten(s, dest))
+		errx(1, "slot %c does not hold the previous system", 'A' + dest);
+	if (getdiskrawname(raw, sizeof(raw), s->device[dest]) == NULL)
+		err(1, "raw device of %s", s->device[dest]);
+	install_run("/sbin/fsck_ffs", "-p", raw, (const char *)NULL);
+	if (mkdtemp(previous_root) == NULL || atexit(release_previous))
+		err(1, "make a mount point");
+	memset(&args, 0, sizeof(args));
+	args.fspec = __UNCONST(s->device[dest]);
+	if (mount(MOUNT_FFS, previous_root, MNT_NODEV | MNT_NOEXEC | MNT_NOSUID,
+	    &args, sizeof(args)))
+		err(1, "mount slot %c", 'A' + dest);
+	previous_mounted = true;
+
+	previous_path(path, PROFILE_FILE);
+	profile = slot_profile_file(path);
+	if (!same_layout(s, profile))
+		errx(1, "slot %c is not of this installation", 'A' + dest);
+	slot_check_machine(profile);
+	if ((reason = unbootable(s, dest, previous_root)) != NULL)
+		errx(1, "slot %c cannot start: %s", 'A' + dest, reason);
+	if (entry(previous_root, DATABASE_DIR, &st) || !S_ISDIR(st.st_mode) ||
+	    (receipt = record(previous_root,
+	    DATABASE_DIR "/os-release.json")) == NULL ||
+	    generation_of(receipt) < 0 ||
+	    !same_text(eu_get(receipt, "profile"), eu_get(profile, "profile")))
+		errx(1, "slot %c has no valid OS record", 'A' + dest);
+
+	check_records(profile, receipt);
+	if (entry(previous_root, DATABASE_DIR "/installed.json", &st))
+		image_plan(profile, receipt);
+	leave_newer(profile, receipt);
+	/* Its own unfinished records describe the time before the update. */
+	discard(DATABASE_DIR "/attempt.json");
+	discard(DATABASE_DIR "/confirm.json");
+	previous_path(path, DATABASE_DIR "/installed.json");
+	if (SHA256_File(path, sha) == NULL)
+		err(1, "installation plan of slot %c", 'A' + dest);
+	eu_json_free(profile);
+	eu_json_free(receipt);
+	if (unmount(previous_root, 0))
+		err(1, "unmount %s", previous_root);
+	previous_mounted = false;
+
+	/* Name the slot here before the loader record does. */
+	back = eu_new(EU_OBJECT);
+	eu_put(back, "slot", eu_text(dest ? "B" : "A"));
+	eu_put(back, "sha256", eu_text(sha));
+	if (eu_save("/" RETURN_RECORD, back, 0600))
+		err(1, "cannot write /" RETURN_RECORD);
+	eu_json_free(back);
+	if (s->good != s->running)
+		slot_marker(s, "osgood.dat", s->running);
+	if (s->back != s->running)
+		slot_marker(s, "osback.dat", s->running);
+	slot_receipt(s, dest, sha);
 }
