@@ -845,8 +845,7 @@ def stage_dropbear(root, prefix):
 def stage_network(root, source, overlay, interface, pwd_mkdb, dhcpcd_dest,
                   root_device, root_partition='a', root_filesystem='ffs',
                   mdns_enabled=False, ssh_enabled=False, logging_enabled=False,
-                  openssh_crypto='openssl', sftp_enabled=False, display_enabled=False,
-                  dropbear_prefix=None):
+                  openssh_crypto='openssl', sftp_enabled=False, dropbear_prefix=None):
     """Stage standard init/rc network services over the normal OS defaults."""
     import os
     import re
@@ -871,8 +870,6 @@ def stage_network(root, source, overlay, interface, pwd_mkdb, dhcpcd_dest,
         raise ValueError('Dropbear requires the ssh toolset')
     if sftp_enabled and not openssh_enabled:
         raise ValueError('SFTP requires SSH to be enabled')
-    if not isinstance(display_enabled, bool):
-        raise ValueError('display switch must be boolean')
     critical_filesystems = '/tmp /var/run' + (' /dev/pts' if ssh_enabled else '')
     for name in ('bin', 'sbin', 'usr/bin', 'usr/sbin', 'usr/libexec', 'etc/defaults',
                  'etc/rc.network.d', 'tmp', 'var/run', 'var/run/dhcpcd',
@@ -910,7 +907,7 @@ def stage_network(root, source, overlay, interface, pwd_mkdb, dhcpcd_dest,
     network_rc_conf = (
         (source / 'etc/rc.conf').read_text().rstrip() + '\n\n'
         'rc_configured=YES\n'
-        f'rc_status_display="{ "/dev/ttyE0" if display_enabled else "" }"\n'
+        'rc_status_display=""\n'
         'rc_directories=/etc/rc.network.d\n'
         f'critical_filesystems_local="{critical_filesystems}"\n'
         'hostname=\n'
@@ -1648,7 +1645,6 @@ def run_console(arguments):
                                'EMBER_LIBEVENT_SOURCE', 'EMBER_TCP_WRAPPERS_SOURCE',
                                'EMBER_ZLIB_SOURCE'))
             command.append(openssh_crypto)
-            command.append('yes' if 'display' in selected_toolsets else 'no')
             command.append(dropbear_prefix)
         orchestrator_log = network_orchestrator_log(output) if is_network else output / 'logs/orchestrator.log'
         native_os.run_native_os(native, source=str(source), routing=str(output / 'routing'), cwd=str(source),
@@ -1754,15 +1750,13 @@ if __name__ == '__main__':
         write_if_different(sys.argv[2], network_crunch_configuration(sys.argv[4], sys.argv[3]))
     elif len(sys.argv) == 3 and sys.argv[1] == 'network-crunch-makeflags':
         print(network_crunch_make_assignments(sys.argv[2]))
-    elif len(sys.argv) in (17, 18) and sys.argv[1] == 'stage-network':
+    elif len(sys.argv) in (16, 17) and sys.argv[1] == 'stage-network':
         if any(value not in ('yes', 'no') for value in sys.argv[11:14]):
             raise SystemExit('stage-network feature switches must be yes or no')
         if sys.argv[14] not in ('openssl', 'builtin'):
             raise SystemExit('stage-network OpenSSH crypto mode must be openssl or builtin')
         if sys.argv[15] not in ('yes', 'no'):
             raise SystemExit('stage-network SFTP switch must be yes or no')
-        if sys.argv[16] not in ('yes', 'no'):
-            raise SystemExit('stage-network display switch must be yes or no')
         stage_network(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6],
                       sys.argv[7], sys.argv[8], sys.argv[9], sys.argv[10],
                       mdns_enabled=sys.argv[11] == 'yes',
@@ -1770,7 +1764,6 @@ if __name__ == '__main__':
                       logging_enabled=sys.argv[13] == 'yes',
                       openssh_crypto=sys.argv[14],
                       sftp_enabled=sys.argv[15] == 'yes',
-                      display_enabled=sys.argv[16] == 'yes',
-                      dropbear_prefix=sys.argv[17] if len(sys.argv) == 18 else '')
+                      dropbear_prefix=sys.argv[16] if len(sys.argv) == 17 else '')
     else:
-        raise SystemExit('usage: static-profile.py stage-overlay DIRECTORY ROOT | link-if-same TARGET LINK | stage-network ROOT SOURCE OVERLAY INTERFACE PWD_MKDB DHCPCD_SOURCE ROOT_DEVICE ROOT_PARTITION ROOT_FILESYSTEM MDNS_ENABLED SSH_ENABLED LOGGING_ENABLED OPENSSH_CRYPTO SFTP_ENABLED DISPLAY_ENABLED [DROPBEAR_PREFIX]')
+        raise SystemExit('usage: static-profile.py stage-overlay DIRECTORY ROOT | link-if-same TARGET LINK | stage-network ROOT SOURCE OVERLAY INTERFACE PWD_MKDB DHCPCD_SOURCE ROOT_DEVICE ROOT_PARTITION ROOT_FILESYSTEM MDNS_ENABLED SSH_ENABLED LOGGING_ENABLED OPENSSH_CRYPTO SFTP_ENABLED [DROPBEAR_PREFIX]')

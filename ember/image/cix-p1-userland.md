@@ -371,11 +371,10 @@ binary for standard text-safe transfers over a captured console. It is opt-in;
 the normal network profile remains unchanged.
 `usb` adds `/usr/sbin/usbdevs`, `/dev/drvctl`, and the 16 USB controller nodes
 from the target `MAKEDEV usbs` group. Run `usbdevs -v` to inspect the attached devices.
-`display` adds `/dev/ttyE0` through the `wscons` MAKEDEV group and selects it as
-an optional secondary startup status sink. The screen receives a fixed title,
-rc script stage names, completion statuses, and the final startup result. Script
-output, service configuration, credentials, and network readiness are never
-displayed there. The standard console and UART remain the primary boot output.
+`display` adds `/dev/ttyE0` through the `wscons` MAKEDEV group. The startup
+messages stay on the standard console and UART. To show the names and results of
+the rc scripts on the screen also, set `rc_status_display=/dev/ttyE0` in
+`etc/rc.conf` of the staged root. This text makes the startup longer.
 `mdns` adds `mdnsd` to `console-tools` and stages its standard service script,
 service account, and enabled rc configuration. Without `mdns`, the service
 program and its staged service configuration are omitted.

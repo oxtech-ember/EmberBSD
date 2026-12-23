@@ -1186,7 +1186,7 @@ with tempfile.TemporaryDirectory(prefix='static-network-') as temporary:
          target_files + 'target_files "$@"', 'stage',
          sys.executable, '-B', str(path), 'stage-network', str(cli_minimal),
          str(source), str(overlay), 'wifi0', str(pwd_mkdb), str(dhcp_dest),
-         'md0', 'a', 'ffs', 'no', 'no', 'no', 'builtin', 'no', 'no'],
+         'md0', 'a', 'ffs', 'no', 'no', 'no', 'builtin', 'no'],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
     check(cli_result.returncode == 0 and
           'sshd=NO' in (cli_minimal / 'etc/rc.conf').read_text(),
@@ -1196,15 +1196,6 @@ with tempfile.TemporaryDirectory(prefix='static-network-') as temporary:
         ('root', 0o700), ('var/tmp', 0o1777), ('etc/login.conf.db', 0o644),
         ('etc/wpa_supplicant.conf', 0o600))),
         'target staging separates public paths, account files and DHCP state under a private host mask')
-    display_root = temporary / 'root-display'
-    display_root.mkdir()
-    profile.stage_network(display_root, source, overlay, 'wifi0', pwd_mkdb,
-                          dhcp_dest, 'md0', 'a', display_enabled=True)
-    display_rc = (display_root / 'etc/rc.conf').read_text()
-    check('rc_status_display="/dev/ttyE0"' in display_rc and
-          'wscons=' not in display_rc and
-          not (display_root / 'etc/rc.network.d/wscons').exists(),
-          'display staging selects only a secondary sink without wscons startup')
     check(not (services / 'etc/ssh/ssh_host_ed25519_key').exists() and
           not (services / 'root/.ssh/authorized_keys').exists() and
           not (services / 'etc/rc.d').exists() and
