@@ -75,8 +75,9 @@ fusbtc*		at iic?			# FUSB302 USB Type-C controller
 pseudo-device	btuart
 
 # A133 tablets: CPU frequency scaling with the vendor operating points.
-# Off by default until it is tested on the board.
-#options 	SUN50I_A133_CPU_DVFS
+# A boot keeps the boot loader's rate.  machdep.cpufreq selects another one,
+# and thermal throttling lowers it.
+options 	SUN50I_A133_CPU_DVFS
 
 # Touchscreen, volume keys and audio on supported tablets.
 gt9xx*		at iic?

@@ -1,10 +1,13 @@
 # YS-M33 A133: first CPU frequency trial
 
-The boot loader leaves the CPU at 1008 MHz. A kernel with
-`options SUN50I_A133_CPU_DVFS` can change the rate. It does not change it
-at boot. Only `machdep.cpufreq` and thermal throttling do.
+The boot loader leaves the CPU at 1008 MHz. `EMBER64` has
+`options SUN50I_A133_CPU_DVFS`, so the kernel can change the rate. It does
+not change it at boot. Only `machdep.cpufreq` and thermal throttling do.
 
-This procedure is not tested on the tablet yet.
+One YS-M33 of class `b2` passed this procedure up to 1512 MHz at 1100 mV
+on 23 December 2026. The CPU reached 74.5 C in 30 minutes of load with the
+application on screen. Run the procedure again for another chip class or
+another enclosure.
 
 ## Factory limits
 
@@ -23,8 +26,9 @@ voltages.
 
 ## Kernel
 
-Boot the trial kernel from RAM. Then a power cycle always returns to the
-installed system. If the tablet stops, hold the power button.
+On a tablet that did not pass this procedure, boot the kernel from RAM.
+Then a power cycle always returns to the installed system. If the tablet
+stops, hold the power button.
 
 ## Before the first step
 
@@ -62,7 +66,7 @@ Set the accepted rate in `/etc/sysctl.conf`. Use the node name that
 `sysctl machdep.cpufreq` shows:
 
 ```
-machdep.cpufreq.cpu0.target=1464
+machdep.cpufreq.cpu0.target=1512
 ```
 
-Then add the option to the `EMBER64` kernel configuration.
+A fixed point also stays in use when the tablet is idle.
