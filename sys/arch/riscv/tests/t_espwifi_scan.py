@@ -166,7 +166,8 @@ static void espwifi_if_key_control(struct espwifi_softc *sc) {
 static void espwifi_os_sem_give(void *p) { (void)p;assert(!held);signals++; }
 static void atomic_store_release(unsigned *p,unsigned v) { *p=v; }
 static void if_link_state_change(struct ifnet *p,int s) { (void)p;(void)s; }
-static void ieee80211_sta_leave(struct ieee80211com *ic,struct ieee80211_node *ni) { (void)ic;(void)ni; }
+static int leaves;
+static void ieee80211_sta_leave(struct ieee80211com *ic,struct ieee80211_node *ni) { assert(ni==ic->ic_bss);leaves++; }
 static void espwifi_os_sem_take(void *p,int t) { (void)p;(void)t;if (++waits==2) longjmp(done,1); }
 static void espwifi_os_task_delay(unsigned t) { (void)t;assert(0); }
 static int espwifi_scan_capture(int on) { if(on){starts++;return fail?9:0;} stops++;return 0; }
@@ -262,6 +263,12 @@ int main(void) {
 	    espwifi_sc.sc_ic.ic_state==IEEE80211_S_AUTH &&
 	    espwifi_sc.sc_join_pending && !espwifi_sc.sc_scan_pending &&
 	    ends==ends_before_stale_completion);
+	/* A join that ends before the association is reported once. */
+	assert(leaves==0);
+	assert(!espwifi_if_newstate(&espwifi_sc.sc_ic,IEEE80211_S_SCAN,-1));
+	assert(leaves==1 && espwifi_sc.sc_scan_pending);
+	assert(!espwifi_if_newstate(&espwifi_sc.sc_ic,IEEE80211_S_SCAN,-1));
+	assert(leaves==1);
 	struct espwifi_softc joinsc={.sc_radio_ready=true,.sc_sta_started=true,
 	    .sc_scan_ctl_sem=(void *)1,
 	    .sc_port_authorized=1,.sc_ptk_installed=true,.sc_newstate=oldstate};

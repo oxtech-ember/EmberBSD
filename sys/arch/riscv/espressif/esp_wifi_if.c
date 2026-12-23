@@ -1646,15 +1646,27 @@ auth_rejected:
 		/* Manual roaming leaves the state at SCAN after completion. */
 		ieee80211_begin_scan(ic, 1);
 	} else {
-		int error = sc->sc_newstate(ic, state, arg);
+		int error;
 
+		/*
+		 * The firmware ended this join before the association.  Tell
+		 * the supplicant, which otherwise waits for the result and
+		 * ignores the network that the next scan finds.
+		 */
+		if (state == IEEE80211_S_SCAN && ic->ic_bss != NULL &&
+		    (oldstate == IEEE80211_S_AUTH ||
+		    oldstate == IEEE80211_S_ASSOC))
+			ieee80211_sta_leave(ic, ic->ic_bss);
+		error = sc->sc_newstate(ic, state, arg);
 		if (error)
 			return error;
 	}
 	mutex_spin_enter(&sc->sc_scan_lock);
 	if (++sc->sc_scan_generation == 0)
 		sc->sc_scan_generation++;
-	sc->sc_scan_pending = (state == IEEE80211_S_SCAN);
+	/* With manual roaming, a lost join only waits for a scan request. */
+	sc->sc_scan_pending = state == IEEE80211_S_SCAN &&
+	    (ic->ic_flags & IEEE80211_F_SCAN) != 0;
 	ready = sc->sc_scan_pending && sc->sc_radio_ready && sc->sc_scan_enabled;
 	radio_ready = sc->sc_radio_ready;
 	mutex_spin_exit(&sc->sc_scan_lock);
@@ -2176,18 +2188,21 @@ espwifi_if_join_control(struct espwifi_softc *sc)
 			printf("espwifi0: radio teardown barrier failed\n");
 			return;
 		}
-		if (rescan && (sc->sc_ec.ec_if.if_flags & IFF_RUNNING) != 0) {
-			KERNEL_LOCK(1, NULL);
-			int s = splnet();
+		KERNEL_LOCK(1, NULL);
+		int s = splnet();
+		if (rescan && (sc->sc_ec.ec_if.if_flags & IFF_RUNNING) != 0)
 			(void)ieee80211_new_state(&sc->sc_ic,
 			    IEEE80211_S_SCAN, -1);
-			splx(s);
-			KERNEL_UNLOCK_ONE(NULL);
-		}
-		/* Publish the final state before admitting the next SAE configure. */
+		/*
+		 * Publish the final state before admitting the next SAE
+		 * configure.  The supplicant now knows the end of the join, so
+		 * do it before another thread can start the next one.
+		 */
 		mutex_spin_enter(&sc->sc_scan_lock);
 		sc->sc_join_barrier_busy = false;
 		mutex_spin_exit(&sc->sc_scan_lock);
+		splx(s);
+		KERNEL_UNLOCK_ONE(NULL);
 #ifdef ESPWIFI_NET80211_WPA2
 		espwifi_if_sae_teardown_complete(sc);
 #endif
