@@ -531,7 +531,6 @@ a133_commit_work(struct work *work, void *cookie)
 	struct drm_crtc_state *crtc;
 	uint64_t frame = 0, time_ns = 0;
 	uint32_t addr = sc->boot_addr;
-	bool vblank_ref = false;
 	int error;
 
 	struct drm_gem_object *object = NULL;
@@ -549,13 +548,15 @@ a133_commit_work(struct work *work, void *cookie)
 	}
 	error = crtc->active && plane->fb != NULL ?
 	    ember_drm_flip_wait_producer(plane->fence) : 0;
-	if (error == 0 && sc->vblank_irq) {
-		if (crtc->active && !sc->vblank_on) {
-			drm_crtc_vblank_on(&sc->crtc);
-			sc->vblank_on = true;
-		}
-		if (sc->vblank_on)
-			vblank_ref = drm_crtc_vblank_get(&sc->crtc) == 0;
+	/*
+	 * Take no vblank reference for the flip.  a133_flip() holds the frame
+	 * interrupt until the latch, and the event carries its own frame
+	 * number and time.  DRM keeps the interrupt on for
+	 * drm_vblank_offdelay (5 s) after the last reference.
+	 */
+	if (error == 0 && sc->vblank_irq && crtc->active && !sc->vblank_on) {
+		drm_crtc_vblank_on(&sc->crtc);
+		sc->vblank_on = true;
 	}
 	/*
 	 * A failed producer fails this event only; the panel keeps its frame.
@@ -581,8 +582,6 @@ a133_commit_work(struct work *work, void *cookie)
 	cv_broadcast(&sc->idle_cv);
 	mutex_exit(&sc->lock);
 	ember_drm_flip_finish(&sc->crtc, &crtc->event, frame, time_ns, error);
-	if (vblank_ref)
-		drm_crtc_vblank_put(&sc->crtc);
 	if (!crtc->active && sc->vblank_on) {
 		drm_crtc_vblank_off(&sc->crtc);
 		sc->vblank_on = false;

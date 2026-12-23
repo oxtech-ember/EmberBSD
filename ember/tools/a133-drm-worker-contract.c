@@ -42,6 +42,8 @@ struct a133_drm {
 
 static struct a133_drm *device;
 static unsigned holds, vblank, finished, hw_done, clean, cleanup_done;
+/* DRM keeps the frame interrupt for seconds after the last vblank put. */
+static bool lingering;
 static uint32_t flipped;
 static int result;
 
@@ -68,13 +70,14 @@ static void drm_crtc_vblank_on(struct drm_crtc *c)
 {
 	assert(c == &device->crtc && !device->vblank_on && !finished);
 }
-static int drm_crtc_vblank_get(struct drm_crtc *c)
+__attribute__((unused)) static int drm_crtc_vblank_get(struct drm_crtc *c)
 {
 	assert(c == &device->crtc && device->vblank_on && !finished);
 	vblank++;
+	lingering = true;
 	return 0;
 }
-static void drm_crtc_vblank_put(struct drm_crtc *c)
+__attribute__((unused)) static void drm_crtc_vblank_put(struct drm_crtc *c)
 {
 	assert(c == &device->crtc && vblank == 1 && finished == 1);
 	vblank--;
@@ -168,9 +171,15 @@ main(void)
 		holds = vblank = finished = hw_done = clean = cleanup_done = 0;
 		flipped = 0;
 		result = -1;
+		lingering = false;
 		a133_commit_work(&job.work, &sc);
 		assert(result == error && finished == 1 && job.done != job.nonblock);
 		assert(!state.crtc.event && !sc.busy && !vblank && cleanup_done == 1);
+		if (lingering) {
+			fprintf(stderr, "FAIL: a flip leaves the frame interrupt "
+			    "on for drm_vblank_offdelay\n");
+			return 1;
+		}
 		if (error) {
 			assert(!flipped && !holds && old.refs == 1 && sc.shown == &old);
 		} else if (scenario == 4) {
