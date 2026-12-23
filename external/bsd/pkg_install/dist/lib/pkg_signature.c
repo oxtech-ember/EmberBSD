@@ -313,9 +313,9 @@ cleanup:
 	return -1;
 }
 
-int
-pkg_verify_signature(const char *archive_name, struct archive **archive,
-    struct archive_entry **entry, char **pkgname)
+static int
+open_signed_package(const char *archive_name, struct archive **archive,
+    struct archive_entry **entry, char **pkgname, int check_certificate)
 {
 	struct signature_archive *state;
 	struct archive_entry *my_entry;
@@ -367,19 +367,21 @@ pkg_verify_signature(const char *archive_name, struct archive **archive,
 			free(state);
 			goto no_valid_signature;
 		}
-		has_sig = !gpg_verify(hash_file, hash_len, gpg_keyring_verify,
+		has_sig = !check_certificate ||
+		    !gpg_verify(hash_file, hash_len, gpg_keyring_verify,
 		    signature_file, signature_len);
 
 		free(signature_file);
 	} else {
 #ifdef HAVE_SSL
-		has_sig = !easy_pkcs7_verify(hash_file, hash_len, signature_file,
+		has_sig = !check_certificate ||
+		    !easy_pkcs7_verify(hash_file, hash_len, signature_file,
 		    signature_len, certs_packages, 1);
 
 		free(signature_file);
 #else
 		warnx("No OpenSSL support compiled in, skipping signature");
-		has_sig = 0;
+		has_sig = !check_certificate;
 		free(signature_file);
 #endif
 	}
@@ -403,8 +405,13 @@ pkg_verify_signature(const char *archive_name, struct archive **archive,
 	a = prepare_archive();
 	if (archive_read_open(a, state, NULL, verify_signature_read_cb,
 	    verify_signature_close_cb)) {
-		warnx("Can't open signed package file");
+		warnx("Can't open signed package file `%s'", archive_name);
 		archive_read_free(a);
+		/*
+		 * A failed open has already called the close callback.  It
+		 * released the outer archive, so the caller must not use it.
+		 */
+		*archive = NULL;
 		goto no_valid_signature;
 	}
 	*archive = a;
@@ -414,6 +421,55 @@ pkg_verify_signature(const char *archive_name, struct archive **archive,
 
 no_valid_signature:
 	return -1;
+}
+
+int
+pkg_verify_signature(const char *archive_name, struct archive **archive,
+    struct archive_entry **entry, char **pkgname)
+{
+
+	return open_signed_package(archive_name, archive, entry, pkgname, 1);
+}
+
+/*
+ * Read a signed package file to its end and compare each block with its
+ * hash.  Return -1 if the file is damaged or short.  Return 0 if it is
+ * complete, or if it is not a signed package.
+ *
+ * This is a damage check, not a trust decision: it does not look at the
+ * certificate.  The caller must still verify the signature.
+ */
+int
+pkg_check_signed_blocks(const char *archive_name)
+{
+	struct archive *archive;
+	struct archive_entry *entry = NULL;
+	char *name, *pkgname = NULL;
+	int r;
+
+	archive = open_archive(archive_name, &name);
+	if (archive == NULL)
+		return -1;
+	free(name);
+
+	if (open_signed_package(archive_name, &archive, &entry, &pkgname, 0)) {
+		/* No package name: there is no signature to compare with. */
+		r = pkgname == NULL ? 0 : -1;
+	} else if (pkgname == NULL) {
+		r = 0;
+	} else {
+		while ((r = archive_read_next_header(archive, &entry)) ==
+		    ARCHIVE_OK) {
+			if (archive_read_data_skip(archive) != ARCHIVE_OK)
+				break;
+		}
+		r = r == ARCHIVE_EOF ? 0 : -1;
+	}
+
+	free(pkgname);
+	if (archive != NULL)
+		archive_read_free(archive);
+	return r;
 }
 
 int

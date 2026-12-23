@@ -403,6 +403,7 @@ void pkg_install_show_variable(const char *);
 /* Package signature creation and validation */
 int pkg_verify_signature(const char *, struct archive **, struct archive_entry **, char **);
 int pkg_full_signature_check(const char *, struct archive **);
+int pkg_check_signed_blocks(const char *);
 #ifdef HAVE_SSL
 void pkg_sign_x509(const char *, const char *, const char *, const char *);
 #endif

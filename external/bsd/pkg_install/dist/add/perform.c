@@ -57,6 +57,9 @@ __RCSID("$NetBSD: perform.c,v 1.15 2026/12/08 20:26:41 wiz Exp $");
 
 #include <archive.h>
 #include <archive_entry.h>
+#ifndef BOOTSTRAP
+#include <fetch.h>
+#endif
 
 #include "lib.h"
 #include "add.h"
@@ -1485,14 +1488,48 @@ check_license(struct pkg_task *pkg)
 #endif
 }
 
+#ifndef BOOTSTRAP
+/*
+ * The local file that a package comes from, or NULL.  A package that pkg_add
+ * found in a local PKG_PATH, as each dependency is, has a file: name.  A
+ * remote package is not downloaded twice.  A pipe or a device is not read
+ * twice, because the second read would not start at the beginning.
+ */
+static char *
+local_package_file(const char *name)
+{
+	struct url *url;
+	struct stat sb;
+	char *path;
+
+	if (!IS_URL(name)) {
+		path = xstrdup(name);
+	} else {
+		if (strncmp(name, "file:", 5) != 0 ||
+		    (url = fetchParseURL(name)) == NULL)
+			return NULL;
+		path = fetchUnquotePath(url);
+		fetchFreeURL(url);
+		if (path == NULL)
+			return NULL;
+	}
+
+	if (stat(path, &sb) == -1 || !S_ISREG(sb.st_mode)) {
+		free(path);
+		return NULL;
+	}
+	return path;
+}
+#endif
+
 /*
  * Install a single package.
  */
 static int
 pkg_do(const char *pkgpath, int mark_automatic, int top_level)
 {
-	char *archive_name;
-	int status, invalid_sig;
+	char *archive_name = NULL;
+	int status, invalid_sig, is_signed = 0;
 	struct pkg_task *pkg;
 
 	pkg = xcalloc(1, sizeof(*pkg));
@@ -1508,10 +1545,11 @@ pkg_do(const char *pkgpath, int mark_automatic, int top_level)
 #ifndef BOOTSTRAP
 	invalid_sig = pkg_verify_signature(archive_name, &pkg->archive, &pkg->entry,
 	    &pkg->pkgname);
+	/* The package name comes from the signature. */
+	is_signed = pkg->pkgname != NULL;
 #else
 	invalid_sig = 0;
 #endif
-	free(archive_name);
 
 	if (pkg->archive == NULL)
 		goto clean_memory;
@@ -1585,6 +1623,25 @@ pkg_do(const char *pkgpath, int mark_automatic, int top_level)
 
 	if (check_implicit_conflict(pkg))
 		goto clean_memory;
+
+#ifndef BOOTSTRAP
+	/*
+	 * The blocks of a signed package are compared as they are read.  Read
+	 * a local file to its end before the first change.  A damaged or
+	 * short package must not remove the old version or run its scripts.
+	 */
+	if (is_signed && !Fake) {
+		char *path = local_package_file(archive_name);
+		int damaged = path != NULL && pkg_check_signed_blocks(path);
+
+		free(path);
+		if (damaged) {
+			warnx("%s: the package file is damaged, "
+			    "nothing was changed", pkg->pkgname);
+			goto clean_memory;
+		}
+	}
+#endif
 
 	if (pkg->other_version != NULL) {
 		/*
@@ -1697,6 +1754,7 @@ clean_memory:
 		archive_read_free(pkg->archive);
 	free(pkg->other_version);
 	free(pkg->pkgname);
+	free(archive_name);
 clean_find_archive:
 	free(pkg);
 	HideStdout = FALSE;
