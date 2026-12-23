@@ -23,6 +23,8 @@ setenv ember_armed no
 setenv ember_tries 0
 setenv ember_count no
 setenv ember_watch no
+setenv ember_full no
+setenv ember_saved no
 
 # One-byte marker files. A marker is valid only when its size is 1.
 setenv e_good 'fatload ${ember_dev} @MARKER_ADDRESS@ osgood.dat 2'
@@ -55,8 +57,10 @@ setenv p_trial 'run e_have e_hc e_diff e_dash e_write e_zero e_next e_one e_isd 
 # Boot limit. The loader adds one to attempts.dat before each boot of the good
 # slot, and a health check in the system writes "0". After three boots that
 # nothing cleared, the script starts the backup slot when it differs, or else
-# it returns to the factory boot. A missing file means no limit. A trial is
-# not counted.
+# it returns to the factory boot. The count goes on to "6" on that fallback.
+# At "6" the script tries the good slot once more and writes "3" again, so each
+# fourth boot is a new try. A missing file means no limit. A trial is not
+# counted.
 setenv e_ntri 'itest.s ${ember_trial} != yes'
 setenv e_att 'fatload ${ember_dev} @MARKER_ADDRESS@ attempts.dat 2'
 setenv e_counted 'setenv ember_count yes'
@@ -68,26 +72,51 @@ setenv e_is3 'itest.b *@MARKER_ADDRESS@ == 0x33'
 setenv e_t1 'setenv ember_tries 1'
 setenv e_t2 'setenv ember_tries 2'
 setenv e_t3 'setenv ember_tries 3'
+setenv e_is4 'itest.b *@MARKER_ADDRESS@ == 0x34'
+setenv e_is5 'itest.b *@MARKER_ADDRESS@ == 0x35'
+setenv e_is6 'itest.b *@MARKER_ADDRESS@ == 0x36'
+setenv e_t4 'setenv ember_tries 4'
+setenv e_t5 'setenv ember_tries 5'
+setenv e_t6 'setenv ember_tries 6'
 setenv p_att 'run e_have e_ntri e_att e_counted'
 setenv p_tries 'run e_count e_is1 e_t1; run e_count e_is2 e_t2; run e_count e_is3 e_t3'
+setenv p_tries2 'run e_count e_is4 e_t4; run e_count e_is5 e_t5; run e_count e_is6 e_t6'
 
-setenv e_full 'itest.s x${ember_tries} == x3'
+setenv e_s3 'itest.s x${ember_tries} == x3'
+setenv e_s4 'itest.s x${ember_tries} == x4'
+setenv e_s5 'itest.s x${ember_tries} == x5'
+setenv e_mfull 'setenv ember_full yes'
+setenv p_isfull 'run e_s3 e_mfull; run e_s4 e_mfull; run e_s5 e_mfull'
+setenv e_full 'itest.s x${ember_full} == xyes'
 setenv e_bad 'setenv ember_bad ${ember_slot}'
 setenv e_clear 'setenv ember_slot -'
 setenv e_same 'itest.s x${ember_slot} == x${ember_bad}'
-setenv e_nocount 'setenv ember_count no'
-setenv p_full 'run e_full e_bad e_clear; run e_full p_back; run e_full e_same e_clear; run e_full e_nocount'
+setenv p_full 'run e_full e_bad e_clear; run e_full p_back; run e_full e_same e_clear'
 
 setenv e_c0 'itest.s x${ember_tries} == x0'
 setenv e_c1 'itest.s x${ember_tries} == x1'
 setenv e_c2 'itest.s x${ember_tries} == x2'
+setenv e_c3 'itest.s x${ember_tries} == x3'
+setenv e_c4 'itest.s x${ember_tries} == x4'
+setenv e_c5 'itest.s x${ember_tries} == x5'
+setenv e_c6 'itest.s x${ember_tries} == x6'
 setenv e_w1 'mw.b @MARKER_ADDRESS@ 31 1'
 setenv e_w2 'mw.b @MARKER_ADDRESS@ 32 1'
 setenv e_w3 'mw.b @MARKER_ADDRESS@ 33 1'
+setenv e_w4 'mw.b @MARKER_ADDRESS@ 34 1'
+setenv e_w5 'mw.b @MARKER_ADDRESS@ 35 1'
+setenv e_w6 'mw.b @MARKER_ADDRESS@ 36 1'
 setenv e_save 'fatwrite ${ember_dev} @MARKER_ADDRESS@ attempts.dat 1'
 setenv e_watched 'setenv ember_watch yes'
 setenv p_inc 'run e_count e_c0 e_w1; run e_count e_c1 e_w2; run e_count e_c2 e_w3'
-setenv p_save 'run e_count e_save e_watched'
+setenv p_inc2 'run e_count e_c3 e_w4; run e_count e_c4 e_w5; run e_count e_c5 e_w6'
+setenv p_inc3 'run e_count e_c6 e_w3'
+setenv e_saved 'setenv ember_saved yes'
+setenv p_save 'run e_count e_save e_saved'
+# A fallback boot counts, but the timer stays off.
+setenv e_kept 'itest.s x${ember_saved} == xyes'
+setenv e_nfull 'itest.s x${ember_full} != xyes'
+setenv p_watch 'run e_kept e_nfull e_watched'
 setenv p_wtrial 'run e_tri e_watched'
 
 # Load an Android boot header, the slot kernel and the device tree of this
@@ -142,7 +171,10 @@ setenv p_guard3 'run e_wat e_unmarked e_woff'
 # Restart the 16-second period immediately before the kernel. If "bootm"
 # returns, a watched boot goes back through a reset.
 setenv e_go 'bootm 45000000'
+# One name for the boot limit keeps the last line short.
+setenv p_limit 'run p_att; run p_tries; run p_tries2; run p_isfull; run p_full'
+setenv p_count 'run p_inc; run p_inc2; run p_inc3'
 setenv p_boot 'run e_ok e_wat e_wkick; run e_ok e_go; run e_ok e_wat e_reset'
 
 # The only line that can fail. A failure ends "source", so it is the last one.
-run p_good; run p_back; run p_next; run p_trial; run p_att; run p_tries; run p_full; run p_inc; run p_loada; run p_loadb; run p_save; run p_wtrial; run p_arm; run p_mark; run p_vmark; run p_guard1; run p_guard2; run p_guard3; run p_boot
+run p_good; run p_back; run p_next; run p_trial; run p_limit; run p_count; run p_loada; run p_loadb; run p_save; run p_watch; run p_wtrial; run p_arm; run p_mark; run p_vmark; run p_guard1; run p_guard2; run p_guard3; run p_boot

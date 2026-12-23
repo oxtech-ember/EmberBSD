@@ -7,6 +7,8 @@
 # health log. Set both in rc.conf, and order the product after this service. Then it keeps the watchdog in kernel tickle mode and writes "0".
 # Without that line the script does nothing, and the watchdog restarts the
 # board. Without attempts.dat the script leaves the watchdog unchanged.
+# It also leaves both alone while the running slot is not the confirmed slot:
+# "ember-os-slot confirm" needs the trial timer as the loader armed it.
 
 # PROVIDE: a133_boot_health
 # REQUIRE: mountcritlocal
@@ -23,11 +25,25 @@ stop_cmd=:
 : ${a133_boot_health_pattern:=}
 : ${a133_boot_health_count:=/boot/attempts.dat}
 : ${a133_boot_health_wait:=100}
+: ${a133_boot_health_slot:=/usr/libexec/ember-os-slot}
+: ${a133_boot_health_wdogctl:=/sbin/wdogctl}
 
 a133_boot_health_lines()
 {
 	grep -a -c -e "$a133_boot_health_pattern" "$a133_boot_health_log" \
 	    2>/dev/null || :
+}
+
+a133_boot_health_confirmed()
+{
+	# A system without the slot tool has no trial to protect.
+	[ -x "$a133_boot_health_slot" ] || return 0
+	state=$("$a133_boot_health_slot" status) || return 1
+	case $state in
+	*'"running":"A","confirmed":"A"'*) return 0 ;;
+	*'"running":"B","confirmed":"B"'*) return 0 ;;
+	esac
+	return 1
 }
 
 a133_boot_health_watch()
@@ -45,8 +61,10 @@ a133_boot_health_watch()
 		sleep 1
 		waited=$((waited + 1))
 	done
+	a133_boot_health_confirmed || return 0
 	# Stop the boot timer first. If that fails, the count must grow.
-	/sbin/wdogctl -d && /sbin/wdogctl -k -p 16 sunxiwdt0 || return 1
+	"$a133_boot_health_wdogctl" -d &&
+	    "$a133_boot_health_wdogctl" -k -p 16 sunxiwdt0 || return 1
 	printf 0 > "$a133_boot_health_count" && sync
 }
 

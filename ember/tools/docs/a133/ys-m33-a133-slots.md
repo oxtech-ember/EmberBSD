@@ -48,7 +48,9 @@ A reset without a confirmation starts the old slot.
 `attempts.dat` on the FAT partition turns on a limit for the good slot.
 The selector adds one before each boot and arms the watchdog as for a trial.
 When the product is on screen,
-`ember/boot/a133-boot-health.rc` stops the boot timer and writes `0`:
+`ember/boot/a133-boot-health.rc` stops the boot timer and writes `0`.
+It does this only when `ember-os-slot status` names the running slot as the
+confirmed slot. During a trial the timer and the count stay as they are:
 
 ```sh
 wdogctl -d && wdogctl -k -p 16 sunxiwdt0
@@ -67,9 +69,10 @@ a133_boot_health_pattern='first frame'
 The kernel keeps the timer for 120 seconds. A hang or a panic therefore
 restarts the board. After three boots that nothing cleared, the selector
 starts the backup slot when it differs, or else it returns to the factory
-boot. It stays there until a person or a tool writes `0`. Three power losses
-before the health check also count. An installation without the file has no
-limit and no watchdog.
+boot. The count goes on during the fallback. Each fourth boot tries the good
+slot once more, with the watchdog armed. A confirmed boot writes `0`, and the
+tablet stays on that slot. Three power losses before the health check also
+count. An installation without the file has no limit and no watchdog.
 
 ## Kernel
 

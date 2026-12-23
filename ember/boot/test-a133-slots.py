@@ -6,6 +6,8 @@ import importlib.util
 from pathlib import Path
 import re
 import sys
+import subprocess
+import tempfile
 import unittest
 
 BOOT = Path(__file__).resolve().parent
@@ -270,14 +272,34 @@ class SlotTests(unittest.TestCase):
     def test_fourth_boot_returns_to_factory_boot(self):
         machine = boot(files(good=b'B', back=b'B', **{'attempts.dat': b'3'}))
         self.assertEqual(machine.outcome, 'return')
-        self.assertEqual(machine.files['attempts.dat'], b'3')
+        self.assertEqual(machine.files['attempts.dat'], b'4')
         self.assertNotIn(WDT_MODE, machine.memory)
+
+    def test_each_fourth_boot_tries_the_good_slot_again(self):
+        state = files(good=b'B', back=b'B', **{'attempts.dat': b'3'})
+        for turn in range(2):
+            for count in (b'4', b'5', b'6'):
+                with self.subTest(turn=turn, count=count):
+                    machine = boot(state)
+                    self.assertEqual(machine.outcome, 'return')
+                    self.assertEqual(machine.files['attempts.dat'], count)
+                    self.assertNotIn(WDT_MODE, machine.memory)
+                    state = machine.files
+            machine = boot(state)
+            self.assertEqual(machine.loaded[0x45000800], 'os-b/netbsd.img')
+            self.assertEqual(machine.files['attempts.dat'], b'3')
+            self.watched(machine)
+            state = machine.files
+
+    def test_retry_without_a_count_write_is_unwatched(self):
+        machine = boot(files(good=b'B', back=b'B', **{'attempts.dat': b'6'}), fault='write')
+        self.check(machine, 'B')
 
     def test_fourth_boot_takes_a_different_backup_slot(self):
         machine = boot(files(good=b'B', back=b'A', **{'attempts.dat': b'3'}))
         self.assertEqual(machine.outcome, 'boot')
         self.assertEqual(machine.loaded[0x45000800], 'netbsd.img')
-        self.assertEqual(machine.files['attempts.dat'], b'3')
+        self.assertEqual(machine.files['attempts.dat'], b'4')
         self.assertNotIn(WDT_MODE, machine.memory)
 
     def test_hand_written_zero_counts_from_zero(self):
@@ -309,6 +331,50 @@ class SlotTests(unittest.TestCase):
         machine = boot(files(**{'attempts.dat': b'0', 'netbsd.img': None}))
         self.assertEqual(machine.outcome, 'return')
         self.assertEqual(machine.files['attempts.dat'], b'1')
+
+
+class HealthTests(unittest.TestCase):
+    def run_health(self, status, count=b'2'):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'log').write_text('first frame\n')
+            (root / 'attempts.dat').write_bytes(count)
+            (root / 'wdogctl').write_text(f'#!/bin/sh\necho "$*" >> {root}/calls\n')
+            (root / 'wdogctl').chmod(0o755)
+            if status is not None:
+                (root / 'slot').write_text(f"#!/bin/sh\n{status}\n")
+                (root / 'slot').chmod(0o755)
+            rc = (Path(__file__).parent / 'a133-boot-health.rc').read_text()
+            rc = rc.split('load_rc_config "$name"')[0].replace('. /etc/rc.subr\n', '')
+            settings = (f'a133_boot_health_log={root}/log\n'
+                        "a133_boot_health_pattern='first frame'\n"
+                        f'a133_boot_health_count={root}/attempts.dat\n'
+                        f'a133_boot_health_slot={root}/slot\n'
+                        f'a133_boot_health_wdogctl={root}/wdogctl\n')
+            subprocess.run(['sh', '-c', settings + rc + 'a133_boot_health_watch 0\n'],
+                           check=True, timeout=30)
+            calls = (root / 'calls').read_text() if (root / 'calls').exists() else ''
+            return (root / 'attempts.dat').read_bytes(), calls
+
+    def status(self, running, confirmed):
+        line = f'{{"running":"{running}","confirmed":"{confirmed}","next":null,"trial":true}}'
+        return f"echo '{line}'"
+
+    def test_confirmed_slot_stops_the_timer_and_clears_the_count(self):
+        for slot in 'AB':
+            count, calls = self.run_health(self.status(slot, slot))
+            self.assertEqual(count, b'0')
+            self.assertEqual(calls, '-d\n-k -p 16 sunxiwdt0\n')
+
+    def test_trial_keeps_the_timer_and_the_count(self):
+        for running, confirmed in ('AB', 'BA'):
+            self.assertEqual(self.run_health(self.status(running, confirmed)), (b'2', ''))
+
+    def test_unknown_state_keeps_the_timer(self):
+        self.assertEqual(self.run_health('exit 1'), (b'2', ''))
+
+    def test_system_without_slot_tool_stops_the_timer(self):
+        self.assertEqual(self.run_health(None)[0], b'0')
 
 
 if __name__ == '__main__':
