@@ -1930,8 +1930,13 @@ retry:
 	done = 0;
 	if (scatter_io_init(&vs->vs_data, offset, len, &sio)) {
 		err = scatter_io_uiomove(&sio, uio);
-		if (err == EFAULT)
+		if (err == EFAULT) {
+			mutex_enter(&vs->vs_lock);
+			if (--vb->busy <= 0)
+				cv_signal(&vs->vs_sample_cv);
+			mutex_exit(&vs->vs_lock);
 			return EFAULT;
+		}
 		done = len - sio.sio_resid;
 	} else {
 		DPRINTF(("video: invalid read\n"));
