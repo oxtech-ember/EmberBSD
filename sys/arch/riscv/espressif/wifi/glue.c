@@ -1286,10 +1286,17 @@ esp_sleep_pd_config(int domain, int option)
 	return ESP_OK;
 }
 
+/*
+ * The timer that tracks the PLL acquires a copy of this lock each second.  The
+ * copy must not be NULL: then each call would create a lock and lose it.
+ * esp_phy_enable() creates the lock before it starts the timer.
+ */
+static _lock_t phy_lock;
+
 _lock_t
 phy_get_lock(void)
 {
-	return NULL;
+	return phy_lock;
 }
 
 /* The antenna is fixed; nothing switches it. */
@@ -1338,9 +1345,7 @@ static bool phy_calibrated;
 void
 esp_phy_enable(esp_phy_modem_t modem)
 {
-	static void *lock;
-
-	espwifi_os_lock_acquire(&lock);
+	espwifi_os_lock_acquire(&phy_lock);
 	if (phy_get_modem_flag() == 0) {
 		esp_phy_common_clock_enable();
 		phy_module_enable();
@@ -1369,7 +1374,7 @@ esp_phy_enable(esp_phy_modem_t modem)
 	}
 	phy_set_modem_flag(modem);
 	phy_track_pll();
-	espwifi_os_lock_release(&lock);
+	espwifi_os_lock_release(&phy_lock);
 }
 
 void
