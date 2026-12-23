@@ -186,11 +186,11 @@ int wsdisplay_emul_attach_checked(device_t,
     struct wsemuldisplaydev_attach_args *, const struct cfargs *, device_t *)
     __attribute__((__warn_unused_result__));
 #else
-void	wsdisplay_cnattach(const struct wsscreen_descr *, void *, int, int,
-            long);
 void	wsdisplay_preattach(const struct wsscreen_descr *, void *, int, int,
             long);
 #endif
+void	wsdisplay_cnattach(const struct wsscreen_descr *, void *, int, int,
+            long);
 #ifdef WSDISPLAY_EARLYFB_HOOKS
 /* Actual binding/replay facts only. No stop, handoff or MMIO right is granted. */
 struct wsdisplay_early_output {

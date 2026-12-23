@@ -1260,6 +1260,18 @@ wsdisplay_cnattach_checked(const struct wsscreen_descr *type, void *cookie,
 	cn_publication_exit();
 	return 0;
 }
+
+/* For a driver that has no other console to fall back to. */
+void
+wsdisplay_cnattach(const struct wsscreen_descr *type, void *cookie,
+    int ccol, int crow, long defattr)
+{
+	const int error = wsdisplay_cnattach_checked(type, cookie, ccol, crow,
+	    defattr);
+
+	if (error != 0)
+		printf("wsdisplay: console not attached: %d\n", error);
+}
 #else
 void
 wsdisplay_cnattach(const struct wsscreen_descr *type, void *cookie,

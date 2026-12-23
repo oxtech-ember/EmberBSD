@@ -58,6 +58,7 @@ __KERNEL_RCSID(0, "$NetBSD: arm_simplefb.c,v 1.14 2026/04/26 13:14:07 tsutsui Ex
 #include <dev/fdt/bootfb_source.h>
 #endif
 #include <dev/fdt/fdtvar.h>
+#include <dev/fdt/fdt_console.h>
 #include <dev/fdt/simplefbvar.h>
 #ifdef WSDISPLAY_BOOTFB_DEFER
 #include <sys/atomic.h>
