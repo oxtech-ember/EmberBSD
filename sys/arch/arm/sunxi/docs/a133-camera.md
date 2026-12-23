@@ -32,8 +32,11 @@ normal system, add `sun50i_a133_camera` to `/etc/modules.conf`. The boot
 scripts read this file before they raise the securelevel. Do not add this line
 to a product image.
 
-`/dev/video0` has mode 0666. Each local user can open the camera while the
-module is loaded. Restrict the node before a product loads the module.
+`MAKEDEV` creates `/dev/video0` with mode 0666. The A133 image profile
+installs `/etc/rc.d/a133_private_video`, which sets 0600 at each start. On a
+system that the profile did not build, install
+`ember/boot/a133-private-video.rc` under that name. A product that needs the
+camera without root needs a group of its own and the mode 0660.
 
 `video-grab` writes one brightness image in PGM format. It uses memory mapped
 streaming.
@@ -99,5 +102,5 @@ Tested on a YS-M33 tablet with a GC2145 front camera:
 - the camera loses power at the last close.
 
 Not tested: colour, a GC02M1 board, `modunload`, power use and long runs. The
-hardware test used a module without the frame number change and a kernel
-without the `video(4)` buffer change.
+hardware test used a module without the later changes to the frame number, the
+stream stop and the unload, and a kernel without the `video(4)` changes.

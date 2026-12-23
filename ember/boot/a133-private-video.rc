@@ -1,0 +1,29 @@
+#!/bin/sh
+# Origin: EmberBSD - only root may open the camera of an A133 tablet.
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# MAKEDEV creates /dev/video* with mode 0666 on all machines.  A tablet can
+# stand in a private room, so its profile restricts the nodes at each start.
+# A product that needs the camera without root needs a group of its own and
+# the mode 0660.
+
+# PROVIDE: a133_private_video
+# REQUIRE: mountcritlocal
+# BEFORE: DAEMON
+
+. /etc/rc.subr
+
+name=a133_private_video
+start_cmd=a133_private_video_start
+stop_cmd=:
+
+a133_private_video_start()
+{
+	for node in /dev/video*; do
+		[ -c "$node" ] || continue
+		/bin/chmod 0600 "$node" || warn "cannot restrict $node"
+	done
+}
+
+load_rc_config "$name"
+run_rc_command "$1"

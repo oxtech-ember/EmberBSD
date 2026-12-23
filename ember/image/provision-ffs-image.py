@@ -104,6 +104,9 @@ def validate(description, adapter, sets=None):
     else:
         raise ValueError('unsupported boot adapter')
     check((SRC / description['health']).is_file(), 'missing health check')
+    for name, source in description.get('rc_scripts', {}).items():
+        word(name, r'[a-z][a-z0-9_]*')
+        check((SRC / source).is_file(), f'missing rc script: {source}')
     return p
 
 
@@ -187,6 +190,8 @@ def provision(args, description, p):
         # when the daemon stops.
         files[Path('etc/rc.conf.d/wdogctl')] = (
             f'wdogctl=YES\nwdogctl_flags="-x -p {timer} swwdog0"\n'.encode(), 0o644)
+    for name, source in description.get('rc_scripts', {}).items():
+        files[Path('etc/rc.d') / name] = ((SRC / source).read_bytes(), 0o555)
     for name in p['modules']:
         files[Path(p['module_directory']) / name / (name + '.kmod')] = (
             (args.kernel / 'modules' / (name + '.kmod')).read_bytes(), 0o444)

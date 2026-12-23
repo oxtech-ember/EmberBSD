@@ -31,6 +31,23 @@ class ProvisionTest(unittest.TestCase):
         self.assertEqual(description['slots']['model'], ['xunlong,orangepi-zero3w', 'xunlong,orangepi-zero4'])
         self.assertEqual(description['slots']['kernel'], '(EMBER64)')
 
+    def test_a133_restricts_the_camera_nodes(self):
+        description = json.loads((HERE / 'os-profiles' / 'a133-ys-m33.json').read_text())
+        source = HERE.parents[1] / description['rc_scripts']['a133_private_video']
+        with TemporaryDirectory() as temporary:
+            node = Path(temporary) / 'video0'
+            node.symlink_to('/dev/null')
+            plain = Path(temporary) / 'video1'
+            plain.write_text('')
+            plain.chmod(0o666)
+            # Run the start function on a private directory, not on /dev.
+            body = source.read_text().split('. /etc/rc.subr')[1].split('load_rc_config')[0]
+            body = body.replace('/dev/video*', f'{temporary}/video*').replace('/bin/chmod', 'echo')
+            result = subprocess.run(['sh', '-c', body + 'a133_private_video_start'],
+                                    capture_output=True, text=True, check=True)
+        # Only the character device is changed.
+        self.assertEqual(result.stdout, f'0600 {node}\n')
+
     def test_models_must_be_a_nonempty_list(self):
         for models in ('xunlong,orangepi-zero4', [], ['xunlong,orangepi-zero4', 'xunlong,orangepi-zero4'], ['']):
             with self.subTest(models=models), TemporaryDirectory() as temporary:

@@ -33,6 +33,9 @@
     },
     "esp": "EFI"
   },
+  "rc_scripts": {
+    "a133_private_video": "ember/boot/a133-private-video.rc"
+  },
   "uboot_arch": "arm64",
   "marker_address": "0x43300000",
   "script_address": "0x43200000"

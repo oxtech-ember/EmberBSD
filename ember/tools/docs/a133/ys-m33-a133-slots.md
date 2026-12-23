@@ -12,6 +12,7 @@ Host tests check the parts. No tablet has run them yet.
 | `ember/boot/a133-slots.cmd` | Slot selector for the vendor U-Boot 2018.05. |
 | `ember/tools/a133-slot-header.py` | Android v2 header that `bootm` reads. |
 | `ember/boot/test-a133-slots.py` | Selector test with a model of the U-Boot parser. |
+| `ember/boot/a133-private-video.rc` | Sets mode 0600 on `/dev/video*` at each start. The image profile installs it. |
 
 Root A is the GPT partition `UDISK`. Root B is `ember-root-b`.
 The FAT partition `EFI` keeps the selector, the markers and both kernels.
