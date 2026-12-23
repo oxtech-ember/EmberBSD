@@ -370,8 +370,12 @@ a133cam_alloc_buffer(struct a133cam_softc *sc, struct a133cam_buffer *b)
 	void *kva;
 	int error, nsegs;
 
+	/*
+	 * Never wait for contiguous memory.  The waiting allocator takes
+	 * every free page until a run exists, and the system can stop.
+	 */
 	error = bus_dmamem_alloc(sc->sc_dmat, size, PAGE_SIZE, 0, &b->seg, 1,
-	    &nsegs, BUS_DMA_WAITOK);
+	    &nsegs, BUS_DMA_NOWAIT);
 	if (error != 0)
 		return error;
 	/* A cached mapping: the frame is copied out with the processor. */
@@ -399,7 +403,37 @@ free:
 	return error;
 }
 
-/* The buffers stay until the module goes: contiguous memory is scarce. */
+/*
+ * Room for the largest frame of the known sensors.  The size does not depend
+ * on the sensor, so the buffers exist before the first open.
+ */
+static size_t
+a133cam_buffer_size(void)
+{
+	static const struct gcmipi_sensor * const sensors[] = {
+		&gcmipi_gc2145, &gcmipi_gc02m1,
+	};
+	struct a133_vin_mode mode;
+	size_t i, size = 0;
+
+	for (i = 0; i < __arraycount(sensors); i++) {
+		mode.width = sensors[i]->width;
+		mode.height = sensors[i]->height;
+		mode.input = sensors[i]->output;
+		a133_vin_mode_layout(&mode);
+#ifdef A133CAM_DEBUG
+		/* Room for a 4:2:2 writer format tried over sysctl. */
+		mode.size = mode.stride * mode.height * 2;
+#endif
+		size = MAX(size, mode.size);
+	}
+	return round_page(size);
+}
+
+/*
+ * The module takes the buffers when it loads, while memory is not yet
+ * fragmented, and keeps them until it goes.
+ */
 static int
 a133cam_alloc_buffers(struct a133cam_softc *sc)
 {
@@ -408,12 +442,7 @@ a133cam_alloc_buffers(struct a133cam_softc *sc)
 
 	if (sc->sc_buf[0].kva != NULL)
 		return 0;
-	sc->sc_buf_size = round_page(sc->sc_mode.size);
-#ifdef A133CAM_DEBUG
-	/* Room for a 4:2:2 writer format tried over sysctl. */
-	sc->sc_buf_size = round_page((size_t)sc->sc_mode.stride *
-	    sc->sc_mode.height * 2);
-#endif
+	sc->sc_buf_size = a133cam_buffer_size();
 	for (i = 0; i < A133CAM_NBUF; i++) {
 		error = a133cam_alloc_buffer(sc, &sc->sc_buf[i]);
 		if (error != 0) {
@@ -1100,6 +1129,10 @@ a133cam_attach(device_t parent, device_t self, void *aux)
 		aprint_error_dev(self, "cannot establish the interrupt\n");
 		return;
 	}
+
+	if (a133cam_alloc_buffers(sc) != 0)
+		aprint_error_dev(self, "no contiguous memory for frames; "
+		    "open tries again\n");
 
 	if (!pmf_device_register(self, a133cam_suspend, NULL))
 		aprint_error_dev(self, "couldn't establish power handler\n");

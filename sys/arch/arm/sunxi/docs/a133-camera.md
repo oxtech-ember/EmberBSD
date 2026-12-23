@@ -71,7 +71,14 @@ memory writer has no packed YUYV output.
 
 The module uses three contiguous buffers. At each frame start the interrupt
 handler gives the writer the next buffer. A workqueue copies the complete
-frame to video(4). The buffers stay allocated until the module unloads.
+frame to video(4).
+
+The module takes the buffers when it loads and keeps them until it unloads.
+It never waits for this memory, because the waiting allocator can stop the
+whole system. Load the module at boot, while memory is free.
+
+If the load cannot get the memory, the module reports this. `open` then tries
+again and returns `ENOMEM`. The try reclaims no memory. Reboot to recover.
 
 ## Sensors
 
@@ -100,6 +107,11 @@ Tested on a YS-M33 tablet with a GC2145 front camera:
 - 1600x1200 NV12 frames arrive at 7 to 8 frames each second, no overflows;
 - the console text of a laptop screen in front of the tablet is readable;
 - the camera loses power at the last close.
+
+One tablet stopped all programs during a camera check after 1.5 hours of
+other use. That module allocated the buffers at the first open and waited for
+them. A reading of the code gives this as the probable cause. No trace
+confirms it, and the tablet did not test the new allocation.
 
 Not tested: colour, a GC02M1 board, `modunload`, power use and long runs. The
 hardware test used a module without the later changes to the frame number, the

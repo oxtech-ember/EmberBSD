@@ -39,6 +39,7 @@ capture(int fd, uint8_t *frame, size_t size, unsigned long skip)
 	    .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP };
 	struct v4l2_buffer buf;
 	const uint8_t *map[NBUF];
+	size_t maplen[NBUF];
 	unsigned long good = 0, empty = 0;
 	int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
 	uint32_t i;
@@ -56,6 +57,7 @@ capture(int fd, uint8_t *frame, size_t size, unsigned long skip)
 			err(1, "VIDIOC_QUERYBUF");
 		if (buf.length < size)
 			errx(1, "buffer of %u bytes for %zu", buf.length, size);
+		maplen[i] = buf.length;
 		map[i] = mmap(NULL, buf.length, PROT_READ, MAP_SHARED, fd,
 		    buf.m.offset);
 		if (map[i] == MAP_FAILED)
@@ -86,6 +88,9 @@ capture(int fd, uint8_t *frame, size_t size, unsigned long skip)
 	}
 	if (ioctl(fd, VIDIOC_STREAMOFF, &type) == -1)
 		err(1, "VIDIOC_STREAMOFF");
+	/* Older video(4) frees the buffers at close, mapped or not. */
+	for (i = 0; i < req.count; i++)
+		(void)munmap(__UNCONST(map[i]), maplen[i]);
 }
 
 static void
