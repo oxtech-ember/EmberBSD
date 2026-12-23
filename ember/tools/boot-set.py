@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Origin: EmberBSD (AI-assisted).
-"""Produce an MSI OS update boot set from the kernel builder's private stage."""
+"""Produce an OS update boot set from the kernel builder's private stage."""
 
 import argparse
 import hashlib
@@ -14,8 +14,12 @@ import struct
 import tarfile
 
 
-# One profile per display stack: DRM 5.6 and DRM 6.18.
-PROFILES = ("msi-vector-17hx-amd64", "msi-vector-17hx-amd64-drm618")
+# The MSI has one profile per display stack: DRM 5.6 and DRM 6.18.
+PROFILES = ("msi-vector-17hx-amd64", "msi-vector-17hx-amd64-drm618", "a133-ys-m33")
+# Boot adapter -> target architecture and ELF machine of its kernel.
+ADAPTERS = {"efiboot": ("x86_64", 62), "uboot-ffs": ("aarch64", 183)}
+# The arm64 Image header of netbsd.img has this magic at this offset.
+IMAGE_MAGIC = (56, b"ARMd")
 ARCHIVE = "boot.tar.xz"
 RECEIPT = "receipt.json"
 # The debug kernel and its modules, as the installed root holds them.
@@ -24,23 +28,25 @@ DEBUG = "netbsd.debug"
 
 def profile(name):
     if name not in PROFILES:
-        raise ValueError("unknown MSI boot set profile")
+        raise ValueError("unknown boot set profile")
     root = Path(__file__).resolve().parents[1]
     source = root.parent
     with (root / "image" / "os-profiles" / f"{name}.json").open() as stream:
         slots = json.load(stream)["slots"]
     modules = slots["modules"]
+    adapter = slots["adapter"]
     if (
         slots["profile"] != name
-        or slots["adapter"] != "efiboot"
-        or slots["target"]["arch"] != "x86_64"
+        or adapter not in ADAPTERS
+        or slots["target"]["arch"] != ADAPTERS[adapter][0]
         or "boot" not in slots["sets"]
         or not re.fullmatch(r"\([A-Za-z0-9_]+\)", slots["kernel"])
-        or not modules
+        # efiboot loads modules of the set; a U-Boot kernel has its drivers in.
+        or bool(modules) != (adapter == "efiboot")
         or not all(re.fullmatch(r"[A-Za-z0-9_]+", module) for module in modules)
         or len(set(modules)) != len(modules)
     ):
-        raise ValueError("invalid MSI boot set profile")
+        raise ValueError("invalid boot set profile")
     # A configuration with a _DEBUG companion ships both, from one commit.
     debug = f"{slots['kernel'][1:-1]}_DEBUG"
     if (source / "sys" / "arch" / "amd64" / "conf" / debug).is_file():
@@ -61,19 +67,25 @@ def measure(path):
 
 
 def archive_names(slots):
+    if slots["adapter"] == "uboot-ffs":
+        return ["netbsd", "netbsd.img"]
     names = ["netbsd", *(f"modules/{name}.kmod" for name in slots["modules"])]
     if "debug_kernel" in slots:
         names += [f"{DEBUG}/kernel", *(f"{DEBUG}/modules/{name}.kmod" for name in slots["modules"])]
     return names
 
 
-def check_elf(path, kind, markers):
+def check_output(path, kind, machine, markers):
+    """An ELF file of the given type, or with no type the raw kernel image."""
     if path.is_symlink() or not path.is_file() or path.stat().st_size < 64:
         raise ValueError(f"missing or unsafe build output: {path.name}")
     with path.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as image:
-        elf = struct.unpack_from("<HH", image, 16)
-        if image[:6] != b"\x7fELF\x02\x01" or elf != (kind, 62):
-            raise ValueError(f"unexpected amd64 ELF format: {path.name}")
+        if kind is None:
+            offset, magic = IMAGE_MAGIC
+            if image[offset:offset + len(magic)] != magic:
+                raise ValueError(f"unexpected kernel image format: {path.name}")
+        elif image[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<HH", image, 16) != (kind, machine):
+            raise ValueError(f"unexpected ELF format: {path.name}")
         if markers:
             tag, build_id = markers
             if image.find(tag) < 0 or all(image.find(build_id + end) < 0 for end in (b"\0", b"\n\0")):
@@ -88,20 +100,30 @@ def publish(stage, output, commit, timestamp, name):
     output = Path(output)
     tag = slots["kernel"]
     kernels = {"netbsd": tag}
+    uboot = slots["adapter"] == "uboot-ffs"
+    if uboot:
+        kernels["netbsd.img"] = tag
     if "debug_kernel" in slots:
         kernels[f"{DEBUG}/kernel"] = slots["debug_kernel"]
     files = {name: stage / name for name in archive_names(slots)}
     files["netbsd"] = stage / f"netbsd-{tag[1:-1]}"
     for name in slots["modules"]:
         files[f"modules/{name}.kmod"] = stage / f"{name}.kmod"
+    if uboot:
+        files["netbsd.img"] = stage / f"netbsd-{tag[1:-1]}.img"
     present = {path for path in stage.rglob("*") if path.is_symlink() or not path.is_dir()}
+    if uboot:
+        # The arm builder also stages the trees of all boards; a U-Boot slot
+        # keeps its own tree on the ESP.
+        present = {path for path in present if path.parent != stage or path.suffix != ".dtb"}
     if set(files.values()) != present:
         raise ValueError("boot set inputs differ from the release profile")
 
     records = {}
     for name, path in files.items():
         kernel = kernels.get(name)
-        check_elf(path, 2 if kernel else 1, (kernel.encode("ascii"), build_id) if kernel else None)
+        check_output(path, None if name == "netbsd.img" else 2 if kernel else 1,
+                     ADAPTERS[slots["adapter"]][1], (kernel.encode("ascii"), build_id) if kernel else None)
         records[name] = measure(path)
 
     staged = stage / "boot-set"
@@ -158,7 +180,7 @@ def verify(bundle, commit):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Verify an MSI boot set against its local build receipt.")
+    parser = argparse.ArgumentParser(description="Verify an OS update boot set against its local build receipt.")
     # The builder uses the internal query before it creates build outputs.
     parser.add_argument("--list-modules", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--profile", default=PROFILES[0], help=argparse.SUPPRESS)
@@ -169,7 +191,7 @@ def main():
         if args.list_modules and args.os_commit is None:
             slots = profile(args.profile)
             if f"({args.bundle})" != slots["kernel"]:
-                raise ValueError("wrong kernel configuration for the MSI boot set")
+                raise ValueError("wrong kernel configuration for the boot set")
             print(" ".join(slots["modules"]))
             return
         if args.list_modules or args.os_commit is None:

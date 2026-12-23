@@ -66,7 +66,8 @@ cp "$repo/ember/build-kernel.sh" "$work/src/ember/"
 cp "$repo/ember/tools/kernel-artifacts.sh" "$work/src/ember/tools/"
 mkdir -p "$work/src/ember/image/os-profiles"
 cp "$repo/ember/image/os-profiles/msi-vector-17hx-amd64.json" \
-    "$repo/ember/image/os-profiles/msi-vector-17hx-amd64-drm618.json" "$work/src/ember/image/os-profiles/"
+    "$repo/ember/image/os-profiles/msi-vector-17hx-amd64-drm618.json" \
+    "$repo/ember/image/os-profiles/a133-ys-m33.json" "$work/src/ember/image/os-profiles/"
 cp "$repo/ember/tools/boot-set.py" "$work/src/ember/tools/"
 cp "$repo/ember/shared-sources.json" "$work/src/ember/"
 cp "$repo/ember/tools/shared-sources.py" "$work/src/ember/tools/"
@@ -130,6 +131,9 @@ fi
 SH
 cp "$repo/sys/arch/evbarm/conf/EMBER64" "$repo/sys/arch/evbarm/conf/GENERIC" \
     "$work/src/sys/arch/evbarm/conf/"
+for config in EMBER64_A133 EMBER64_A133_DEBUG; do
+    printf '# tablet fixture configuration\n' > "$work/src/sys/arch/evbarm/conf/$config"
+done
 for config in GENERIC GENERIC_ARL_TOUCHPAD_HZ1000 GENERIC_ARL_DRM618 GENERIC_ARL_DRM618_DEBUG MSI_VECTOR_17HX_HZ1000 \
     MSI_VECTOR_17HX_DRM618 MSI_VECTOR_17HX_DRM618_DEBUG; do
     printf '# amd64 fixture configuration\n' > "$work/src/sys/arch/amd64/conf/$config"
@@ -363,14 +367,14 @@ fi
 cp "$version_obj" "$TEST_OUT/obj/kernels/$config/netbsd"
 if [ "${TEST_BOOT_SET:-no}" = yes ]; then
     "$TEST_PYTHON" - "$TEST_OUT/obj/kernels/$config/netbsd" \
-        "${TEST_BOOT_TAG:-$config}" "${TEST_BOOT_ID:-$BUILDINFO}" <<'PY'
+        "${TEST_BOOT_TAG:-$config}" "${TEST_BOOT_ID:-$BUILDINFO}" "$machine" <<'PY'
 from pathlib import Path
 import struct
 import sys
 
 header = bytearray(64)
 header[:6] = b"\x7fELF\x02\x01"
-struct.pack_into("<HH", header, 16, 2, 62)
+struct.pack_into("<HH", header, 16, 2, 183 if sys.argv[4] == "evbarm" else 62)
 Path(sys.argv[1]).write_bytes(header + ("(" + sys.argv[2] + ")\0" + sys.argv[3] + "\0").encode())
 PY
 fi
@@ -391,6 +395,17 @@ fi
 # evbarm makes a raw image. ARMv7 also makes a legacy U-Boot image.
 case " $* " in *" -a earmv7hf "*) printf uboot > "$TEST_OUT/obj/kernels/$config/netbsd.ub";; esac
 [ "$machine" != evbarm ] || printf image > "$TEST_OUT/obj/kernels/$config/netbsd.img"
+if [ "$machine" = evbarm ] && [ "${TEST_BOOT_SET:-no}" = yes ]; then
+    "$TEST_PYTHON" - "$TEST_OUT/obj/kernels/$config/netbsd.img" \
+        "${TEST_IMAGE_TAG:-$config}" "$BUILDINFO" <<'PY'
+from pathlib import Path
+import sys
+
+header = bytearray(64)
+header[56:60] = b"ARMd"
+Path(sys.argv[1]).write_bytes(header + ("(" + sys.argv[2] + ")\0" + sys.argv[3] + "\0").encode())
+PY
+fi
 SH
 cat > "$work/bin/nbmake-evbarm" <<'SH'
 #!/bin/sh
@@ -1265,6 +1280,33 @@ if build_boot_set "$work/dirty-boot"; then
 fi
 rm "$work/src/dirty-source"
 test ! -e "$work/dirty-boot/boot-set"
+# The tablet set holds the ELF kernel and the image for its U-Boot. It has no
+# modules, no trees and no debug kernel.
+build_tablet_set() {
+    TEST_OUT=$1 TEST_BOOT_SET=yes EMBER_KERNEL_TARGET=aarch64 \
+        EMBER_KERNEL_BOOT_SET=a133-ys-m33 \
+        sh "$work/src/ember/build-kernel.sh" "$1" "${2:-EMBER64_A133}" \
+        > "$work/run.log" 2>&1
+}
+if ! build_tablet_set "$work/a133-release"; then
+    echo 'tablet boot set producer rejected a clean build' >&2; exit 1
+fi
+bundle="$work/a133-release/boot-set"
+tar -tJf "$bundle/boot.tar.xz" > "$work/members"
+test "$(cat "$work/members")" = 'netbsd
+netbsd.img'
+mkdir "$work/a133-extract"
+tar -xpf "$bundle/boot.tar.xz" -C "$work/a133-extract"
+cmp "$work/a133-extract/netbsd" "$work/a133-release/netbsd-EMBER64_A133"
+cmp "$work/a133-extract/netbsd.img" "$work/a133-release/netbsd-EMBER64_A133.img"
+"$TEST_PYTHON" "$repo/ember/tools/boot-set.py" "$bundle" "$commit"
+if build_tablet_set "$work/a133-config" EMBER64; then
+    echo 'accepted a kernel configuration of another profile' >&2; exit 1
+fi
+if (TEST_IMAGE_TAG=EMBER64 build_tablet_set "$work/a133-image"); then
+    echo 'accepted the image of another kernel' >&2; exit 1
+fi
+test ! -e "$work/a133-image/boot-set"
 # The DRM 6.18 profile has its own kernel and ships the i915 module too.
 TEST_OUT="$work/amd64-release-618" TEST_BOOT_SET=yes EMBER_KERNEL_TARGET=amd64 \
     EMBER_KERNEL_BOOT_SET=msi-vector-17hx-amd64-drm618 \

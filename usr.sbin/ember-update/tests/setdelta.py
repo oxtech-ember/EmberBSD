@@ -222,6 +222,26 @@ def main():
           tight['no_space'] == 1 and tight['downloaded'] == 0 and tight['output'] is None)
 
     # A file above the patch limit comes whole, also from an index with a patch.
+    # A U-Boot slot keeps netbsd.img on the ESP of either slot, not in its root.
+    one_boot = {'./netbsd': noise('k', 300000), './netbsd.img': noise('img', 300000)}
+    two_boot = {name: edit(data, 100000) for name, data in one_boot.items()}
+    archive(WORK / 'sets' / 'uboot-one.tar.xz', one_boot, 1000)
+    wanted = archive(WORK / 'sets' / 'uboot-two.tar.xz', two_boot, 2000)
+    uboot = Release('uboot', ['uboot-one'], 4096, 'uboot-two')
+    for slot in ('boot', 'boot/os-b'):
+        install(root, one_boot)
+        (root / slot).mkdir(parents=True)
+        (root / 'netbsd.img').rename(root / slot / 'netbsd.img')
+        # The other slot holds another image.
+        other = root / ('boot/os-b' if slot == 'boot' else 'boot')
+        other.mkdir(parents=True, exist_ok=True)
+        (other / 'netbsd.img').write_bytes(noise('other', 1000))
+        shutil.rmtree(cache, ignore_errors=True)
+        result = uboot.apply(root, cache)
+        check(f'the kernel image on the ESP in {slot} is patched', result['result'] == DONE and
+              result['patched'] == 2 and result['whole'] == 0 and result['output'] == wanted,
+              str({k: v for k, v in result.items() if k != 'output'}))
+
     # The archive of this test stores the repeats, the pack frame does not.
     big = noise('big', 1 << 20) * 97
     first, second = {'./usr/lib/big': big}, {'./usr/lib/big': edit(big, 1 << 20)}

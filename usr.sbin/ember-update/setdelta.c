@@ -261,14 +261,10 @@ local_path(const struct delta *d, const unsigned char *name, size_t n,
 
 /* Read a regular file.  The hash tells whether it can be used. */
 static unsigned char *
-read_local(const struct delta *d, const unsigned char *name, size_t n,
-    const unsigned char *sha, size_t *size)
+read_file(const char *path, const unsigned char *sha, size_t *size)
 {
-	char path[PATH_MAX];
 	struct stat st;
 	unsigned char *buf = NULL;
-	if (local_path(d, name, n, path))
-		return NULL;
 	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
 	if (fd < 0)
 		return NULL;
@@ -293,6 +289,40 @@ read_local(const struct delta *d, const unsigned char *name, size_t n,
 		*size = length;
 done:
 	close(fd);
+	return buf;
+}
+
+static unsigned char *
+read_local(const struct delta *d, const unsigned char *name, size_t n,
+    const unsigned char *sha, size_t *size)
+{
+	static const char *const image[] = { "netbsd.img", "netbsd.ub" };
+	static const char *const slot[] = { "boot", "boot/os-b" };
+	const struct delta_job *j = d->job;
+	char path[PATH_MAX], plain[PATH_MAX];
+	unsigned char *buf;
+	if (local_path(d, name, n, path))
+		return NULL;
+	if ((buf = read_file(path, sha, size)) || strcmp(j->role, "boot"))
+		return buf;
+	/*
+	 * A U-Boot board keeps the kernel image on the ESP, not in its root,
+	 * one for each slot.  The hash picks the one of the old release.
+	 */
+	for (size_t i = 0; i < sizeof(image) / sizeof(image[0]); i++) {
+		int used = snprintf(plain, sizeof(plain), "%s/%s", j->root,
+		    image[i]);
+		if (used < 0 || used >= PATH_MAX || strcmp(path, plain))
+			continue;
+		for (size_t k = 0; !buf && k < sizeof(slot) / sizeof(slot[0]);
+		    k++) {
+			used = snprintf(plain, sizeof(plain), "%s/%s/%s",
+			    j->root, slot[k], image[i]);
+			if (used > 0 && used < PATH_MAX)
+				buf = read_file(plain, sha, size);
+		}
+		break;
+	}
 	return buf;
 }
 

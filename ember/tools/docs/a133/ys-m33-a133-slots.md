@@ -8,7 +8,7 @@ Host tests check the parts. No tablet has run them yet.
 
 | File | Task |
 | --- | --- |
-| `ember/image/os-profiles/a133.json` | Group description for `ember-update`, adapter `uboot-ffs`. |
+| `ember/image/os-profiles/a133-ys-m33.json` | Group description for `ember-update`, adapter `uboot-ffs`. |
 | `ember/boot/a133-slots.cmd` | Slot selector for the vendor U-Boot 2018.05. |
 | `ember/tools/a133-slot-header.py` | Android v2 header that `bootm` reads. |
 | `ember/boot/test-a133-slots.py` | Selector test with a model of the U-Boot parser. |
@@ -60,8 +60,26 @@ panel splash, `HZ=1000`, the early console and the
 Without that policy Wi-Fi does not start. The GPU and Wi-Fi paths are still
 experimental.
 
-The group description still names `EMBER64`. A group for the tablet needs
-`EMBER64_A133` in `kernel`.
+The group description `a133-ys-m33` names `EMBER64_A133`.
+
+## Update boot set
+
+A release builds the boot set of the tablet from a clean checkout:
+
+```sh
+EMBER_KERNEL_BOOT_SET=a133-ys-m33 ember/build-kernel.sh OUTPUT EMBER64_A133
+```
+
+`OUTPUT/boot-set/boot.tar.xz` holds `netbsd` and `netbsd.img`. The installer
+puts `netbsd` into the new root and `netbsd.img` on the FAT partition.
+
+The set does not carry the debug kernel, because the selector has no menu.
+To try it, copy its `netbsd.img` over the image of the inactive slot and start
+a trial.
+
+A tablet with another profile name ignores this group. Change its
+`/etc/ember-update-profile.json` and receipt only after the hardware trial of
+the selector.
 
 ## Limits
 

@@ -3,11 +3,11 @@
   "selector": "ember/boot/a133-slots.cmd",
   "selector_esp": "sunxi_flash 0:13",
   "slots": {
-    "profile": "a133-ember64-a133",
+    "profile": "a133-ys-m33",
     "model": [
       "allwinner,a133"
     ],
-    "kernel": "(EMBER64)",
+    "kernel": "(EMBER64_A133)",
     "watchdog": "sunxiwdt0",
     "module_directory": "stand/evbarm/11.2/modules",
     "modules": [],

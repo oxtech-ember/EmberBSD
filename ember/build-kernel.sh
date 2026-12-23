@@ -77,7 +77,8 @@ boot_set=${EMBER_KERNEL_BOOT_SET:-}
 if [ -n "$boot_set" ]; then
     case $boot_set:$target in
     msi-vector-17hx-amd64:amd64|msi-vector-17hx-amd64-drm618:amd64) ;;
-    *) fail 'EMBER_KERNEL_BOOT_SET requires an msi-vector-17hx-amd64 profile and amd64 target' ;;
+    a133-ys-m33:aarch64) ;;
+    *) fail 'EMBER_KERNEL_BOOT_SET requires an msi-vector-17hx-amd64 profile on amd64 or a133-ys-m33 on aarch64' ;;
     esac
     [ -z "$sets_objects$sets_tools$sets_routing" ] ||
         fail 'a release boot set requires a kernel build, not sets postprocessing'
@@ -110,11 +111,12 @@ if [ -n "$boot_set" ]; then
     }
     check_release_source
 fi
-# A release boot set also carries the debug kernel of its configuration, so
-# that the two kernels of a machine always come from one commit.
+# A release boot set for efiboot also carries the debug kernel of its
+# configuration, so that the two kernels of a machine always come from one
+# commit. A U-Boot slot selector has no menu to choose it.
 debug_config=
 debug_obj=
-if [ -n "$boot_set" ] && [ -f "$conf_dir/${config}_DEBUG" ]; then
+if [ -n "$boot_set" ] && [ "$target" = amd64 ] && [ -f "$conf_dir/${config}_DEBUG" ]; then
     debug_config=${config}_DEBUG
 fi
 if [ -n "$sets_objects$sets_tools$sets_routing" ]; then
