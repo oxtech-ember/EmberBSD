@@ -11,6 +11,24 @@ __LARGE_PAGE_SIZE = 0x200000 ;
 SECTIONS
 {
 
+#ifdef FAST_TEXT_BASE
+	/*
+	 * Code that runs in fast memory.  This section comes first, because
+	 * the first pattern that matches gets the input section.  Its image
+	 * follows .text, and locore copies it.
+	 */
+	.fasttext FAST_TEXT_BASE : AT (__fasttext_load)
+	{
+		__fasttext_start = .;
+#include "esp32s31.fasttext"
+		. = ALIGN(4);
+		__fasttext_end = .;
+	}
+	ASSERT(SIZEOF(.fasttext) <= FAST_TEXT_SIZE, "fast text is too large")
+	__fasttext_size = SIZEOF(.fasttext);
+	. = ADDR(.text);
+#endif
+
 	.text : AT (KERNEL_PHYS)
 	{
 		PROVIDE(__kernel_text = .);
@@ -21,6 +39,11 @@ SECTIONS
 	}
 	_etext = . ;
 	PROVIDE (etext = .);
+#ifdef FAST_TEXT_BASE
+	/* The kernel does not use this image after locore copied it. */
+	__fasttext_load = ALIGN(64);
+	. = __fasttext_load + SIZEOF(.fasttext);
+#endif
 
 	. = ALIGN(__LARGE_PAGE_SIZE);
 

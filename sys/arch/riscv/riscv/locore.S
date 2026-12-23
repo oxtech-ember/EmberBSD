@@ -292,6 +292,33 @@ ENTRY_NP(start)
 	addi	s5, s5, -1		// count down segment
 	bnez	s5, 1b			// loop if more
 
+#ifdef FAST_TEXT_BASE
+#if defined(_LP64) || !defined(RISCV_LOW_IDMAP)
+#error RISCV_FAST_TEXT needs Sv32 and a kernel mapping in all user pmaps
+#endif
+	//
+	// Copy the frequent code to its fast memory, and map that memory at
+	// its physical address.  s7 has the flags of the kernel mapping.
+	//
+	PTR_LA	a0, _C_LABEL(__fasttext_load)
+	li	a1, FAST_TEXT_BASE
+	lui	a2, %hi(_C_LABEL(__fasttext_size))
+	addi	a2, a2, %lo(_C_LABEL(__fasttext_size))
+	add	a2, a2, a1
+1:	lw	t0, 0(a0)
+	sw	t0, 0(a1)
+	addi	a0, a0, 4
+	addi	a1, a1, 4
+	bltu	a1, a2, 1b
+	fence.i
+
+	li	t1, ((FAST_TEXT_BASE >> SEGSHIFT) & (NPDEPG - 1)) * SZREG
+	add	t1, s2, t1
+	li	t0, ((FAST_TEXT_BASE >> SEGSHIFT) << (SEGSHIFT - PGSHIFT + PTE_PPN_SHIFT))
+	or	t0, t0, s7
+	REG_S	t0, 0(t1)
+#endif
+
 	// DTB VA
 	li	t1,  ((VM_KERNEL_DTB_BASE >> SEGSHIFT) & (NPDEPG - 1)) * SZREG
 	add	s9, s2, t1

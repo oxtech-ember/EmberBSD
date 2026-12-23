@@ -35,6 +35,10 @@ quote #define __INTR_PRIVATE
 quote #define __PMAP_PRIVATE
 quote #define __RVSBI_LEGACY
 
+if defined(_KERNEL_OPT)
+include "opt_riscv_fast_text.h"
+endif
+
 include <sys/param.h>
 
 include <sys/bitops.h>
@@ -249,3 +253,9 @@ define	SBI_LEGACY_CONSOLE_PUTCHAR	SBI_LEGACY_CONSOLE_PUTCHAR
 
 # for bus_space_asm
 define	BS_STRIDE		offsetof(struct bus_space, bs_stride)
+
+# code that locore copies to fast memory
+ifdef	RISCV_FAST_TEXT
+define	FAST_TEXT_BASE		RISCV_FAST_TEXT
+define	FAST_TEXT_SIZE		RISCV_FAST_TEXT_SIZE
+endif

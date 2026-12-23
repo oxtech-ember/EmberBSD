@@ -139,6 +139,11 @@ SYSTEM_LD_TAIL_EXTRA+=; \
 ##
 .include "$S/conf/Makefile.kern.inc"
 
+# kern.ldscript includes this list for kernels with RISCV_FAST_TEXT.
+.for k in ${KERNELS}
+${k}.ldscript: ${RISCV}/conf/esp32s31.fasttext
+.endfor
+
 ##
 ## (10) Appending make options.
 ##
