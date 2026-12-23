@@ -40,7 +40,7 @@ for mutant in csd-count stale-irq retire-irq cache-clean cfg7 address pre-sync p
         mutant == "retire-irq" { changed += sub(/irq_after != 0/, "false") }
         mutant == "cache-clean" { changed += sub(/error = bcmv3d_cache_wait\(5, 1\);/, "error = 0;") }
         mutant == "cfg7" { changed += sub(/i <= 7;/, "i <= 6;") }
-        mutant == "address" { changed += sub(/!bcmv3d_csd_address\(job, a->cfg\[5\] & ~7U, 8\)/, "false") }
+        mutant == "address" { changed += sub(/!bcmv3d_csd_address\(work, a->cfg\[5\] & ~7U, 8\)/, "false") }
         mutant == "pre-sync" { changed += sub(/BUS_DMASYNC_PREWRITE \| BUS_DMASYNC_PREREAD\);/, "BUS_DMASYNC_PREWRITE);") }
         mutant == "post-sync" { changed += sub(/BUS_DMASYNC_POSTWRITE \| BUS_DMASYNC_POSTREAD\);/, "BUS_DMASYNC_POSTWRITE);") }
         mutant == "core-mask" { changed += sub(/if \(!job->core_masked\)/, "if (true)") }

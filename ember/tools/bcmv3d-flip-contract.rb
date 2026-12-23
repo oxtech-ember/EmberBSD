@@ -34,6 +34,8 @@ begin
   unless ENV['FLIP_SKIP_MUTANTS']=='1'
    controls={
     'retire-after-frame'=>['bcmv3d_flip_observe','s->frame_epoch >= s->slot[i].retire_after','true'],
+    'retire-without-progress'=>['bcmv3d_flip_observe','(delta == 0 ? 1 : 0)','0'],
+    'retire-one-frame-late'=>['bcmv3d_flip_observe','(delta == 0 ? 1 : 0)','1'],
     'actual-latch'=>['bcmv3d_flip_observe','e->active_list == pending_head','true'],
     'same-active-lifetime'=>['bcmv3d_flip_submit_after','if ((int)slot != s->current_slot)','if (true)'],
     'stale-callback'=>['bcmv3d_flip_observe','if (e->sequence <= s->sequence)','if (false)'],

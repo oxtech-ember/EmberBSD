@@ -21,13 +21,18 @@ bcmv3d_resv_order(const void *left, const void *right)
 }
 
 static int
-bcmv3d_resv_wait(struct dma_fence *fence, long *remaining)
+bcmv3d_resv_wait(struct dma_fence *fence, long *remaining, uint64_t context)
 {
 	long waited;
 	int status;
 
 	if (fence == NULL)
 		return 0;
+	if (fence->context == context) {
+		/* A failed producer still stops its consumers here. */
+		status = dma_fence_get_status(fence);
+		return status < 0 ? -status : 0;
+	}
 	waited = dma_fence_wait_timeout(fence, true, *remaining);
 	if (waited <= 0)
 		return waited == 0 ? ETIME : -waited;
@@ -50,7 +55,7 @@ bcmv3d_resv_unlock(struct bcmv3d_resv *s)
 
 int
 bcmv3d_resv_prepare(struct bcmv3d_resv *s, struct drm_gem_object **objects,
-    unsigned int count, long timeout)
+    unsigned int count, long timeout, uint64_t context)
 {
 	struct dma_fence *exclusive, **shared;
 	struct drm_gem_object *temporary;
@@ -94,9 +99,10 @@ bcmv3d_resv_prepare(struct bcmv3d_resv *s, struct drm_gem_object **objects,
 			error = ret < 0 ? -ret : EIO;
 			goto fail;
 		}
-		error = bcmv3d_resv_wait(exclusive, &remaining);
+		error = bcmv3d_resv_wait(exclusive, &remaining, context);
 		for (j = 0; error == 0 && j < nshared; j++)
-			error = bcmv3d_resv_wait(shared[j], &remaining);
+			error = bcmv3d_resv_wait(shared[j], &remaining,
+			    context);
 		dma_fence_put(exclusive);
 		for (j = 0; j < nshared; j++)
 			dma_fence_put(shared[j]);

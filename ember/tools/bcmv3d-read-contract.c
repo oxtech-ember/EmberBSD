@@ -245,7 +245,7 @@ static void joined(void)
 	reset(true);
 	CHECK(bcmv3d_read_begin(&read,&object,17)==0);
 	waiting_reader=&read;reader_progress=finish_waiting_reader;
-	CHECK(bcmv3d_resv_prepare(&write,objects,1,17)==0);
+	CHECK(bcmv3d_resv_prepare(&write,objects,1,17,999)==0);
 	CHECK(!read.owner && write.locked && object.refs==1 && !snapshot_array);
 	writer_lock.live=true;writer=(struct dma_fence){.refs=1,.context=999,.seqno=1,.lock=&writer_lock};
 	CHECK(bcmv3d_resv_publish(&write,&writer)==0);

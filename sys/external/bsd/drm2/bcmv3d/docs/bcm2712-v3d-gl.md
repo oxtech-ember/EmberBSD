@@ -30,19 +30,53 @@ not validation of a complete tiled image or mipmap footprint.
 `DRM_V3D_PARAM_SUPPORTS_TFU` remains zero. TFU mipmap execution is not physically
 accepted; successful GL mipmap readback through a fallback path does not qualify it.
 
-A device lock serializes execution. Each job retains all submitted GEM refs.
+One job runs on the engine at a time. A submit ioctl admits a job and returns.
+It does not wait for the GPU. See [job queue](#job-queue).
+Each job retains all submitted GEM refs.
 Both CL input fences and the output syncobj are captured before any wait or
 output replacement. Range checks cover the command lists, tile allocation
 and tile state within the referenced BOs. Unsupported flags, extensions and
 formats fail before GPU exposure. See [binary synchronization](bcm2712-v3d-sync.md)
 and [CSD computation](bcm2712-v3d-csd.md) for those interfaces.
 
+## Job queue
+
+A submit ioctl checks the request, waits for external dependencies and
+reserves the BOs. It then publishes the producer fence and puts the job in one
+FIFO queue for CL, CSD and TFU. It increments the busy count of each BO. One
+kernel thread runs the jobs in queue order.
+
+The driver does not wait for an input fence or a reservation fence of its own
+fence context. The queue order covers this dependency. If such a fence already
+has an error, the submit ioctl fails with that error. Fences of other contexts
+have a one second wait limit.
+
+After each job, the thread decrements the busy counts, wakes the waiters,
+signals the fence and drops the job references. The busy count can become zero
+shortly before the fence signals. `WAIT_BO` waits until the busy count is zero
+or the BO has an error. It does not wait for the fence.
+
+The queue limit is 64 jobs, with the running job included. A submit ioctl
+sleeps while the queue is full. The sleep can be interrupted. The limit is
+soft: each thread that slept can add one more job.
+
+## Completion and failure
+
 Successful completion requires the expected IRQ evidence, idle state and
 clean MMU status. The driver revokes PTEs and completes the bounded MMU flush
 before returning DMA ownership and releasing job refs. An uncertain execution,
 timeout or failed revoke/flush poisons the engine. It retains the vector,
-GEM refs, mappings and busy BOs until reboot. Later jobs fail without replacing
-that ownership. Automatic overflow allocation, general job recovery and hot
+GEM refs, mappings and busy BOs of the failed job until reboot. The job fence
+signals with an error. `WAIT_BO` on these BOs returns `EIO`.
+
+Queued jobs do not start after poison. Their fences signal with `EIO` and they
+release their references and busy counts. The driver sets the error of their
+BOs, because no job wrote them. `WAIT_BO` on these BOs returns `EIO`. New submit ioctls fail with `EIO` and do
+not replace the retained ownership. A request can also fail an earlier check
+with a different error.
+
+The cache and MMU polls use 1 us steps. Each poll stops after 100000 steps.
+Automatic overflow allocation, general job recovery and hot
 removal are unsupported.
 
 Same-device PRIME preserves the native BO, its GPU VA and DMA storage.
@@ -65,8 +99,8 @@ that exact pair in `IN_FORMATS`. Scaling, rotation, other timings, auxiliary
 planes, async flips and foreign GEM objects are rejected.
 
 Scanout uses real GEM reader leases and consumer MMU4 mappings. A real PV0
-active-list latch proves publication. A later frame epoch proves old-list
-retirement; the process worker then completes consumer POST/unload before
+active-list latch proves publication. HVS frame-count progression, at the latch
+or later, proves old-list retirement; the process worker then completes consumer POST/unload before
 signaling the reader fence. KMS waits for reclaim and old-plane cleanup before
 reporting a successful flip. A post-swap failure cancels the pending event and
 signals OUT_FENCE with an error. It does not report a successful page flip.
@@ -84,6 +118,9 @@ retained-fault rules.
 
 Current hardware evidence and its applicability belong to the [DevBoards profile](https://github.com/oxtech-ember/EmberBSD-DevBoards/blob/main/boards/bcm2712-cm5/graphics.md).
 The native checker does not execute Mesa or scanout. Allocation of a large BO does not qualify rendering at that extent. Physical list coverage and tiled-format limits are recorded in DevBoards.
+On a CM5, one GLES workload needs 6 ms of CPU time and 5.2 ms of GPU time for
+each 1080p frame. A frame takes 6.1 ms. For a small job, the submit ioctls and
+Mesa use 0.05 ms of CPU time. These values apply to that workload only.
 Current physical Plasma evidence is separate from these earlier finite native checks; do not restate an old pre-Plasma milestone as current board status.
 
 ## Reproduce the native CL check
@@ -129,11 +166,13 @@ sh ember/tools/bcm2712-v3d-job-contract.sh /absolute/source
 ```
 
 These contracts compile actual driver/checker functions with controlled kernel
-and DRM services. They cover 64, 65, 72, 91, 4096 and rejected 4097-entry lists,
+and DRM services. The job fixtures run the loop body of the queue thread to
+empty the queue. They check publication, busy counts, fence signals, references,
+jobs after poison, own-context dependencies, waiter wakeup and the queue limit. They cover 64, 65, 72, 91, 4096 and rejected 4097-entry lists,
 partial lookup, capacity-sized metadata cleanup, duplicate ordering, retained
 poison across CL/CSD, and full-vector PTE mapping/revocation. The checker fixture
 covers exact workload counts, distinct guards and successful/error cleanup.
-The job reservation contract checks 51 TFU, CSD and CL caller cases. It checks
+The job reservation contract checks 57 TFU, CSD and CL caller cases. It checks
 one producer publication for a TFU role alias and two for distinct BOs. Named
 controls detect missing TFU deduplication and duplicate-reference release.
 Compiled controls must reach their expected failed checks; a crash or timeout

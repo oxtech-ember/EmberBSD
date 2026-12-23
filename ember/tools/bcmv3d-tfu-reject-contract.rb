@@ -139,15 +139,20 @@ begin
   header = read.call(native + 'bcmv3d_tfu_reject.h')
   uapi = read.call('sys/external/bsd/drm2/dist/include/uapi/drm/v3d_drm.h')
   %w[c rb].each { |ext| read.call('ember/tools/bcmv3d-tfu-reject-contract.' + ext) }
-  constants = %w[V3D_MSK_SET V3D_IRQ_ALL V3D_COPY_SIZE V3D_TFU_IOC V3D_TFU_MESA_ICFG V3D_TFU_MESA_IOC V3D_TFU_MESA_MAX_DIM].map do |name|
+  constants = %w[BCMV3D_QUEUE_MAX V3D_MSK_SET V3D_IRQ_ALL V3D_COPY_SIZE V3D_TFU_IOC V3D_TFU_MESA_ICFG V3D_TFU_MESA_IOC V3D_TFU_MESA_MAX_DIM].map do |name|
     job[/^#define #{name}\s+[^\n]+/] || abort('Missing native constant ' + name)
   end.join("\n") + "\n"
   types = definition(uapi, 'submit-tfu-uapi', /^struct drm_v3d_submit_tfu \{/)[:text]
-  %w[bcmv3d_job bcmv3d_sync bcmv3d_tfu_reject_bo].each do |name|
+  %w[submit_cl submit_csd].each do |name|
+    types += definition(uapi, name, /^struct drm_v3d_#{name} \{/)[:text]
+  end
+  kind = definition(job, 'bcmv3d_kind', /^enum bcmv3d_kind \{/)
+  fragments << kind.reject { |key, _| key == :text }; types += kind[:text]
+  %w[bcmv3d_work bcmv3d_job bcmv3d_sync bcmv3d_tfu_reject_bo].each do |name|
     fragment = definition(job, name, /^struct #{name} \{/)
     fragments << fragment.reject { |key, _| key == :text }; types += fragment[:text]
   end
-  names = %w[bcmv3d_payload bcmv3d_tfu_reject_snapshot bcmv3d_tfu_reject_take bcmv3d_tfu_reject bcmv3d_tfu_lookup bcmv3d_tfu_address bcmv3d_submit_tfu]
+  names = %w[bcmv3d_payload bcmv3d_tfu_reject_snapshot bcmv3d_tfu_reject_take bcmv3d_tfu_reject bcmv3d_tfu_lookup bcmv3d_tfu_address bcmv3d_fence_complete bcmv3d_enqueue bcmv3d_queue_room bcmv3d_work_free bcmv3d_submit_tfu bcmv3d_tfu_run bcmv3d_worker]
   parts = {}; body = names.map do |name|
     fragment = function(job, name)
     fragments << fragment.reject { |key, _| key == :text }; parts[name] = fragment[:text]
@@ -217,9 +222,9 @@ begin
       'snapshot-gpu-base' => ['bcmv3d_tfu_reject_snapshot', 'info->gpu = bo->gpu;', 'info->gpu = 0;'],
       'source-lookup-reason' => ['bcmv3d_tfu_lookup', 'BCMV3D_TFU_REJECT_SRC_LOOKUP;', 'BCMV3D_TFU_REJECT_DST_LOOKUP;'],
       'post-put-snapshot' => ['bcmv3d_submit_tfu', "\tbcmv3d_tfu_reject(sc, args, reason, error, &source, &destination);", "\tif (dst != NULL) bcmv3d_tfu_reject_snapshot(&destination, dst);\n\tbcmv3d_tfu_reject(sc, args, reason, error, &source, &destination);"],
-      'post-unwind-only' => ['bcmv3d_submit_tfu', "release:\n\tbcmv3d_resv_unlock", "release:\n\tif (count != 0) bcmv3d_tfu_reject(sc, args, reason, error, &source, &destination);\n\tbcmv3d_resv_unlock"],
-      'execution-not-admission' => ['bcmv3d_submit_tfu', "\t\tbcmv3d_sync_fini(&sync);\n\t\treturn -error;", "\t\tbcmv3d_sync_fini(&sync);\n\t\tbcmv3d_tfu_reject(sc, args, BCMV3D_TFU_REJECT_PAYLOAD, error, &source, &destination);\n\t\treturn -error;"],
-      'reference-release' => ['bcmv3d_submit_tfu', 'drm_gem_object_put_unlocked(objects[--count]);', '(void)objects[--count];'],
+      'post-unwind-only' => ['bcmv3d_submit_tfu', "release:\n\tbcmv3d_sync_fini", "release:\n\tif (work != NULL && work->count != 0) bcmv3d_tfu_reject(sc, args, reason, error, &source, &destination);\n\tbcmv3d_sync_fini"],
+      'execution-not-admission' => ['bcmv3d_tfu_run', "return error;\n\t}", "bcmv3d_tfu_reject(sc, &work->args.tfu, BCMV3D_TFU_REJECT_PAYLOAD, error, &(struct bcmv3d_tfu_reject_bo){0}, &(struct bcmv3d_tfu_reject_bo){0});\n\t\treturn error;\n\t}"],
+      'reference-release' => ['bcmv3d_work_free', 'drm_gem_object_put_unlocked(work->objects[--work->count]);', '((void)drm_gem_object_put_unlocked, --work->count);'],
       'original-errno' => ['bcmv3d_submit_tfu', "\treturn -error;\n}", "\treturn error;\n}"]
     }
     expected_checks = {
@@ -227,7 +232,7 @@ begin
       'counter-per-device' => 'a.tfu_rejections == 8 && sample == 8 && a.cl_rejections == UINT_MAX',
       'CAS-ticket-ownership' => 'bcmv3d_tfu_reject_take(&a, &sample)',
       'all-admission-errno' => 'env.receipts == 1 && strcmp(env.logs[0], expected) == 0',
-      'no-success-receipt' => 'env.receipts == 0 && env.job.tfu_rejections == 0',
+      'no-success-receipt' => 'env.job.lock == 0 && !env.reserved && env.fences == 0',
       'valid-reason-only' => 'env.receipts == 0 && env.job.tfu_rejections == 0',
       'saved-handle-count' => 'env.receipts == 1 && strcmp(env.logs[0], expected) == 0',
       'extension-presence' => 'env.receipts == 1 && strcmp(env.logs[0], expected) == 0',
@@ -238,9 +243,9 @@ begin
       'source-lookup-reason' => 'env.receipts == 1 && strcmp(env.logs[0], expected) == 0',
       'post-put-snapshot' => 'env.receipts == 1 && strcmp(env.logs[0], expected) == 0',
       'post-unwind-only' => 'env.bo[i].gem.refs == 1',
-      'execution-not-admission' => 'env.bo[i].gem.refs == 1',
+      'execution-not-admission' => 'env.job.lock == 0 && !env.reserved && env.fences == 0',
       'reference-release' => 'env.executes == 1 && env.bo[0].gem.refs == 1 && env.bo[1].gem.refs == 1',
-      'original-errno' => 'bcmv3d_submit_tfu(&env.dev, &env.args, &env.file) == -error'
+      'original-errno' => 'run() == -error'
     }
     controls.each do |name, (part, before, after)|
       text = parts.fetch(part)

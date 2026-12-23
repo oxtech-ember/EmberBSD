@@ -78,31 +78,31 @@ main(void)
 	CHECK(bcmv3d_submit_cl(&d, &a, &f) == -EINVAL);
 	handles[1] = saved;
 	reg_calls = 0;
-	CHECK(bcmv3d_submit_cl(&d, &a, &f) == 0);
+	CHECK(run_cl(&d, &a, &f) == 0);
 	calls = reg_calls;
 	CHECK(cl_bins == 1 && cl_renders == 1 && cache_phase == 3 && revoked);
 	for (unsigned n = 0; n < 260; n++)
-		CHECK(bcmv3d_submit_cl(&d, &a, &f) == 0);
+		CHECK(run_cl(&d, &a, &f) == 0);
 	b = a; b.bcl_start = b.bcl_end; b.flags = DRM_V3D_SUBMIT_CL_FLUSH_CACHE;
-	CHECK(bcmv3d_submit_cl(&d, &b, &f) == 0);
+	CHECK(run_cl(&d, &b, &f) == 0);
 	CHECK(cl_bins == 261 && cl_renders == 262);
 	/* A branch can finish in a different admitted BO, even below its start. */
 	b = a; b.bcl_start = a.qma + 4096; b.bcl_end = a.bcl_end;
 	b.rcl_end = a.qma + 128;
-	CHECK(bcmv3d_submit_cl(&d, &b, &f) == 0);
+	CHECK(run_cl(&d, &b, &f) == 0);
 	csd_cleanup(&c, &f, false);
 	for (unsigned n = 0; n < 2; n++) {
 		a = cl_setup(&c, &d, &f, handles);
 		if (n == 0) core_regs[V3D_INT_STS/4] = 2;
 		else regs[V3D_INT_STS/4] = 1;
-		CHECK(bcmv3d_submit_cl(&d, &a, &f) != 0);
+		CHECK(run_cl(&d, &a, &f) != 0);
 		CHECK(cl_bins == 0 && cl_renders == 0);
 		csd_cleanup(&c, &f, true);
 	}
 	for (unsigned n = 1; n <= calls; n++) {
 		a = cl_setup(&c, &d, &f, handles);
 		reg_calls = 0; fail_reg = n;
-		CHECK(bcmv3d_submit_cl(&d, &a, &f) != 0);
+		CHECK(run_cl(&d, &a, &f) != 0);
 		unsigned before = cl_bins + cl_renders;
 		CHECK(bcmv3d_submit_cl(&d, &a, &f) == -EIO);
 		CHECK(before == cl_bins + cl_renders);
@@ -111,11 +111,11 @@ main(void)
 	const unsigned failures[] = {1, 20, 21, 22, 31, 32, 33, 34, 35, 36};
 	for (unsigned n = 0; n < __arraycount(failures); n++) {
 		a = cl_setup(&c, &d, &f, handles); model_case = failures[n];
-		CHECK(bcmv3d_submit_cl(&d, &a, &f) != 0);
+		CHECK(run_cl(&d, &a, &f) != 0);
 		csd_cleanup(&c, &f, true);
 	}
 	a = cl_setup(&c, &d, &f, handles); model_case = 11;
-	CHECK(bcmv3d_submit_cl(&d, &a, &f) == 0 && sleeps == 10);
+	CHECK(run_cl(&d, &a, &f) == 0 && sleeps == 10);
 	csd_cleanup(&c, &f, false);
 	for (unsigned mode = 0; mode < 9; mode++) {
 		a = cl_setup(&c, &d, &f, handles); setup_sync(&c, &f);
@@ -130,7 +130,7 @@ main(void)
 		if (mode == 8) a.out_sync = 3;
 		const int expected[] = {0, -ETIME, -EIO, -ENOMEM, 0, -EIO,
 		    -EINTR, -ENOENT, -ENOENT};
-		CHECK(bcmv3d_submit_cl(&d, &a, &f) == expected[mode]);
+		CHECK(run_cl(&d, &a, &f) == expected[mode]);
 		if (mode == 0 || mode == 4 || mode == 5)
 			CHECK(cl_waits == 2 && signals == 1);
 		else CHECK(signals == 0 && cl_bins == 0 &&
@@ -138,7 +138,7 @@ main(void)
 		fail_fence_alloc = false; cleanup_sync(&f); csd_cleanup(&c, &f, mode == 5);
 	}
 	a = cl_setup(&c, &d, &f, handles); close_during_submit = &f;
-	CHECK(bcmv3d_submit_cl(&d, &a, &f) == 0 && gems == 2);
+	CHECK(run_cl(&d, &a, &f) == 0 && gems == 2);
 	csd_cleanup(&c, &f, false);
 	/* A timeout must report PCS, not the distinct CORE_IDENT2 register. */
 	a = cl_setup(&c, &d, &f, handles); model_case = 1;
@@ -147,7 +147,7 @@ main(void)
 	core_regs[0x104/4] = 0x2468ace0;
 	core_regs[0x114/4] = 0x12345000;
 	core_regs[0x10c/4] = 0x12346000;
-	CHECK(bcmv3d_submit_cl(&d, &a, &f) == -EIO);
+	CHECK(run_cl(&d, &a, &f) == -EIO);
 	CHECK(strstr(diagnostic_log,"pcs=0x13579bdf ") != NULL);
 	CHECK(strstr(diagnostic_log,"0xc0078101") == NULL);
 	CHECK(strstr(diagnostic_log,"ct1cs=0x2468ace0 ") != NULL);

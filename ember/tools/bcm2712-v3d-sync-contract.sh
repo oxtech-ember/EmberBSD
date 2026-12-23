@@ -23,3 +23,26 @@ if [ "${V3D_COMPILE_ONLY:-0}" = 1 ]; then
 fi
 # shellcheck disable=SC2086
 ${TEST_RUNNER:-} "$work/check"
+[ "${V3D_SKIP_MUTANTS:-0}" != 1 ] || exit 0
+cp "$work/job-body.h" "$work/job-good.h"
+ulimit -c 0
+for mutant in own-context-wait own-context-error; do
+    awk -v mutant="$mutant" '
+        mutant == "own-context-wait" {
+            changed += sub(/sync->input->context == context/, "context == 0")
+        }
+        mutant == "own-context-error" {
+            changed += sub(/return status < 0 \? -status : 0;/, "(void)status; return 0;")
+        }
+        { print }
+        END { if (changed != 1) exit 1 }
+    ' "$work/job-good.h" > "$work/job-body.h"
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter \
+        -Wno-unused-function ${CFLAGS:-} -I"$work" \
+        "$src/ember/tools/bcm2712-v3d-sync-contract.c" -o "$work/check"
+    if ${TEST_RUNNER:-} "$work/check" > "$work/mutant.log" 2>&1; then
+        echo "surviving sync mutant: $mutant" >&2
+        exit 1
+    fi
+    echo "sync mutant rejected: $mutant"
+done

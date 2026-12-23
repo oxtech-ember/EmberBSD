@@ -134,6 +134,7 @@ static bus_dma_segment_t dma_segments[16];
 static void mutex_enter(kmutex_t *m) { CHECK((*m)++ == 0); }
 #ifdef BCMV3D_JOB_CONTRACT
 static void (*on_mutex_exit)(const kmutex_t *);
+static void (*on_kmem)(void *, size_t, bool);
 #endif
 static void mutex_exit(kmutex_t *m)
 {
@@ -152,9 +153,19 @@ kmem_zalloc(size_t n, int f)
 	CHECK(!IS_ERR(p));
 	kmem_blocks++;
 	kmem_calls++;
+#ifdef BCMV3D_JOB_CONTRACT
+	if (on_kmem != NULL) on_kmem(p, n, true);
+#endif
 	return p;
 }
-static void kmem_free(void *p, size_t n) { CHECK(p!=NULL && kmem_blocks>0); kmem_blocks--; free(p); }
+static void kmem_free(void *p, size_t n)
+{
+	CHECK(p!=NULL && kmem_blocks>0); kmem_blocks--;
+#ifdef BCMV3D_JOB_CONTRACT
+	if (on_kmem != NULL) on_kmem(p, n, false);
+#endif
+	free(p);
+}
 static int vmem_alloc(vmem_t *v, size_t n, int f, vmem_addr_t *a)
 {
 	if (fail == 1) return ENOMEM;

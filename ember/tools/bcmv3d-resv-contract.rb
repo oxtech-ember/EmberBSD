@@ -71,7 +71,7 @@ begin
       original = File.read(evidence + '/resv-body.h')
       mutations = {
         'ww-error-fini' => ['ww_acquire_fini(&s->acquire);', '(void)s;'],
-        'exclusive-wait' => ['error = bcmv3d_resv_wait(exclusive, &remaining);', 'error = ((void)exclusive, 0);'],
+        'exclusive-wait' => ['error = bcmv3d_resv_wait(exclusive, &remaining, context);', 'error = ((void)exclusive, 0);'],
         'shared-wait' => ['for (j = 0; error == 0 && j < nshared; j++)', 'for (j = 0; error == 0 && j < nshared && i >= count; j++)'],
         'fence-status' => ['return status > 0 ? 0 : status == 0 ? EIO : -status;', 'return ((void)status, 0);'],
         'shared-put' => ['dma_fence_put(shared[j]);', '(void)shared[j];'],
@@ -84,7 +84,10 @@ begin
         'old-limit64' => ['count > BCMV3D_RESV_MAX || timeout', 'count > 64 || timeout'],
         'native-resv-sort' => ["kheapsort(objects, count, sizeof(*objects), bcmv3d_resv_order,\n\t    &temporary) != 0", '((void)&temporary, (void)bcmv3d_resv_order, false)'],
         'remaining-budget' => ['*remaining = waited;', '(void)waited;'],
-        'timeout-result' => ['return waited == 0 ? ETIME : -waited;', 'return waited == 0 ? 0 : -waited;']
+        'timeout-result' => ['return waited == 0 ? ETIME : -waited;', 'return waited == 0 ? 0 : -waited;'],
+        'own-context-wait' => ['fence->context == context', 'context == 0'],
+        'own-context-skips-foreign' => ['fence->context == context', 'context != 0'],
+        'own-context-error' => ['return status < 0 ? -status : 0;', 'return ((void)status, 0);']
       }
       expected_checks = {
         "ww-error-fini" => "locks == unlocks && contexts == 0 && frees == arrays",
@@ -98,10 +101,13 @@ begin
         "complete-owner-preflight" => "bcmv3d_resv_publish(&state, &producer) == EPERM && publications == 0",
         "pending-fence" => "engine_locked && r->owner != NULL && r->owner->done && f == &producer",
         "duplicate-reservation" => "!engine_locked && r->owner == NULL && ctx->initialized && !ctx->done",
-        "old-limit64" => "bcmv3d_resv_prepare(&state, list, n, 1000) == 0",
+        "old-limit64" => "bcmv3d_resv_prepare(&state, list, n, 1000, CALLER) == 0",
         "native-resv-sort" => "!engine_locked && r->owner == NULL && ctx->initialized && !ctx->done",
         "remaining-budget" => "timeout == budget",
-        "timeout-result" => "error == (kind <= 2 || kind == 5 ? EINTR : kind == 3 ? ENOMEM : kind == 4 ? ETIME : kind == 8 ? ERESTARTSYS : EIO)"
+        "timeout-result" => "error == (kind <= 2 || kind == 5 ? EINTR : kind == 3 ? ENOMEM : kind == 4 ? ETIME : kind == 8 ? ERESTARTSYS : EIO)",
+        "own-context-wait" => "state.locked && waits == 0 && snapshots == 64",
+        "own-context-skips-foreign" => "state.locked && waits == 192 && snapshots == 64 && publications == 0",
+        "own-context-error" => "bcmv3d_resv_prepare(&state, array, 64, 1000, CALLER) == EIO"
       }
       mutations.each do |name, (before, after)|
         abort 'nonunique source control ' + name unless original.scan(before).length == 1

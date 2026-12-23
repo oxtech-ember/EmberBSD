@@ -181,7 +181,13 @@ bcmv3d_flip_observe(struct bcmv3d_flip *s, const struct bcmv3d_flip_event *e,
 		if (old >= 0 && old != s->pending_slot) {
 			if (s->frame_epoch == UINT64_MAX)
 				return bcmv3d_flip_fail(s, EOVERFLOW);
-			s->slot[old].retire_after = s->frame_epoch + 1;
+			/*
+			 * The active list changes between two frames. When the
+			 * frame count has moved too, the last frame of the old
+			 * list is complete. If not, wait for the next frame.
+			 */
+			s->slot[old].retire_after = s->frame_epoch +
+			    (delta == 0 ? 1 : 0);
 			s->slot[old].state = BCMV3D_FLIP_RETIRING;
 		}
 		s->current_slot = s->pending_slot;

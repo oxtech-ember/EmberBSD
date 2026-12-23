@@ -57,7 +57,7 @@ for mutant in irq-identity completion-count stale-irq retire-irq cache-clean \
         cl && mutant == "cache-clean" { changed += sub(/error = bcmv3d_cache_wait\(5, 1\);/, "error = 0;") }
         cl && mutant == "pre-sync" { changed += sub(/BUS_DMASYNC_PREWRITE \| BUS_DMASYNC_PREREAD\);/, "BUS_DMASYNC_PREWRITE);") }
         cl && mutant == "post-sync" { changed += sub(/BUS_DMASYNC_POSTWRITE \| BUS_DMASYNC_POSTREAD\);/, "BUS_DMASYNC_POSTWRITE);") }
-        cl && mutant == "address" { changed += sub(/!bcmv3d_csd_address\(job, a->rcl_end - 1, 1\)/, "false") }
+        cl && mutant == "address" { changed += sub(/!bcmv3d_csd_address\(work, a->rcl_end - 1, 1\)/, "false") }
         cl && mutant == "input-rcl" { changed += sub(/a->in_sync_rcl, 0,/, "0, 0,") }
         { print }
         END { if (changed != (mutant == "pre-sync" || mutant == "irq-identity" ? 2 : 1)) exit 1 }

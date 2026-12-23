@@ -79,18 +79,26 @@ CHECK(u.latched && s.pending_slot == -1);
 		CHECK(bcmv3d_flip_cancel(&s, slot) == EBUSY);
 		u = observe(&s, bcmv3d_flip_head(old), 1);
 		CHECK(!u.latched && u.retired_mask == 0);
-		u = observe(&s, bcmv3d_flip_head(slot), 1);
-		CHECK(u.latched && u.retired_mask == 0);
-		CHECK(s.slot[old].state == BCMV3D_FLIP_RETIRING);
-		CHECK(bcmv3d_flip_claim_retired(&s, old) == EBUSY);
-		CHECK(bcmv3d_flip_ready(&s, old) == EBUSY);
-		/* Repeated real IRQs with the same HVS count do not retire. */
-		for (j = 0; j < 3; j++) {
-			u = observe(&s, bcmv3d_flip_head(slot), 0);
-			CHECK(!u.latched && u.retired_mask == 0);
+		/* 0, 1 or 2 frames between the last snapshot and the latch. */
+		u = observe(&s, bcmv3d_flip_head(slot), i % 3);
+		CHECK(u.latched);
+		if (i % 3 != 0) {
+			/* The count moved: the old list retires at the latch. */
+			CHECK(u.retired_mask == (1U << old));
+			CHECK(s.slot[old].state == BCMV3D_FLIP_RETIRED);
+		} else {
+			CHECK(u.retired_mask == 0);
+			CHECK(s.slot[old].state == BCMV3D_FLIP_RETIRING);
+			CHECK(bcmv3d_flip_claim_retired(&s, old) == EBUSY);
+			CHECK(bcmv3d_flip_ready(&s, old) == EBUSY);
+			/* Real IRQs with the same HVS count do not retire. */
+			for (j = 0; j < 3; j++) {
+				u = observe(&s, bcmv3d_flip_head(slot), 0);
+				CHECK(!u.latched && u.retired_mask == 0);
+			}
+			u = observe(&s, bcmv3d_flip_head(slot), 1);
+			CHECK(!u.latched && u.retired_mask == (1U << old));
 		}
-		u = observe(&s, bcmv3d_flip_head(slot), 1);
-		CHECK(!u.latched && u.retired_mask == (1U << old));
 		CHECK(bcmv3d_flip_claim_retired(&s, old) == 0);
 		CHECK(s.slot[old].state == BCMV3D_FLIP_RECLAIMING);
 		CHECK(bcmv3d_flip_ready(&s, old) == EBUSY);
@@ -108,13 +116,14 @@ CHECK(u.latched && s.pending_slot == -1);
 	copy = s;
 	CHECK(bcmv3d_flip_submit(&copy, old) == EPERM);
 	CHECK(bcmv3d_flip_submit(&s, BCMV3D_FLIP_BLANK) == 0);
-	u = observe(&s, 72, 1); CHECK(u.latched && u.retired_mask == 0);
-	u = observe(&s, 72, 1); CHECK(u.retired_mask == (1U << old));
+	u = observe(&s, 72, 1);
+	CHECK(u.latched && u.retired_mask == (1U << old));
 	CHECK(bcmv3d_flip_claim_retired(&s, old) == 0);
 	CHECK(bcmv3d_flip_reclaimed(&s, old) == 0);
 	CHECK(bcmv3d_flip_ready(&s, old) == 0);
 	CHECK(bcmv3d_flip_submit(&s, old) == 0);
-	u = observe(&s, bcmv3d_flip_head(old), 1); CHECK(u.latched);
+	u = observe(&s, bcmv3d_flip_head(old), 0);
+	CHECK(u.latched && u.retired_mask == 0);
 	u = observe(&s, bcmv3d_flip_head(old), 1);
 	CHECK(u.retired_mask == (1U << BCMV3D_FLIP_BLANK));
 	CHECK(bcmv3d_flip_claim_retired(&s, BCMV3D_FLIP_BLANK) == 0);

@@ -83,10 +83,19 @@ run(unsigned engine, unsigned mode)
 		submitted[last]->resv->shared = dma_fence_get(prior);
 		expected = -EIO;
 	}
+	/* A pending producer of the own queue is not waited for. A failed one
+	 * stops its consumer before admission. */
+	if (mode == 17 || mode == 18) {
+		prior = previous_fence(mode == 18 ? -EIO : 0);
+		prior->context = c.job->fence_context;
+		submitted[last]->resv->exclusive = dma_fence_get(prior);
+		resv_wait_fault = true; resv_wait_result = 0;
+		if (mode == 18) expected = -EIO;
+	}
 	before = reg_calls;
-	if (engine == 0) error = bcmv3d_submit_tfu(&d, &tfu, &file);
-	else if (engine == 1) error = bcmv3d_submit_csd(&d, &csd, &file);
-	else error = bcmv3d_submit_cl(&d, &cl, &file);
+	if (engine == 0) error = run_tfu(&d, &tfu, &file);
+	else if (engine == 1) error = run_csd(&d, &csd, &file);
+	else error = run_cl(&d, &cl, &file);
 	CHECK(error == expected);
 	CHECK(resv_locks == 0 && resv_contexts == 0 && resv_arrays == 0);
 	if (expected && mode != 15) {
@@ -100,9 +109,9 @@ run(unsigned engine, unsigned mode)
 		if (mode == 1) {
 			/* Keep the old fence alive while both BOs receive a new producer. */
 			old = dma_fence_get(f);
-			if (engine == 0) error = bcmv3d_submit_tfu(&d, &tfu, &file);
-			else if (engine == 1) error = bcmv3d_submit_csd(&d, &csd, &file);
-			else error = bcmv3d_submit_cl(&d, &cl, &file);
+			if (engine == 0) error = run_tfu(&d, &tfu, &file);
+			else if (engine == 1) error = run_csd(&d, &csd, &file);
+			else error = run_cl(&d, &cl, &file);
 			CHECK(error == 0 && producer_signals == 2 && resv_publications == 4);
 			f = submitted[0]->resv->exclusive;
 			CHECK(f != old && f == submitted[1]->resv->exclusive && f->status == 1);
@@ -111,7 +120,9 @@ run(unsigned engine, unsigned mode)
 	}
 	if (expected == 0)
 		CHECK(submitted[0]->refs == 1 && submitted[1]->refs == 1);
-	if (prior) CHECK(prior->refs == 2);
+	/* A published job replaces the reference of the reservation. */
+	if (prior) CHECK(prior->refs == (mode == 17 ? 1 : 2));
+	if (mode == 17) CHECK(resv_waits == 0 && prior->status == 0);
 	fail_fence_alloc = false; on_signal = NULL;
 	dma_fence_put(prior); dma_fence_put(old);
 	if (engine == 0) cleanup(&c, &file, mode == 15);
@@ -123,8 +134,8 @@ int
 main(void)
 {
 	for (unsigned engine = 0; engine < 3; engine++)
-		for (unsigned mode = 0; mode <= 16; mode++)
+		for (unsigned mode = 0; mode <= 18; mode++)
 			run(engine, mode);
-	printf("PASS actual TFU/CSD/CL implicit BO fences: %u checks, 51 caller cases\n", checks);
+	printf("PASS actual TFU/CSD/CL implicit BO fences: %u checks, 57 caller cases\n", checks);
 	return 0;
 }

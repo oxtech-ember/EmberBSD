@@ -24,19 +24,23 @@ last unlock. A missing first handle has an empty live prefix. If an earlier
 prefix already contains a duplicate GEM object, a later missing handle still
 returns `EINVAL`. Other missing handles return `ENOENT`.
 
-The engine borrows the GEM vector only after checking poison under its lock.
-PTE mapping, native BO conversion, sync, range checks and busy flags use every
+The admitted job owns the GEM vector. The queue thread lends it to the engine
+only if the engine is not poisoned.
+PTE mapping, native BO conversion, sync, range checks and busy counts use every
 referenced element. Successful completion revokes the mappings before refs are
 put. Pre-execution errors release locks, fences, references and metadata through
 the original unwind. The vector is freed using its allocation capacity, not the
 partial reference count.
 
 An uncertain execution transfers the vector and all live GEM references to the
-poisoned job. The vector, mappings, busy flags and BO errors remain owned until
+poisoned job. The vector, mappings, busy counts and BO errors remain owned until
 reboot. A later submission must not replace or free that retained vector.
+A queued job that does not start because of poison releases its own vector and
+references.
 There is no new recovery or hot-removal path. Reservation fence waits keep their
 existing common tick budget. Reservation lock acquisition remains interruptible
-and is outside that wait budget. GPU phase timeouts are unchanged.
+and is outside that wait budget. The [job queue](bcm2712-v3d-gl.md#job-queue)
+skips the wait for fences of the V3D context.
 
 Run these actual-source contracts from the source root:
 

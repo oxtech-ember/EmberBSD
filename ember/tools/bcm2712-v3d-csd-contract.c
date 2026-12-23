@@ -27,10 +27,8 @@ csd_cleanup(struct bcmv3d_device *c, struct drm_file *f, bool poison)
 		CHECK(gems==4);
 		for(unsigned i=0;i<j->nbo;i++) {
 			CHECK(j->bos[i]->refs==1 && bcmv3d_to_bo(j->bos[i])->error==EIO);
-			bcmv3d_to_bo(j->bos[i])->busy=0; /* Model reboot, not runtime release. */
-			drm_gem_object_put_unlocked(j->bos[i]);
 		}
-		kmem_free(j->bos, j->nbo * sizeof(*j->bos));
+		reboot_work(); /* Model reboot, not runtime release. */
 		j->bos=NULL; j->nbo=0;
 	} else CHECK(csd_owned==0 && !scratch_owned);
 	j->published=false; bcmv3d_job_fini(c); empty(c);
@@ -83,27 +81,27 @@ main(void)
 	b=a;b.cfg[6]=UINT32_MAX-3;CHECK(bcmv3d_submit_csd(&d,&b,&f)==-EINVAL);
 	CHECK(c.job->nbo==0 && !c.job->poisoned && csd_starts==0);
 	/* A failure during validation leaves the engine available. */
-	reg_calls=0;CHECK(bcmv3d_submit_csd(&d,&a,&f)==0);calls=reg_calls;
+	reg_calls=0;CHECK(run_csd(&d,&a,&f)==0);calls=reg_calls;
 	CHECK(csd_starts==1 && cache_phase==3 && revoked);
 	/* Status is diagnostic; it must not use the older counter/idle layout. */
 	core_regs[V3D_CSD_STATUS/4]=UINT32_MAX;
 	/* Page-table replacement and alternating engine ownership. */
-	for(unsigned i=0;i<260;i++)CHECK(bcmv3d_submit_csd(&d,&a,&f)==0);
+	for(unsigned i=0;i<260;i++)CHECK(run_csd(&d,&a,&f)==0);
 	struct drm_v3d_submit_tfu tfu={.icfg=0x001d0001,
 	    .iia=(uint32_t)bcmv3d_to_bo(f.handles[handles[0]])->gpu,
 	    .ioa=(uint32_t)bcmv3d_to_bo(f.handles[handles[1]])->gpu,
 	    .iis=64,.ios=0x00400040,.bo_handles={handles[1],handles[0]},
 	    .v71={.ioc=0x00400000}};
-	CHECK(bcmv3d_submit_tfu(&d,&tfu,&f)==0);
-	CHECK(bcmv3d_submit_csd(&d,&a,&f)==0);
+	CHECK(run_tfu(&d,&tfu,&f)==0);
+	CHECK(run_csd(&d,&a,&f)==0);
 	csd_cleanup(&c,&f,false);
 	a=csd_setup(&c,&d,&f,handles);
 	core_regs[V3D_INT_STS/4]=V3D_CSD_DONE;
-	CHECK(bcmv3d_submit_csd(&d,&a,&f)==-EBUSY && csd_starts==0);
+	CHECK(run_csd(&d,&a,&f)==-EBUSY && csd_starts==0);
 	csd_cleanup(&c,&f,true);
 	for(unsigned n=1;n<=calls;n++) {
 		a=csd_setup(&c,&d,&f,handles);reg_calls=0;fail_reg=n;
-		CHECK(bcmv3d_submit_csd(&d,&a,&f)!=0);
+		CHECK(run_csd(&d,&a,&f)!=0);
 		unsigned starts_before=csd_starts;
 		CHECK(bcmv3d_submit_csd(&d,&a,&f)==-EIO);
 		CHECK(csd_starts==starts_before);
@@ -114,14 +112,23 @@ main(void)
 	const unsigned cases[]={1,2,3,4,5,6,7,8,9,20,21,22};
 	for(unsigned i=0;i<__arraycount(cases);i++) {
 		a=csd_setup(&c,&d,&f,handles);model_case=cases[i];
-		CHECK(bcmv3d_submit_csd(&d,&a,&f)!=0);
+		CHECK(run_csd(&d,&a,&f)!=0);
 		csd_cleanup(&c,&f,true);
 	}
 	a=csd_setup(&c,&d,&f,handles);model_case=11;
-	CHECK(bcmv3d_submit_csd(&d,&a,&f)==0 && sleeps==5);
+	CHECK(run_csd(&d,&a,&f)==0 && sleeps==5);
 	csd_cleanup(&c,&f,false);
 	a=csd_setup(&c,&d,&f,handles);close_during_submit=&f;
-	CHECK(bcmv3d_submit_csd(&d,&a,&f)==0 && gems==2);
+	CHECK(run_csd(&d,&a,&f)==0 && gems==2);
+	csd_cleanup(&c,&f,false);
+	/* CSD jobs queue behind each other on the same buffers. */
+	a=csd_setup(&c,&d,&f,handles);
+	CHECK(run_csd(&d,&a,&f)==0);
+	CHECK(bcmv3d_submit_csd(&d,&a,&f)==0);
+	CHECK(bcmv3d_submit_csd(&d,&a,&f)==0);
+	CHECK(csd_starts==1 && c.job->nqueued==2);
+	worker_drain();
+	CHECK(csd_starts==3 && c.job->nqueued==0 && !c.job->poisoned);
 	csd_cleanup(&c,&f,false);
 	printf("PASS: %u CSD checks; %u injected register failures\n",checks,calls);
 	return 0;

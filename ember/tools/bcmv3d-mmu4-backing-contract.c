@@ -455,6 +455,12 @@ static void positive(void)
 	CHECK(nfrees == 19);
 	for (i = 0; i < 16; i++) CHECK(frees[i] == (4 - i / 4) * 10 + i % 4 + 1);
 	CHECK(frees[16] == 1 && frees[17] == 2 && frees[18] == 9);
+	/* A queued reader or writer is legal. Only a failed buffer is refused. */
+	reset(); b = create(); current = b;
+	bo->busy = 1;
+	prepare(b, 0); CHECK(syncs == 5);
+	bo->busy = 0;
+	CHECK(bcmv3d_mmu4_backing_destroy_unexposed(b) == 0);
 }
 static void
 isolated(unsigned scenario)
@@ -481,7 +487,7 @@ isolated(unsigned scenario)
 		case 7: bo->cma.dmamap->dm_mapsize--; expected = EINVAL; break;
 		case 8: bo->cma.dmamap->dm_segs[0].ds_len--; expected = EINVAL; break;
 		case 9: bo->cma.dmamap->dm_nsegs = 2; expected = EINVAL; break;
-		case 10: bo->busy = 1; expected = EINVAL; break;
+		case 10: bo->error = EIO; expected = EINVAL; break;
 		case 11: region_maps[4]->_dm_iommu = &tag; break;
 		case 12: region_maps[3]->_dm_flags = _BUS_DMAMAP_IS_BOUNCING; break;
 		case 13: region_maps[2]->dm_segs[0].ds_addr++; break;

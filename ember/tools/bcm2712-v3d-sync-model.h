@@ -8,12 +8,13 @@ struct dma_fence_ops {
     const char *(*get_driver_name)(struct dma_fence *);
     const char *(*get_timeline_name)(struct dma_fence *);
 };
-struct dma_fence { unsigned refs; int status; uint64_t context, seqno; };
+struct dma_fence { unsigned refs; int status; uint64_t context, seqno; bool signalled; };
 struct drm_syncobj { unsigned refs; struct dma_fence *fence; };
 static unsigned fence_count, sync_count;
 static bool fail_fence_alloc;
 static long input_wait_result=1;
 static void (*on_wait)(void), (*on_signal)(struct dma_fence *);
+static int last_fence_status;
 static void spin_lock_init(spinlock_t *p) { *p=0; }
 static void spin_lock_destroy(spinlock_t *p) { CHECK(*p==0); }
 static void *kzalloc(size_t n,int flag) { return fail_fence_alloc?NULL:calloc(1,n); }
@@ -40,4 +41,13 @@ static int dma_fence_get_status(struct dma_fence *f) { return f->status; }
 static void dma_fence_set_error(struct dma_fence *f,int err)
 { CHECK(err<0 && !f->status); f->status=err; }
 static int dma_fence_signal(struct dma_fence *f)
-{ if(on_signal)on_signal(f); if(!f->status)f->status=1; return 0; }
+{
+    CHECK(!f->signalled);
+    f->signalled=true;
+    if(on_signal)
+        on_signal(f);
+    if(!f->status)
+        f->status=1;
+    last_fence_status=f->status;
+    return 0;
+}

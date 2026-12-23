@@ -23,8 +23,10 @@ static void inspect_signal(struct dma_fence *f)
     signals++;
     if(j->poisoned) { CHECK(f->status<0); return; }
     CHECK(revoked && !src_owned && !dst_owned && !csd_owned);
-    for(unsigned i=0;i<j->nbo;i++)CHECK(!bcmv3d_to_bo(j->bos[i])->busy);
-    if(j->src)CHECK(!j->src->busy && !j->dst->busy);
+    /* The buffers are idle before the fence reports the end of the job. */
+    for(unsigned h=1;h<16;h++)
+        if(active_file->handles[h])
+            CHECK(!bcmv3d_to_bo(active_file->handles[h])->busy);
 }
 static void setup_sync(struct bcmv3d_device *c,struct drm_file *f)
 {
@@ -44,6 +46,48 @@ static void cleanup_sync(struct drm_file *f)
     CHECK(!sync_count); on_wait=NULL; on_signal=NULL;
 }
 #ifndef BCMV3D_CL_CONTRACT
+/* An input fence of the driver's own queue is ordered by the queue. */
+static unsigned own_waits;
+static void count_wait(void) { own_waits++; }
+static void own_context_checks(void)
+{
+    struct bcmv3d_device c; struct drm_device d; struct drm_file f;
+    uint32_t handles[2]; struct drm_v3d_submit_csd a;
+
+    a=csd_setup(&c,&d,&f,handles); setup_sync(&c,&f);
+    on_signal=NULL; on_wait=count_wait; own_waits=0;
+    a.in_sync=a.out_sync=1;
+    CHECK(bcmv3d_submit_csd(&d,&a,&f)==0 && own_waits==1);
+    /* The first job is pending and is now the input of the second job. */
+    CHECK(f.syncs[1]->fence->status==0);
+    CHECK(bcmv3d_submit_csd(&d,&a,&f)==0 && own_waits==1);
+    CHECK(c.job->nqueued==2 && csd_starts==0);
+    worker_drain();
+    CHECK(csd_starts==2 && f.syncs[1]->fence->status==1);
+    cleanup_sync(&f); csd_cleanup(&c,&f,false);
+
+    /* A failed own producer still stops the consumer of its syncobj. */
+    a=csd_setup(&c,&d,&f,handles); setup_sync(&c,&f);
+    on_signal=NULL;
+    a.in_sync=a.out_sync=1; model_case=1;
+    CHECK(run_csd(&d,&a,&f)==-EIO);
+    struct dma_fence *failed=f.syncs[1]->fence;
+    CHECK(failed->status==-EIO);
+    uint32_t pair[2];
+    for(unsigned i=0;i<2;i++) {
+        struct drm_v3d_create_bo fresh={.size=V3D_COPY_SIZE};
+        CHECK(bcmv3d_create_bo(&d,&fresh,&f)==0); pair[i]=fresh.handle;
+    }
+    struct drm_v3d_submit_csd b=a;
+    b.bo_handles=(uintptr_t)pair;
+    b.cfg[5]=(uint32_t)bcmv3d_to_bo(f.handles[pair[0]])->gpu|3U;
+    b.cfg[6]=(uint32_t)bcmv3d_to_bo(f.handles[pair[0]])->gpu+256;
+    unsigned waited=resv_waits, prepared=resv_prepares;
+    CHECK(bcmv3d_submit_csd(&d,&b,&f)==-EIO);
+    CHECK(resv_waits==waited && resv_prepares==prepared);
+    CHECK(f.syncs[1]->fence==failed && c.job->nqueued==0);
+    cleanup_sync(&f); csd_cleanup(&c,&f,true);
+}
 int main(void)
 {
     struct bcmv3d_device c; struct drm_device d; struct drm_file f;
@@ -58,7 +102,7 @@ int main(void)
         if(mode==5)model_case=1;
         if(mode==6) { old_fence->status=0; input_wait_result=-EINTR; }
         if(mode==7)a.out_sync=3;
-        int error=bcmv3d_submit_csd(&d,&a,&f);
+        int error=run_csd(&d,&a,&f);
         int expected[]={0,-ETIME,-EIO,-ENOMEM,0,-EIO,-EINTR,-ENOENT};
         CHECK(error==expected[mode]);
         if(mode==0)CHECK(f.syncs[1]->fence!=old_fence && f.syncs[1]->fence->status==1);
@@ -66,9 +110,10 @@ int main(void)
         else CHECK(signals==0 && csd_starts==0 && f.syncs[1]->fence==old_fence);
         fail_fence_alloc=false; cleanup_sync(&f); csd_cleanup(&c,&f,mode==5);
     }
+    own_context_checks();
     struct drm_v3d_submit_tfu t=setup(&c,&d,&f); setup_sync(&c,&f);
     t.in_sync=t.out_sync=1;
-    CHECK(bcmv3d_submit_tfu(&d,&t,&f)==0 && signals==1);
+    CHECK(run_tfu(&d,&t,&f)==0 && signals==1);
     CHECK(f.syncs[1]->fence->status==1);
     cleanup_sync(&f); cleanup(&c,&f,false);
     printf("PASS: %u binary syncobj ownership checks\n",checks);

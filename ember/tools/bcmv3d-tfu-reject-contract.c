@@ -4,12 +4,14 @@
 #include <errno.h>
 #include <limits.h>
 #include <pthread.h>
+#include <setjmp.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/queue.h>
 
 static unsigned checks;
 #define CHECK(e) do { checks++; if (!(e)) { \
@@ -26,7 +28,10 @@ typedef int kmutex_t;
 typedef int spinlock_t;
 typedef uint32_t __u32;
 typedef uint64_t __u64;
-struct dma_fence { unsigned marker; };
+#define KM_SLEEP 0
+typedef int kcondvar_t;
+struct lwp;
+struct dma_fence { uint64_t context; int status; };
 struct drm_syncobj { unsigned marker; };
 struct drm_gem_object { unsigned refs; };
 struct bcmv3d_bo {
@@ -55,6 +60,9 @@ static struct {
 	enum failure fail;
 	int error;
 	unsigned lookups, executes, completes, fences, mmio, diagnoses, masks;
+	struct bcmv3d_work *work;
+	unsigned work_live;
+	int job_status;
 	bool reserved, poison_metadata;
 	unsigned receipts;
 	char logs[BCMV3D_TFU_REJECT_MAX][1024];
@@ -77,6 +85,24 @@ atomic_cas_uint(volatile unsigned *p, unsigned old, unsigned value)
 #define atomic_store_release(p,v) __atomic_store_n((p),(v),__ATOMIC_RELEASE)
 static void mutex_enter(kmutex_t *p) { CHECK(*p == 0); *p = 1; }
 static void mutex_exit(kmutex_t *p) { CHECK(*p == 1); *p = 0; }
+static void atomic_inc_uint(unsigned *p) { ++*p; }
+static void atomic_dec_uint(unsigned *p) { CHECK(*p > 0); --*p; }
+static void *
+kmem_zalloc(size_t size, int flags)
+{
+	CHECK(flags == KM_SLEEP && size == sizeof(struct bcmv3d_work));
+	CHECK(env.job.lock == 0 && !env.reserved);
+	env.work = calloc(1, size); CHECK(env.work != NULL);
+	env.work_live++;
+	return env.work;
+}
+static void
+kmem_free(void *p, size_t size)
+{
+	CHECK(p != NULL && size == sizeof(struct bcmv3d_work) && env.work_live > 0);
+	env.work_live--;
+	free(p);
+}
 static struct bcmv3d_bo *
 bcmv3d_to_bo(struct drm_gem_object *obj)
 {
@@ -113,9 +139,10 @@ drm_gem_object_put_unlocked(struct drm_gem_object *obj)
 }
 static int
 bcmv3d_sync_prepare(struct drm_file *file, uint32_t in, uint32_t out,
-    struct bcmv3d_sync *sync)
+    struct bcmv3d_sync *sync, uint64_t context)
 {
 	(void)file; (void)in; (void)out;
+	CHECK(context == env.job.fence_context);
 	CHECK(env.job.lock == 0 && !env.reserved);
 	sync->input = &env.input; env.fences++;
 	return env.fail == F_SYNC ? env.error : 0;
@@ -131,23 +158,54 @@ static int
 bcmv3d_sync_publish(struct bcmv3d_job *job, struct bcmv3d_sync *sync)
 {
 	CHECK(job->lock == 1 && env.reserved);
+	if (env.fail == F_FENCE) return env.error;
+	env.fence = (struct dma_fence){.context = job->fence_context};
 	sync->fence = &env.fence; env.fences++;
-	return env.fail == F_FENCE ? env.error : 0;
+	return 0;
+}
+static struct dma_fence *
+dma_fence_get(struct dma_fence *fence)
+{
+	CHECK(env.job.lock == 1 && fence == &env.fence);
+	env.fences++; return fence;
 }
 static void
-bcmv3d_sync_complete(struct bcmv3d_sync *sync, int error)
+dma_fence_put(struct dma_fence *fence)
 {
-	(void)sync; (void)error;
-	CHECK(env.job.lock == 1 && !env.reserved); env.completes++;
+	CHECK(fence == &env.fence && env.fences > 0); env.fences--;
 }
+static void
+dma_fence_set_error(struct dma_fence *fence, int error)
+{
+	CHECK(error < 0 && fence->status == 0); fence->status = error;
+}
+static void
+dma_fence_signal(struct dma_fence *fence)
+{
+	CHECK(env.job.lock == 0);
+	if (fence->status == 0) fence->status = 1;
+	env.job_status = fence->status; env.completes++;
+}
+/* One thread. The worker loop returns where it would wait for a job. */
+static jmp_buf worker_idle;
+static void cv_signal(kcondvar_t *cv) { (void)cv; CHECK(env.job.lock == 1); }
+static void cv_broadcast(kcondvar_t *cv) { (void)cv; CHECK(env.job.lock == 1); }
+static void cv_wait(kcondvar_t *cv, kmutex_t *lock)
+{ (void)cv; mutex_exit(lock); longjmp(worker_idle, 1); }
+static int cv_wait_sig(kcondvar_t *cv, kmutex_t *lock)
+{ (void)cv; (void)lock; CHECK(false); return 0; }
+static void kthread_exit(int status) { (void)status; CHECK(false); }
 static int
 bcmv3d_resv_prepare(struct bcmv3d_resv *r, struct drm_gem_object **objects,
-    unsigned count, long ticks)
+    unsigned count, long ticks, uint64_t context)
 {
+	CHECK(context == env.job.fence_context);
 	CHECK(count == 2 && ticks > 0 && env.job.lock == 0);
 	CHECK(objects[0] == &env.bo[0].gem && objects[1] == &env.bo[1].gem);
+	/* A failed prepare releases every lock. */
+	if (env.fail == F_RESV) return env.error;
 	r->locked = env.reserved = true;
-	return env.fail == F_RESV ? env.error : 0;
+	return 0;
 }
 static void
 bcmv3d_resv_unlock(struct bcmv3d_resv *r)
@@ -163,7 +221,8 @@ bcmv3d_resv_publish(struct bcmv3d_resv *r, struct dma_fence *fence)
 static int
 bcmv3d_execute(struct bcmv3d_job *job, struct drm_v3d_submit_tfu *args)
 {
-	CHECK(job->lock == 1 && !env.reserved && args == &env.args);
+	CHECK(job->lock == 0 && !env.reserved);
+	CHECK(memcmp(args, &env.args, sizeof(env.args)) == 0);
 	CHECK(job->src == &env.bo[1] && job->dst == &env.bo[0]);
 	CHECK(job->src->busy == 1 && job->dst->busy == 1);
 	CHECK(job->ntfu == 2 && job->tfu_bos[0] == &env.bo[0] && job->tfu_bos[1] == &env.bo[1]);
@@ -176,9 +235,13 @@ bcmv3d_takeover_hub_poke(uint32_t reg, uint32_t value)
 	env.mmio++; return 0;
 }
 static void bcmv3d_mask(struct bcmv3d_job *job)
-{ CHECK(job == &env.job && job->poisoned); env.masks++; }
+{ CHECK(job == &env.job && !job->poisoned); env.masks++; }
 static void bcmv3d_diagnose(struct bcmv3d_device *sc)
-{ CHECK(sc == &env.sc && sc->job->poisoned); env.diagnoses++; }
+{ CHECK(sc == &env.sc && !sc->job->poisoned); env.diagnoses++; }
+static int bcmv3d_cl_run(struct bcmv3d_device *sc, struct bcmv3d_work *work)
+{ (void)sc; (void)work; CHECK(false); return 0; }
+static int bcmv3d_csd_run(struct bcmv3d_device *sc, struct bcmv3d_work *work)
+{ (void)sc; (void)work; CHECK(false); return 0; }
 static void
 aprint_error_dev(unsigned dev, const char *fmt, ...)
 {
@@ -192,7 +255,7 @@ aprint_error_dev(unsigned dev, const char *fmt, ...)
 		int n = vsnprintf(env.logs[env.receipts], sizeof(env.logs[0]), fmt, ap);
 		CHECK(n > 0 && (size_t)n < sizeof(env.logs[0])); env.receipts++;
 	} else {
-		CHECK(env.job.poisoned && env.fail == F_EXECUTE);
+		CHECK(env.job.lock == 0 && env.fail == F_EXECUTE);
 	}
 	va_end(ap);
 }
@@ -203,6 +266,7 @@ setup(void)
 {
 	memset(&env, 0, sizeof(env));
 	env.sc.job = &env.job; env.sc.dev = 71; env.dev.dev_private = &env.sc;
+	env.job.fence_context = 5; TAILQ_INIT(&env.job.queue);
 	for (unsigned i = 0; i < __arraycount(env.bo); i++) {
 		env.bo[i].gem.refs = 1; env.bo[i].gpu = 0x1000000 + i * 0x10000;
 		env.bo[i].cma.dmasize = 65536 + i * 4096;
@@ -239,11 +303,26 @@ expected_receipt(const char *reason, int error, bool source, bool destination)
 	CHECK(n > 0 && (size_t)n < sizeof(expected));
 	CHECK(env.receipts == 1 && strcmp(env.logs[0], expected) == 0);
 }
+/* One admission, then the worker. Gives the admission or the job error. */
+static int
+run(void)
+{
+	int error = bcmv3d_submit_tfu(&env.dev, &env.args, &env.file);
+	if (error != 0) return error;
+	env.job_status = 0;
+	if (setjmp(worker_idle) == 0)
+		bcmv3d_worker(&env.sc);
+	CHECK(env.job_status != 0);
+	return env.job_status < 0 ? env.job_status : 0;
+}
 static void
 submit(int error, const char *reason, bool source, bool destination)
 {
-	CHECK(bcmv3d_submit_tfu(&env.dev, &env.args, &env.file) == -error);
-	CHECK(env.job.lock == 0 && !env.reserved && env.fences == 0);
+	CHECK(run() == -error);
+	/* Only a failed job keeps its fence reference and its job record. */
+	unsigned retained = env.fail == F_EXECUTE ? 1U : 0U;
+	CHECK(env.job.lock == 0 && !env.reserved && env.fences == retained);
+	CHECK(env.work_live == retained && env.job.nqueued == 0);
 	if (reason) {
 		expected_receipt(reason, error, source, destination);
 		CHECK(env.job.tfu_rejections == 1 && env.executes == 0);
@@ -365,6 +444,8 @@ main(void)
 	CHECK(env.job.poisoned && env.executes == 1 && env.mmio == 1 && env.diagnoses == 1);
 	CHECK(env.bo[0].gem.refs == 2 && env.bo[1].gem.refs == 2);
 	CHECK(env.bo[0].busy && env.bo[1].busy && env.bo[0].error == EIO && env.bo[1].error == EIO);
+	/* Model reboot only. */
+	bcmv3d_work_free(env.work);
 	setup(); struct bcmv3d_tfu_reject_bo unknown = {0};
 	for (unsigned reason = 0; reason <= 10; reason++) {
 		bcmv3d_tfu_reject(&env.sc, &env.args, (enum bcmv3d_tfu_reject_reason)reason, 0, &unknown, &unknown);

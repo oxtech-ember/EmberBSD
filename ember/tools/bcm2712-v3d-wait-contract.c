@@ -148,11 +148,11 @@ wait_checks(unsigned engine, unsigned mode)
 		time_ns = (uint64_t)(UINT32_MAX - 49) * (1000000000 / clock_hz);
 	before = time_ns;
 	if (engine == 0)
-		error = bcmv3d_submit_tfu(&dev, &tfu, &file);
+		error = run_tfu(&dev, &tfu, &file);
 	else if (engine == 1)
-		error = bcmv3d_submit_csd(&dev, &csd, &file);
+		error = run_csd(&dev, &csd, &file);
 	else
-		error = bcmv3d_submit_cl(&dev, &cl, &file);
+		error = run_cl(&dev, &cl, &file);
 	elapsed = time_ns - before;
 	CHECK(error == (poison ? -EIO : 0));
 	CHECK(wait_phases == (poison ? 1 : phases));

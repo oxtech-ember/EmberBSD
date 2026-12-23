@@ -11,13 +11,15 @@ This source integration does not add KMS.
 The caller keeps actual GEM references and an unchanged pointer array alive.
 Objects must have unique non-null reservations. Start with zeroed private
 `bcmv3d_resv` storage. Use process context. The lock order is BO reservations,
-then the engine. Never call prepare while the engine lock is held.
+then the job lock. Never call prepare while the job lock is held.
 
-`bcmv3d_resv_prepare(state, objects, count, timeout)` calls the existing
+`bcmv3d_resv_prepare(state, objects, count, timeout, context)` calls the existing
 `drm_gem_lock_reservations`. It retains all acquired locks on success.
 It finalizes the WW acquire context on a lock error. It captures referenced
 exclusive and shared fences through `dma_resv_get_fences_rcu`. It waits for
-both groups. It checks each completed fence status. A positive wait result
+both groups. It does not wait for a fence of `context`, the fence context of
+the caller, because the caller orders that work. It fails if such a fence
+already has an error. It checks each completed fence status. A positive wait result
 alone cannot hide a negative fence status. All waits share the returned
 remaining tick budget. Lock acquisition itself is interruptible, without
 that timeout. Snapshot arrays and fence references are released on every path.
@@ -66,20 +68,21 @@ Host ASan/UBSan execution is not a native kernel memory test.
 ## Renderer integration
 
 The [submission source](../bcmv3d_job.c) first
-retains all explicit dependencies and BO references. It waits for explicit
-inputs, then prepares the BO reservations outside the engine lock. Under the
-engine lock, it checks admission and publishes one shared-timeline producer
-fence to the reservations. It unlocks the reservations before starting GPU
-work. Completion signals the fence after the existing cache, PTE revocation
-and DMA checks. A failure signals an error. Uncertain execution retains the
-existing poisoned engine and BO references until reboot.
+retains all explicit dependencies and BO references. It waits for external
+inputs, then prepares the BO reservations outside the job lock. Under the job
+lock, it checks admission, publishes one shared-timeline producer fence to the
+reservations and queues the job. It then unlocks the reservations and returns.
+The [queue thread](bcm2712-v3d-gl.md#job-queue) starts the GPU work. Completion
+signals the fence after the existing cache, PTE revocation and DMA checks. A
+failure signals an error. Uncertain execution retains the existing poisoned
+engine and BO references until reboot.
 
 TFU still rejects the same object as source and destination. CSD/CL still
 reject duplicate objects. Objects with a shared reservation are also rejected.
 All job BOs are conservatively treated as writers. This can serialize readers.
-It does not add asynchronous scheduling or change the render ioctl ABI.
+The render ioctl ABI does not change.
 
-Run `ruby ember/tools/bcmv3d-job-resv-contract.rb` for 51 actual caller cases
+Run `ruby ember/tools/bcmv3d-job-resv-contract.rb` for 57 actual caller cases
 across TFU/CSD/CL. The fixture executes actual BO, job, reservation and common
 GEM lock bodies. Controlled services check that every hardware start sees the
 same pending fence on both BOs with all reservations released. Cases include

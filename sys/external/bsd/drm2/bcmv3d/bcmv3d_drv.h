@@ -57,7 +57,7 @@ struct bcmv3d_bo {
 	bus_dma_segment_t *dmasegs;
 	int nsegs, maxsegs;
 	vmem_addr_t gpu;
-	volatile unsigned int busy;
+	volatile unsigned int busy;	/* queued and running jobs */
 	volatile unsigned int error;
 };
 

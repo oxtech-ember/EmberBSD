@@ -91,7 +91,7 @@ static unsigned int prepares, submits, get_calls, put_calls, status_calls, cycle
 static int fail_alloc, fail_prepare, fail_submit, fail_get, fail_put, fail_status;
 static bool missing_device, missing_minor, wrong_node, wrong_resources, interrupt;
 static bool missing_property, stall_latch, stall_retire, wrong_accounting;
-static bool fail_mmu, fail_irq, stop_pause, stale_latches, stale_retired;
+static bool fail_mmu, fail_irq, stop_pause, stale_latches, stale_retired, latch_progress;
 static bool final_fault, final_counter;
 static char output[8192];
 static size_t output_used;
@@ -218,12 +218,13 @@ static int kpause(const char *name, bool catch, int ticks, void *lock)
  if (stall_latch || (stall_retire && submits>1 && cycle_pauses>1)) return EWOULDBLOCK;
  event=(struct bcmv3d_flip_event){native.flip.sequence+1,
   bcmv3d_flip_head((unsigned int)(native.flip.pending_slot>=0 ?
-  native.flip.pending_slot : native.flip.current_slot)), (native.flip.frame_count+1)%64,0};
+  native.flip.pending_slot : native.flip.current_slot)), (native.flip.frame_count+
+  (native.flip.pending_slot<0 || latch_progress))%64,0};
  CHECK(bcmv3d_flip_observe(&native.flip,&event,&update)==0); events++;
  if (update.latched) native.latches++;
  /* Controlled process worker runs only after the actual flip admits retirement. */
  for(i=0;i<3;i++) if(native.flip.slot[i].state==BCMV3D_FLIP_RETIRED) {
-  CHECK(cycle_pauses>=2 && native.frame[i].refs==0);
+  CHECK(cycle_pauses>=(latch_progress?1U:2U) && native.frame[i].refs==0);
   CHECK(bcmv3d_flip_claim_retired(&native.flip,i)==0);
   CHECK(bcmv3d_flip_reclaimed(&native.flip,i)==0); native.retired++;
   drm_gem_object_put_unlocked(native.frame[i].obj); native.frame[i].obj=NULL;
@@ -254,7 +255,7 @@ static void reboot_fixture(void)
  fail_alloc=fail_prepare=fail_submit=fail_get=fail_put=fail_status=0;
  missing_device=missing_minor=wrong_node=wrong_resources=interrupt=false;
  missing_property=stall_latch=stall_retire=wrong_accounting=false;
- fail_mmu=fail_irq=stop_pause=stale_latches=stale_retired=false;
+ fail_mmu=fail_irq=stop_pause=stale_latches=stale_retired=latch_progress=false;
  final_fault=final_counter=false; output_used=0; output[0]=0;
 }
 static void clean_refusal(int expected)
@@ -284,6 +285,11 @@ int main(void)
  CHECK(stats.reservations==3 && stats.releases==2 && releases==2);
  CHECK(strstr(output,"cycle accepted")!=NULL && strstr(output,"NO SUCCESS")==NULL);
  CHECK(bcmv3d_scanout_probe_modcmd(MODULE_CMD_FINI,NULL)==EBUSY); cases++;
+ /* The frame count moves with each latch: no extra frame to retire. */
+ reboot_fixture(); latch_progress=true;
+ CHECK(bcmv3d_scanout_probe_modcmd(MODULE_CMD_INIT,&props)==0);
+ CHECK(scanout_probe.accepted && events==3 && pauses==3);
+ CHECK(native.latches==3 && native.retired==2); cases++;
  reboot_fixture(); props.mode="status"; clean_refusal(EINVAL); cases++;
  reboot_fixture(); props.expected="wrong"; clean_refusal(EPROGMISMATCH); cases++;
  reboot_fixture(); props.expected="scanout-source-tesX"; clean_refusal(EPROGMISMATCH); cases++;
@@ -325,6 +331,6 @@ int main(void)
  reboot_fixture(); final_counter=true; retained_failure(); CHECK(native.retired==2); cases++;
  reboot_fixture(); wrong_accounting=true; retained_failure(); CHECK(native.retired==2); cases++;
  reboot_fixture(); /* Test-owned reboot cleanup is not a native retirement API. */
- printf("PASS %u isolated module boots page%u; actual flip latch/extra-frame gates and retained faults\n",cases,PAGE_SIZE);
+ printf("PASS %u isolated module boots page%u; actual flip latch/retirement gates and retained faults\n",cases,PAGE_SIZE);
  return 0;
 }

@@ -45,7 +45,8 @@ The [CL/CSD object-list contract](bcmv3d-submit-lists.md) replaces fixed stack
 arrays with bounded heap ownership. Its 4096-entry software policy is separate
 from the BO storage budget and physical rendering acceptance.
 
-A device mutex serializes jobs. The [TFU admission contract](bcmv3d-tfu.md)
+One thread runs the queued jobs one at a time. See the
+[job queue](bcm2712-v3d-gl.md#job-queue). The [TFU admission contract](bcmv3d-tfu.md)
 accepts an explicit Mesa 26.2.4 subset. It maps each unique admitted BO once.
 Inputs are read-only. The destination and an input/output alias are read/write.
 The first physical acceptance used a 64x64 R32F copy. That measurement does not
@@ -53,7 +54,7 @@ qualify the later mode, alias or whole-BO changes.
 
 The later [syncobj](bcm2712-v3d-sync.md) and [CL](bcm2712-v3d-gl.md) stages
 add binary dependencies and bin/render execution. The subsequent
-[CSD path](bcm2712-v3d-csd.md) shares the serialized engine and maps only its
+[CSD path](bcm2712-v3d-csd.md) shares the job queue and maps only its
 referenced BOs. `GET_PARAM(SUPPORTS_TFU)` remains zero while the TFU subset is
 qualified.
 Each submission programs all TFU input registers and requires exactly one
@@ -156,7 +157,8 @@ The new driver lives in `sys/external/bsd/drm2/bcmv3d/`:
 
 - `bcmv3d_drv.c`: registration, capability queries and DRM ioctl routing.
 - `bcmv3d_bo.c`: DMA/GEM allocation, virtual ranges, mapping and release.
-- `bcmv3d_job.c`: serialized MMU/TFU/CSD execution and retained-failure ownership.
+- `bcmv3d_job.c`: job admission, queue thread, MMU/CL/CSD/TFU execution,
+  `WAIT_BO` and retained-failure ownership.
 - `bcmv3d_drv.h`: shared native structures and interfaces.
 
 `CREATE_BO`, `GET_BO_OFFSET`, `MMAP_BO`, `WAIT_BO` and the bounded
@@ -232,7 +234,8 @@ not a UVM concurrency or hardware cache-coherency test.
 
 CL, TFU and CSD completion share an IRQ-safe sleep interlock.
 A spin mutex at `IPL_VM` protects event publication and waiter enqueue.
-The submission mutex precedes that interlock. The ISR takes only the spin mutex.
+The queue thread does not hold the job lock while it runs a job. The ISR takes
+only the spin mutex.
 The waiter drops the interlock before masking and draining the parent IRQs.
 Spurious wakeups preserve the 500 ms deadline, including tick-counter wrap.
 
@@ -246,8 +249,9 @@ cross compilation and a selected execution checker. Physical latency remains unm
 
 The job contract exercises 37 register failures, DMA ownership and PTE revoke
 ordering, retained failure references, close during execution, wait boundaries,
-counter wrap and completion at the final wait slice. Eleven causal mutants must
-fail, including missing DMA sync and premature return of ownership. These
+counter wrap and completion at the final wait slice. It also checks the job
+queue. The causal mutants must fail, including missing DMA sync, premature
+return of ownership and a missing waiter wakeup. These
 checks do not emulate a physical V3D or establish cache coherency on hardware.
 
 ARM PIC `intr_mask` and `intr_unmask` use a nesting counter. The driver

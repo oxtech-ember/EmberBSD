@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/queue.h>
 
 static unsigned checks;
 #define CHECK(e) do { checks++; if (!(e)) { \
@@ -18,6 +19,10 @@ static unsigned checks;
 #define BUS_DMASYNC_PREWRITE 1
 typedef int kmutex_t;
 typedef int spinlock_t;
+/* Queue members of the device job; the walker does not use them. */
+typedef int kcondvar_t;
+struct lwp;
+struct bcmv3d_work;
 typedef struct { uint64_t ds_addr; size_t ds_len; } bus_dma_segment_t;
 struct dma_map { int dm_nsegs; bus_dma_segment_t *dm_segs; };
 struct bcmv3d_bo;

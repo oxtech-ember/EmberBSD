@@ -137,7 +137,7 @@ mmu4_validate(struct bcmv3d_mmu4_backing *b, bool initial)
 
 	b->status.stage = BCMV3D_MMU4_BACKING_VALIDATE;
 	b->status.fragments = b->status.pmap_calls = 0;
-	if (cma->base.dev != b->sc->drm || b->frame->bo->busy != 0 ||
+	if (cma->base.dev != b->sc->drm || b->frame->bo->error != 0 ||
 	    b->frame->dmat != b->sc->dmat || cma->dmat != b->sc->dmat ||
 	    b->frame->vaddr != cma->vaddr ||
 	    b->frame->size != b->status.frame_bytes ||

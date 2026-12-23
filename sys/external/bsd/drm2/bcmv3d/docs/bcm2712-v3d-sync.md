@@ -1,6 +1,6 @@
 # Native V3D binary synchronization
 
-Native TFU/CSD submissions use binary DRM syncobj operations.
+Native TFU/CSD/CL submissions use binary DRM syncobj operations.
 The [BO reservation contract](bcmv3d-bo-fences.md) attaches a producer fence
 to admitted TFU/CSD/CL BOs, including jobs without an output syncobj.
 Hardware applicability and evidence belong to [DevBoards](https://github.com/oxtech-ember/EmberBSD-DevBoards/blob/main/boards/bcm2712-cm5/diagnostics.md).
@@ -11,21 +11,26 @@ Hardware applicability and evidence belong to [DevBoards](https://github.com/oxt
 It snapshots the input fence before replacing the output, including when
 both handles are equal. The output object has its own retained reference;
 closing its handle during a dependency wait cannot invalidate the object.
-Input waits are interruptible, bounded to one second and outside the engine
-mutex. Missing handles, empty inputs and dependency errors reject admission.
+Waits for fences of other contexts are interruptible, bounded to one second and
+outside the job lock. The submit ioctl does not wait for a fence of the V3D
+context. The [job queue](bcm2712-v3d-gl.md#job-queue) orders the two jobs.
+Missing handles, empty inputs and dependency errors that are known at admission
+reject the request.
 Validation and allocation failures preserve the previous output fence.
 
-An admitted job publishes a new fence under the serialized engine lock.
-Successful completion is signalled only after cache cleaning, PTE revocation
-and DMA ownership transfer. Uncertain execution errors signal an error fence,
-poison the shared engine and retain GPU-owned BOs until reboot. Fence context,
+An admitted job publishes a new fence under the job lock, before the job enters
+the queue. The submit ioctl then returns. The queue thread signals success only
+after cache cleaning, PTE revocation and DMA ownership transfer. Uncertain
+execution errors signal an error fence, poison the shared engine and retain
+GPU-owned BOs until reboot. Queued jobs after it signal `EIO`. If publication
+fails after the fence exists, the fence signals with that error. Fence context,
 sequence and lock belong to the device; hot removal remains unsupported.
 
 `DRIVER_SYNCOBJ` is enabled. The later [native CL gate](bcm2712-v3d-gl.md)
-adds serialized bin/render and retains both input fences before either wait.
+adds bin/render and retains both input fences before either wait.
 This contract covers binary synchronization. Timeline support, PRIME and KMS
-have separate interfaces and qualification. The submission queue is bounded
-and synchronous; it is not a general scheduler.
+have separate interfaces and qualification. The submission queue is a bounded
+FIFO with one engine thread; it is not a general scheduler.
 
 ## Shared DRM wait repairs
 

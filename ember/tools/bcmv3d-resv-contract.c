@@ -19,7 +19,9 @@ static unsigned checks;
 #define EXPORT_SYMBOL(n)
 struct ww_acquire_ctx { unsigned acquired; bool initialized, done, finished; };
 static int reservation_ww_class;
-struct dma_fence { unsigned refs; int status; };
+struct dma_fence { unsigned refs; int status; uint64_t context; };
+/* The initial fences have context 0. The caller is another context. */
+#define CALLER UINT64_C(7)
 struct dma_resv {
 	struct ww_acquire_ctx *owner;
 	struct dma_fence *exclusive, *shared[2];
@@ -169,7 +171,7 @@ reset(void)
 		reservations[i].shared[0] = &initial[i][1];
 		reservations[i].shared[1] = &initial[i][2];
 	}
-	producer.refs = 1; producer.status = 0;
+	producer.refs = 1; producer.status = 0; producer.context = CALLER;
 	locks = unlocks = waits = snapshots = publications = frees = contexts = lock_calls = arrays = 0;
 	fault = fault_at = 0; budget = 1000;
 	engine_locked = deadlock_injected = false;
@@ -202,20 +204,20 @@ main(void)
 		CHECK(false);
 	}
 	reset(); memset(&state, 0, sizeof(state));
-	CHECK(bcmv3d_resv_prepare(NULL, array, 64, 1000) == EINVAL);
-	CHECK(bcmv3d_resv_prepare(&state, NULL, 64, 1000) == EINVAL);
-	CHECK(bcmv3d_resv_prepare(&state, array, 0, 1000) == EINVAL);
-	CHECK(bcmv3d_resv_prepare(&state, array, BCMV3D_RESV_MAX + 1, 1000) == EINVAL);
-	CHECK(bcmv3d_resv_prepare(&state, array, 64, 0) == EINVAL);
-	array[1] = NULL; CHECK(bcmv3d_resv_prepare(&state, array, 64, 1000) == EINVAL);
-	array[1] = &objects[0]; CHECK(bcmv3d_resv_prepare(&state, array, 64, 1000) == EINVAL);
+	CHECK(bcmv3d_resv_prepare(NULL, array, 64, 1000, CALLER) == EINVAL);
+	CHECK(bcmv3d_resv_prepare(&state, NULL, 64, 1000, CALLER) == EINVAL);
+	CHECK(bcmv3d_resv_prepare(&state, array, 0, 1000, CALLER) == EINVAL);
+	CHECK(bcmv3d_resv_prepare(&state, array, BCMV3D_RESV_MAX + 1, 1000, CALLER) == EINVAL);
+	CHECK(bcmv3d_resv_prepare(&state, array, 64, 0, CALLER) == EINVAL);
+	array[1] = NULL; CHECK(bcmv3d_resv_prepare(&state, array, 64, 1000, CALLER) == EINVAL);
+	array[1] = &objects[0]; CHECK(bcmv3d_resv_prepare(&state, array, 64, 1000, CALLER) == EINVAL);
 	array[1] = &objects[1]; objects[1].resv = objects[0].resv;
-	CHECK(bcmv3d_resv_prepare(&state, array, 64, 1000) == EINVAL);
+	CHECK(bcmv3d_resv_prepare(&state, array, 64, 1000, CALLER) == EINVAL);
 	CHECK(locks == 0 && contexts == 0);
 	reset(); memset(&state, 0, sizeof(state));
-	CHECK(bcmv3d_resv_prepare(&state, array, 64, 1000) == 0);
+	CHECK(bcmv3d_resv_prepare(&state, array, 64, 1000, CALLER) == 0);
 	CHECK(state.locked && waits == 192 && snapshots == 64 && publications == 0);
-	CHECK(bcmv3d_resv_prepare(&state, array, 64, 1000) == EBUSY);
+	CHECK(bcmv3d_resv_prepare(&state, array, 64, 1000, CALLER) == EBUSY);
 	CHECK(bcmv3d_resv_publish(&state, NULL) == EINVAL);
 	producer.status = 1; CHECK(bcmv3d_resv_publish(&state, &producer) == EINVAL); producer.status = 0;
 	engine_locked = true;
@@ -239,7 +241,7 @@ main(void)
 			reservations[0].shared[0] = reservations[0].shared[1] = NULL;
 			initial[0][1].refs--; initial[0][2].refs--;
 		}
-		CHECK(bcmv3d_resv_prepare(&state, array, 1, 1000) == 0);
+		CHECK(bcmv3d_resv_prepare(&state, array, 1, 1000, CALLER) == 0);
 		CHECK(waits == (mode == 0 ? 0U : mode == 1 ? 1U : 2U));
 		bcmv3d_resv_unlock(&state);
 		CHECK(locks == unlocks && contexts == 0 && frees == arrays);
@@ -247,7 +249,7 @@ main(void)
 	for (kind = 1; kind <= 8; kind++) {
 		for (at = 1; at <= (kind <= 3 ? 64U : 192U); at++) {
 			reset(); memset(&state, 0, sizeof(state)); fault = kind; fault_at = at;
-			error = bcmv3d_resv_prepare(&state, array, 64, 1000);
+			error = bcmv3d_resv_prepare(&state, array, 64, 1000, CALLER);
 			if (kind == 2 && at != 64) {
 				CHECK(error == 0 && deadlock_injected && state.locked);
 				bcmv3d_resv_unlock(&state);
@@ -257,6 +259,37 @@ main(void)
 			}
 			check_released();
 		}
+	}
+	/* The caller's own producers are not waited for: its queue orders them. */
+	reset(); memset(&state, 0, sizeof(state));
+	for (unsigned i = 0; i < 64; i++)
+		for (unsigned j = 0; j < 3; j++)
+			initial[i][j].context = CALLER;
+	CHECK(bcmv3d_resv_prepare(&state, array, 64, 1000, CALLER) == 0);
+	CHECK(state.locked && waits == 0 && snapshots == 64);
+	bcmv3d_resv_unlock(&state);
+	check_released();
+	/* A foreign fence beside own fences is still waited for. */
+	for (unsigned slot = 0; slot < 3; slot++) {
+		reset(); memset(&state, 0, sizeof(state));
+		for (unsigned i = 0; i < 64; i++)
+			for (unsigned j = 0; j < 3; j++)
+				initial[i][j].context = j == slot ? 0 : CALLER;
+		CHECK(bcmv3d_resv_prepare(&state, array, 64, 1000, CALLER) == 0);
+		CHECK(state.locked && waits == 64);
+		bcmv3d_resv_unlock(&state);
+		check_released();
+	}
+	/* A failed own producer stops its consumers without a wait. */
+	for (unsigned slot = 0; slot < 3; slot++) {
+		reset(); memset(&state, 0, sizeof(state));
+		for (unsigned i = 0; i < 64; i++)
+			for (unsigned j = 0; j < 3; j++)
+				initial[i][j].context = CALLER;
+		initial[0][slot].status = -EIO;
+		CHECK(bcmv3d_resv_prepare(&state, array, 64, 1000, CALLER) == EIO);
+		CHECK(!state.locked && waits == 0 && publications == 0);
+		check_released();
 	}
 	/* Large private vectors use the same actual reservation owner. */
 	static struct drm_gem_object many[BCMV3D_RESV_MAX];
@@ -270,7 +303,7 @@ main(void)
 		for (unsigned i = 0; i < n; i++) {
 			many[i].resv = &many_resv[i]; list[n - i - 1] = &many[i];
 		}
-		CHECK(bcmv3d_resv_prepare(&state, list, n, 1000) == 0);
+		CHECK(bcmv3d_resv_prepare(&state, list, n, 1000, CALLER) == 0);
 		CHECK(state.count == n && snapshots == n && waits == 0);
 		engine_locked = true;
 		CHECK(bcmv3d_resv_publish(&state, &producer) == 0);
@@ -284,7 +317,7 @@ main(void)
 		CHECK(producer.refs == 1 && locks == unlocks && contexts == 0);
 		/* Nonadjacent aliases must be sorted before duplicate rejection. */
 		list[n - 1] = list[0];
-		CHECK(bcmv3d_resv_prepare(&state, list, n, 1000) == EINVAL);
+		CHECK(bcmv3d_resv_prepare(&state, list, n, 1000, CALLER) == EINVAL);
 		CHECK(!state.locked && locks == unlocks && contexts == 0);
 	}
 	printf("PASS actual BO resv caller/GEM locks: %u checks, 1152 fault positions\n", checks);

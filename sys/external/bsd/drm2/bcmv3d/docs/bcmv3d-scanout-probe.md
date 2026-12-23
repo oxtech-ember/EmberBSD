@@ -62,7 +62,7 @@ The module waits on cached native status with bounded `kpause` calls. A latch
 requires the actual native latch count, the expected CURRENT slot and no pending
 slot. Before the next submission, every former slot must be FREE, the native
 worker must be idle and its retirement count must include the former BO.
-That cleanup follows the owner's actual additional-frame retirement rule.
+That cleanup follows the owner's actual frame-progression retirement rule.
 Elapsed time never establishes retirement. A timeout fails the cycle.
 
 Success requires exactly three preparations, three latches and two retired BOs.
@@ -102,7 +102,7 @@ boundaries. The target GCC 16 TU compile checks the complete real header contrac
 separately. Every scenario runs with 4 KiB and 64 KiB pages. Tests cover exact-build binding, native device/ACPI identity, KMS
 refusal, pristine owner checks, all three allocation/preparation/submission
 positions, frame reference errors, cached-status errors, missing real latch,
-missing additional-frame retirement, inconsistent counters and strict BO
+missing retirement, inconsistent counters and strict BO
 accounting. It checks retention and refusal to unload after every attempted
 cycle. A test-owned fixture reboot frees simulated retained resources only
 between isolated boots; the module has no equivalent cleanup path.

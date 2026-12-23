@@ -81,7 +81,7 @@ This terminal handling does not establish hardware retirement.
 
 Cleanup clears private ownership before one `scanout_put`. A failed put can
 already consume that reference and must not be repeated. Native ownership keeps
-exposed frames alive until actual later-frame retirement and DMA cleanup.
+exposed frames alive until actual frame retirement and DMA cleanup.
 Unknown hardware state retains its resources until reboot.
 
 A disabled CRTC submits the reserved black list. HDMI timing and clocks continue.

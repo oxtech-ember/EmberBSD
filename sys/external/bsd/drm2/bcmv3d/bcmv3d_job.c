@@ -6,8 +6,11 @@
 #include <sys/cdefs.h>
 #include <sys/param.h>
 #include <sys/atomic.h>
+#include <sys/condvar.h>
 #include <sys/kernel.h>
 #include <sys/kmem.h>
+#include <sys/kthread.h>
+#include <sys/queue.h>
 #include <sys/systm.h>
 #include <sys/time.h>
 #include <sys/xcall.h>
@@ -55,9 +58,39 @@
 #define V3D_CLE_CT1CA	0x114
 #define V3D_CLE_PCS	0x130
 #define V3D_CSD_BO_MAX	BCMV3D_RESV_MAX
+/* A cache or MMU operation takes microseconds. Give up after 100 ms. */
+#define V3D_POLL_US	100000
+
+/* A soft limit: one submitter more can pass for each thread that waited. */
+#define BCMV3D_QUEUE_MAX	64
+
+enum bcmv3d_kind { BCMV3D_CL, BCMV3D_CSD, BCMV3D_TFU };
+
+/* An admitted job. It owns its object references and one fence reference. */
+struct bcmv3d_work {
+	TAILQ_ENTRY(bcmv3d_work) entry;
+	enum bcmv3d_kind kind;
+	union {
+		struct drm_v3d_submit_cl cl;
+		struct drm_v3d_submit_csd csd;
+		struct drm_v3d_submit_tfu tfu;
+	} args;
+	struct drm_gem_object **objects;
+	unsigned int capacity, count;
+	struct drm_gem_object *tfu_objects[4];	/* objects of a TFU job */
+	struct bcmv3d_bo *src, *dst;
+	struct dma_fence *fence;
+};
 
 struct bcmv3d_job {
+	/* Admission: the queue, poisoned and the fence numbers. */
 	kmutex_t lock;
+	kcondvar_t work_cv;	/* the queue has a job */
+	kcondvar_t done_cv;	/* a job left the engine */
+	TAILQ_HEAD(, bcmv3d_work) queue;
+	unsigned int nqueued;
+	bool stopping;		/* a failed attachment */
+	struct lwp *worker;
 	kmutex_t irq_lock;
 	spinlock_t fence_lock;
 	uint64_t fence_context, fence_seqno;
@@ -67,7 +100,11 @@ struct bcmv3d_job {
 	/* TFU role aliases do not own refs; this bounded vector retains them. */
 	struct bcmv3d_bo *tfu_bos[4];
 	unsigned int ntfu;
-	/* Borrowed during a job; owned with all GEM refs after poison. */
+	/*
+	 * The worker owns the job state below. Submitters use only the
+	 * rejection counters and, under the lock, poisoned.
+	 * Borrowed during a job; owned with all GEM refs after poison.
+	 */
 	struct drm_gem_object **bos;
 	unsigned int nbo;
 	/* Per-device, per-boot admission receipts. Never reset or wrap. */
@@ -131,15 +168,22 @@ bcmv3d_sync_capture(struct drm_file *file, uint32_t in, uint32_t out,
 	return 0;
 }
 
-/* Never wait with the engine locked: a producer must be able to enter. */
+/*
+ * Never wait with the engine locked: a producer must be able to enter.
+ * The queue already orders this job after a fence of its own context.
+ */
 static int
-bcmv3d_sync_wait(struct bcmv3d_sync *sync)
+bcmv3d_sync_wait(struct bcmv3d_sync *sync, uint64_t context)
 {
 	long waited;
 	int status;
 
 	if (sync->input == NULL)
 		return 0;
+	if (sync->input->context == context) {
+		status = dma_fence_get_status(sync->input);
+		return status < 0 ? -status : 0;
+	}
 	waited = dma_fence_wait_timeout(sync->input, true, MAX(1, mstohz(1000)));
 	if (waited <= 0)
 		return waited == 0 ? ETIME : -waited;
@@ -149,12 +193,12 @@ bcmv3d_sync_wait(struct bcmv3d_sync *sync)
 
 static int
 bcmv3d_sync_prepare(struct drm_file *file, uint32_t in, uint32_t out,
-    struct bcmv3d_sync *sync)
+    struct bcmv3d_sync *sync, uint64_t context)
 {
 	int error;
 
 	error = bcmv3d_sync_capture(file, in, out, sync);
-	return error != 0 ? error : bcmv3d_sync_wait(sync);
+	return error != 0 ? error : bcmv3d_sync_wait(sync, context);
 }
 
 /* The job lock orders all fences on the shared CL/TFU/CSD timeline. */
@@ -175,14 +219,76 @@ bcmv3d_sync_publish(struct bcmv3d_job *job, struct bcmv3d_sync *sync)
 }
 
 static void
-bcmv3d_sync_complete(struct bcmv3d_sync *sync, int error)
+bcmv3d_fence_complete(struct dma_fence *fence, int error)
 {
 
-	if (sync->fence == NULL)
-		return;
 	if (error != 0)
-		dma_fence_set_error(sync->fence, -error);
-	dma_fence_signal(sync->fence);
+		dma_fence_set_error(fence, -error);
+	dma_fence_signal(fence);
+}
+
+/*
+ * Give an admitted job to the worker. The caller holds the reservations of all
+ * its objects. On success the queue owns the work, its references and its
+ * fence; on failure the caller still owns all of them.
+ */
+static int
+bcmv3d_enqueue(struct bcmv3d_job *job, struct bcmv3d_work *work,
+    struct bcmv3d_resv *reservations, struct bcmv3d_sync *sync)
+{
+	unsigned int i;
+	int error;
+
+	mutex_enter(&job->lock);
+	if (job->poisoned) {
+		mutex_exit(&job->lock);
+		return EIO;
+	}
+	error = bcmv3d_sync_publish(job, sync);
+	if (error == 0)
+		error = bcmv3d_resv_publish(reservations, sync->fence);
+	if (error != 0) {
+		mutex_exit(&job->lock);
+		bcmv3d_resv_unlock(reservations);
+		/* The output syncobj can already hold this fence. */
+		if (sync->fence != NULL)
+			bcmv3d_fence_complete(sync->fence, error);
+		return error;
+	}
+	work->fence = dma_fence_get(sync->fence);
+	for (i = 0; i < work->count; i++)
+		atomic_inc_uint(&bcmv3d_to_bo(work->objects[i])->busy);
+	TAILQ_INSERT_TAIL(&job->queue, work, entry);
+	job->nqueued++;
+	cv_signal(&job->work_cv);
+	mutex_exit(&job->lock);
+	return 0;
+}
+
+/* Bound the queue before the caller takes any reservation. */
+static int
+bcmv3d_queue_room(struct bcmv3d_job *job)
+{
+	int error = 0;
+
+	mutex_enter(&job->lock);
+	while (error == 0 && !job->poisoned && job->nqueued >= BCMV3D_QUEUE_MAX)
+		error = cv_wait_sig(&job->done_cv, &job->lock);
+	mutex_exit(&job->lock);
+	return error;
+}
+
+static void
+bcmv3d_work_free(struct bcmv3d_work *work)
+{
+
+	while (work->count != 0)
+		drm_gem_object_put_unlocked(work->objects[--work->count]);
+	if (work->objects != NULL && work->objects != work->tfu_objects)
+		kmem_free(work->objects, work->capacity * sizeof(*work->objects));
+	if (work->fence != NULL)
+		dma_fence_put(work->fence);
+	kmem_free(work, sizeof(*work));
 }
 
 static void
@@ -264,7 +370,7 @@ bcmv3d_hub_intr(void *arg)
 }
 
 /*
- * job->lock serializes submissions. The ISR takes only irq_lock. mtsleep
+ * The worker runs one job at a time. The ISR takes only irq_lock. mtsleep
  * enqueues before dropping that spin mutex, so completion cannot lose a wakeup.
  * Release irq_lock before masking and draining the parent interrupt routes.
  */
@@ -321,15 +427,15 @@ bcmv3d_flush(void)
 		error = bcmv3d_takeover_hub_poke(flush[i].reg, flush[i].value);
 		if (error != 0)
 			return error;
-		for (n = 0; n < 1000; n++) {
+		for (n = 0; n < V3D_POLL_US; n++) {
 			error = bcmv3d_takeover_hub_peek(flush[i].reg, &value);
 			if (error != 0)
 				return error;
 			if ((value & flush[i].busy) == 0)
 				break;
-			delay(100);
+			delay(1);
 		}
-		if (n == 1000)
+		if (n == V3D_POLL_US)
 			return ETIMEDOUT;
 	}
 	return bcmv3d_clean();
@@ -710,101 +816,95 @@ bcmv3d_submit_tfu(struct drm_device *dev, void *data, struct drm_file *file)
 	struct bcmv3d_device *sc = dev->dev_private;
 	struct bcmv3d_job *job = sc->job;
 	struct drm_v3d_submit_tfu *args = data;
-	struct drm_gem_object *objects[4] = {0};
+	struct bcmv3d_work *work;
 	struct bcmv3d_bo *src, *dst;
 	struct bcmv3d_resv reservations = {0};
 	struct bcmv3d_sync sync = {0};
 	struct bcmv3d_tfu_reject_bo source = {0}, destination = {0};
-	enum bcmv3d_tfu_reject_reason reason;
-	unsigned int count = 0, i;
+	enum bcmv3d_tfu_reject_reason reason = BCMV3D_TFU_REJECT_POISONED;
 	int error;
 
-	error = bcmv3d_tfu_lookup(sc, file, args, objects, &count, &dst, &reason);
+	error = bcmv3d_queue_room(job);
+	if (error != 0)
+		return -error;
+	work = kmem_zalloc(sizeof(*work), KM_SLEEP);
+	work->kind = BCMV3D_TFU;
+	work->args.tfu = *args;
+	work->objects = work->tfu_objects;
+	work->capacity = __arraycount(work->tfu_objects);
+	error = bcmv3d_tfu_lookup(sc, file, args, work->objects, &work->count,
+	    &dst, &reason);
 	if (dst != NULL)
 		bcmv3d_tfu_reject_snapshot(&destination, dst);
-	src = bcmv3d_tfu_address(objects, count, args->iia);
+	src = bcmv3d_tfu_address(work->objects, work->count, args->iia);
 	if (src != NULL)
 		bcmv3d_tfu_reject_snapshot(&source, src);
 	if (error != 0)
 		goto release;
 	reason = BCMV3D_TFU_REJECT_PAYLOAD;
-	if (src == NULL || bcmv3d_tfu_address(objects, count, args->ioa) != dst) {
+	if (src == NULL ||
+	    bcmv3d_tfu_address(work->objects, work->count, args->ioa) != dst) {
 		error = EINVAL;
 		goto release;
 	}
 	error = bcmv3d_payload(args, src, dst);
 	if (error != 0)
 		goto release;
+	work->src = src;
+	work->dst = dst;
 	reason = BCMV3D_TFU_REJECT_SYNC;
-	error = bcmv3d_sync_prepare(file, args->in_sync, args->out_sync, &sync);
+	error = bcmv3d_sync_prepare(file, args->in_sync, args->out_sync, &sync,
+	    job->fence_context);
 	if (error != 0)
 		goto release;
 	reason = BCMV3D_TFU_REJECT_RESERVATION;
-	error = bcmv3d_resv_prepare(&reservations, objects, count,
-	    MAX(1, mstohz(1000)));
+	error = bcmv3d_resv_prepare(&reservations, work->objects, work->count,
+	    MAX(1, mstohz(1000)), job->fence_context);
 	if (error != 0)
 		goto release;
-	mutex_enter(&job->lock);
 	reason = BCMV3D_TFU_REJECT_POISONED;
-	if (job->poisoned) {
-		error = EIO;
-		goto unlock;
-	}
-	KASSERT(job->ntfu == 0 && job->src == NULL && job->dst == NULL &&
-	    job->nbo == 0 && job->bos == NULL);
-	for (i = 0; i < __arraycount(job->tfu_bos); i++)
-		KASSERT(job->tfu_bos[i] == NULL);
-	reason = BCMV3D_TFU_REJECT_FENCE_PUBLISH;
-	error = bcmv3d_sync_publish(job, &sync);
-	if (error != 0)
-		goto unlock;
-	reason = BCMV3D_TFU_REJECT_RESV_PUBLISH;
-	error = bcmv3d_resv_publish(&reservations, sync.fence);
-	if (error != 0)
-		goto unlock;
-	reason = BCMV3D_TFU_REJECT_NONE;
-	/* Completion cannot need a reservation held by this submission. */
+	error = bcmv3d_enqueue(job, work, &reservations, &sync);
 	bcmv3d_resv_unlock(&reservations);
-	job->src = src;
-	job->dst = dst;
-	job->ntfu = count;
-	for (i = 0; i < count; i++) {
-		job->tfu_bos[i] = bcmv3d_to_bo(objects[i]);
-		atomic_store_release(&job->tfu_bos[i]->busy, 1);
-	}
-	error = bcmv3d_execute(job, args);
-	if (error != 0) {
-		job->poisoned = true;
-		(void)bcmv3d_takeover_hub_poke(V3D_MSK_SET, V3D_IRQ_ALL);
-		bcmv3d_mask(job);
-		for (i = 0; i < count; i++)
-			atomic_store_release(&job->tfu_bos[i]->error, EIO);
-		bcmv3d_diagnose(sc);
-		aprint_error_dev(sc->dev, "TFU engine stopped: %d; "
-		    "%u buffers retained until reboot\n", error, count);
-		/* The persistent TFU vector retains every unique reference. */
-		bcmv3d_sync_complete(&sync, error);
-		mutex_exit(&job->lock);
-		bcmv3d_sync_fini(&sync);
-		return -error;
-	}
-	for (i = 0; i < count; i++) {
-		atomic_store_release(&job->tfu_bos[i]->busy, 0);
-		job->tfu_bos[i] = NULL;
-	}
-	job->ntfu = 0;
-	job->src = job->dst = NULL;
-unlock:
-	bcmv3d_resv_unlock(&reservations);
-	bcmv3d_sync_complete(&sync, error);
-	mutex_exit(&job->lock);
+	if (error != 0 && sync.fence != NULL)
+		reason = BCMV3D_TFU_REJECT_RESV_PUBLISH;
+	else if (error != 0 && !job->poisoned)
+		reason = BCMV3D_TFU_REJECT_FENCE_PUBLISH;
+	if (error == 0)
+		work = NULL;
 release:
-	bcmv3d_resv_unlock(&reservations);
 	bcmv3d_sync_fini(&sync);
-	while (count != 0)
-		drm_gem_object_put_unlocked(objects[--count]);
+	if (work != NULL)
+		bcmv3d_work_free(work);
 	bcmv3d_tfu_reject(sc, args, reason, error, &source, &destination);
 	return -error;
+}
+
+static int
+bcmv3d_tfu_run(struct bcmv3d_device *sc, struct bcmv3d_work *work)
+{
+	struct bcmv3d_job *job = sc->job;
+	unsigned int i;
+	int error;
+
+	job->src = work->src;
+	job->dst = work->dst;
+	job->ntfu = work->count;
+	for (i = 0; i < work->count; i++)
+		job->tfu_bos[i] = bcmv3d_to_bo(work->objects[i]);
+	error = bcmv3d_execute(job, &work->args.tfu);
+	if (error != 0) {
+		(void)bcmv3d_takeover_hub_poke(V3D_MSK_SET, V3D_IRQ_ALL);
+		bcmv3d_mask(job);
+		bcmv3d_diagnose(sc);
+		aprint_error_dev(sc->dev, "TFU engine stopped: %d; "
+		    "%u buffers retained until reboot\n", error, work->count);
+		return error;
+	}
+	for (i = 0; i < work->count; i++)
+		job->tfu_bos[i] = NULL;
+	job->ntfu = 0;
+	job->src = job->dst = NULL;
+	return 0;
 }
 
 /* V3D 7.1 cache protocol, checked against Mesa and Linux V3D registers. */
@@ -818,24 +918,25 @@ bcmv3d_cache_wait(uint32_t value, uint32_t busy)
 	error = bcmv3d_takeover_core_poke(0x30, value);
 	if (error != 0)
 		return error;
-	for (n = 0; n < 1000; n++) {
+	for (n = 0; n < V3D_POLL_US; n++) {
 		error = bcmv3d_takeover_core_peek(0x30, &state);
 		if (error != 0)
 			return error;
 		if ((state & busy) == 0)
 			return 0;
-		delay(100);
+		delay(1);
 	}
 	return ETIMEDOUT;
 }
 
 static bool
-bcmv3d_csd_address(struct bcmv3d_job *job, uint32_t address, size_t size)
+bcmv3d_csd_address(const struct bcmv3d_work *work, uint32_t address,
+    size_t size)
 {
 	unsigned int i;
 
-	for (i = 0; i < job->nbo; i++) {
-		struct bcmv3d_bo *bo = bcmv3d_to_bo(job->bos[i]);
+	for (i = 0; i < work->count; i++) {
+		struct bcmv3d_bo *bo = bcmv3d_to_bo(work->objects[i]);
 
 		if (address >= bo->gpu &&
 		    (uint64_t)address + size <= bo->gpu + bo->cma.dmasize)
@@ -1045,12 +1146,11 @@ int
 bcmv3d_submit_csd(struct drm_device *dev, void *data, struct drm_file *file)
 {
 	struct drm_v3d_submit_csd *a = data;
-	struct bcmv3d_device *sc;
-	struct bcmv3d_job *job;
-	struct drm_gem_object **objects = NULL;
+	struct bcmv3d_device *sc = dev->dev_private;
+	struct bcmv3d_job *job = sc->job;
+	struct bcmv3d_work *work;
 	struct bcmv3d_resv reservations = {0};
 	struct bcmv3d_sync sync = {0};
-	unsigned int i, capacity = a->bo_handle_count, count = 0;
 	bool duplicate;
 	int error;
 
@@ -1063,53 +1163,57 @@ bcmv3d_submit_csd(struct drm_device *dev, void *data, struct drm_file *file)
 	    (a->cfg[2] >> 16) == 0 || (a->cfg[3] & 0xfc000000) != 0 ||
 	    a->cfg[4] == UINT32_MAX || (a->cfg[5] & 4) || (a->cfg[6] & 3))
 		return -EINVAL;
-	error = bcmv3d_job_lookup(file, a->bo_handles, capacity, &objects,
-	    &duplicate);
+	error = bcmv3d_queue_room(job);
+	if (error != 0)
+		return -error;
+	work = kmem_zalloc(sizeof(*work), KM_SLEEP);
+	work->kind = BCMV3D_CSD;
+	work->args.csd = *a;
+	work->capacity = a->bo_handle_count;
+	error = bcmv3d_job_lookup(file, a->bo_handles, work->capacity,
+	    &work->objects, &duplicate);
 	if (error != 0)
 		goto release;
-	count = capacity;
-	sc = dev->dev_private;
-	job = sc->job;
-	error = bcmv3d_sync_prepare(file, a->in_sync, a->out_sync, &sync);
-	if (error != 0)
-		goto release;
-	error = bcmv3d_resv_prepare(&reservations, objects, count,
-	    MAX(1, mstohz(1000)));
-	if (error != 0)
-		goto release;
-	mutex_enter(&job->lock);
-	if (job->poisoned) {
-		error = EIO;
-		goto unlock;
-	}
-	job->nbo = count;
-	job->bos = objects;
-	if (!bcmv3d_csd_address(job, a->cfg[5] & ~7U, 8) ||
-	    !bcmv3d_csd_address(job, a->cfg[6], 4)) {
+	work->count = work->capacity;
+	if (!bcmv3d_csd_address(work, a->cfg[5] & ~7U, 8) ||
+	    !bcmv3d_csd_address(work, a->cfg[6], 4)) {
 		error = EINVAL;
-		goto clear;
+		goto release;
 	}
-	error = bcmv3d_sync_publish(job, &sync);
+	error = bcmv3d_sync_prepare(file, a->in_sync, a->out_sync, &sync,
+	    job->fence_context);
 	if (error != 0)
-		goto clear;
-	error = bcmv3d_resv_publish(&reservations, sync.fence);
+		goto release;
+	error = bcmv3d_resv_prepare(&reservations, work->objects, work->count,
+	    MAX(1, mstohz(1000)), job->fence_context);
 	if (error != 0)
-		goto clear;
-	/* Completion cannot need a reservation held by this submission. */
+		goto release;
+	error = bcmv3d_enqueue(job, work, &reservations, &sync);
 	bcmv3d_resv_unlock(&reservations);
-	for (i = 0; i < count; i++)
-		atomic_store_release(&bcmv3d_to_bo(job->bos[i])->busy, 1);
-	error = bcmv3d_csd_execute(job, a);
-	if (error != 0) {
-		uint32_t state = 0;
+	if (error == 0)
+		work = NULL;
+release:
+	bcmv3d_sync_fini(&sync);
+	if (work != NULL)
+		bcmv3d_work_free(work);
+	return -error;
+}
 
-		job->poisoned = true;
+static int
+bcmv3d_csd_run(struct bcmv3d_device *sc, struct bcmv3d_work *work)
+{
+	struct bcmv3d_job *job = sc->job;
+	uint32_t state = 0;
+	int error;
+
+	job->nbo = work->count;
+	job->bos = work->objects;
+	error = bcmv3d_csd_execute(job, &work->args.csd);
+	if (error != 0) {
 		(void)bcmv3d_takeover_hub_poke(V3D_MSK_SET, V3D_IRQ_ALL);
 		(void)bcmv3d_takeover_core_poke(V3D_MSK_SET, V3D_CORE_IRQ_ALL);
 		bcmv3d_mask(job);
 		bcmv3d_core_mask(job);
-		for (i = 0; i < count; i++)
-			atomic_store_release(&bcmv3d_to_bo(job->bos[i])->error, EIO);
 		(void)bcmv3d_takeover_core_peek(V3D_CSD_STATUS, &state);
 		aprint_error_dev(sc->dev, "%s: error=%d status=%#x "
 		    "before=%#x after=%#x irq-after=%#x "
@@ -1118,29 +1222,12 @@ bcmv3d_submit_csd(struct drm_device *dev, void *data, struct drm_file *file)
 		    state, job->csd_before, job->csd_after, job->csd_irq,
 		    atomic_load_acquire(&job->core_events),
 		    atomic_load_acquire(&job->core_error),
-		    atomic_load_acquire(&job->events), count);
-		/* Keep every BO reference, but complete the fence with an error. */
-		objects = NULL; /* Transfer the vector with its retained refs. */
-		count = 0;
-		goto unlock;
+		    atomic_load_acquire(&job->events), work->count);
+		return error;
 	}
-	for (i = 0; i < count; i++)
-		atomic_store_release(&bcmv3d_to_bo(job->bos[i])->busy, 0);
-clear:
 	job->bos = NULL;
 	job->nbo = 0;
-unlock:
-	bcmv3d_resv_unlock(&reservations);
-	bcmv3d_sync_complete(&sync, error);
-	mutex_exit(&job->lock);
-release:
-	bcmv3d_resv_unlock(&reservations);
-	bcmv3d_sync_fini(&sync);
-	while (count != 0)
-		drm_gem_object_put_unlocked(objects[--count]);
-	if (objects != NULL)
-		kmem_free(objects, capacity * sizeof(*objects));
-	return -error;
+	return 0;
 }
 
 /* Each CL phase has one completion IRQ; errors never transfer BO ownership. */
@@ -1357,10 +1444,9 @@ bcmv3d_submit_cl(struct drm_device *dev, void *data, struct drm_file *file)
 	const struct drm_v3d_submit_cl *a = data;
 	struct bcmv3d_device *sc = dev->dev_private;
 	struct bcmv3d_job *job = sc->job;
-	struct drm_gem_object **objects = NULL;
+	struct bcmv3d_work *work;
 	struct bcmv3d_resv reservations = {0};
 	struct bcmv3d_sync sync = {0}, render_sync = {0};
-	unsigned int i, capacity = a->bo_handle_count, count = 0;
 	bool duplicate;
 	bool bin = a->bcl_start != a->bcl_end;
 	int error;
@@ -1375,14 +1461,32 @@ bcmv3d_submit_cl(struct drm_device *dev, void *data, struct drm_file *file)
 		bcmv3d_cl_reject(sc, a, BCMV3D_CL_REJECT_HEADER, EINVAL);
 		return -EINVAL;
 	}
-	error = bcmv3d_job_lookup(file, a->bo_handles, capacity, &objects,
-	    &duplicate);
+	error = bcmv3d_queue_room(job);
+	if (error != 0)
+		return -error;
+	work = kmem_zalloc(sizeof(*work), KM_SLEEP);
+	work->kind = BCMV3D_CL;
+	work->args.cl = *a;
+	work->capacity = a->bo_handle_count;
+	error = bcmv3d_job_lookup(file, a->bo_handles, work->capacity,
+	    &work->objects, &duplicate);
 	if (error != 0) {
 		if (duplicate)
 			reason = BCMV3D_CL_REJECT_DUPLICATE;
 		goto release;
 	}
-	count = capacity;
+	work->count = work->capacity;
+	/* Lists may branch between BOs; validate endpoints, not a linear span. */
+	if (!bcmv3d_csd_address(work, a->rcl_start, 1) ||
+	    !bcmv3d_csd_address(work, a->rcl_end - 1, 1) ||
+	    (bin && (!bcmv3d_csd_address(work, a->bcl_start, 1) ||
+	    !bcmv3d_csd_address(work, a->bcl_end - 1, 1) ||
+	    !bcmv3d_csd_address(work, a->qma, a->qms) ||
+	    !bcmv3d_csd_address(work, a->qts, 64)))) {
+		reason = BCMV3D_CL_REJECT_RANGE;
+		error = EINVAL;
+		goto release;
+	}
 	/* Snapshot both dependencies before replacing an aliased output fence. */
 	reason = BCMV3D_CL_REJECT_SYNC_BCL;
 	error = bcmv3d_sync_capture(file, a->in_sync_bcl, a->out_sync, &sync);
@@ -1392,94 +1496,124 @@ bcmv3d_submit_cl(struct drm_device *dev, void *data, struct drm_file *file)
 	}
 	if (error == 0) {
 		reason = BCMV3D_CL_REJECT_WAIT_BCL;
-		error = bcmv3d_sync_wait(&sync);
+		error = bcmv3d_sync_wait(&sync, job->fence_context);
 	}
 	if (error == 0) {
 		reason = BCMV3D_CL_REJECT_WAIT_RCL;
-		error = bcmv3d_sync_wait(&render_sync);
+		error = bcmv3d_sync_wait(&render_sync, job->fence_context);
 	}
 	if (error != 0)
 		goto release;
 	reason = BCMV3D_CL_REJECT_RESERVATION;
-	error = bcmv3d_resv_prepare(&reservations, objects, count,
-	    MAX(1, mstohz(1000)));
+	error = bcmv3d_resv_prepare(&reservations, work->objects, work->count,
+	    MAX(1, mstohz(1000)), job->fence_context);
 	if (error != 0)
 		goto release;
-	mutex_enter(&job->lock);
-	if (job->poisoned) {
-		error = EIO;
-		goto unlock;
-	}
-	job->nbo = count;
-	job->bos = objects;
-	/* Lists may branch between BOs; validate endpoints, not a linear span. */
-	if (!bcmv3d_csd_address(job, a->rcl_start, 1) ||
-	    !bcmv3d_csd_address(job, a->rcl_end - 1, 1) ||
-	    (bin && (!bcmv3d_csd_address(job, a->bcl_start, 1) ||
-	    !bcmv3d_csd_address(job, a->bcl_end - 1, 1) ||
-	    !bcmv3d_csd_address(job, a->qma, a->qms) ||
-	    !bcmv3d_csd_address(job, a->qts, 64)))) {
-		reason = BCMV3D_CL_REJECT_RANGE;
-		error = EINVAL;
-		goto clear;
-	}
 	reason = BCMV3D_CL_REJECT_FENCE_PUBLISH;
-	error = bcmv3d_sync_publish(job, &sync);
-	if (error != 0)
-		goto clear;
-	reason = BCMV3D_CL_REJECT_RESV_PUBLISH;
-	error = bcmv3d_resv_publish(&reservations, sync.fence);
-	if (error != 0)
-		goto clear;
-	/* Execution failures have a separate diagnostic and lifetime contract. */
-	reason = BCMV3D_CL_REJECT_NONE;
-	/* Completion cannot need a reservation held by this submission. */
+	error = bcmv3d_enqueue(job, work, &reservations, &sync);
 	bcmv3d_resv_unlock(&reservations);
-	for (i = 0; i < count; i++)
-		atomic_store_release(&bcmv3d_to_bo(job->bos[i])->busy, 1);
-	error = bcmv3d_cl_execute(job, a);
+	if (error != 0 && sync.fence != NULL)
+		reason = BCMV3D_CL_REJECT_RESV_PUBLISH;
+	if (error == 0)
+		work = NULL;
+release:
+	bcmv3d_sync_fini(&render_sync);
+	bcmv3d_sync_fini(&sync);
+	if (work != NULL)
+		bcmv3d_work_free(work);
+	bcmv3d_cl_reject(sc, a, reason, error);
+	return -error;
+}
+
+static int
+bcmv3d_cl_run(struct bcmv3d_device *sc, struct bcmv3d_work *work)
+{
+	struct bcmv3d_job *job = sc->job;
+	int error;
+
+	job->nbo = work->count;
+	job->bos = work->objects;
+	error = bcmv3d_cl_execute(job, &work->args.cl);
 	if (error != 0) {
-		job->poisoned = true;
 		(void)bcmv3d_takeover_hub_poke(V3D_MSK_SET, V3D_IRQ_ALL);
 		(void)bcmv3d_takeover_core_poke(V3D_MSK_SET, V3D_CORE_IRQ_ALL);
 		bcmv3d_mask(job);
 		bcmv3d_core_mask(job);
-		for (i = 0; i < count; i++)
-			atomic_store_release(&bcmv3d_to_bo(job->bos[i])->error, EIO);
-		bcmv3d_cl_diagnose(sc, error, count);
-		objects = NULL; /* Transfer the vector with its retained refs. */
-		count = 0;
-		goto unlock;
+		bcmv3d_cl_diagnose(sc, error, work->count);
+		return error;
 	}
-	for (i = 0; i < count; i++)
-		atomic_store_release(&bcmv3d_to_bo(job->bos[i])->busy, 0);
-clear:
 	job->bos = NULL;
 	job->nbo = 0;
-unlock:
-	bcmv3d_resv_unlock(&reservations);
-	bcmv3d_sync_complete(&sync, error);
+	return 0;
+}
+
+/*
+ * Run the admitted jobs in order. A job that fails can still own the engine:
+ * keep its references until reboot and refuse every later job.
+ */
+static void
+bcmv3d_worker(void *arg)
+{
+	struct bcmv3d_device *sc = arg;
+	struct bcmv3d_job *job = sc->job;
+	struct bcmv3d_work *work;
+	bool poisoned;
+	unsigned int i;
+	int error;
+
+	mutex_enter(&job->lock);
+	for (;;) {
+		while ((work = TAILQ_FIRST(&job->queue)) == NULL && !job->stopping)
+			cv_wait(&job->work_cv, &job->lock);
+		if (work == NULL)
+			break;
+		TAILQ_REMOVE(&job->queue, work, entry);
+		poisoned = job->poisoned;
+		mutex_exit(&job->lock);
+
+		if (poisoned)
+			error = EIO;
+		else if (work->kind == BCMV3D_CL)
+			error = bcmv3d_cl_run(sc, work);
+		else if (work->kind == BCMV3D_CSD)
+			error = bcmv3d_csd_run(sc, work);
+		else
+			error = bcmv3d_tfu_run(sc, work);
+
+		mutex_enter(&job->lock);
+		if (error != 0) {
+			/* No job wrote these buffers completely: waiters must know. */
+			job->poisoned = true;
+			for (i = 0; i < work->count; i++)
+				atomic_store_release(
+				    &bcmv3d_to_bo(work->objects[i])->error, EIO);
+		}
+		/* The failed job stays busy: the engine can own its buffers. */
+		for (i = 0; (error == 0 || poisoned) && i < work->count; i++)
+			atomic_dec_uint(&bcmv3d_to_bo(work->objects[i])->busy);
+		job->nqueued--;
+		cv_broadcast(&job->done_cv);
+		mutex_exit(&job->lock);
+
+		bcmv3d_fence_complete(work->fence, error);
+		if (error == 0 || poisoned)
+			bcmv3d_work_free(work);
+		mutex_enter(&job->lock);
+	}
 	mutex_exit(&job->lock);
-release:
-	bcmv3d_resv_unlock(&reservations);
-	bcmv3d_sync_fini(&render_sync);
-	bcmv3d_sync_fini(&sync);
-	while (count != 0)
-		drm_gem_object_put_unlocked(objects[--count]);
-	if (objects != NULL)
-		kmem_free(objects, capacity * sizeof(*objects));
-	bcmv3d_cl_reject(sc, a, reason, error);
-	return -error;
+	kthread_exit(0);
 }
 
 int
 bcmv3d_wait_bo(struct drm_device *dev, void *data, struct drm_file *file)
 {
+	struct bcmv3d_device *sc = dev->dev_private;
+	struct bcmv3d_job *job = sc->job;
 	struct drm_v3d_wait_bo *args = data;
 	struct drm_gem_object *obj;
 	struct bcmv3d_bo *bo;
 	struct timespec start, now, elapsed;
-	uint64_t ns;
+	uint64_t ns, ticks;
 	int error = 0;
 
 	if (args->pad != 0)
@@ -1489,6 +1623,7 @@ bcmv3d_wait_bo(struct drm_device *dev, void *data, struct drm_file *file)
 		return -ENOENT;
 	bo = bcmv3d_to_bo(obj);
 	getnanouptime(&start);
+	mutex_enter(&job->lock);
 	for (;;) {
 		if (atomic_load_acquire(&bo->error) != 0) {
 			error = EIO;
@@ -1503,11 +1638,15 @@ bcmv3d_wait_bo(struct drm_device *dev, void *data, struct drm_file *file)
 			error = ETIME;
 			break;
 		}
-		error = tsleep(bo, PWAIT | PCATCH, "v3dwait", 1);
+		/* The worker wakes this at the end of every job. */
+		ticks = (args->timeout_ns - ns) / (1000000000 / hz) + 1;
+		error = cv_timedwait_sig(&job->done_cv, &job->lock,
+		    (int)MIN(ticks, (uint64_t)hz));
 		if (error != 0 && error != EWOULDBLOCK)
 			break;
 		error = 0;
 	}
+	mutex_exit(&job->lock);
 	drm_gem_object_put_unlocked(obj);
 	return -error;
 }
@@ -1521,6 +1660,13 @@ bcmv3d_job_fini(struct bcmv3d_device *sc)
 
 	if (job == NULL)
 		return;
+	if (job->worker != NULL) {
+		mutex_enter(&job->lock);
+		job->stopping = true;
+		cv_signal(&job->work_cv);
+		mutex_exit(&job->lock);
+		(void)kthread_join(job->worker);
+	}
 	KASSERT(!job->published && job->src == NULL && job->dst == NULL &&
 	    job->nbo == 0 && job->bos == NULL && job->ntfu == 0);
 	for (i = 0; i < __arraycount(job->tfu_bos); i++)
@@ -1537,6 +1683,8 @@ bcmv3d_job_fini(struct bcmv3d_device *sc)
 		drm_gem_object_put_unlocked(&job->scratch->cma.base);
 	if (job->pt != NULL)
 		drm_gem_object_put_unlocked(&job->pt->cma.base);
+	cv_destroy(&job->done_cv);
+	cv_destroy(&job->work_cv);
 	mutex_destroy(&job->irq_lock);
 	mutex_destroy(&job->lock);
 	spin_lock_destroy(&job->fence_lock);
@@ -1567,6 +1715,9 @@ bcmv3d_job_init(struct bcmv3d_device *sc)
 	for (i = 0; i < __arraycount(job->tfu_bos); i++)
 		KASSERT(job->tfu_bos[i] == NULL);
 	mutex_init(&job->lock, MUTEX_DEFAULT, IPL_NONE);
+	cv_init(&job->work_cv, "v3didle");
+	cv_init(&job->done_cv, "v3dwait");
+	TAILQ_INIT(&job->queue);
 	mutex_init(&job->irq_lock, MUTEX_DEFAULT, IPL_VM);
 	spin_lock_init(&job->fence_lock);
 	job->fence_context = dma_fence_context_alloc(1);
@@ -1607,6 +1758,12 @@ bcmv3d_job_init(struct bcmv3d_device *sc)
 	}
 	bcmv3d_mask(job);
 	bcmv3d_core_mask(job);
+	error = kthread_create(PRI_NONE, KTHREAD_MPSAFE | KTHREAD_MUSTJOIN, NULL, bcmv3d_worker, sc,
+	    &job->worker, "v3d");
+	if (error != 0) {
+		job->worker = NULL;
+		goto fail;
+	}
 	return 0;
 fail:
 	bcmv3d_job_fini(sc);

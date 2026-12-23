@@ -24,13 +24,15 @@ struct bcmv3d_resv {
  * Lock order: reservations, then engine. Never wait with the engine locked.
  * Prepare locks all reservations and waits for prior exclusive/shared fences.
  * timeout is a positive tick budget shared by all waits, not by lock acquisition.
+ * It does not wait for a fence of the caller's context: one queue runs those
+ * producers in submission order.
  * Complete prior fences without reservation locks. This helper owns no BO refs.
  * Errors use positive DRM errno, including its internal ERESTARTSYS restart code.
  * The existing DRM ioctl adapter translates that code for the native syscall.
  * Failed prepare releases every lock and its acquire context.
  */
 int bcmv3d_resv_prepare(struct bcmv3d_resv *, struct drm_gem_object **,
-    unsigned int, long);
+    unsigned int, long, uint64_t);
 /*
  * Publish one pending producer fence to all locked BOs. No GPU operation.
  * The caller holds a fence reference and controls its actual producer. Keep it

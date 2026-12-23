@@ -56,7 +56,7 @@ fence, IRQ-count, conversion-count, idle-state and clean-MMU checks.
 
 Only verified retirement, PTE revocation and a completed MMU flush permit POST
 synchronization and reference release. An uncertain execution retains all unique
-references, busy states and the persistent four-entry vector until reboot.
+references, busy counts and the persistent four-entry vector until reboot.
 A later TFU, CL or CSD submission cannot replace that retained ownership.
 
 GPU PTEs use 4096-byte units independently of kernel `PAGE_SIZE`. The walker

@@ -50,8 +50,9 @@ native event sequence, so a delayed older callback cannot complete it.
 Callback binding and its initial snapshot share the native PV0 mutex. Allocation
 delays cannot make that baseline stale before the first callback.
 
-The previous list retires only after another observed HVS frame progression.
-A process worker must claim that exact retired frame. The real native MMU4
+The previous list retires only with observed HVS frame progression. This can be
+the observation of the latch. If the frame count did not move at the latch, the
+list retires at the next progression. A process worker must claim that exact retired frame. The real native MMU4
 path validates its identity and state before translation removal. It completes
 cache invalidation, consumer POSTWRITE, DMA unload and map reference release
 before the reader fence can signal success. Linked L2 tables stay resident.
@@ -64,8 +65,8 @@ Only that committed lease may finish outside the IRQ mutex. Current and pending
 leases remain quarantined. The fault remains sticky and prevents reuse or
 further display MMIO. No timeout authorizes retirement or recovery writes.
 
-The frame-count rule follows the pinned Linux reference described in the
-[flip protocol](bcmv3d-flip.md). It is not an independent AXI-drain measurement.
+The [flip protocol](bcmv3d-flip.md) describes the frame-count rule and its
+assumption. It is not an independent AXI-drain measurement.
 Mappings, clock leases, callback storage and hardware owners survive to reboot.
 There is no detach or reset API.
 

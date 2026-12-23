@@ -56,10 +56,10 @@ begin
       original = File.read(output + '/job-body.h')
       changes = {'no-native-fence' => ["\tif (job->fence_seqno == UINT64_MAX)", "\tif (sync->output == NULL) return 0;\n\tif (job->fence_seqno == UINT64_MAX)", 1]}
       %w[tfu csd cl].each_with_index do |name, index|
-        changes[name + '-prepare'] = [/error = bcmv3d_resv_prepare\(&reservations, objects, (?:2|count),\n\t    MAX\(1, mstohz\(1000\)\)\);/, 'error = 0;', index + 1]
-        changes[name + '-publish'] = ['error = bcmv3d_resv_publish(&reservations, sync.fence);', 'error = 0;', index + 1]
-        changes[name + '-unlock'] = ["\t/* Completion cannot need a reservation held by this submission. */\n\tbcmv3d_resv_unlock(&reservations);", "\t/* Fault control: hold reservations through execution. */", index + 1]
+        changes[name + '-prepare'] = [/error = bcmv3d_resv_prepare\(&reservations, work->objects, work->count,\n\t    MAX\(1, mstohz\(1000\)\), job->fence_context\);/, 'error = 0;', index + 1]
+        changes[name + '-unlock'] = ["error = bcmv3d_enqueue(job, work, &reservations, &sync);\n\tbcmv3d_resv_unlock(&reservations);", "error = bcmv3d_enqueue(job, work, &reservations, &sync);", index + 1]
       end
+      changes['enqueue-publish'] = ['error = bcmv3d_resv_publish(reservations, sync->fence);', 'error = 0;', 1]
       changes['tfu-alias-deduplicate'] = ["\t\tif (j == *count)\n\t\t\tobjects[(*count)++] = obj;", "\t\tif (true)\n\t\t\tobjects[(*count)++] = obj;", 1]
       changes['tfu-alias-reference-release'] = ["\t\telse\n\t\t\tdrm_gem_object_put_unlocked(obj);", "\t\telse\n\t\t\t(void)obj;", 1]
       expected = {
@@ -67,9 +67,7 @@ begin
         'tfu-alias-deduplicate' => 'error == expected',
         'tfu-alias-reference-release' => 'submitted[0]->refs == 1 && submitted[1]->refs == 1',
         'tfu-prepare' => 'submitted[0]->resv->exclusive == f && submitted[1]->resv->exclusive == f', 'csd-prepare' => 'submitted[0]->resv->exclusive == f && submitted[1]->resv->exclusive == f', 'cl-prepare' => 'submitted[0]->resv->exclusive == f && submitted[1]->resv->exclusive == f',
-        'tfu-publish' => 'next && next->status == 0 && next->context == job->fence_context &&     next->seqno == job->fence_seqno',
-        'csd-publish' => 'next && next->status == 0 && next->context == job->fence_context &&     next->seqno == job->fence_seqno',
-        'cl-publish' => 'next && next->status == 0 && next->context == job->fence_context &&     next->seqno == job->fence_seqno',
+        'enqueue-publish' => 'next && next->status == 0 && next->context == job->fence_context &&     next->seqno == job->fence_seqno',
         'tfu-unlock' => 'resv_locks == 0 && resv_contexts == 0 && resv_arrays == 0',
         'csd-unlock' => 'resv_locks == 0 && resv_contexts == 0 && resv_arrays == 0',
         'cl-unlock' => 'resv_locks == 0 && resv_contexts == 0 && resv_arrays == 0'
@@ -77,7 +75,7 @@ begin
       changes.each do |name, (before, after, nth)|
         seen = 0
         mutated = original.gsub(before) { |match| seen += 1; seen == nth ? after : match }
-        abort 'source control anchor ' + name unless seen == (name == 'no-native-fence' || name.start_with?('tfu-alias-') ? 1 : 3)
+        abort 'source control anchor ' + name unless seen == (%w[no-native-fence enqueue-publish].include?(name) || name.start_with?('tfu-alias-') ? 1 : 3)
         File.write(output + '/job-body.h', mutated)
         run.call(name + '-compile', argv)
         _, err, status, timeout = run.call(name, executor + [output + '/contract'], false)

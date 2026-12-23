@@ -454,15 +454,17 @@ static void life(unsigned variant)
 	CHECK(bcmv3d_scanout_put(again)==0);
 	CHECK(bcmv3d_scanout_prepare(n,&bo[1].cma.base,&b)==0);
 	CHECK(bcmv3d_scanout_submit(n,b)==0);
-	emit(52,1,0);drain();CHECK(ends==0&&slots[0].object!=NULL);
+	/* A latch without frame progress keeps the old list. */
+	emit(52,0,0);drain();CHECK(ends==0&&slots[0].object!=NULL);
 	emit(52,0,0);drain();CHECK(ends==0);
 	emit(52,1,0);CHECK(ends==0);drain();
 	CHECK(ends==1&&slots[0].object==NULL&&a->read.fence==NULL);
 	CHECK(bcmv3d_scanout_put(a)==0&&bo[0].cma.base.refs==1);
 	CHECK(bcmv3d_scanout_put(b)==0&&bo[1].cma.base.refs==4);
 	CHECK(bcmv3d_scanout_submit(n,NULL)==0);
-	emit(72,1,0);drain();CHECK(ends==1);
-	emit(72,1,0);drain();CHECK(ends==2&&bo[1].cma.base.refs==1);
+	/* A latch with frame progress retires the old list at once. */
+	emit(72,1,0);CHECK(ends==1);drain();
+	CHECK(ends==2&&bo[1].cma.base.refs==1);
 	CHECK(regs[(variant==0x53?0x34:0x104)/4]&0x100);
 	CHECK(bcmv3d_scanout_cached_status(n,&status)==0);
 	CHECK(status.first_error==0&&status.current_slot==3&&status.retired==2);
@@ -508,7 +510,7 @@ static void retained(unsigned failure)
 			else if(failure==5) emit(42,1,EIO);
 			else {
 				CHECK(bcmv3d_scanout_prepare(n,&bo[1].cma.base,&next)==0);
-				CHECK(bcmv3d_scanout_submit(n,next)==0);emit(52,1,0);
+				CHECK(bcmv3d_scanout_submit(n,next)==0);emit(52,0,0);
 				if(failure==7) retire_route_fault=true; else retire_fail=true;
 				emit(52,1,0);
 			}
@@ -589,7 +591,7 @@ static void races(unsigned which)
 	}
 	CHECK(which==3);
 	CHECK(bcmv3d_scanout_prepare(n,&bo[1].cma.base,&b)==0);
-	CHECK(bcmv3d_scanout_submit(n,b)==0);emit(52,1,0);
+	CHECK(bcmv3d_scanout_submit(n,b)==0);emit(52,0,0);
 	end_route_fault=true;emit(52,1,0);drain();
 	CHECK(n->flip.fault==EIO&&unloads==1&&ends==1&&poisons==1);
 	CHECK(a->completion_committed&&a->read.fence==NULL);
@@ -655,7 +657,7 @@ static void reserved(unsigned scenario)
 	CHECK(bcmv3d_scanout_finalize(a,5*hz)==0);
 	CHECK(bcmv3d_scanout_submit(n,a)==0);emit(42,1,0);
 	CHECK(bcmv3d_scanout_prepare(n,&bo[1].cma.base,&b)==0);
-	CHECK(bcmv3d_scanout_submit(n,b)==0);emit(52,1,0);
+	CHECK(bcmv3d_scanout_submit(n,b)==0);emit(52,0,0);
 	CHECK(n->flip.slot[0].state==BCMV3D_FLIP_RETIRING);
 	reservation_locked=true;before=begins;
 	CHECK(bcmv3d_scanout_reserve(n,&bo[0].cma.base,&again)==EBUSY && begins==before);
@@ -685,7 +687,7 @@ static void retirement(unsigned scenario)
 	emit(42,1,0);
 	CHECK(bcmv3d_scanout_wait_retired(a,5*hz)==EBUSY&&retirement_waits==0);
 	CHECK(bcmv3d_scanout_prepare(n,&bo[1].cma.base,&b)==0);
-	CHECK(bcmv3d_scanout_submit(n,b)==0);emit(52,1,0);
+	CHECK(bcmv3d_scanout_submit(n,b)==0);emit(52,0,0);
 	CHECK(n->flip.slot[0].state==BCMV3D_FLIP_RETIRING);
 	refs=a->refs;io_before=io_calls;
 	if(scenario==18)emit(52,0,ERESTARTSYS);
@@ -751,7 +753,7 @@ static void blank_ready(unsigned which)
 	CHECK(bcmv3d_scanout_prepare(n,&bo[0].cma.base,&a)==0);
 	CHECK(bcmv3d_scanout_submit(n,a)==0);
 	CHECK(bcmv3d_scanout_wait_blank_ready(n,5)==EBUSY&&cv_waits==0);
-	emit(42,1,0);
+	emit(42,0,0);
 	CHECK(n->flip.slot[BCMV3D_FLIP_BLANK].state==BCMV3D_FLIP_RETIRING);
 	if(which==1||which==2) {emit(42,1,0);if(which==1)drain();}
 	if(which==10)mock_ticks=UINT_MAX-2U;
@@ -804,6 +806,6 @@ int main(void)
 		CHECK(WIFEXITED(status)&&WEXITSTATUS(status)==0);
 	}
 	puts("PASS actual native scanout:123 isolated boots,53 I/O fault positions, consumer ordering,"
-	    "same-BO lifetime, actual-head latch, extra frame retirement and quarantine");
+	    "same-BO lifetime, actual-head latch, frame-progress retirement and quarantine");
 	return 0;
 }

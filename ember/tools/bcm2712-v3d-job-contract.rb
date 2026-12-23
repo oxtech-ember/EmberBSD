@@ -173,7 +173,7 @@ begin
     unless ENV['V3D_SKIP_MUTANTS'] == '1'
       body = File.read(dir + '/job-body.h')
       controls = {
-        'flags' => ['bcmv3d_payload', 'a->flags || a->extensions', 'false || a->extensions', 'bcmv3d_submit_tfu(&d,&b,&f)<0 && starts==0 && !c.job->poisoned'],
+        'flags' => ['bcmv3d_payload', 'a->flags || a->extensions', 'false || a->extensions', 'run_tfu(&d,&b,&f)<0 && starts==0 && !c.job->poisoned'],
         'source-write' => ['bcmv3d_ptes', 'bo == job->dst ?', 'true ?', 'flags==(bo==j->dst?(V3D_PTE_VALID|V3D_PTE_WRITE):V3D_PTE_VALID)'],
         'completion-count' => ['bcmv3d_execute', 'atomic_load_acquire(&job->events) != 1', 'false', 'n==11?error==0:error<0'],
         'busy' => ['bcmv3d_execute', '(after & 1) != 0', 'false', 'n==11?error==0:error<0'],
@@ -187,8 +187,17 @@ begin
         'kernel-IOC' => ['bcmv3d_execute', 'a->icfg | V3D_TFU_IOC', 'a->icfg', '(v & 1U) != 0 && tfu_owned_count == j->ntfu'],
         'unique-reference' => ['bcmv3d_tfu_lookup', 'if (j == *count)', 'if (true)', 'unique==(alias?1U:2U)'],
         'private-storage' => ['bcmv3d_tfu_lookup', 'bo == sc->job->pt || bo == sc->job->scratch', 'false', 'error==EINVAL && count==role'],
-        'poison-retains-prior-vector' => ['bcmv3d_submit_tfu', "if (job->poisoned) {\n\t\terror = EIO;", "if (job->poisoned) {\n\t\tjob->tfu_bos[0] = NULL;\n\t\terror = EIO;", 'c.job->ntfu==4 && memcmp(retained,c.job->tfu_bos,sizeof(retained))==0 && reg_calls==before'],
-        'success-clears-vector' => ['bcmv3d_submit_tfu', 'job->tfu_bos[i] = NULL;', '(void)i;', 'c.job->tfu_bos[i]==NULL']
+        'poison-retains-prior-vector' => ['bcmv3d_worker', 'if (poisoned)', 'if (false)', 'first_ntfu == 2 && c.job->ntfu == 2 && memcmp(first_vector, c.job->tfu_bos, sizeof(first_vector)) == 0 && reg_calls == first_reg_calls'],
+        'success-clears-vector' => ['bcmv3d_tfu_run', 'job->tfu_bos[i] = NULL;', '(void)i;', 'c.job->tfu_bos[i]==NULL'],
+        'admit-after-poison' => ['bcmv3d_enqueue', 'if (job->poisoned)', 'if (false)', 'bcmv3d_submit_tfu(&d,&b,&f)==-EIO'],
+        'enqueue-without-publish' => ['bcmv3d_enqueue', 'error = bcmv3d_resv_publish(reservations, sync->fence);', '(void)reservations;', 'next && next->status == 0 && next->context == job->fence_context && next->seqno == job->fence_seqno'],
+        'busy-at-admission' => ['bcmv3d_enqueue', 'atomic_inc_uint(&bcmv3d_to_bo(work->objects[i])->busy);', '(void)i;', 'j->src->busy && j->dst->busy'],
+        'busy-release' => ['bcmv3d_worker', 'atomic_dec_uint(', '(void)(', 'bcmv3d_to_bo(f->handles[h])->busy==0'],
+        'reference-release' => ['bcmv3d_work_free', 'drm_gem_object_put_unlocked(work->objects[--work->count]);', '--work->count;', '!allocated && !mapped && !maps && !loaded && !ranges && !gems && !c->allocated && !kmem_blocks'],
+        'completion-signal' => ['bcmv3d_worker', 'bcmv3d_fence_complete(work->fence, error);', '', 'last_fence_status != 0'],
+        'completion-error' => ['bcmv3d_fence_complete', 'dma_fence_set_error(fence, -error);', '(void)error;', 'error<0 && c.job->poisoned && c.job->ntfu==4'],
+        'waiter-wakeup' => ['bcmv3d_worker', 'cv_broadcast(&job->done_cv);', '', 'bo_sleeps == 1 && time_ns == before_wait'],
+        'queue-bound' => ['bcmv3d_queue_room', 'job->nqueued >= BCMV3D_QUEUE_MAX', 'job->nqueued > BCMV3D_QUEUE_MAX', 'bcmv3d_submit_tfu(&d, &a, &f) == -EINTR']
       }
       controls.each do |name, (part, before, after, condition)|
         fragment = function(body, part)[:text]

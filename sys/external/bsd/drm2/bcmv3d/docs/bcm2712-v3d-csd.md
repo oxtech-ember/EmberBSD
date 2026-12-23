@@ -6,7 +6,8 @@ with [TFU](bcm2712-v3d-render.md). Physical applicability belongs to
 
 ## Submission contract
 
-Use the existing serialized engine and per-submission MMU table. Accept
+Use the shared [job queue](bcm2712-v3d-gl.md#job-queue) and per-job MMU table.
+The ioctl returns after admission. One job runs at a time. Accept
 a bounded set of distinct, file-owned BOs under the
 [shared submission-list contract](bcmv3d-submit-lists.md); copy the handle array once and retain every
 reference until cache cleaning and PTE revocation complete. Map only these
@@ -14,7 +15,7 @@ objects. Unlike TFU, arbitrary shader access needs both DMA directions.
 Reject unknown flags, extensions and performance objects. Binary input/output
 syncobj is now covered by the subsequent [synchronization acceptance](bcm2712-v3d-sync.md).
 Keep `SUPPORTS_CSD` zero until the complete Mesa synchronization contract
-exists. This experimental path is synchronous and is not a Mesa driver.
+exists. This experimental path is not a Mesa driver.
 
 Program V3D 7.1 CFG1–6 and unused CFG7 before CFG0 starts execution. Use
 the core interrupt at ACPI resource index 1, GSI 281. Require a clean IRQ
@@ -35,7 +36,7 @@ An empty shader alone cannot establish memory-write correctness.
 Actual-source contracts cover user-array copy failure, partial lookup unwind,
 duplicate and foreign BO rejection, code/uniform bounds, both DMA directions,
 IRQ masking, cache order, timeouts, close while busy, poisoned retention and
-TFU/CSD serialization. Causal mutants detect missing ownership and ordering checks.
+one job at a time for TFU/CSD. Causal mutants detect missing ownership and ordering checks.
 The userspace tool and shader generator provide reproducible bounded inputs.
 
 Review specifically: cache-clean failures must retain GPU-owned BOs;
@@ -110,7 +111,7 @@ TMU drain/L2T cache-clean job. Mesa's V3D 7.1 register header is not public.
 Do not infer completion from the older field layout.
 
 Use the pinned IRQ/cache protocol with exclusive ownership from reset and
-serialized submission. Retain raw CSD_STATUS only for diagnosis. Keep exact
+one job at a time. Retain raw CSD_STATUS only for diagnosis. Keep exact
 IRQ count/status, stale/latched IRQ rejection, bounded cache completion,
 MMU checks, scratch integrity and PTE revocation before returning buffers.
 The actual-source regression reproduces the rejected hardware snapshot,
