@@ -340,6 +340,9 @@ piixpm_rescan(device_t self, const char *ifattr, const int *locators)
 	struct i2cbus_attach_args iba;
 	int i;
 
+	if (!ifattr_match(ifattr, "i2cbus"))
+		return 0;
+
 	/* Attach I2C bus */
 
 	for (i = 0; i < sc->sc_numbusses; i++) {
@@ -361,8 +364,8 @@ piixpm_rescan(device_t self, const char *ifattr, const int *locators)
 		tag->ic_exec = piixpm_i2c_exec;
 		memset(&iba, 0, sizeof(iba));
 		iba.iba_tag = tag;
-		sc->sc_i2c_device[i] =
-		    config_found(self, &iba, piixpm_iicbus_print, CFARGS_NONE);
+		sc->sc_i2c_device[i] = config_found(self, &iba,
+		    piixpm_iicbus_print, CFARGS(.iattr = "i2cbus"));
 		if (sc->sc_i2c_device[i] == NULL)
 			iic_tag_fini(tag);
 	}
