@@ -118,7 +118,9 @@ governor at boot, with no `sysctl` setting:
 | application on its home screen, 600 s | 536 s | 64 s | not recorded |
 
 The CPU stayed at 45 C. The raises are real work and not the measurement.
-One raise of 87 took 20.2 ms (`max_up_us`); the cause is not known. The
+`max_up_us` was 20.2 ms. That raise belongs to the boot: three boots of
+`EMBER64_A133` gave 19.8 to 20.0 ms right after the start (28.9 ms with the
+debug kernel). In 100 later loads no raise took more than 10.9 ms. The
 application was not checked with a finger.
 
 ## Measure
