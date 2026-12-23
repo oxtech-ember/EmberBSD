@@ -431,8 +431,12 @@ check_already_installed(struct pkg_task *pkg)
 
 }
 
+/*
+ * The packages in "leaving" are removed before this one is installed.  Their
+ * dependency patterns do not matter.
+ */
 static int
-check_other_installed(struct pkg_task *pkg)
+check_other_installed(struct pkg_task *pkg, lpkg_head_t *leaving)
 {
 	FILE *f, *f_pkg;
 	size_t len;
@@ -484,6 +488,8 @@ check_other_installed(struct pkg_task *pkg)
 	while ((iter = fgetln(f, &len)) != NULL) {
 		if (iter[len - 1] == '\n')
 			iter[len - 1] = '\0';
+		if (leaving != NULL && find_on_queue(leaving, iter) != NULL)
+			continue;
 		filename = pkgdb_pkg_file(iter, CONTENTS_FNAME);
 		if ((f_pkg = fopen(filename, "r")) == NULL) {
 			warnx("Can't open +CONTENTS of depending package %s",
@@ -692,7 +698,7 @@ extract_files(struct pkg_task *pkg)
 	char    cmd[MaxPathSize];
 	const char *owner, *group, *permissions;
 	struct archive *writer;
-	int r;
+	int r, status;
 	plist_t *p;
 	const char *last_file;
 	char *fullpath;
@@ -737,7 +743,7 @@ extract_files(struct pkg_task *pkg)
 	permissions = NULL;
 	last_file = NULL;
 
-	r = -1;
+	status = -1;
 
 	for (p = pkg->plist.head; p != NULL; p = p->next) {
 		switch (p->type) {
@@ -745,7 +751,7 @@ extract_files(struct pkg_task *pkg)
 			last_file = p->name;
 			if (pkg->entry == NULL) {
 				warnx("%s: PLIST entry not in package (%s)",
-				    pkg->pkgname, archive_entry_pathname(pkg->entry));
+				    pkg->pkgname, p->name);
 				goto out;
 			}
 			if (strcmp(p->name, archive_entry_pathname(pkg->entry))) {
@@ -844,7 +850,7 @@ extract_files(struct pkg_task *pkg)
 		goto out;
 	}
 
-	r = 0;
+	status = 0;
 
 out:
 	if (!NoRecord)
@@ -854,7 +860,7 @@ out:
 	fchdir(workdir);
 	close(workdir);
 
-	return r;
+	return status;
 }
 
 /*
@@ -1520,6 +1526,175 @@ local_package_file(const char *name)
 	}
 	return path;
 }
+
+/* What the preflight knows about the run that it looks ahead into. */
+struct preflight {
+	lpkg_head_t seen;	/* dependency patterns that were looked at */
+	lpkg_head_t planned;	/* packages that are installed before the rest */
+	lpkg_head_t leaving;	/* packages that are removed before the rest */
+};
+
+static int check_new_dependencies(struct pkg_task *, struct preflight *);
+
+/* The queue macros use their argument more than once. */
+static void
+queue_name(lpkg_head_t *queue, const char *name)
+{
+	lpkg_t *lpp = alloc_lpkg(name);
+
+	TAILQ_INSERT_TAIL(queue, lpp, lp_link);
+}
+
+/*
+ * Open the package that a missing dependency would install.  Apply the
+ * checks of pkg_do() that change nothing, then look at its dependencies.
+ */
+static int
+check_new_dependency(const char *pattern, struct preflight *run)
+{
+	struct pkg_task *pkg;
+	char *archive_name = NULL, *path;
+	int damaged, invalid_sig, is_signed, status = -1;
+
+	pkg = xcalloc(1, sizeof(*pkg));
+
+	pkg->archive = find_archive(pattern, 0, &archive_name);
+	if (pkg->archive == NULL) {
+		warnx("no pkg found for '%s', sorry.", pattern);
+		goto out;
+	}
+	invalid_sig = pkg_verify_signature(archive_name, &pkg->archive,
+	    &pkg->entry, &pkg->pkgname);
+	is_signed = pkg->pkgname != NULL;
+
+	if (pkg->archive == NULL || read_meta_data(pkg) ||
+	    pkg_parse_plist(pkg))
+		goto out;
+	/* The other settings ask the user when the package is installed. */
+	if (strcasecmp(verified_installation, "always") == 0 &&
+	    check_signature(pkg, invalid_sig))
+		goto out;
+	if (read_buildinfo(pkg) || check_pkgtools_version(pkg) ||
+	    check_license(pkg) || check_platform(pkg) ||
+	    check_other_installed(pkg, &run->leaving))
+		goto out;
+	if (strcasecmp(check_vulnerabilities, "always") == 0 &&
+	    check_vulnerable(pkg))
+		goto out;
+	if (is_signed &&
+	    (path = local_package_file(archive_name)) != NULL) {
+		damaged = pkg_check_signed_blocks(path);
+		free(path);
+		if (damaged) {
+			warnx("%s: the package file is damaged", pkg->pkgname);
+			goto out;
+		}
+	}
+
+	/*
+	 * An update registers the new package before its dependencies, a new
+	 * installation after them.
+	 */
+	if (pkg->other_version != NULL) {
+		queue_name(&run->leaving, pkg->other_version);
+		queue_name(&run->planned, pkg->pkgname);
+	}
+	status = check_new_dependencies(pkg, run);
+	if (status == 0 && pkg->other_version == NULL)
+		queue_name(&run->planned, pkg->pkgname);
+
+out:
+	free(pkg->install_prefix);
+	free_buildinfo(pkg);
+	free_plist(&pkg->plist);
+	free_meta_data(pkg);
+	if (pkg->archive)
+		archive_read_free(pkg->archive);
+	free(pkg->other_version);
+	free(pkg->pkgname);
+	free(archive_name);
+	free(pkg);
+	return status;
+}
+
+static int
+is_planned(struct preflight *run, const char *pattern)
+{
+	lpkg_t *lpp;
+
+	TAILQ_FOREACH(lpp, &run->planned, lp_link) {
+		if (pkg_match(pattern, lpp->lp_name) == 1)
+			return 1;
+	}
+	return 0;
+}
+
+/* In the order of check_dependencies(). */
+static int
+check_new_dependencies(struct pkg_task *pkg, struct preflight *run)
+{
+	plist_t *p;
+	char *installed;
+
+	for (p = pkg->plist.head; p != NULL; p = p->next) {
+		if (p->type == PLIST_IGNORE) {
+			p = p->next;
+			continue;
+		} else if (p->type != PLIST_PKGDEP)
+			continue;
+
+		installed = find_best_matching_installed_pkg(p->name, 0);
+		if (installed != NULL) {
+			free(installed);
+			continue;
+		}
+		if (is_planned(run, p->name) ||
+		    find_on_queue(&run->seen, p->name) != NULL)
+			continue;
+		queue_name(&run->seen, p->name);
+		if (check_new_dependency(p->name, run)) {
+			warnx("%s: can't install dependency %s",
+			    pkg->pkgname, p->name);
+			return -1;
+		}
+	}
+	return 0;
+}
+
+static void
+free_queue(lpkg_head_t *queue)
+{
+	lpkg_t *lpp;
+
+	while ((lpp = TAILQ_FIRST(queue)) != NULL) {
+		TAILQ_REMOVE(queue, lpp, lp_link);
+		free_lpkg(lpp);
+	}
+}
+
+/*
+ * An update removes the old version before it installs new dependencies,
+ * because a new dependency can take over files of the old version.  A
+ * dependency that cannot be installed would then leave no version.  Look at
+ * all of them first.  Conflicts and errors during extraction are not seen.
+ */
+static int
+check_update_dependencies(struct pkg_task *pkg)
+{
+	struct preflight run;
+	int status;
+
+	TAILQ_INIT(&run.seen);
+	TAILQ_INIT(&run.planned);
+	TAILQ_INIT(&run.leaving);
+	queue_name(&run.planned, pkg->pkgname);
+	queue_name(&run.leaving, pkg->other_version);
+	status = check_new_dependencies(pkg, &run);
+	free_queue(&run.seen);
+	free_queue(&run.planned);
+	free_queue(&run.leaving);
+	return status;
+}
 #endif
 
 /*
@@ -1615,7 +1790,7 @@ pkg_do(const char *pkgpath, int mark_automatic, int top_level)
 	if (check_platform(pkg))
 		goto clean_memory;
 
-	if (check_other_installed(pkg))
+	if (check_other_installed(pkg, NULL))
 		goto clean_memory; 
 
 	if (check_explicit_conflict(pkg))
@@ -1640,6 +1815,12 @@ pkg_do(const char *pkgpath, int mark_automatic, int top_level)
 			    "nothing was changed", pkg->pkgname);
 			goto clean_memory;
 		}
+	}
+
+	if (pkg->other_version != NULL && !Fake && !NoRecord &&
+	    !ForceDepends && check_update_dependencies(pkg)) {
+		warnx("%s: nothing was changed", pkg->pkgname);
+		goto clean_memory;
 	}
 #endif
 

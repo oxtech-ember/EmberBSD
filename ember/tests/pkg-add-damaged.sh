@@ -32,6 +32,10 @@ check() {
 }
 
 # A trusted signer and a signer from an unknown authority.
+# A base system without /etc/openssl/openssl.cnf is enough.
+printf '[req]\ndistinguished_name=dn\n[dn]\n' >openssl.cnf
+OPENSSL_CONF="$W/openssl.cnf"
+export OPENSSL_CONF
 printf '[ca]\nbasicConstraints=critical,CA:TRUE\n[sign]\nbasicConstraints=CA:FALSE\nextendedKeyUsage=codeSigning,emailProtection\n' >ext.cnf
 for ca in trusted other; do
 	openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$ca test root" \
