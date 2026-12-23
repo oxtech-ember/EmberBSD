@@ -20,13 +20,14 @@
 #ifdef _KERNEL
 
 struct cpu_info;
+struct lwp;
 
 /* Register a frequency domain. */
 void	cpugov_register(int (*)(void *), void *);
 /* True when a domain may run at its idle rate. */
 bool	cpugov_idle(void);
 /* Hooks: hardclock(9) and user input. */
-void	cpugov_tick(struct cpu_info *, bool);
+void	cpugov_tick(struct cpu_info *, struct lwp *, bool);
 void	cpugov_activity(void);
 
 #endif /* _KERNEL */

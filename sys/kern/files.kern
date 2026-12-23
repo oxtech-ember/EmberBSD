@@ -37,7 +37,7 @@ file	kern/kern_auth.c		kern
 file	kern/kern_cfglock.c		kern
 file	kern/kern_clock.c		kern
 defflag opt_clockintr.h		CLOCKINTR
-defflag opt_cpu_governor.h	CPU_GOVERNOR
+defflag opt_cpu_governor.h	CPU_GOVERNOR CPU_GOVERNOR_DEFAULT_ON
 file	kern/kern_clockintr.c		kern & clockintr
 file	kern/kern_condvar.c		kern
 file	kern/kern_core.c		coredump

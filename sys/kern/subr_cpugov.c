@@ -11,6 +11,10 @@
  * A callout runs only while the demand is high, once in each hold time.
  */
 
+#ifdef _KERNEL_OPT
+#include "opt_cpu_governor.h"
+#endif
+
 #include <sys/cdefs.h>
 __KERNEL_RCSID(0, "$NetBSD$");
 
@@ -22,8 +26,10 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <sys/cpugov.h>
 #include <sys/intr.h>
 #include <sys/kernel.h>
+#include <sys/lwp.h>
 #include <sys/mutex.h>
 #include <sys/once.h>
+#include <sys/proc.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/workqueue.h>
@@ -47,6 +53,11 @@ static u_int cpugov_hold_ms = 1500;
 static u_int cpugov_window = 2;		/* up_ms in ticks */
 static u_int cpugov_hold_ticks = 1;
 static struct cpugov_history cpugov_history[MAXCPUS];
+
+/* What asked for the latest raise: diagnostics only. */
+static char cpugov_raiser[MAXCOMLEN + 1];
+static u_int cpugov_by_input;
+static u_int cpugov_input_raises;
 
 /* Statistics of the raise latency, in microseconds. */
 static u_int cpugov_trigger_us;
@@ -133,6 +144,8 @@ cpugov_softint(void *arg)
 	    atomic_cas_uint(&cpugov_demand, 0, 1) != 0)
 		return;
 	atomic_inc_uint(&cpugov_raises);
+	if (atomic_swap_uint(&cpugov_by_input, 0) != 0)
+		atomic_inc_uint(&cpugov_input_raises);
 	callout_schedule(&cpugov_down, cpugov_hold_ticks);
 	cpugov_queue_apply();
 }
@@ -165,8 +178,9 @@ cpugov_down_tick(void *arg)
 	cpugov_queue_apply();
 }
 
+/* Full speed is needed; a NULL name says that user input asks for it. */
 static void
-cpugov_want(void)
+cpugov_want(const char *who)
 {
 
 	atomic_store_relaxed(&cpugov_last, getticks());
@@ -174,6 +188,12 @@ cpugov_want(void)
 	membar_sync();
 	if (atomic_load_relaxed(&cpugov_demand) != 0)
 		return;
+	/* A busy tick does not take the label from a pending input. */
+	if (who == NULL)
+		atomic_store_relaxed(&cpugov_by_input, 1);
+	if (who == NULL || atomic_load_relaxed(&cpugov_by_input) == 0)
+		(void)strlcpy(cpugov_raiser, who != NULL ? who : "input",
+		    sizeof(cpugov_raiser));
 	atomic_store_relaxed(&cpugov_trigger_us, cpugov_microtime());
 	kpreempt_disable();
 	softint_schedule(cpugov_sih);
@@ -181,7 +201,7 @@ cpugov_want(void)
 }
 
 void
-cpugov_tick(struct cpu_info *ci, bool busy)
+cpugov_tick(struct cpu_info *ci, struct lwp *l, bool busy)
 {
 
 	if (__predict_true(atomic_load_acquire(&cpugov_enabled) == 0))
@@ -191,8 +211,11 @@ cpugov_tick(struct cpu_info *ci, bool busy)
 	    getticks(), busy, window);
 
 	if (cpugov_policy_busy(count, window,
-	    atomic_load_relaxed(&cpugov_demand) != 0))
-		cpugov_want();
+	    atomic_load_relaxed(&cpugov_demand) != 0)) {
+		/* This tick interrupted the thread: its name stays valid. */
+		cpugov_want((l->l_flag & LW_SYSTEM) != 0 && l->l_name != NULL ?
+		    l->l_name : l->l_proc->p_comm);
+	}
 }
 
 void
@@ -200,7 +223,7 @@ cpugov_activity(void)
 {
 
 	if (atomic_load_acquire(&cpugov_enabled) != 0)
-		cpugov_want();
+		cpugov_want(NULL);
 }
 
 bool
@@ -247,6 +270,9 @@ cpugov_init(void)
 	if (error != 0)
 		return error;
 	cpugov_set_ticks();
+#ifdef CPU_GOVERNOR_DEFAULT_ON
+	atomic_store_release(&cpugov_enabled, 1);
+#endif
 	return 0;
 }
 
@@ -322,6 +348,8 @@ SYSCTL_SETUP(sysctl_cpugov_setup, "CPU load governor")
 		{ "demand", "Full speed is needed now",
 		    &cpugov_demand, false },
 		{ "raises", "Raises since boot", &cpugov_raises, false },
+		{ "input_raises", "Raises by user input",
+		    &cpugov_input_raises, false },
 		{ "last_up_us", "Latency of the latest raise",
 		    &cpugov_last_up_us, false },
 		{ "max_up_us", "Longest raise latency",
@@ -341,4 +369,9 @@ SYSCTL_SETUP(sysctl_cpugov_setup, "CPU load governor")
 		    cpugov_sysctl_uint, 0, (void *)nodes[n].var, 0,
 		    CTL_CREATE, CTL_EOL);
 	}
+	sysctl_createv(clog, 0, &node, NULL, 0, CTLTYPE_STRING,
+	    "last_raiser",
+	    SYSCTL_DESCR("Thread that was busy at the latest raise, or input"),
+	    NULL, 0, cpugov_raiser, sizeof(cpugov_raiser),
+	    CTL_CREATE, CTL_EOL);
 }

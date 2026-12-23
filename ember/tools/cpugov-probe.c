@@ -6,7 +6,7 @@
  * A shell command is itself a load that can raise the demand.  This program
  * stays running and only sleeps between its samples.
  *
- *	cpugov-probe idle SECONDS	raises and demand without load
+ *	cpugov-probe idle SECONDS	raises, their causes and time per rate
  *	cpugov-probe load COUNT		time of each raise and fall under load
  *	cpugov-probe bursts SECONDS	short work must not raise the demand
  *	cpugov-probe input DEVICE	an input event raises the demand
@@ -134,21 +134,63 @@ settle(void)
 		errx(1, "the demand does not end without load");
 }
 
+#define	MAXPOINTS	32
+
+/* Read "MHz:ms" pairs of machdep.cpufreq.cpu0.residency. */
+static int
+residency(unsigned long long *mhz, unsigned long long *ms)
+{
+	char buf[1024], *p, *next;
+	size_t len = sizeof(buf);
+	int n = 0;
+
+	if (sysctlbyname("machdep.cpufreq.cpu0.residency", buf, &len, NULL,
+	    0) == -1)
+		return 0;
+	for (p = buf; n < MAXPOINTS && *p != '\0'; p = next, n++) {
+		mhz[n] = strtoull(p, &next, 10);
+		if (*next != ':')
+			break;
+		ms[n] = strtoull(next + 1, &next, 10);
+	}
+	return n;
+}
+
 static int
 probe_idle(int seconds)
 {
-	int before, raises, samples = 0, up = 0, i;
+	unsigned long long mhz[MAXPOINTS], before_ms[MAXPOINTS];
+	unsigned long long after_ms[MAXPOINTS];
+	const double start = now_ms();
+	int before, raises, last, samples = 0, up = 0, points, i;
+	char who[64];
 
 	settle();
-	before = get("kern.cpugov.raises");
-	for (i = 0; i < seconds; i++) {
-		sleep_ms(1000);
+	points = residency(mhz, before_ms);
+	before = last = get("kern.cpugov.raises");
+	while (now_ms() - start < seconds * 1000.0) {
+		sleep_ms(100);
 		up += get("kern.cpugov.demand");
 		samples++;
+		if (get("kern.cpugov.raises") == last)
+			continue;
+		last = get("kern.cpugov.raises");
+		size_t len = sizeof(who);
+		if (sysctlbyname("kern.cpugov.last_raiser", who, &len, NULL,
+		    0) == -1)
+			(void)strlcpy(who, "?", sizeof(who));
+		printf("%.1f s: raise by %s\n", (now_ms() - start) / 1000, who);
 	}
-	raises = get("kern.cpugov.raises") - before;
+	raises = last - before;
 	printf("idle %d s: raises %d, demand up in %d of %d samples\n",
 	    seconds, raises, up, samples);
+	if (points != 0 && residency(mhz, after_ms) == points) {
+		for (i = 0; i < points; i++) {
+			if (after_ms[i] != before_ms[i])
+				printf("%llu MHz: %.1f s\n", mhz[i],
+				    (after_ms[i] - before_ms[i]) / 1e3);
+		}
+	}
 	return up * 4 > samples;
 }
 

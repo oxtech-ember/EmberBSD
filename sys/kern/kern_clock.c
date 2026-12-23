@@ -356,7 +356,7 @@ hardclock(struct clockframe *frame)
 	ptimer_tick(l, CLKF_USERMODE(frame));
 
 #ifdef CPU_GOVERNOR
-	cpugov_tick(ci, l != ci->ci_data.cpu_idlelwp);
+	cpugov_tick(ci, l, l != ci->ci_data.cpu_idlelwp);
 #endif
 
 	/*

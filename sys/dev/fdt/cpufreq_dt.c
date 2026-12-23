@@ -36,6 +36,7 @@ __KERNEL_RCSID(0, "$NetBSD: cpufreq_dt.c,v 1.21 2026/10/17 21:04:44 yurix Exp $"
 #include <sys/param.h>
 #include <sys/systm.h>
 #include <sys/device.h>
+#include <sys/inttypes.h>
 #include <sys/kmem.h>
 #include <sys/bus.h>
 #include <sys/atomic.h>
@@ -66,6 +67,7 @@ struct cpufreq_dt_opp {
 	u_int			voltage_min_uv;
 	u_int			voltage_max_uv;
 	u_int			latency_ns;
+	uint64_t		time_us;	/* at this rate since attach */
 };
 
 struct cpufreq_dt_softc {
@@ -84,6 +86,9 @@ struct cpufreq_dt_softc {
 	bool			sc_keep_boot_rate;
 
 	u_int			sc_busy;
+
+	u_int			sc_time_khz;	/* rate being counted */
+	uint64_t		sc_time_since;	/* us of uptime */
 
 	char			*sc_freq_available;
 	int			sc_node_target;
@@ -108,6 +113,30 @@ cpufreq_dt_change_cb(void *arg1, void *arg2)
 			ci->ci_data.cpu_cc_freq = *(const u_int *)arg2;
 }
 #endif
+
+/*
+ * Add the time since the last change to the point of the rate that ran, and
+ * start to count the new rate.  The caller holds sc_busy.
+ */
+static void
+cpufreq_dt_count_time(struct cpufreq_dt_softc *sc, u_int khz)
+{
+	struct timeval tv;
+	ssize_t n;
+
+	microuptime(&tv);
+	const uint64_t now = (uint64_t)tv.tv_sec * 1000000 + tv.tv_usec;
+
+	for (n = 0; n < sc->sc_nopp; n++) {
+		/* A clock can report a rate that is rounded down. */
+		if (sc->sc_opp[n].freq_khz - sc->sc_time_khz <= 1000) {
+			sc->sc_opp[n].time_us += now - sc->sc_time_since;
+			break;
+		}
+	}
+	sc->sc_time_khz = khz;
+	sc->sc_time_since = now;
+}
 
 static int
 cpufreq_dt_set_rate(struct cpufreq_dt_softc *sc, u_int freq_khz)
@@ -157,6 +186,7 @@ cpufreq_dt_set_rate(struct cpufreq_dt_softc *sc, u_int freq_khz)
 	if (rate == 0)
 		return error != 0 ? error : EIO;
 	if (rate != old_rate) {
+		cpufreq_dt_count_time(sc, rate / 1000);
 #ifdef __HAVE_ATOMIC64_LOADSTORE
 		for (u_int i = 0; i < sc->sc_ncpu; i++) {
 			struct cpu_info *ci = cpu_lookup(sc->sc_cpus[i]);
@@ -426,6 +456,38 @@ cpufreq_dt_point_mhz(struct cpufreq_dt_softc *sc, u_int khz)
 	return sc->sc_opp[n].freq_khz / 1000;
 }
 
+/*
+ * "MHz:milliseconds" of each point, slowest first.  A reader can compare two
+ * values; its own load changes the rate only for a short time.
+ */
+static int
+cpufreq_dt_sysctl_residency(SYSCTLFN_ARGS)
+{
+	struct cpufreq_dt_softc * const sc = rnode->sysctl_data;
+	const size_t size = sc->sc_nopp * sizeof("4294967:18446744073709551 ");
+	struct sysctlnode node;
+	char *buf;
+	size_t len = 0;
+	ssize_t n;
+	int error;
+
+	buf = kmem_zalloc(size, KM_SLEEP);
+	cpufreq_dt_lock(sc);
+	cpufreq_dt_count_time(sc, sc->sc_time_khz);
+	for (n = sc->sc_nopp - 1; n >= 0; n--)
+		len += snprintf(buf + len, size - len, "%s%u:%" PRIu64,
+		    len != 0 ? " " : "", sc->sc_opp[n].freq_khz / 1000,
+		    sc->sc_opp[n].time_us / 1000);
+	atomic_dec_uint(&sc->sc_busy);
+
+	node = *rnode;
+	node.sysctl_data = buf;
+	node.sysctl_size = size;
+	error = sysctl_lookup(SYSCTLFN_CALL(&node));
+	kmem_free(buf, size);
+	return error;
+}
+
 static void
 cpufreq_dt_init_sysctl(struct cpufreq_dt_softc *sc)
 {
@@ -515,6 +577,14 @@ cpufreq_dt_init_sysctl(struct cpufreq_dt_softc *sc)
 		if (error)
 			goto sysctl_failed;
 	}
+
+	error = sysctl_createv(&cpufreq_log, 0, &cpunode, &node,
+	    0, CTLTYPE_STRING, "residency",
+	    SYSCTL_DESCR("Time at each rate since attach, MHz:ms"),
+	    cpufreq_dt_sysctl_residency, 0, (void *)sc, 0,
+	    CTL_CREATE, CTL_EOL);
+	if (error)
+		goto sysctl_failed;
 
 #ifdef CPU_GOVERNOR
 	error = sysctl_createv(&cpufreq_log, 0, &cpunode, &node,
@@ -766,6 +836,8 @@ cpufreq_dt_init(device_t self)
 	 */
 	sc->sc_busy = 1;
 
+	cpufreq_dt_count_time(sc, clk_get_rate(sc->sc_clk) / 1000);
+
 	pmf_event_register(sc->sc_dev, PMFE_THROTTLE_ENABLE, cpufreq_dt_throttle_enable, true);
 	pmf_event_register(sc->sc_dev, PMFE_THROTTLE_DISABLE, cpufreq_dt_throttle_disable, true);
 
@@ -798,6 +870,18 @@ cpufreq_dt_init(device_t self)
 #ifdef CPU_GOVERNOR
 	if (sc->sc_nopp > 0) {
 		sc->sc_freq_idle = cpufreq_dt_idle_mhz(sc);
+#ifdef CPU_GOVERNOR_DEFAULT_ON
+		/*
+		 * The configuration accepts every point: load uses the
+		 * fastest one, and the governor owns the rate from here.
+		 */
+		if (sc->sc_keep_boot_rate)
+			sc->sc_freq_target = sc->sc_opp[0].freq_khz / 1000;
+		sc->sc_freq_lowered = true;
+		aprint_normal_dev(sc->sc_dev,
+		    "load governor on: %u MHz idle, %u MHz under load\n",
+		    sc->sc_freq_idle, sc->sc_freq_target);
+#endif
 		cpugov_register(cpufreq_dt_governor_apply, sc);
 	}
 #endif

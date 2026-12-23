@@ -79,7 +79,8 @@ pseudo-device	btuart
 # and thermal throttling lowers it.
 options 	SUN50I_A133_CPU_DVFS
 
-# Lower the CPU rate without load; off until kern.cpugov.enable=1.
+# Lower the CPU rate without load; off until kern.cpugov.enable=1.  A board
+# that passed the trial adds CPU_GOVERNOR_DEFAULT_ON to its configuration.
 options 	CPU_GOVERNOR
 
 # Touchscreen, volume keys and audio on supported tablets.

@@ -81,6 +81,9 @@ is 816 MHz here: the fastest rate at the lowest voltage.
 | `kern.cpugov.hold_ms` | quiet time before the rate drops |
 | `kern.cpugov.demand` | 1 while full speed is needed |
 | `kern.cpugov.raises` | number of raises since boot |
+| `kern.cpugov.input_raises` | raises that input events caused |
+| `kern.cpugov.last_raiser` | thread that was busy at the latest raise, or `input` |
+| `machdep.cpufreq.cpu0.residency` | time at each rate since boot, `MHz:ms` |
 | `kern.cpugov.last_up_us`, `max_up_us` | time from the cause to the applied rate |
 
 A raise needs one of these:
@@ -109,8 +112,9 @@ governor on and off were not compared in the same screen state.
 
 A shell command is itself a load and can raise the demand. `sysctl
 machdep.cpufreq.cpu0.current` therefore reports the target rate on an idle
-tablet. Use
-`ember/tools/cpugov-probe.c`: it stays running and sleeps between samples.
+tablet. Read `residency` twice with a long wait between, or use
+`ember/tools/cpugov-probe.c`. It stays running and sleeps between samples.
+Its `idle` command also names the thread of each raise.
 
 ```sh
 cc -O2 -o cpugov-probe cpugov-probe.c
@@ -129,9 +133,12 @@ open.
 
 ## After acceptance
 
-Put these lines in `/etc/sysctl.conf`:
+Add this line to the kernel configuration of the accepted board:
 
 ```
-machdep.cpufreq.cpu0.target=1512
-kern.cpugov.enable=1
+options 	CPU_GOVERNOR_DEFAULT_ON
 ```
+
+The governor then runs from boot. Load uses the fastest point of the chip
+class, and idle uses the `idle` rate. `kern.cpugov.enable=0` in
+`/etc/sysctl.conf` turns it off and keeps `target`.
