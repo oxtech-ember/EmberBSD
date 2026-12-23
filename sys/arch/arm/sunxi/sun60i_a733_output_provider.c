@@ -107,7 +107,7 @@ sun60i_a733_output_get_mode(int phandle, const void *owner,
 		if (error == 0)
 			error = sun60i_a733_tcon_timing_encode(&mode, &timing);
 		if (error != 0) {
-			/* A checked HPD-low probe may retry with this same owner. */
+			/* A sink that is absent or not ready may retry with this same owner. */
 			if (error != EAGAIN)
 				output_fail(error);
 		} else {

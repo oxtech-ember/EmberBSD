@@ -82,7 +82,7 @@ static const struct device_compatible_entry compat_data[] = {
 static int
 native_fail(struct sun60i_a733_hdmi_softc *sc, int error)
 {
-	/* EAGAIN is reserved for a direct, checked HPD-low discovery return. */
+	/* EAGAIN is reserved for a sink that is absent or not ready. */
 	if (error == EAGAIN)
 		error = EIO;
 	if (sc->fault != 0 || error == 0)
@@ -577,13 +577,13 @@ native_get_mode(void *arg, const void *owner, struct sun60i_a733_output_mode *ou
 	error = iic_exec(sc->dw.sc_ic, I2C_OP_READ_WITH_STOP, DDC_ADDR, &block, 1,
 	    sc->edid_block, sizeof(sc->edid_block), 0);
 	iic_release_bus(sc->dw.sc_ic, 0);
-	if (error == 0) {
-		memset(&sc->edid, 0, sizeof(sc->edid));
-		if (edid_parse_quiet(sc->edid_block, &sc->edid) != 0)
-			error = EINVAL;
-	}
-	if (error == 0)
-		error = native_select(sc);
+	if (sc->dw.sc_io_error != 0)
+		return native_fail(sc, sc->dw.sc_io_error);
+	memset(&sc->edid, 0, sizeof(sc->edid));
+	/* A sink can raise HPD before its EDID is readable. Probe again. */
+	if (error != 0 || edid_parse_quiet(sc->edid_block, &sc->edid) != 0)
+		return EAGAIN;
+	error = native_select(sc);
 	if (error == 0)
 		error = native_ready(sc, owner);
 	if (error == 0)

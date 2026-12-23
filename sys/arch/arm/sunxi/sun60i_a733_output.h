@@ -77,7 +77,7 @@ struct sun60i_a733_output_observe_trace {
  * call these dispatch functions. Provider storage and ops have kernel lifetime.
  * The provider obtains CCU/PCK leases with this owner before any MMIO write.
  * get_mode may run DDC. It must not start scanout. prepare must check HPD again.
- * get_mode may return EAGAIN only for checked HPD-low before scanout.
+ * get_mode may return EAGAIN only before scanout, for low HPD or an unreadable EDID.
  * Other failures are retained. There is no detach or retry after a fault.
  */
 struct sun60i_a733_hdmi_phy_trace;

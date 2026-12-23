@@ -77,7 +77,8 @@ It prepares the shared DW-HDMI RGB path and checks retained resources again.
 `start` checks PHY lock and HPD, starts DW-HDMI and starts TV0.
 `observed_vblank` checks retained resources, PHY state and a new acknowledged TV0 event.
 An error retains the owner, mappings and attempted writes.
-No automatic rollback or retry follows an error.
+No automatic rollback or retry follows an error. Only an unreadable EDID
+permits another `get_mode`, because it is not a fault.
 
 ## Validation boundary
 

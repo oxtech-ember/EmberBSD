@@ -91,7 +91,7 @@ static unsigned map_failure, wrong_node, bad_range, missing_property, reject_sys
 static unsigned syscfg_writes, rail_voltage[2], rail_enabled[2], bad_name;
 static void (*voltage_delay_hook)(void);
 static bool retained, ccu_hdmi, ccu_tv0, dw_started, tv_started, registered;
-static bool dcxo_drift, hpd_loss, hpd_after_ddc;
+static bool dcxo_drift, hpd_loss, hpd_after_ddc, ddc_io_error;
 static unsigned transient_step;
 static uint32_t sfr_hz, sysreg[2], core8[0x8000], top[17], tvregs[0x341/4+1], vo1[9];
 static uint32_t power_cells[2];
@@ -198,7 +198,7 @@ static int dwhdmi_native_start(struct dwhdmi_softc *dw)
 static int iic_acquire_bus(void *tag,int flags) { (void)flags;CHECK(tag==ddc_dw);return step(23); }
 static void iic_release_bus(void *tag,int flags) { (void)flags;CHECK(tag==ddc_dw);releases++; }
 static int iic_exec(void *tag,int op,int address,const void *cmd,size_t cmdlen,void *out,size_t len,int flags)
-{ (void)flags;CHECK(tag==ddc_dw&&op==I2C_OP_READ_WITH_STOP&&address==0x50&&cmdlen==1&&*(const uint8_t *)cmd==0&&len==128);CHECK(ddc_dw->sc_scl_hcnt==221&&ddc_dw->sc_scl_lcnt==245);int e=step(24);if(!e){memset(out,0,len);if(hpd_after_ddc)hpd_loss=true;}return e; }
+{ (void)flags;CHECK(tag==ddc_dw&&op==I2C_OP_READ_WITH_STOP&&address==0x50&&cmdlen==1&&*(const uint8_t *)cmd==0&&len==128);CHECK(ddc_dw->sc_scl_hcnt==221&&ddc_dw->sc_scl_lcnt==245);int e=step(24);if(ddc_io_error)e=ddc_dw->sc_io_error=EFAULT;if(!e){memset(out,0,len);if(hpd_after_ddc)hpd_loss=true;}return e; }
 static const struct videomode fixture_mode = {108000,1280,1328,1440,1688,1024,1025,1028,1066,5,"test"};
 int edid_parse_quiet(uint8_t *data,struct edid_info *out)
 { (void)data;CHECK(out->edid_nmodes==0);if(step(25))return -1;out->edid_modes[0]=fixture_mode;out->edid_modes[0].dot_clock=74250;out->edid_modes[1]=fixture_mode;out->edid_nmodes=2;out->edid_preferred_mode=&out->edid_modes[0];return 0; }
@@ -275,7 +275,7 @@ static void fixture(void)
  memset(&sc,0,sizeof(sc));memset(core8,0,sizeof(core8));memset(top,0,sizeof(top));memset(tvregs,0,sizeof(tvregs));memset(vo1,0,sizeof(vo1));
  calls=fail=reads=writes=maps=unmaps=clock_puts=faults=releases=0;
  map_failure=wrong_node=bad_range=missing_property=reject_syscfg=syscfg_writes=bad_name=events=0;
- hpd_after_ddc=false;transient_step=0;
+ hpd_after_ddc=ddc_io_error=false;transient_step=0;
  now_ns=cv_waits=cv_signals=0;cv_wait_hook=NULL;
  retained=true;ccu_hdmi=ccu_tv0=dw_started=tv_started=registered=dcxo_drift=hpd_loss=false;
  line_trim=0;line_writes=line_value=0;
@@ -734,6 +734,11 @@ int main(void)
  for(unsigned n=1;n<=count;n++) {
   fixture();attach();calls=events=0;fail=n;memset(&mode,0x5a,sizeof(mode));saved=mode;sequence=0x1234;
   error=pipeline(&mode,&sequence);
+  if(event[n-1]==24||event[n-1]==25) { /* An unreadable EDID permits a retry. */
+   CHECK(error==EAGAIN&&sc.fault==0&&!sc.mode_valid&&memcmp(&mode,&saved,sizeof(mode))==0);
+   fail=0;CHECK(native_get_mode(&sc,&owner_cookie,&mode)==0&&sc.mode_valid);
+   continue;
+  }
   if(!(error!=0&&sc.fault==error&&faults==1&&calls==n&&sequence==0x1234))
    fprintf(stderr,"failure %u: error=%d fault=%d faults=%u calls=%u sequence=%llu\n",n,error,sc.fault,faults,calls,(unsigned long long)sequence);
   CHECK(error!=0&&sc.fault==error&&faults==1&&calls==n&&sequence==0x1234);
@@ -772,8 +777,10 @@ int main(void)
  CHECK(sc.dw.sc_native_initialized&&mode.pixel_clock_hz==42);
  hpd_after_ddc=hpd_loss=false;
  CHECK(native_get_mode(&sc,&owner_cookie,&mode)==0&&sc.mode_valid);
- for(unsigned which=0;which<3;which++) {
-  fixture();attach();transient_step=which==0?1:which==1?23:24;
+ fixture();attach();fail=0;ddc_io_error=true; /* A register error is not a sink state. */
+ CHECK(native_get_mode(&sc,&owner_cookie,&mode)==EFAULT&&sc.fault==EFAULT);
+ for(unsigned which=0;which<2;which++) {
+  fixture();attach();transient_step=which==0?1:23;
   CHECK(native_get_mode(&sc,&owner_cookie,&mode)==EIO&&sc.fault==EIO);
   unsigned saved_calls=calls;transient_step=0;
   CHECK(native_get_mode(&sc,&owner_cookie,&mode)==EIO&&calls==saved_calls);

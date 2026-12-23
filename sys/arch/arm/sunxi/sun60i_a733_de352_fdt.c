@@ -1969,7 +1969,7 @@ sun60i_a733_de352_start(int phandle)
 		if (error == EAGAIN && !sc->discovery_pending)
 			error = EIO;
 		sc->result = error;
-		/* Only a proved absent sink may retry retained discovery. */
+		/* Only a sink that is absent or not ready may retry retained discovery. */
 		if (error != EAGAIN)
 			sc->stage = 1;
 	}
