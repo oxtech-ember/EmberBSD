@@ -162,8 +162,11 @@ x86_mce_report(void)
 
 	if ((cpu_feature[0] & CPUID_MCA) == 0)
 		return;
+	/* The banks belong to this CPU.  The trap runs with interrupts on. */
+	kpreempt_disable();
 	cap = rdmsr(MSR_MCG_CAP);
 	printf("cpu%u: machine check, MCG_STATUS %#" PRIx64 "\n",
 	    cpu_index(curcpu()), rdmsr(MSR_MCG_STATUS));
 	mce_print_banks(mce_banks(cap));
+	kpreempt_enable();
 }
