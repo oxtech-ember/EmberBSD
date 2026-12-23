@@ -203,6 +203,12 @@ fi
 mkfifo "$work/tree"
 raw=/dev/r${device##*/}
 copied=
+# The record names the slot that this run changes.  It stays after a power cut,
+# so the next run knows that the content came from this program.
+if [ -n "${EMBER_SLOT_RECORD:-}" ]; then
+	printf '%s\n' "$EMBER_SLOT" >"$EMBER_SLOT_RECORD"
+	sync
+fi
 if [ "$method" = packages ] &&
     { [ "$layout" != shared ] || [ "$(ffs_format "$raw")" = "$format" ]; } &&
     fsck_ffs -n "$raw" &&

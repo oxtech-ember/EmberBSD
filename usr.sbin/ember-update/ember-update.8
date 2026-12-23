@@ -88,8 +88,15 @@ wrote it, or when it holds the update records and the same disk layout.
 .El
 .Pp
 The automatic service acts for the owner who enabled it.
-It overwrites a slot of this installation or an empty slot, and never
-a protected slot.
+It writes only a slot that
+.Nm
+prepared earlier, or a slot that
+.Cm service_slots
+in the profile names, and never a protected slot.
+A blank slot and a root from an image are not prepared.
+Run
+.Cm apply
+once to hand such a slot to the service.
 The application store runs
 .Nm
 through

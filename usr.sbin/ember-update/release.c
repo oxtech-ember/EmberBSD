@@ -266,6 +266,44 @@ companion(const struct delivery *d, const struct artifact *set, const char *kind
 	return a;
 }
 
+static struct eu_json *
+copy_json(const struct eu_json *v)
+{
+	struct eu_json *copy = calloc(1, sizeof(*copy)), **end;
+
+	if (copy == NULL)
+		fail("out of memory");
+	copy->type = v->type;
+	copy->integer = v->integer;
+	if ((v->key != NULL && (copy->key = strdup(v->key)) == NULL) ||
+	    (v->text != NULL && (copy->text = strdup(v->text)) == NULL))
+		fail("out of memory");
+	end = &copy->child;
+	for (const struct eu_json *n = v->child; n != NULL; n = n->next) {
+		*end = copy_json(n);
+		end = &(*end)->next;
+	}
+	return copy;
+}
+
+/*
+ * The slots of the update service are a choice of this machine.  A published
+ * profile does not name them, so a profile switch keeps the local list.
+ */
+static void
+keep_service_slots(const struct eu_json *old, struct eu_json *next)
+{
+	const struct eu_json *list = eu_get(old, "service_slots");
+	struct eu_json **end;
+
+	if (list == NULL || next->type != EU_OBJECT ||
+	    eu_get(next, "service_slots") != NULL)
+		return;
+	for (end = &next->child; *end != NULL; end = &(*end)->next)
+		continue;
+	*end = copy_json(list);
+}
+
 /* The pack blocks of one release; other releases cannot use them. */
 static const char *
 delta_cache(const struct artifact *pack)
@@ -440,6 +478,7 @@ release_cycle(const struct slots *s, const struct hardware *h,
 		if (automatic || request || reboot || h->adopt || !policy->os)
 			fail("invalid profile switch operation");
 		next_profile = read_record(h->transition, false);
+		keep_service_slots(h->profile, next_profile);
 		review = read_review(h->review);
 		const char *name = text_field(next_profile, "profile");
 		if (!eu_slug(name) || strlen(name) > 128 ||
@@ -569,7 +608,7 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	/* Ask before the download.  Adoption has its own explicit command. */
 	if (!h->single && !h->adopt && !slot_consent(s)) {
 		consent.refused = true;
-		report("available", "the other slot is not changed");
+		report("available", consent.reason);
 		goto done;
 	}
 	if (atexit(drop_stage) != 0)

@@ -2,9 +2,13 @@
 /*
  * Tell what the inactive slot holds before the installer overwrites it.
  *
- * The program owns a slot that it wrote, or a root with the update profile and
+ * A slot belongs to this installation when it holds the update profile and the
  * records of this disk layout.  Any other content is foreign.  The installer
  * does not overwrite a foreign slot without an explicit option.
+ *
+ * The update service needs more.  It writes only a slot that the program
+ * prepared earlier, or a slot that the profile assigns to it.  An image tool
+ * writes no installed.json, so a root from an image is not prepared.
  */
 #include <sys/param.h>
 #include <sys/disk.h>
@@ -27,15 +31,22 @@
 
 #include "install.h"
 
-/* Names the slot that a preparation writes.  A power cut leaves it set. */
+/*
+ * Names the slot that a preparation changes.  The staging script sets it just
+ * before the first write.  A power cut leaves it set.
+ */
 #define WORK_RECORD	"osprep.dat"
 #define PROFILE_FILE	"etc/ember-update-profile.json"
 #define DATABASE_DIR	"var/db/ember-update"
 #define SCAN_LIMIT	100000
 #define SHOWN		5
 
+/* What the records in a root say about it. */
+enum origin { NOT_OURS, FROM_IMAGE, PREPARED };
+
 struct content {
 	const char *state, *reason;
+	bool service;
 	uint64_t size, used;
 	char release[128], commit[41];
 	int64_t generation;
@@ -94,7 +105,7 @@ same_layout(const struct slot *s, const struct eu_json *profile)
 	    same_text(eu_get(s->profile, "esp"), eu_get(profile, "esp"));
 }
 
-static bool
+static enum origin
 identify(const struct slot *s, const char *root, struct content *c)
 {
 	static const char *const records[] = {
@@ -102,16 +113,17 @@ identify(const struct slot *s, const char *root, struct content *c)
 	};
 	static const char *const generations[] = { "os_generation", "generation" };
 	struct eu_json *profile = record(root, PROFILE_FILE);
-	bool known = false;
+	enum origin found = NOT_OURS;
 	char path[MAXPATHLEN];
 	struct stat st;
 	FILE *f;
 
-	for (size_t i = 0; i < __arraycount(records) && !known; i++) {
+	for (size_t i = 0; i < __arraycount(records) && found == NOT_OURS;
+	    i++) {
 		struct eu_json *r = record(root, records[i]);
 		if (r == NULL)
 			continue;
-		known = true;
+		found = i == 0 ? PREPARED : FROM_IMAGE;
 		const struct eu_json *g = eu_get(r, generations[i]);
 		const char *commit = eu_string(eu_get(r, "os_commit"));
 		if (g != NULL && g->type == EU_INTEGER)
@@ -128,9 +140,25 @@ identify(const struct slot *s, const char *root, struct content *c)
 			(void)fclose(f);
 		}
 	}
-	bool own = known && profile != NULL && same_layout(s, profile);
+	if (profile == NULL || !same_layout(s, profile))
+		found = NOT_OURS;
 	eu_json_free(profile);
-	return own;
+	return found;
+}
+
+/* The owner can give a slot to the update service in the profile. */
+static bool
+assigned(const struct slot *s, int dest)
+{
+	const struct eu_json *list = eu_get(s->profile, "service_slots");
+	const char name[2] = { (char)('A' + dest), 0 };
+
+	if (list == NULL || list->type != EU_ARRAY)
+		return false;
+	for (const struct eu_json *n = list->child; n != NULL; n = n->next)
+		if (eu_string(n) != NULL && strcmp(eu_string(n), name) == 0)
+			return true;
+	return false;
 }
 
 /* Count the files that the slot has and the running system does not have. */
@@ -240,6 +268,7 @@ inspect(const struct slot *s, int dest, struct content *c)
 
 	memset(c, 0, sizeof(*c));
 	bool ours = slot_marker_read(s, WORK_RECORD) == dest;
+	c->service = ours || assigned(s, dest);
 	if (s->mounted[dest])
 		errx(1, "slot %c is mounted; unmount it first", 'A' + dest);
 	if ((fd = open(s->device[dest], O_RDONLY | O_CLOEXEC)) >= 0) {
@@ -271,14 +300,25 @@ inspect(const struct slot *s, int dest, struct content *c)
 	if (empty_tree(mnt)) {
 		c->state = "empty";
 		c->reason = "an empty file system";
-	} else if (identify(s, mnt, c)) {
-		c->state = "own";
-		c->reason = "a system of this installation";
-	} else if (ours) {
-		c->state = "own";
-		c->reason = "an unfinished preparation";
-	} else
-		c->reason = "a system that ember-update did not install";
+	} else {
+		enum origin origin = identify(s, mnt, c);
+		if (ours) {
+			c->state = "own";
+			c->reason = "an unfinished preparation";
+		} else if (origin == PREPARED) {
+			c->state = "own";
+			c->reason = "a system that ember-update prepared";
+			c->service = true;
+		} else if (origin == FROM_IMAGE) {
+			c->state = "own";
+			c->reason = "a system of this installation from an "
+			    "image";
+		} else {
+			c->reason = "a system that ember-update did not "
+			    "install";
+			c->service = false;
+		}
+	}
 	if (stat(mnt, &st) == 0) {
 		static const char *const user[] = {
 			"home", "root", "usr/local", "srv", "opt", "data"
@@ -320,9 +360,10 @@ install_inspect(const struct slot *s, int dest)
 	quoted(s->device[dest]);
 	printf(",\"label\":");
 	quoted(s->label[dest]);
-	printf(",\"state\":\"%s\",\"reason\":\"%s\",\"size\":%" PRIu64
-	    ",\"used\":%" PRIu64 ",\"release\":", c.state, c.reason, c.size,
-	    c.used);
+	printf(",\"state\":\"%s\",\"service\":%s,\"reason\":\"%s\",\"size\":%"
+	    PRIu64 ",\"used\":%" PRIu64 ",\"release\":", c.state,
+	    c.service && strcmp(c.state, "foreign") ? "true" : "false",
+	    c.reason, c.size, c.used);
 	quoted(c.release);
 	printf(",\"generation\":%" PRId64 ",\"commit\":", c.generation);
 	quoted(c.commit);
@@ -338,18 +379,23 @@ install_inspect(const struct slot *s, int dest)
 		err(1, "output");
 }
 
-/* Stop before the first write to a foreign slot, then claim the slot. */
+/*
+ * Stop before the first write to a foreign slot.  Tell the staging script where
+ * to record that it changes the slot.
+ */
 void
 install_claim(const struct slot *s, int dest, bool overwrite_foreign)
 {
 	struct content c;
-	char value[] = "A\n";
+	char path[MAXPATHLEN], name[2] = { (char)('A' + dest), 0 };
 
 	inspect(s, dest, &c);
 	if (!strcmp(c.state, "foreign") && !overwrite_foreign)
 		errx(1, "slot %c is protected: %s", 'A' + dest, c.reason);
-	*value = (char)('A' + dest);
-	slot_record_create(s, WORK_RECORD, value);
+	slot_path(path, sizeof(path), s->markers, WORK_RECORD);
+	if (setenv("EMBER_SLOT_RECORD", path, 1) ||
+	    setenv("EMBER_SLOT", name, 1))
+		err(1, "environment");
 }
 
 /* The receipt now describes the slot. */

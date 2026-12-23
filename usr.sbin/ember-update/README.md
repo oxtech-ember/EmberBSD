@@ -82,8 +82,8 @@ The slot has one of three states:
 
 * `own`: the slot holds the update profile with the same roots and ESP, and
   `installed.json` or `os-release.json`. A slot of an unfinished preparation is
-  also `own`; `osprep.dat` on the ESP names it. Images from `ember/image` have
-  these records.
+  also `own`; the staging script names it in `osprep.dat` on the ESP just
+  before its first write.
 * `empty`: a new file system without files, or a partition that starts with
   zeros.
 * `foreign`: any other content, also a file system that the installer cannot
@@ -95,8 +95,21 @@ and exits 3. A `foreign` slot needs `--overwrite-foreign` too, also on a
 terminal. The installer checks this again: `prepare` refuses a `foreign` slot
 without `--overwrite-foreign`.
 
-The automatic service overwrites an `own` or `empty` slot, and never a
-`foreign` one. It writes the decision to the system log. `pkexec` sets
+The automatic service writes a slot only in two cases:
+
+* The program prepared the slot earlier: it holds `installed.json`, or its
+  preparation did not finish.
+* The profile assigns the slot to the service, for example
+  `"service_slots": ["A", "B"]`.
+
+It never writes a `foreign` slot. A root from an image has `os-release.json`
+but no `installed.json`, so the service leaves it alone. The same applies to a
+blank slot. The service then keeps the update as `available`, writes the reason
+to the state file and the system log, and downloads nothing. Run
+`ember-update apply` once, or name the slot in `service_slots`. A device from
+an image without `service_slots` needs this for each of its two slots.
+`inspect` reports the decision as `service`.
+`switch-profile` keeps the local `service_slots` list. `pkexec` sets
 `PKEXEC_UID`; without a terminal the client takes this as `-y`, so that the
 Store can prepare a slot after its authorization dialog. `adopt` keeps its own
 rules.

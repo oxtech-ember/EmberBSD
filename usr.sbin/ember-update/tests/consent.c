@@ -53,9 +53,11 @@ fail(const char *detail)
 	longjmp(on_error, 1);
 }
 
-#define SLOT(state) \
+#define SLOT(state) SERVICE(state, "true")
+#define SERVICE(state, service) \
 	"{\"slot\":\"B\",\"device\":\"/dev/dk2\",\"label\":\"ota-b\"," \
-	"\"state\":\"" state "\",\"reason\":\"why\",\"size\":4000000000," \
+	"\"state\":\"" state "\",\"service\":" service "," \
+	"\"reason\":\"why\",\"size\":4000000000," \
 	"\"used\":900000000,\"release\":\"EmberBSD 11.1\"," \
 	"\"generation\":7,\"commit\":\"0123456789abcdef\"," \
 	"\"packages_only_there\":3,\"files_only_there\":1," \
@@ -132,13 +134,29 @@ main(void)
 	assert(ask("", true, true, false) && consent.overwrite_foreign);
 	assert(!ask("", false, true, false));
 
-	/* The update service overwrites only a slot of this installation. */
+	/*
+	 * The update service writes only a slot that the program prepared or
+	 * that the profile assigns to it, and never a foreign one.
+	 */
 	assert(!ask("", false, false, true) && text[0] == 0);
 	slot = SLOT("own");
 	assert(ask("", false, false, true));
+	/* A root from an image is ours, but the program did not prepare it. */
+	slot = SERVICE("own", "false");
+	assert(!ask("", false, false, true));
+	assert(strstr(consent.reason, "did not prepare"));
+	/* No option of a command line reaches the service. */
+	assert(!ask("", true, true, true) && !consent.overwrite_foreign);
+	/* The same root asks a user, who can agree. */
+	assert(ask("", true, false, false));
+	slot = SERVICE("empty", "false");
+	assert(!ask("", false, false, true));
 	slot = SLOT("empty");
 	assert(ask("", false, false, true));
 	assert(!ask("", false, false, false));
+	/* An inspection without the answer allows nothing. */
+	slot = "{\"slot\":\"B\",\"state\":\"own\",\"reason\":\"old\"}";
+	assert(!ask("", false, false, true));
 
 	/* The store has authorization from pkexec, not from a terminal. */
 	assert(setenv("PKEXEC_UID", "1000", 1) == 0);

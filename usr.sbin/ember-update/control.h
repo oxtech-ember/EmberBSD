@@ -67,6 +67,7 @@ struct consent {
 	bool overwrite_foreign;	/* pass the option to the installer */
 	bool refused;		/* nothing was written */
 	const char *command;	/* the command that allows the overwrite */
+	const char *reason;	/* why the slot stays unchanged */
 };
 extern struct consent consent;
 struct slots {

@@ -4,7 +4,8 @@
  *
  * Each slot update copies the running system over the other slot.  The user
  * must see what is there and agree.  The update service acts for the owner who
- * enabled it, but only on a slot that is empty or belongs to this installation.
+ * enabled it, but only on a slot that the program prepared earlier or that the
+ * profile assigns to it.
  */
 #include <sys/param.h>
 
@@ -104,12 +105,19 @@ slot_consent(const struct slots *s)
 	 */
 	bool yes = consent.yes ||
 	    (getenv("PKEXEC_UID") != NULL && !isatty(STDIN_FILENO));
+	consent.reason = "the other slot is not changed";
 	if (consent.automatic) {
-		allowed = !foreign;
+		const struct eu_json *v = eu_get(slot, "service");
+		allowed = !foreign && v != NULL && v->type == EU_BOOL &&
+		    v->integer != 0;
 		syslog(allowed ? LOG_NOTICE : LOG_WARNING, "slot %s: %s; %s",
-		    other, text_field(slot, "reason"),
-		    allowed ? "the update overwrites it" :
-		    "the update does not touch it");
+		    other, text_field(slot, "reason"), allowed ?
+		    "the update service overwrites it" :
+		    "the update service does not write it; run "
+		    "'ember-update apply', or name the slot in service_slots");
+		if (!allowed)
+			consent.reason = "the update service did not prepare "
+			    "the other slot; run 'ember-update apply'";
 	} else {
 		describe(stderr, slot);
 		fprintf(stderr,
