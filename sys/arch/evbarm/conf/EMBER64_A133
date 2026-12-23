@@ -21,5 +21,5 @@ options 	EARLYCONS=sunxi,CONSADDR=0x05000000
 # (../../arm/sunxi/docs/a133-wlan-warm.md).
 options 	A133_YS_M33_WLAN_WARM
 
-# Run the CPU governor from boot; the boot-time path waits for a tablet trial.
+# Run the CPU governor from boot (../../../../ember/tools/docs/a133/ys-m33-a133-cpu-frequency.md).
 options 	CPU_GOVERNOR_DEFAULT_ON
