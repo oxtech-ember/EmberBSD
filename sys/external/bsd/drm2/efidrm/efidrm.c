@@ -37,6 +37,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 
 #include <linux/err.h>
 #include <linux/spinlock.h>
+#include <linux/dma-mapping.h>
 #include <linux/mutex.h>
 #include <linux/scatterlist.h>
 #include <linux/vmalloc.h>
@@ -1025,6 +1026,10 @@ efidrm_drm_init(struct efidrm_softc *sc, device_t self)
 
 #ifdef EFIDRM_CORE618
 	drm618_dma_set_tags(self, &pci_bus_dma64_tag, &pci_bus_dma_tag);
+	/* Only the CPU reads an imported buffer: its pages can be anywhere. */
+	if (dma_set_mask(self, DMA_BIT_MASK(64)) != 0)
+		aprint_error_dev(self, "no 64 bit DMA mask: a buffer above "
+		    "4 GB is not imported\n");
 	ret = drmm_mode_config_init(dev);
 	if (ret)
 		goto put;
