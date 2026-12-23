@@ -108,6 +108,7 @@ __KERNEL_RCSID(0, "$NetBSD: trap.c,v 1.310 2025/06/20 17:02:18 bouyer Exp $");
 #endif
 
 #include <x86/dbregs.h>
+#include <x86/machdep.h>
 #include <x86/nmi.h>
 
 #include "isa.h"
@@ -357,6 +358,13 @@ trap(struct trapframe *frame)
 		panic("trap");
 		/*NOTREACHED*/
 
+#ifndef XENPV
+	case T_MCA:
+	case T_MCA|T_USER:
+		x86_mce_report();
+		goto we_re_toast;
+
+#endif
 	case T_PROTFLT:
 	case T_SEGNPFLT:
 	case T_ALIGNFLT:

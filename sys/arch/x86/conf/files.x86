@@ -39,6 +39,7 @@ file	arch/x86/x86/bios32.c		bios32 needs-flag
 device	cpu: cpufeaturebus
 attach	cpu at cpubus
 file 	arch/x86/x86/cpu.c 		cpu & !xenpv
+file	arch/x86/x86/x86_mce.c		cpu & !xenpv
 file	arch/x86/x86/cpu_rng.c		cpu | vcpu
 
 device	acpicpu: acpi

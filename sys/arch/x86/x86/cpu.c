@@ -752,6 +752,12 @@ cpu_init(struct cpu_info *ci)
 	} else {
 		atomic_or_32(&ci->ci_flags, CPUF_RUNNING);
 	}
+
+	/*
+	 * Enable machine check exceptions and report old errors.  Last: the
+	 * boot CPU waits for CPUF_RUNNING for a second, and this can print.
+	 */
+	x86_mce_init(ci);
 }
 
 #ifdef MULTIPROCESSOR

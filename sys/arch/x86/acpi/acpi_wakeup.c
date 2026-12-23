@@ -96,6 +96,7 @@ __KERNEL_RCSID(0, "$NetBSD: acpi_wakeup.c,v 1.57 2023/10/19 14:59:46 bouyer Exp 
 #include <machine/mtrr.h>
 
 #include <x86/cpuvar.h>
+#include <x86/machdep.h>
 #include <x86/x86/tsc.h>
 #include <x86/fpu.h>
 #include <arch/x86/include/genfb_machdep.h>
@@ -274,6 +275,7 @@ acpi_cpu_sleep(struct cpu_info *ci)
 
 	/* We just woke up (cpuN), execution is resumed here */
 	cpu_init_msrs(ci, false);
+	x86_mce_init(ci);
 	fpuinit(ci);
 	if (rcr4() & CR4_OSXSAVE)
 		wrxcr(0, xcr0);
@@ -348,6 +350,7 @@ acpi_md_sleep(int state)
 	/* We just woke up (cpu0), execution is resumed here */
 	tsc_tc_reset();
 	cpu_init_msrs(&cpu_info_primary, false);
+	x86_mce_init(&cpu_info_primary);
 	fpuinit(&cpu_info_primary);
 	if (rcr4() & CR4_OSXSAVE)
 		wrxcr(0, xcr0);

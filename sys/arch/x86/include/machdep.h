@@ -67,4 +67,8 @@ void	x86_sysctl_machdep_setup(struct sysctllog **);
 
 void	x86_rndseed(void);
 
+struct cpu_info;
+void	x86_mce_init(struct cpu_info *);
+void	x86_mce_report(void);
+
 #endif	/* _X86_MACHDEP_H_ */
