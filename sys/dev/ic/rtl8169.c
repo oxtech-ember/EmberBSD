@@ -803,17 +803,21 @@ re_attach(struct rtk_softc *sc)
 	aprint_normal_dev(sc->sc_dev, "Ethernet address %s\n",
 	    ether_sprintf(eaddr));
 
-#if 0
-	if (sc->re_ldata.re_tx_desc_cnt >
-	    PAGE_SIZE / sizeof(struct re_desc)) {
-		sc->re_ldata.re_tx_desc_cnt =
-		    PAGE_SIZE / sizeof(struct re_desc);
-	}
-#endif
+	/*
+	 * Each ring needs a single DMA segment. Keep each allocation
+	 * within one page, including the checksum pad after the RX ring.
+	 * Halve the counts to preserve the wrap masks. The TX count also
+	 * limits the number of segments in each packet map.
+	 */
+	while (RE_TX_LIST_SZ(sc) > PAGE_SIZE)
+		sc->re_ldata.re_tx_desc_cnt /= 2;
+	while (RE_RX_DMAMEM_SZ > PAGE_SIZE)
+		sc->re_ldata.re_rx_desc_cnt /= 2;
 
 	aprint_verbose_dev(sc->sc_dev, "using %d tx descriptors\n",
 	    sc->re_ldata.re_tx_desc_cnt);
 	KASSERT(RE_NEXT_TX_DESC(sc, RE_TX_DESC_CNT(sc) - 1) == 0);
+	KASSERT(RE_NEXT_RX_DESC(sc, RE_RX_DESC_CNT(sc) - 1) == 0);
 
 	/* Allocate DMA'able memory for the TX ring */
 	if ((error = bus_dmamem_alloc(sc->sc_dmat, RE_TX_LIST_SZ(sc),
@@ -852,6 +856,7 @@ re_attach(struct rtk_softc *sc)
 		goto fail_3;
 	}
 
+	aprint_verbose_dev(sc->sc_dev, "TX ring mapped\n");
 	/* Create DMA maps for TX buffers */
 	for (i = 0; i < RE_TX_QLEN(sc); i++) {
 		error = bus_dmamap_create(sc->sc_dmat,
@@ -865,6 +870,7 @@ re_attach(struct rtk_softc *sc)
 		}
 	}
 
+	aprint_verbose_dev(sc->sc_dev, "TX buffer maps ready\n");
 	/* Allocate DMA'able memory for the RX ring */
 	/* XXX see also a comment about RE_RX_DMAMEM_SZ in rtl81x9var.h */
 	if ((error = bus_dmamem_alloc(sc->sc_dmat,
@@ -952,6 +958,7 @@ re_attach(struct rtk_softc *sc)
 	callout_init(&sc->rtk_tick_ch, CALLOUT_MPSAFE);
 	callout_setfunc(&sc->rtk_tick_ch, re_tick, sc);
 
+	aprint_verbose_dev(sc->sc_dev, "RX DMA ready, probing PHY\n");
 	/* Do MII setup */
 	mii->mii_ifp = ifp;
 	mii->mii_readreg = re_miibus_readreg;
