@@ -662,6 +662,49 @@ again:
 	return (num - todo); /* number of pages allocated */
 }
 
+/*
+ * Origin: EmberBSD (AI-assisted).
+ *
+ * Take one page from the free lists.  The walk of the page array below can
+ * visit every page of a segment to find one free page; on a board with a
+ * full segment one page then costs milliseconds with all free lists locked.
+ *
+ * A narrow [low, high) window can put many free pages outside it.  Stop
+ * after PGLIST_FREE_REJECTS of them and let the array walk do that case.
+ *
+ * => free lists locked, per-CPU caches empty
+ */
+#define	PGLIST_FREE_REJECTS	256
+
+static bool
+uvm_pglistalloc_s_free(paddr_t low, paddr_t high, struct pglist *rlist)
+{
+	struct pgflbucket *pgb;
+	struct vm_page *pg;
+	paddr_t pa;
+	int fl, b, c, rejects;
+
+	rejects = 0;
+	for (fl = 0; fl < VM_NFREELIST; fl++) {
+		for (b = 0; b < uvm.bucketcount; b++) {
+			pgb = uvm.page_free[fl].pgfl_buckets[b];
+			for (c = 0; c < uvmexp.ncolors; c++) {
+				LIST_FOREACH(pg, &pgb->pgb_colors[c],
+				    pageq.list) {
+					pa = VM_PAGE_TO_PHYS(pg);
+					if (pa >= low && pa < high) {
+						uvm_pglist_add(pg, rlist);
+						return true;
+					}
+					if (++rejects == PGLIST_FREE_REJECTS)
+						return false;
+				}
+			}
+		}
+	}
+	return false;
+}
+
 static int
 uvm_pglistalloc_simple(int num, paddr_t low, paddr_t high,
     struct pglist *rlist, int waitok)
@@ -686,6 +729,15 @@ again:
 	if (uvm_availmem(false) <=
 	    (uvmexp.reserve_pagedaemon + uvmexp.reserve_kernel))
 		goto out;
+
+	/*
+	 * Only for one page: a larger request keeps the address order of the
+	 * walk, and with it the segments that the walk can merge.
+	 */
+	if (num == 1 && uvm_pglistalloc_s_free(low, high, rlist)) {
+		error = 0;
+		goto out;
+	}
 
 	for (fl = 0; fl < VM_NFREELIST; fl++) {
 #if (VM_PHYSSEG_STRAT == VM_PSTRAT_BIGFIRST)
