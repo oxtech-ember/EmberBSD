@@ -172,7 +172,11 @@ struct wscons_syncops {
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
 struct cfargs;
 struct wsemuldisplaydev_attach_args;
-/* Process context. Success holds Giant and publication until exit. */
+/*
+ * Process context. Success holds Giant and publication until exit. This waits
+ * for the attachment of another display. EBUSY means that the console role is
+ * not available: attach the display without it.
+ */
 int wsdisplay_console_enter(device_t) __attribute__((__warn_unused_result__));
 void wsdisplay_console_exit(device_t);
 /* Process context with Giant and the same-thread frontend reservation. */

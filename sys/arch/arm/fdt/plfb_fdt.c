@@ -140,9 +140,9 @@ plfb_attach(device_t parent, device_t self, void *aux)
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
 	int error;
 #ifdef WSDISPLAY_MULTICONS
-	const bool is_console = true;
+	bool is_console = true;
 #else
-	const bool is_console = phandle == plfb_console_phandle;
+	bool is_console = phandle == plfb_console_phandle;
 #endif
 #endif
 
@@ -153,7 +153,9 @@ plfb_attach(device_t parent, device_t self, void *aux)
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
 	if (is_console) {
 		error = wsdisplay_console_enter(self);
-		if (error != 0) {
+		if (error == EBUSY)
+			is_console = false;
+		else if (error != 0) {
 			aprint_error_dev(self, "console admission failed: %d\n",
 			    error);
 			return;

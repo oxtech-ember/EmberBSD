@@ -426,9 +426,9 @@ simplefb_attach_genfb(struct simplefb_softc *sc)
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
 	int error;
 #ifdef WSDISPLAY_MULTICONS
-	const bool is_console = true;
+	bool is_console = true;
 #else
-	const bool is_console = sc->sc_phandle == simplefb_console_phandle;
+	bool is_console = sc->sc_phandle == simplefb_console_phandle;
 #endif
 #endif
 	const struct simplefb_framebuffer *fb = &sc->sc_framebuffer;
@@ -446,7 +446,9 @@ simplefb_attach_genfb(struct simplefb_softc *sc)
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
 	if (is_console) {
 		error = wsdisplay_console_enter(dev);
-		if (error != 0)
+		if (error == EBUSY)
+			is_console = false;
+		else if (error != 0)
 			return error;
 	}
 	prop_dictionary_set_bool(dict, "is_console", is_console);
@@ -560,17 +562,12 @@ simplefb_attach(device_t parent, device_t self, void *aux)
 	sc->sc_gen.sc_dev = self;
 	sc->sc_phandle = phandle;
 	sc->sc_bst = faa->faa_bst;
-#ifdef WSDISPLAY_BOOTFB_DEFER
-	/* Prove this native CPU domain before get_reg64 decodes any ranges. */
-	sc->sc_framebuffer_error = phandle == simplefb_console_phandle ?
-	    simplefb_node_cpu_domain(phandle) : 0;
-	if (sc->sc_framebuffer_error == 0)
-#endif
-		sc->sc_framebuffer_error = simplefb_read_framebuffer(sc,
-		    &sc->sc_framebuffer);
+	sc->sc_framebuffer_error = simplefb_read_framebuffer(sc,
+	    &sc->sc_framebuffer);
 
 	if (phandle == simplefb_console_phandle) {
 #ifdef WSDISPLAY_BOOTFB_DEFER
+		/* This refuses a framebuffer outside the native CPU domain. */
 		if (sc->sc_framebuffer_error == 0 &&
 		    fdtbus_bootfb_defer(self, phandle, sc->sc_bst,
 		    &sc->sc_framebuffer, simplefb_console_fallback) == 0)

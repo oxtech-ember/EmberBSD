@@ -208,6 +208,9 @@ struct pdevinit { void (*pdev_attach)(int); int pdev_count; };
 static struct pdevinit pdevinit[] = {{ NULL, 0 }};
 #define SET_ERROR(error) (error)
 #include "finalizer-functions.h"
+#ifdef WSDISPLAY_BOOTFB_HANDOFF
+bool wsdisplay_console_taken(void) { return false; }
+#endif
 #include "bootfb-core.c"
 static int wsdisplay_bootfb_test_phase(void) { return wsdisplay_bootfb.phase; }
 #include "simplefb-state.h"
@@ -421,8 +424,10 @@ static void native_tests(void)
 	}
 	fresh(); arm_generic_bs_tag.bs_map = unknown_map; arm_simplefb_preattach();
 	CHECK(maps == 0 && arm_simplefb_captured == 0);
-	fresh(); fixture_ranges_length = 4; attach_selected(1);
-	CHECK(fixture_get_reg_calls == 0 && maps == 0 && genfb_attaches == 0); finish();
+	/* Outside the native CPU domain: no takeover, but the screen attaches. */
+	fresh(); early(); fixture_ranges_length = 4; attach_selected(1);
+	CHECK(!wsdisplay_bootfb.native && wsdisplay_bootfb.phase != BOOTFB_NONE);
+	finish(); CHECK(genfb_attaches == 1);
 	fresh(); fail_map = true; arm_simplefb_preattach(); CHECK(arm_simplefb_captured == 0);
 	fresh(); wsdisplay_console_initted = 2; arm_simplefb_preattach();
 	CHECK(maps == 1 && updates == 0 && arm_simplefb_captured == 0);

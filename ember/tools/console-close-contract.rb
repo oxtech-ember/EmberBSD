@@ -45,9 +45,9 @@ operation = ws[/^static struct \{\n\tdevice_t device;\n\tstruct lwp \*lwp;\n\tun
 abort 'actual binding state missing' unless state && operation
 fbstate = fb[/^struct simplefb_softc \{.*?^};/m]
 armstate = block(arm, "#ifdef WSDISPLAY_BOOTFB_DEFER\n/* Written only by the real preattach, then published once after replay. */")
-display = %w[wsdisplay_cn_isconsole wsdisplay_console_enter wsdisplay_console_exit wsdisplay_mutation_context wsdisplay_cnattach_impl wsdisplay_cnattach_checked wsdisplay_preattach_impl wsdisplay_preattach_checked].map { |n| function(ws, n) }.join("\n")
+display = %w[wsdisplay_cn_isconsole wsdisplay_console_taken wsdisplay_console_enter wsdisplay_console_exit wsdisplay_mutation_context wsdisplay_cnattach_impl wsdisplay_cnattach_checked wsdisplay_preattach_impl wsdisplay_preattach_checked].map { |n| function(ws, n) }.join("\n")
 display += "\n" + block(ws, "#ifdef WSDISPLAY_EARLYFB_HOOKS\nenum {")
-display += "\n" + %w[wsdisplay_early_binding_matches wsdisplay_early_serial_prepare wsdisplay_early_serial_validate wsdisplay_early_serial_cancel wsdisplay_early_close wsdisplay_cnputc wsdisplay_getc wsdisplay_pollc].map { |n| function(ws, n) }.join("\n")
+display += "\n" + %w[wsdisplay_early_binding_matches wsdisplay_early_serial_prepare wsdisplay_early_serial_validate wsdisplay_early_serial_cancel wsdisplay_early_reopen wsdisplay_early_close wsdisplay_cnputc wsdisplay_getc wsdisplay_pollc].map { |n| function(ws, n) }.join("\n")
 # These three unchanged callback parameters are unused in the kernel source.
 # Annotate only their extracted declarations. Keep all bodies and -Wextra.
 %w[wsdisplay_cnputc wsdisplay_getc wsdisplay_pollc].each do |name|

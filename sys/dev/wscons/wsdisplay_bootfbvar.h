@@ -29,6 +29,8 @@ int wsdisplay_bootfb_cancel(struct wsdisplay_bootfb_lease *);
 void wsdisplay_bootfb_retain(struct wsdisplay_bootfb_lease *);
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
 #include <sys/pserialize.h>
+/* A native display is the console already. */
+bool wsdisplay_console_taken(void);
 /* Private value facts. Neither closed nor drained grants hardware access. */
 struct wsdisplay_bootfb_close_status {
 	uint64_t generation;
@@ -48,6 +50,13 @@ int wsdisplay_early_serial_prepare(const struct wsscreen_descr *, void *,
 int wsdisplay_early_serial_validate(struct wsdisplay_bootfb_lease *)
     __attribute__((__warn_unused_result__));
 void wsdisplay_early_serial_cancel(struct wsdisplay_bootfb_lease *);
+/*
+ * End a successful serial close. The caller has a native framebuffer ready and
+ * attaches it as the console next. Output stays on the serial console until
+ * then, and also if that attachment fails. Giant held.
+ */
+int wsdisplay_early_reopen(struct wsdisplay_bootfb_lease *)
+    __attribute__((__warn_unused_result__));
 int wsdisplay_bootfb_close(struct wsdisplay_bootfb_lease *)
     __attribute__((__warn_unused_result__));
 int wsdisplay_bootfb_close_status(struct wsdisplay_bootfb_lease *,

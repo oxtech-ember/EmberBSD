@@ -202,7 +202,7 @@ Dir.mktmpdir('console-publication-', ENV.fetch('TMPDIR', '/tmp')) do |work|
     'overflow' => ['publication-body.h', 'if ((value & CN_PUBLICATION_COUNT) == CN_PUBLICATION_COUNT)', 'if (false)'],
     'active-freeze' => ['publication-body.h', 'return value == CN_PUBLICATION_CLOSED ? EALREADY : EBUSY;', 'return 0;'],
     'foreign-reservation' => ['display-body.h', 'wsdisplay_console_operation.device != device ||', 'false ||'],
-    'thread-reservation' => ['display-body.h', 'wsdisplay_console_operation.lwp != curlwp))', 'false))'],
+    'thread-reservation' => ['display-body.h', "wsdisplay_console_operation.lwp != curlwp)\n\t\tkpause", "false)\n\t\tkpause"],
     'runtime-reservation' => ['display-body.h', 'if (wsdisplay_console_initted >= 2 ||', 'if (false ||'],
     'parent-identity' => ['display-body.h', 'wsdisplay_parent_operation.parent == parent &&', 'true &&'],
     'parent-aux' => ['display-body.h', 'wsdisplay_parent_operation.aux == aux &&', 'true &&'],

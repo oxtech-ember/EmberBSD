@@ -66,6 +66,9 @@ __KERNEL_RCSID(0, "$NetBSD: wsdisplay.c,v 1.169 2026/11/10 03:05:01 thorpej Exp 
 #include <dev/wscons/wseventvar.h>
 #include <dev/wscons/wsmuxvar.h>
 #include <dev/wscons/wsdisplayvar.h>
+#ifdef WSDISPLAY_BOOTFB_HANDOFF
+#include <dev/wscons/wsdisplay_bootfbvar.h>
+#endif
 #include <dev/wscons/wsksymvar.h>
 #include <dev/wscons/wsksymdef.h>
 #include <dev/wscons/wsemulvar.h>
@@ -650,6 +653,13 @@ static struct {
 	unsigned int depth;
 } wsdisplay_console_operation;
 
+bool
+wsdisplay_console_taken(void)
+{
+
+	return wsdisplay_console_device != NULL;
+}
+
 /* The selected frontends reserve before their first console effect. */
 int
 wsdisplay_console_enter(device_t device)
@@ -663,9 +673,12 @@ wsdisplay_console_enter(device_t device)
 		return EWOULDBLOCK;
 	ASSERT_SLEEPABLE();
 	KERNEL_LOCK(1, NULL);
+	/* Displays attach in parallel. The sleep releases Giant. */
+	while (wsdisplay_console_operation.device != NULL &&
+	    wsdisplay_console_operation.lwp != curlwp)
+		kpause("wsattach", false, 1, NULL);
 	if (wsdisplay_console_operation.device != NULL &&
-	    (wsdisplay_console_operation.device != device ||
-	    wsdisplay_console_operation.lwp != curlwp)) {
+	    wsdisplay_console_operation.device != device) {
 		KERNEL_UNLOCK_ONE(NULL);
 		return EBUSY;
 	}
@@ -753,6 +766,9 @@ wsdisplay_emul_attach_checked(device_t parent,
 	ASSERT_SLEEPABLE();
 	KERNEL_LOCK(1, NULL);
 	console = aux->console != 0;
+	while (wsdisplay_parent_operation.parent != NULL &&
+	    wsdisplay_parent_operation.lwp != curlwp)
+		kpause("wsattach", false, 1, NULL);
 	if (wsdisplay_parent_operation.parent != NULL) {
 		error = EDEADLK;
 		goto unlock;
@@ -1468,6 +1484,27 @@ wsdisplay_early_serial_cancel(struct wsdisplay_bootfb_lease *lease)
 		wsdisplay_console_generation++;
 	}
 	cn_bootfb_serial_release(lease);
+}
+
+int
+wsdisplay_early_reopen(struct wsdisplay_bootfb_lease *lease)
+{
+	int error;
+
+	error = wsdisplay_mutation_context(false);
+	if (error != 0)
+		return error;
+	if (!cn_publication_closed() || wsdisplay_console_initted != 1 ||
+	    wsdisplay_console_device != NULL || wsdisplay_cons_pollmode)
+		return EBUSY;
+	error = wsdisplay_early_serial_validate(lease);
+	if (error != 0)
+		return error;
+	/* The boot framebuffer is gone. Its emulation must not run again. */
+	wsdisplay_console_initted = 0;
+	wsdisplay_console_generation++;
+	cn_publication_reopen();
+	return 0;
 }
 
 int
@@ -3011,7 +3048,7 @@ wsdisplay_cnputc(dev_t dev, int i)
 #endif
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
 	/* Keep this check inside the admitted early read section. */
-	if (cn_publication_closed()) {
+	if (cn_publication_closed() || !wsdisplay_console_initted) {
 		struct consdev *serial = atomic_load_consume(&wsdisplay_serial_console);
 
 		if (serial != NULL)

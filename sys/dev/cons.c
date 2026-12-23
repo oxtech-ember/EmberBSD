@@ -177,6 +177,16 @@ cn_publication_closed(void)
 	return (atomic_load_acquire(&cn_publication) & CN_PUBLICATION_CLOSED) != 0;
 }
 
+/* The one freeze ended: a native framebuffer can publish its console. */
+void
+cn_publication_reopen(void)
+{
+
+	/* Nobody enters or freezes a closed publication. */
+	KASSERT(cn_publication_closed());
+	atomic_store_release(&cn_publication, 0);
+}
+
 int
 cn_bootfb_console_unused(void)
 {

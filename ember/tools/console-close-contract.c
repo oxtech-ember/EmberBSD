@@ -205,6 +205,18 @@ cn_set_isconsole_func(bool (*test)(dev_t))
 {
 	console_test = test;
 }
+/* A wait must end: the hook lets the other attachment finish. */
+static void (*pause_hook)(void);
+static int
+kpause(const char *message, bool intr, int ticks, void *mutex)
+{
+	void (*hook)(void) = pause_hook;
+
+	CHECK(message != NULL && !intr && ticks == 1 && mutex == NULL);
+	CHECK(hook != NULL);
+	pause_hook = NULL; hook();
+	return 0;
+}
 #include "display.h"
 #include "issuer.c"
 static void fixture_stored(const void *p)

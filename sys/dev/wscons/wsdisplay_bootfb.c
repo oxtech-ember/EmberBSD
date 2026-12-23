@@ -70,7 +70,12 @@ wsdisplay_bootfb_finalize(device_t dev)
 	if (wsdisplay_bootfb.phase != BOOTFB_REGISTERING &&
 	    wsdisplay_bootfb.phase != BOOTFB_DEFERRED)
 		return 0;
-	if (!wsdisplay_bootfb_binding()) {
+	/* A display that took the console first leaves this one a plain screen. */
+	if (!wsdisplay_bootfb_binding()
+#ifdef WSDISPLAY_BOOTFB_HANDOFF
+	    && !wsdisplay_console_taken()
+#endif
+	    ) {
 		wsdisplay_bootfb.phase = BOOTFB_RETAINED;
 		return 0;
 	}

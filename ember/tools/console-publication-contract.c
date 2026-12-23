@@ -223,6 +223,18 @@ static unsigned int disable_calls;
 #define ISSET(v, bits) (((v) & (bits)) != 0)
 #include "serial-body.h"
 #include "publication-body.h"
+/* A wait must end: the hook lets the other attachment finish. */
+static void (*pause_hook)(void);
+static int
+kpause(const char *message, bool intr, int ticks, void *mutex)
+{
+	void (*hook)(void) = pause_hook;
+
+	CHECK(message != NULL && !intr && ticks == 1 && mutex == NULL);
+	CHECK(hook != NULL);
+	pause_hook = NULL; hook();
+	return 0;
+}
 #include "display-body.h"
 
 /* This service controls autoconf and reference bookkeeping, not real detach. */
@@ -356,6 +368,13 @@ publication_tests(void)
 	giant = 0;
 }
 static void
+other_attachment_ends(void)
+{
+	curlwp = &thread_a;
+	wsdisplay_console_exit(&parent);
+	curlwp = &thread_b;
+}
+static void
 reservation_tests(void)
 {
 	reset();
@@ -367,9 +386,13 @@ reservation_tests(void)
 	soft_irq = false;
 	CHECK(wsdisplay_console_enter(&parent) == 0 && giant == 1);
 	CHECK(wsdisplay_console_enter(&other_parent) == EBUSY && giant == 1);
-	curlwp = &thread_b;
-	CHECK(wsdisplay_console_enter(&parent) == EBUSY && giant == 1);
+	curlwp = &thread_b; pause_hook = other_attachment_ends;
+	CHECK(wsdisplay_console_enter(&other_parent) == 0 && giant == 1);
+	CHECK(pause_hook == NULL);
+	CHECK(wsdisplay_console_operation.device == &other_parent);
+	wsdisplay_console_exit(&other_parent);
 	curlwp = &thread_a;
+	CHECK(wsdisplay_console_enter(&parent) == 0 && giant == 1);
 	CHECK(wsdisplay_console_enter(&parent) == 0 && giant == 2);
 	CHECK(cn_publication_freeze() == EBUSY);
 	wsdisplay_console_exit(&parent);

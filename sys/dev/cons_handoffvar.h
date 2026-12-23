@@ -17,6 +17,8 @@ int cn_publication_enter(void) __attribute__((__warn_unused_result__));
 void cn_publication_exit(void);
 int cn_publication_freeze(void) __attribute__((__warn_unused_result__));
 bool cn_publication_closed(void);
+/* Only wsdisplay_early_reopen() calls this, after the reader barrier. */
+void cn_publication_reopen(void);
 
 struct consdev;
 struct wsdisplay_bootfb_lease;

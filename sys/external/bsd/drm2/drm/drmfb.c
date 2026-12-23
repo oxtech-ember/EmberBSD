@@ -196,7 +196,9 @@ drmfb_attach(struct drmfb_softc *sc, const struct drmfb_attach_args *da)
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
 	if (is_console) {
 		error = wsdisplay_console_enter(da->da_dev);
-		if (error != 0)
+		if (error == EBUSY)
+			is_console = false;
+		else if (error != 0)
 			return error;
 	}
 #endif

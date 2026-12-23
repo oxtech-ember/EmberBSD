@@ -295,7 +295,9 @@ viogpu_attach_postintr(device_t self)
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
 	if (sc->is_console) {
 		error = wsdisplay_console_enter(self);
-		if (error != 0) {
+		if (error == EBUSY)
+			sc->is_console = false;
+		else if (error != 0) {
 			aprint_error_dev(self, "console admission failed: %d\n",
 			    error);
 			return;

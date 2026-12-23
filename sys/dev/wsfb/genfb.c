@@ -396,7 +396,9 @@ genfb_attach(struct genfb_softc *sc, struct genfb_ops *ops)
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
 	if (console) {
 		attach_error = wsdisplay_console_enter(sc->sc_dev);
-		if (attach_error != 0)
+		if (attach_error == EBUSY)
+			console = false;
+		else if (attach_error != 0)
 			return attach_error;
 	}
 #endif

@@ -1,12 +1,27 @@
 # Checked console publication and present-lease drain
 
-`WSDISPLAY_BOOTFB_HANDOFF` is default-off. It selects
-`WSDISPLAY_BOOTFB_DEFER` and the early framebuffer reader hooks. A trial configuration with
-`WSDISPLAY_BOOTFB_HANDOFF` enables its joined CPU console transaction. Default
-profiles stay unchanged. The exact-lease close and retained serial route are
+`WSDISPLAY_BOOTFB_HANDOFF` selects `WSDISPLAY_BOOTFB_DEFER` and the early
+framebuffer reader hooks. It enables the joined CPU console transaction.
+`EMBER64` selects it for the BCM2712 display. The exact-lease close and retained serial route are
 source-tested. The separate native owner gates one
 [firmware notification](../../../arch/arm/broadcom/docs/bcm2712-display-handoff.md) after successful CPU close.
 The publication layer itself grants no display or firmware authority.
+
+## More than one display
+
+Displays can attach in parallel. `wsdisplay_console_enter` waits until another
+thread completes its attachment. It returns EBUSY when the console role is not
+available. The frontend then attaches as a display without that role.
+
+If a native display takes the console before the deferred boot framebuffer, the
+boot framebuffer attaches as a display without the console role.
+
+## Reopen
+
+`wsdisplay_early_reopen` ends a successful serial close. Only the owner of the
+closed lease can call it, when its native framebuffer is ready. It drops the
+boot framebuffer binding and permits new publications. `wsdisplay_cnputc` sends
+the output to the serial console until a new console attaches.
 
 ## Publication contract
 
@@ -120,7 +135,7 @@ returns EBUSY. The lease remains CLAIMED and cancelable. After freeze, cancel,
 fallback and new checked publications refuse. Actual binding commits supply the
 saved generation. The writer checks the same binding and generation after the
 barrier. Panic can make the real barrier return without draining; that outcome
-remains closed with an error. No reopen, detach, unmap or retry is provided.
+remains closed with an error. No detach, unmap or retry is provided.
 
 Actual cnputc checks CLOSED inside its early pserialize section before the
 emulator and old MULTICONS callbacks. Each standalone old getc holds separate CAS
