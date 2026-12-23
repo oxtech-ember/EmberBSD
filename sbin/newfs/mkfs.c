@@ -177,6 +177,21 @@ fserr(int num)
 	exit(num);
 }
 
+/* Encode the primary and alternate superblocks in the same byte order. */
+static void
+copy_superblock(void)
+{
+	memcpy(iobuf, &sblock, sizeof sblock);
+	if (needswap)
+		ffs_sb_swap(&sblock, (struct fs *)iobuf);
+	if (eaflag && sblock.fs_magic == FS_UFS2_MAGIC)
+		((struct fs *)iobuf)->fs_magic =
+		    ufs_rw32(FS_UFS2EA_MAGIC, needswap);
+	if ((sblock.fs_old_flags & FS_FLAGS_UPDATED) == 0)
+		memset(iobuf + offsetof(struct fs, fs_old_postbl_start),
+		    0xff, 256);
+}
+
 void
 mkfs(const char *fsys, int fi, int fo,
     mode_t mfsmode, uid_t mfsuid, gid_t mfsgid)
@@ -659,12 +674,7 @@ mkfs(const char *fsys, int fi, int fo,
 	 * Make a copy of the superblock into the buffer that we will be
 	 * writing out in each cylinder group.
 	 */
-	memcpy(iobuf, &sblock, sizeof sblock);
-	if (needswap)
-		ffs_sb_swap(&sblock, (struct fs *)iobuf);
-	if ((sblock.fs_old_flags & FS_FLAGS_UPDATED) == 0)
-		memset(iobuf + offsetof(struct fs, fs_old_postbl_start),
-		    0xff, 256);
+	copy_superblock();
 
 	if (verbosity >= 3)
 		printf("super-block backups (for fsck_ffs -b #) at:\n");
@@ -743,15 +753,8 @@ mkfs(const char *fsys, int fi, int fo,
 	i = cgsblock(&sblock, 0) * sblock.fs_fsize - sblock.fs_sblockloc;
 	if ((size_t)i < sizeof(sblock))
 		errx(1, "No space for superblock");
-	memcpy(iobuf, &sblock, sizeof(sblock));
+	copy_superblock();
 	memset(iobuf + sizeof(sblock), 0, i - sizeof(sblock));
-	if (needswap)
-		ffs_sb_swap(&sblock, (struct fs *)iobuf);
-	if (eaflag)
-		((struct fs *)iobuf)->fs_magic = FS_UFS2EA_MAGIC;
-	if ((sblock.fs_old_flags & FS_FLAGS_UPDATED) == 0)
-		memset(iobuf + offsetof(struct fs, fs_old_postbl_start),
-		    0xff, 256);
 	wtfs(sblock.fs_sblockloc / sectorsize, i, iobuf);
 
 	/* Write out first and last cylinder summary sectors */

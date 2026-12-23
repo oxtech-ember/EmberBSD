@@ -31,6 +31,7 @@ CDEV=/dev/r${VND}
 IMG=fsimage
 MNT=mnt
 
+atf_test_case newfs_extattr_superblocks
 atf_test_case fsck_extattr_enable cleanup
 atf_test_case fsck_extattr_enable_corrupted cleanup
 atf_test_case fsck_extattr_disable cleanup
@@ -40,6 +41,22 @@ cleanup()
 	echo in cleanup
 	umount -f "${MNT}" > /dev/null 2>&1 || true
 	vnconfig -u "${VND}" > /dev/null 2>&1 || true
+}
+
+newfs_extattr_superblocks_head()
+{
+	atf_set "descr" "Check all FFSv2ea superblocks in both byte orders"
+}
+
+newfs_extattr_superblocks_body()
+{
+	for order in le be; do
+		atf_check -o ignore newfs -F -B "${order}" -O 2ea \
+		    -b 8k -f 1k -s 32m "${IMG}.${order}"
+		atf_check -o 'match:^format[[:space:]]+FFSv2ea$' \
+		    dumpfs -F -s "${IMG}.${order}"
+		atf_check -o ignore fsck_ffs -F -fn "${IMG}.${order}"
+	done
 }
 
 fsck_extattr_enable_head()
@@ -213,6 +230,7 @@ fsck_extattr_disable_cleanup()
 
 atf_init_test_cases()
 {
+	atf_add_test_case newfs_extattr_superblocks
 	atf_add_test_case fsck_extattr_enable
 	atf_add_test_case fsck_extattr_enable_corrupted
 	atf_add_test_case fsck_extattr_disable
