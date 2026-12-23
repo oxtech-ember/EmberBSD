@@ -30,6 +30,10 @@
  * Raspberry Pi VC Mailbox Interface
  */
 
+#ifdef _KERNEL_OPT
+#include "opt_cpu_governor.h"
+#endif
+
 #include <sys/cdefs.h>
 __KERNEL_RCSID(0, "$NetBSD: rpi_vcmbox.c,v 1.8 2021/03/08 13:53:08 mlelstv Exp $");
 
@@ -42,6 +46,10 @@ __KERNEL_RCSID(0, "$NetBSD: rpi_vcmbox.c,v 1.8 2021/03/08 13:53:08 mlelstv Exp $
 #include <sys/kmem.h>
 #include <sys/systm.h>
 #include <sys/sysctl.h>
+#include <sys/mutex.h>
+#ifdef CPU_GOVERNOR
+#include <sys/cpugov.h>
+#endif
 
 #include <dev/clock_subr.h>
 #include <dev/sysmon/sysmonvar.h>
@@ -102,6 +110,11 @@ struct vcmbox_softc {
 	struct sysctllog	*sc_log;
 	uint32_t		sc_cpu_minrate;
 	uint32_t		sc_cpu_maxrate;
+#ifdef CPU_GOVERNOR
+	kmutex_t		sc_cpu_lock;
+	uint32_t		sc_cpu_target;	/* Hz under load */
+	bool			sc_cpu_lowered;	/* by the governor */
+#endif
 	int			sc_node_target;
 	int			sc_node_current;
 	int			sc_node_min;
@@ -148,6 +161,10 @@ static void	vcmbox_rtc_init(struct vcmbox_softc *);
 
 static int	vcmbox_cpufreq_init(struct vcmbox_softc *);
 static int	vcmbox_cpufreq_sysctl_helper(SYSCTLFN_PROTO);
+#ifdef CPU_GOVERNOR
+static int	vcmbox_cpufreq_wanted(struct vcmbox_softc *);
+static int	vcmbox_cpufreq_governor(void *);
+#endif
 
 static void	vcmbox_create_sensors(struct vcmbox_softc *);
 static void	vcmbox_sensor_get_limits(struct sysmon_envsys *,
@@ -440,6 +457,26 @@ vcmbox_cpufreq_init(struct vcmbox_softc *sc)
 	if (error)
 		goto sysctl_failed;
 
+#ifdef CPU_GOVERNOR
+	/*
+	 * The firmware hands over at the lowest rate and leaves the choice
+	 * to the system.
+	 */
+	mutex_init(&sc->sc_cpu_lock, MUTEX_DEFAULT, IPL_NONE);
+	sc->sc_cpu_target = sc->sc_cpu_maxrate;
+	mutex_enter(&sc->sc_cpu_lock);
+	error = vcmbox_cpufreq_wanted(sc);
+	mutex_exit(&sc->sc_cpu_lock);
+	if (error)
+		aprint_error_dev(sc->sc_dev, "couldn't set the cpu rate (%d)\n",
+		    error);
+	else
+		aprint_normal_dev(sc->sc_dev, "cpu %" PRIu32 " MHz under load, "
+		    "%" PRIu32 " MHz idle with kern.cpugov\n",
+		    RATE2MHZ(sc->sc_cpu_maxrate), RATE2MHZ(sc->sc_cpu_minrate));
+	cpugov_register(vcmbox_cpufreq_governor, sc);
+#endif
+
 	return 0;
 
 sysctl_failed:
@@ -469,6 +506,11 @@ vcmbox_cpufreq_sysctl_helper(SYSCTLFN_ARGS)
 		if (error)
 			return error;
 		fq = RATE2MHZ(rate);
+#ifdef CPU_GOVERNOR
+		/* The running rate can be the idle rate of the governor. */
+		if (rnode->sysctl_num == sc->sc_node_target)
+			fq = RATE2MHZ(sc->sc_cpu_target);
+#endif
 		if (rnode->sysctl_num == sc->sc_node_target)
 			oldfq = fq;
 	} else if (rnode->sysctl_num == sc->sc_node_min) {
@@ -490,9 +532,54 @@ vcmbox_cpufreq_sysctl_helper(SYSCTLFN_ARGS)
 	if (fq > RATE2MHZ(sc->sc_cpu_maxrate))
 		fq = RATE2MHZ(sc->sc_cpu_maxrate);
 
+#ifdef CPU_GOVERNOR
+	mutex_enter(&sc->sc_cpu_lock);
+	sc->sc_cpu_target = MHZ2RATE(fq);
+	error = vcmbox_cpufreq_wanted(sc);
+	mutex_exit(&sc->sc_cpu_lock);
+	return error;
+#else
 	return vcmbox_write_clockrate(sc, VCPROPTAG_SET_CLOCKRATE,
 	    VCPROP_CLK_ARM, MHZ2RATE(fq));
+#endif
 }
+
+#ifdef CPU_GOVERNOR
+/*
+ * The rate that the target and the load governor ask for.  The firmware
+ * moves the voltage with the clock and still throttles a hot chip.
+ */
+static int
+vcmbox_cpufreq_wanted(struct vcmbox_softc *sc)
+{
+	const bool idle = cpugov_idle();
+	int error;
+
+	KASSERT(mutex_owned(&sc->sc_cpu_lock));
+
+	/* A request that fails half way leaves the clock possibly low. */
+	if (idle)
+		sc->sc_cpu_lowered = true;
+	error = vcmbox_write_clockrate(sc, VCPROPTAG_SET_CLOCKRATE,
+	    VCPROP_CLK_ARM, idle ? sc->sc_cpu_minrate : sc->sc_cpu_target);
+	if (error == 0)
+		sc->sc_cpu_lowered = idle;
+	return error;
+}
+
+static int
+vcmbox_cpufreq_governor(void *arg)
+{
+	struct vcmbox_softc * const sc = arg;
+	int error = 0;
+
+	mutex_enter(&sc->sc_cpu_lock);
+	if (cpugov_idle() != sc->sc_cpu_lowered)
+		error = vcmbox_cpufreq_wanted(sc);
+	mutex_exit(&sc->sc_cpu_lock);
+	return error;
+}
+#endif
 
 static void
 vcmbox_create_sensors(struct vcmbox_softc *sc)
