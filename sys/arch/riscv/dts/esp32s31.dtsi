@@ -167,6 +167,12 @@
 			status = "disabled";
 		};
 
+		aes: crypto@20508000 {
+			compatible = "espressif,esp32s31-aes";
+			reg = <0x20508000 0x1000>;
+			espressif,syscon = <&hp_clkrst>;
+		};
+
 		i2s0: i2s@20387000 {
 			compatible = "espressif,esp32s31-i2s0";
 			reg = <0x20387000 0x100>;

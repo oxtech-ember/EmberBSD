@@ -37,6 +37,9 @@ simpleamp* at fdt? pass 4     # NS4150B speaker amplifier
 ausoc* at fdt?                # Simple SoC audio card
 audio* at audiobus?
 
+espaes* at fdt?               # AES for programs, through /dev/crypto
+pseudo-device crypto
+
 espppa* at fdt? pass 3        # copies and blends for the display
 
 # Panel writes use the AXI DMA provider.
