@@ -153,6 +153,8 @@ sdmmc_io_scan(struct sdmmc_softc *sc)
 	SDMMC_LOCK(sc);
 
 	sf0 = sdmmc_function_alloc(sc);
+	if (sf0 == NULL)
+		goto out;
 	sf0->number = 0;
 	error = sdmmc_set_relative_addr(sc, sf0);
 	if (error) {
@@ -177,6 +179,8 @@ sdmmc_io_scan(struct sdmmc_softc *sc)
 
 	for (i = 1; i <= sc->sc_function_count; i++) {
 		sf = sdmmc_function_alloc(sc);
+		if (sf == NULL)
+			break;
 		sf->number = i;
 		sf->rca = sf0->rca;
 		SIMPLEQ_INSERT_TAIL(&sc->sf_head, sf, sf_list);

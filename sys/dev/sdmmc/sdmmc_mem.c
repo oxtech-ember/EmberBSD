@@ -363,6 +363,8 @@ sdmmc_mem_scan(struct sdmmc_softc *sc)
 
 		/* Allocate a sdmmc_function structure. */
 		sf = sdmmc_function_alloc(sc);
+		if (sf == NULL)
+			break;
 		sf->rca = next_rca;
 
 		/*

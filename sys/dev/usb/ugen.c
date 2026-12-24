@@ -1819,7 +1819,8 @@ ugen_do_ioctl(struct ugen_softc *sc, int endpt, u_long cmd,
 				return EINVAL;
 			error = usbd_create_xfer(sce->pipeh, sce->ra_wb_reqsize,
 			    0, 0, &sce->ra_wb_xfer);
-			/* XXX check error???  */
+			if (error)
+				return error;
 			sce->ra_wb_xferlen = sce->ra_wb_reqsize;
 			sce->ibuf = kmem_alloc(sce->ra_wb_bufsize, KM_SLEEP);
 			sce->fill = sce->cur = sce->ibuf;
