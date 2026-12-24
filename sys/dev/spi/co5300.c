@@ -47,6 +47,7 @@ __KERNEL_RCSID(0, "$EmberBSD$");
 #define CO5300_RUN_ROWS 32		/* rows in one pixel write */
 #define CO5300_WINDOW_PIXELS 1024	/* as long as the window commands */
 #define CO5300_INLINE_BYTES 64
+#define CO5300_BRIGHTNESS 0x51		/* the command; 0 is dark */
 #define CO5300_DIAG_DELAYS 4
 #define CO5300_DIAG_TEXT 512
 /* The surface memory has pieces that are physically contiguous. */
@@ -128,6 +129,9 @@ struct co5300_softc {
 	unsigned int sc_surface_pieces;
 	bool sc_scanning;		/* the worker reads the framebuffer */
 	bool sc_composing;		/* the compositor writes it */
+	struct genfb_parameter_callback sc_brightness_cb;
+	int sc_brightness;		/* from the user, or -1 */
+	int sc_brightness_sent;		/* only for the panel thread */
 };
 
 static int co5300_match(device_t, cfdata_t, void *);
@@ -298,6 +302,8 @@ co5300_init_sequence(struct co5300_softc *sc, const uint8_t *data, size_t len)
 		    count, 1);
 		if (error != 0)
 			return error;
+		if (data[pos] == CO5300_BRIGHTNESS && count == 1)
+			sc->sc_brightness_sent = data[pos + 4];
 		if (ms != 0)
 			co5300_pause(sc, ms, 'i', data[pos]);
 		pos += 4 + count;
@@ -1043,6 +1049,30 @@ co5300_ioctl(void *v, void *vs, u_long cmd, void *data, int flag, struct lwp *l)
 	}
 }
 
+static int
+co5300_get_brightness(void *cookie, int *value)
+{
+	struct co5300_softc *sc = cookie;
+
+	mutex_enter(&sc->sc_lock);
+	*value = sc->sc_brightness == -1 ? 255 : sc->sc_brightness;
+	mutex_exit(&sc->sc_lock);
+	return 0;
+}
+
+/* The worker sends the value, because a window can be in transfer now. */
+static int
+co5300_set_brightness(void *cookie, int value)
+{
+	struct co5300_softc *sc = cookie;
+
+	mutex_enter(&sc->sc_lock);
+	sc->sc_brightness = value;
+	cv_broadcast(&sc->sc_cv);
+	mutex_exit(&sc->sc_lock);
+	return 0;
+}
+
 /* genfb also calls this to take the console back, so do not sleep or lock. */
 static bool
 co5300_setmode(struct genfb_softc *gen, int mode)
@@ -1108,6 +1138,17 @@ co5300_find_pages(struct co5300_softc *sc)
 	sc->sc_npages = npages;
 }
 
+/* Between two scans the bus is free.  After an error the next scan retries. */
+static void
+co5300_update_brightness(struct co5300_softc *sc, int value)
+{
+	const uint8_t parameter = (uint8_t)value;
+
+	if (value != -1 && value != sc->sc_brightness_sent &&
+	    co5300_send(sc, 0x02, CO5300_BRIGHTNESS, &parameter, 1, 1) == 0)
+		sc->sc_brightness_sent = value;
+}
+
 static void
 co5300_worker(void *arg)
 {
@@ -1136,8 +1177,10 @@ co5300_worker(void *arg)
 		const bool full = !tracked || rescan ||
 		    (scan_start - full_start >= (unsigned int)hz &&
 		    scan_start - active_start >= (unsigned int)hz);
+		const int brightness = sc->sc_brightness;
 		bool active = false;
 		mutex_exit(&sc->sc_lock);
+		co5300_update_brightness(sc, brightness);
 		bool failed = false;
 		int error;
 		/* The panel can show the picture of another owner. */
@@ -1314,6 +1357,10 @@ co5300_deferred(device_t self)
 			goto out_power;
 		}
 	}
+	sc->sc_brightness = sc->sc_brightness_sent = -1;
+	sc->sc_brightness_cb = (struct genfb_parameter_callback){
+	    .gpc_cookie = sc, .gpc_get_parameter = co5300_get_brightness,
+	    .gpc_set_parameter = co5300_set_brightness };
 	sc->sc_init = init;
 	sc->sc_initlen = initlen;
 	sc->sc_speed = speed;
@@ -1345,6 +1392,8 @@ co5300_deferred(device_t self)
 	    !prop_dictionary_set_uint64(props, "virtual_address", sc->sc_fb) ||
 	    !prop_dictionary_set_uint64(props, "mode_callback",
 	    (uint64_t)(uintptr_t)&co5300_mode_callback) ||
+	    !prop_dictionary_set_uint64(props, "brightness_callback",
+	    (uint64_t)(uintptr_t)&sc->sc_brightness_cb) ||
 	    !prop_dictionary_set_bool(props, "enable_shadowfb", false) ||
 	    !prop_dictionary_set_bool(props, "is_console", false)) {
 		error = ENOMEM;

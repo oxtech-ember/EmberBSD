@@ -62,6 +62,16 @@ SPI driver does no cache operation before a transfer, and the buffers do not
 remove the framebuffer from the cache. Without the property, or if the memory is
 too small, the buffers are in normal kernel memory.
 
+## Brightness
+
+`WSDISPLAYIO_GETPARAM` and `WSDISPLAYIO_SETPARAM` with
+`WSDISPLAYIO_PARAM_BRIGHTNESS` control the brightness of the panel (command
+`0x51`, 0 to 255). The value 0 makes the panel dark, and the picture stays in
+its memory. The worker sends a new value between two scans, because a window can
+be in transfer at the time of the request. Until the first request the panel has
+the value from `chipone,init-sequence`, but the driver reports 255. The value
+stays after the program closes the display.
+
 ## Pixel processor
 
 If the system has a pixel processor (`wscompositor`, for example `espppa`), a

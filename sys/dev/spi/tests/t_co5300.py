@@ -44,6 +44,7 @@ prefix = r'''
 #define BUS_SPACE_MAP_LINEAR 1
 #define BUS_SPACE_MAP_CACHEABLE 2
 #define CO5300_INLINE_BYTES 64
+#define CO5300_BRIGHTNESS 0x51
 #define CO5300_DIAG_DELAYS 4
 #define CO5300_DIAG_TEXT 512
 #define CO5300_RUN_ROWS 32
@@ -84,6 +85,7 @@ struct co5300_softc { struct genfb_softc sc_gen; void *sc_spi, *sc_bst, *sc_dev,
     struct vm_page **sc_pages; unsigned int sc_npages;
     bool sc_mapped; volatile unsigned int sc_rescan;
     int sc_lock, sc_cv; uint32_t sc_rows_changed, sc_rows_sent, sc_row_errors;
+    int sc_brightness, sc_brightness_sent;
     int sc_last_error; struct co5300_delay_diag sc_delays[CO5300_DIAG_DELAYS];
     unsigned int sc_delay_count; bool sc_ready, sc_stop; };
 struct sysctlnode { void *sysctl_data; size_t sysctl_size; };
@@ -640,6 +642,26 @@ int main(void) {
     expected_wait_ticks=200; ncalls=0;
     if (setjmp(worker_return)==0) co5300_worker(&sc);
     assert(ncalls==0);
+    /* The worker sends a new brightness once, and again after an error. */
+    int level=-1;
+    sc.sc_brightness=sc.sc_brightness_sent=-1;
+    assert(co5300_get_brightness(&sc,&level)==0 && level==255);
+    assert(co5300_set_brightness(&sc,0)==0 && ncalls==0);
+    assert(co5300_get_brightness(&sc,&level)==0 && level==0);
+    fail_call=1; sc.sc_stop=false;
+    if (setjmp(worker_return)==0) co5300_worker(&sc);
+    assert(ncalls==1 && sc.sc_brightness_sent==-1);
+    fail_call=0; sc.sc_stop=false; ncalls=0;
+    if (setjmp(worker_return)==0) co5300_worker(&sc);
+    assert(ncalls==1 && calls[0].op==0x02 && calls[0].cmd==0x51 &&
+        calls[0].len==1 && calls[0].data[0]==0);
+    sc.sc_stop=false; ncalls=0;
+    if (setjmp(worker_return)==0) co5300_worker(&sc);
+    assert(ncalls==0);
+    uint8_t bright[]={0x51,1,0,0,0x80};
+    assert(co5300_init_sequence(&sc,bright,sizeof(bright))==0 &&
+        sc.sc_brightness_sent==0x80);
+    sc.sc_brightness=-1;
     fake_ticks=108; expected_wait_ticks=50;
 
     /* The thread resets and configures the panel before the first scan. */
@@ -669,7 +691,7 @@ int main(void) {
 a.work.mkdir(parents=True, exist_ok=True)
 cfile = a.work / 'co5300-test.c'
 exe = a.work / 'co5300-test'
-names = ('co5300_get_tx_width', 'co5300_height_valid', 'co5300_send', 'co5300_ticks', 'co5300_scan_ticks', 'co5300_pause', 'co5300_init_valid', 'co5300_init_sequence', 'co5300_swap', 'co5300_differs', 'co5300_to_wire', 'co5300_capture', 'co5300_send_window', 'co5300_complete', 'co5300_flush', 'co5300_all_columns', 'co5300_split', 'co5300_touch', 'co5300_scan', 'co5300_sysctl_status', 'co5300_sysctl_diagnostic', 'co5300_mmap_valid', 'co5300_mmap', 'co5300_setmode', 'co5300_collect', 'co5300_worker', 'co5300_panel_init', 'co5300_thread')
+names = ('co5300_get_tx_width', 'co5300_height_valid', 'co5300_send', 'co5300_ticks', 'co5300_scan_ticks', 'co5300_pause', 'co5300_init_valid', 'co5300_init_sequence', 'co5300_swap', 'co5300_differs', 'co5300_to_wire', 'co5300_capture', 'co5300_send_window', 'co5300_complete', 'co5300_flush', 'co5300_all_columns', 'co5300_split', 'co5300_touch', 'co5300_scan', 'co5300_sysctl_status', 'co5300_sysctl_diagnostic', 'co5300_mmap_valid', 'co5300_mmap', 'co5300_setmode', 'co5300_collect', 'co5300_get_brightness', 'co5300_set_brightness', 'co5300_update_brightness', 'co5300_worker', 'co5300_panel_init', 'co5300_thread')
 cfile.write_text(prefix + ''.join(extract(n) for n in names) + suffix)
 subprocess.run([str(cc), '-fuse-ld=lld', '-std=c11', '-Wall', '-Wextra', '-Werror',
                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
