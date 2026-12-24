@@ -59,6 +59,10 @@ options 	INSECURE	# disable kernel security levels - X needs this
 options 	RTC_OFFSET=0	# hardware clock is this many mins. west of GMT
 options 	NTP		# NTP phase/frequency locked loop
 
+# Use 1 ms ticks for short waits in desktop applications. This increases
+# the periodic interrupt rate from 100 Hz to 1000 Hz.
+options 	HZ=1000
+
 options 	KTRACE		# system call tracing via ktrace(1)
 
 options 	CPU_UCODE	# cpu ucode loading support

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Origin: EmberBSD contributors (AI-assisted).
-"""Check the amd64 device attachments that config(1) generates."""
+"""Check the amd64 clock rate and device attachments from config(1)."""
 
 import argparse
 from pathlib import Path
@@ -15,6 +15,9 @@ def check(config, source, name, graphics):
         subprocess.run([config, "-s", source, "-b", out, name],
                        cwd=source / "arch/amd64/conf", check=True)
         table = (Path(out) / "ioconf.c").read_text()
+        clock = (Path(out) / "opt_hz.h").read_text()
+        if not re.search(r"^#define\s+HZ\s+1000\s*$", clock, re.MULTILINE):
+            raise SystemExit(f"{name}: expected a 1000 Hz clock")
     rows = re.findall(r'\{\s*"([\w]+)",\s*"([\w]+)",\s*\d+,\s*STAR,', table)
     for driver, attachment, enabled in (
         ("amdgpu", "amdgpu", graphics),

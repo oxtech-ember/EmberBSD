@@ -4,5 +4,3 @@
 # hz=100 KWin settles at 25.
 
 include "arch/amd64/conf/GENERIC_ARL_TOUCHPAD"
-
-options 	HZ=1000
