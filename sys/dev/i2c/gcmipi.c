@@ -5,9 +5,12 @@
  * GalaxyCore GC2145 and GC02M1 sensors.  Both have 8-bit registers, select a
  * page with register 0xfe and give their identifier in 0xf0 and 0xf1.
  *
- * The GC2145 mode table is an unchanged Apache-2.0 file from Espressif, see
+ * The GC2145 mode tables are unchanged Apache-2.0 files from Espressif, see
  * sys/external/apache2/esp-cam-sensor/README.  There is no GC02M1 table: the
  * only ones known are under the GPL.
+ *
+ * The exposure and gain registers of the GC2145 are those of its datasheet,
+ * "GC2145 CSP DataSheet" V1.0.
  */
 
 #include <sys/cdefs.h>
@@ -24,11 +27,22 @@ __KERNEL_RCSID(0, "$NetBSD$");
 typedef struct gcmipi_reg gc2145_reginfo_t;
 #include <external/apache2/esp-cam-sensor/dist/gc2145/gc2145_regs.h>
 #include <external/apache2/esp-cam-sensor/dist/gc2145/gc2145_mipi_1lane_24Minput_1600x1200_rgb565_le_7fps.h>
+#include <external/apache2/esp-cam-sensor/dist/gc2145/gc2145_mipi_1lane_24Minput_800x600_rgb565_le_30fps.h>
 __CTASSERT(GC2145_REG_DELAY == GCMIPI_DELAY);
 
 #define GC_PAGE		0xfe
 #define GC_ID_HIGH	0xf0
 #define GC_ID_LOW	0xf1
+
+/* GC2145, page 0. */
+#define GC_EXPOSURE_HIGH	0x03	/* lines, bits 12:8 */
+#define GC_EXPOSURE_LOW		0x04
+#define GC_GLOBAL_GAIN		0xb0	/* 4.4 fixed point */
+#define GC_AEC_ENABLE		0xb6
+/* GC2145, page 1. */
+#define GC_AEC_WINDOW		0x01	/* x1, x2, y1, y2, units of 8 pixels */
+#define GC_AEC_CENTRE		0x05	/* the same for the centre window */
+#define GC_AEC_TARGET		0x13
 
 /* Page 3 gates the MIPI output of the GC2145. */
 static const struct gcmipi_reg gc2145_start[] = {
@@ -51,16 +65,26 @@ static const struct gcmipi_reg gc02m1_stop[] = {
 };
 
 /* A sensor without a mode table can be identified but not streamed. */
+#define GC_MODE(w, h, table) \
+	{ .width = (w), .height = (h), .regs = (table), \
+	  .len = __arraycount(table) }
+
+/* 800x600 runs at 30 frames a second, 1600x1200 at 7 to 8. */
+static const struct gcmipi_mode gc2145_modes[] = {
+	GC_MODE(800, 600,
+	    gc2145_mipi_1lane_24Minput_800x600_rgb565_le_30fps),
+	GC_MODE(1600, 1200,
+	    gc2145_mipi_1lane_24Minput_1600x1200_rgb565_le_7fps),
+};
+
 const struct gcmipi_sensor gcmipi_gc2145 = {
 	.name = "GC2145",
 	.chip_id = 0x2145,
-	.width = 1600,
-	.height = 1200,
+	.modes = gc2145_modes,
+	.nmodes = __arraycount(gc2145_modes),
 	.output = GCMIPI_YUYV,
 	.run_level = 0,
-	.mode = gc2145_mipi_1lane_24Minput_1600x1200_rgb565_le_7fps,
-	.mode_len = __arraycount(
-	    gc2145_mipi_1lane_24Minput_1600x1200_rgb565_le_7fps),
+	.has_controls = true,
 	.adapt = gc2145_yuyv,
 	.adapt_len = __arraycount(gc2145_yuyv),
 	.start = gc2145_start,
@@ -69,11 +93,15 @@ const struct gcmipi_sensor gcmipi_gc2145 = {
 	.stop_len = __arraycount(gc2145_stop),
 };
 
+static const struct gcmipi_mode gc02m1_modes[] = {
+	{ .width = 1600, .height = 1200 }
+};
+
 const struct gcmipi_sensor gcmipi_gc02m1 = {
 	.name = "GC02M1",
 	.chip_id = 0x02e0,
-	.width = 1600,
-	.height = 1200,
+	.modes = gc02m1_modes,
+	.nmodes = __arraycount(gc02m1_modes),
 	.output = GCMIPI_RAW10,
 	.run_level = 1,
 	.start = gc02m1_start,
@@ -144,13 +172,13 @@ gcmipi_read_id(i2c_tag_t tag, i2c_addr_t addr, uint16_t *id)
 
 int
 gcmipi_configure(i2c_tag_t tag, i2c_addr_t addr,
-    const struct gcmipi_sensor *sensor)
+    const struct gcmipi_sensor *sensor, const struct gcmipi_mode *mode)
 {
 	int error;
 
-	if (sensor->mode == NULL)
+	if (mode->regs == NULL)
 		return ENOTSUP;
-	error = gcmipi_write(tag, addr, sensor->mode, sensor->mode_len);
+	error = gcmipi_write(tag, addr, mode->regs, mode->len);
 	if (error == 0 && sensor->adapt != NULL)
 		error = gcmipi_write(tag, addr, sensor->adapt,
 		    sensor->adapt_len);
@@ -158,6 +186,116 @@ gcmipi_configure(i2c_tag_t tag, i2c_addr_t addr,
 		return error;
 	/* A mode table can leave the output running. */
 	return gcmipi_set_stream(tag, addr, sensor, false);
+}
+
+/* The value that the last write of a mode table gives to a register. */
+static int
+gcmipi_table_value(const struct gcmipi_mode *mode, uint8_t page, uint8_t reg)
+{
+	uint8_t now = 0;
+	int value = GCMIPI_UNSET;
+	size_t i;
+
+	for (i = 0; i < mode->len; i++) {
+		if (mode->regs[i].reg == GCMIPI_DELAY)
+			continue;
+		if (mode->regs[i].reg == GC_PAGE)
+			/* 0xf0 and such are resets, on page 0. */
+			now = (mode->regs[i].val & 0xf8) != 0 ?
+			    0 : mode->regs[i].val;
+		else if (mode->regs[i].reg == reg && now == page)
+			value = mode->regs[i].val;
+	}
+	return value;
+}
+
+void
+gcmipi_default_controls(const struct gcmipi_mode *mode,
+    struct gcmipi_controls *ctl)
+{
+
+	ctl->autoexposure = gcmipi_table_value(mode, 0, GC_AEC_ENABLE);
+	ctl->exposure = gcmipi_table_value(mode, 0, GC_EXPOSURE_HIGH) << 8 |
+	    gcmipi_table_value(mode, 0, GC_EXPOSURE_LOW);
+	ctl->gain = gcmipi_table_value(mode, 0, GC_GLOBAL_GAIN);
+	ctl->target = gcmipi_table_value(mode, 1, GC_AEC_TARGET);
+	ctl->backlight = 0;
+}
+
+/* Append a write of value.  GCMIPI_UNSET keeps the register. */
+static size_t
+gcmipi_add(struct gcmipi_reg *list, size_t n, uint8_t reg, int value)
+{
+
+	if (value == GCMIPI_UNSET)
+		return n;
+	list[n].reg = reg;
+	list[n].val = value;
+	return n + 1;
+}
+
+int
+gcmipi_set_controls(i2c_tag_t tag, i2c_addr_t addr,
+    const struct gcmipi_sensor *sensor, const struct gcmipi_mode *mode,
+    const struct gcmipi_controls *ctl)
+{
+	struct gcmipi_reg list[16];
+	const uint8_t window = ctl->backlight == 1 ?
+	    GC_AEC_CENTRE : GC_AEC_WINDOW;
+	size_t n = 0;
+	int i;
+
+	if (!sensor->has_controls)
+		return ENOTSUP;
+
+	n = gcmipi_add(list, n, GC_PAGE, 1);
+	n = gcmipi_add(list, n, GC_AEC_TARGET, ctl->target != GCMIPI_UNSET ?
+	    ctl->target : gcmipi_table_value(mode, 1, GC_AEC_TARGET));
+	/* The measure window becomes the centre window of the table. */
+	if (ctl->backlight != GCMIPI_UNSET)
+		for (i = 0; i < 4; i++)
+			n = gcmipi_add(list, n, GC_AEC_WINDOW + i,
+			    gcmipi_table_value(mode, 1, window + i));
+	n = gcmipi_add(list, n, GC_PAGE, 0);
+	n = gcmipi_add(list, n, GC_AEC_ENABLE,
+	    ctl->autoexposure != GCMIPI_UNSET ? ctl->autoexposure :
+	    gcmipi_table_value(mode, 0, GC_AEC_ENABLE));
+	if (ctl->autoexposure == 0 && ctl->exposure != GCMIPI_UNSET) {
+		n = gcmipi_add(list, n, GC_EXPOSURE_HIGH, ctl->exposure >> 8);
+		n = gcmipi_add(list, n, GC_EXPOSURE_LOW, ctl->exposure & 0xff);
+	}
+	n = gcmipi_add(list, n, GC_GLOBAL_GAIN, ctl->gain);
+	KASSERT(n <= __arraycount(list));
+	return gcmipi_write(tag, addr, list, n);
+}
+
+int
+gcmipi_get_exposure(i2c_tag_t tag, i2c_addr_t addr,
+    const struct gcmipi_sensor *sensor, int *exposure, int *gain)
+{
+	static const struct gcmipi_reg page0 = { GC_PAGE, 0x00 };
+	uint8_t high, low, value;
+	int error;
+
+	if (!sensor->has_controls)
+		return ENOTSUP;
+	error = gcmipi_write(tag, addr, &page0, 1);
+	if (error != 0)
+		return error;
+	error = iic_acquire_bus(tag, 0);
+	if (error != 0)
+		return error;
+	error = gcmipi_read(tag, addr, GC_EXPOSURE_HIGH, &high);
+	if (error == 0)
+		error = gcmipi_read(tag, addr, GC_EXPOSURE_LOW, &low);
+	if (error == 0)
+		error = gcmipi_read(tag, addr, GC_GLOBAL_GAIN, &value);
+	iic_release_bus(tag, 0);
+	if (error == 0) {
+		*exposure = (high & 0x1f) << 8 | low;
+		*gain = value;
+	}
+	return error;
 }
 
 int

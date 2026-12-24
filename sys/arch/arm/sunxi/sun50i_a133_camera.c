@@ -8,6 +8,10 @@
  * camera has no power until a program opens the video device, and it loses
  * power at the last close.
  *
+ * The sensor controls its exposure.  The V4L2 controls turn that off, set a
+ * manual exposure and gain, or change what the sensor measures and aims at.
+ * video(4) keeps them, and the mode, until the module unloads.
+ *
  * The FDT adapter of the kernel gives the camera node of the vendor tree its
  * clocks, resets, pin groups and I2C bus.  The sensor nodes stay as the
  * vendor wrote them; they list candidates, one of which is on the board.
@@ -103,6 +107,8 @@ struct a133cam_softc {
 	/* The sensor, known after the first successful identification. */
 	const struct gcmipi_sensor *sc_sensor;
 	i2c_addr_t		sc_addr;
+	u_int			sc_modeno;	/* mode of the sensor */
+	struct gcmipi_controls	sc_ctl;
 	struct fdtbus_gpio_pin	*sc_power, *sc_pwdn, *sc_reset;
 
 	bool			sc_powered;
@@ -406,6 +412,18 @@ free:
 	return error;
 }
 
+/* The frame that one mode of a sensor gives in memory. */
+static void
+a133cam_layout(const struct gcmipi_sensor *sensor, u_int modeno,
+    struct a133_vin_mode *mode)
+{
+
+	mode->width = sensor->modes[modeno].width;
+	mode->height = sensor->modes[modeno].height;
+	mode->input = sensor->output;
+	a133_vin_mode_layout(mode);
+}
+
 /*
  * Room for the largest frame of the known sensors in 4:2:2.  The size does
  * not depend on the sensor, so the buffers exist before the first open.
@@ -421,15 +439,13 @@ a133cam_buffer_size(void)
 		&gcmipi_gc2145, &gcmipi_gc02m1,
 	};
 	struct a133_vin_mode mode;
-	size_t i, size = 0;
+	size_t i, n, size = 0;
 
-	for (i = 0; i < __arraycount(sensors); i++) {
-		mode.width = sensors[i]->width;
-		mode.height = sensors[i]->height;
-		mode.input = sensors[i]->output;
-		a133_vin_mode_layout(&mode);
-		size = MAX(size, mode.stride * mode.height * 2);
-	}
+	for (i = 0; i < __arraycount(sensors); i++)
+		for (n = 0; n < sensors[i]->nmodes; n++) {
+			a133cam_layout(sensors[i], n, &mode);
+			size = MAX(size, mode.stride * mode.height * 2);
+		}
 	return round_page(size);
 }
 
@@ -482,10 +498,7 @@ a133cam_power_on(struct a133cam_softc *sc)
 	}
 	sc->sc_powered = true;
 
-	sc->sc_mode.width = sc->sc_sensor->width;
-	sc->sc_mode.height = sc->sc_sensor->height;
-	sc->sc_mode.input = sc->sc_sensor->output;
-	a133_vin_mode_layout(&sc->sc_mode);
+	a133cam_layout(sc->sc_sensor, sc->sc_modeno, &sc->sc_mode);
 	error = a133cam_alloc_buffers(sc);
 	if (error != 0)
 		a133cam_power_off(sc);
@@ -638,7 +651,12 @@ a133cam_start_transfer(void *arg)
 		error = EBUSY;
 		goto out;
 	}
-	error = gcmipi_configure(sc->sc_i2c, sc->sc_addr, sc->sc_sensor);
+	error = gcmipi_configure(sc->sc_i2c, sc->sc_addr, sc->sc_sensor,
+	    &sc->sc_sensor->modes[sc->sc_modeno]);
+	if (error == 0 && sc->sc_sensor->has_controls)
+		error = gcmipi_set_controls(sc->sc_i2c, sc->sc_addr,
+		    sc->sc_sensor, &sc->sc_sensor->modes[sc->sc_modeno],
+		    &sc->sc_ctl);
 	if (error == ENOTSUP) {
 		aprint_error_dev(sc->sc_dev, "no mode table for %s\n",
 		    sc->sc_sensor->name);
@@ -736,6 +754,20 @@ a133cam_businfo(void *arg)
 	return "fdt";
 }
 
+static void
+a133cam_describe(const struct a133_vin_mode *mode, struct video_format *format)
+{
+
+	memset(format, 0, sizeof(*format));
+	format->pixel_format = mode->input == GCMIPI_YUYV ?
+	    VIDEO_FORMAT_NV12 : VIDEO_FORMAT_SBGGR8;
+	format->width = mode->width;
+	format->height = mode->height;
+	format->stride = mode->stride;
+	format->sample_size = mode->size;
+	format->aspect_x = format->aspect_y = 1;
+}
+
 static int
 a133cam_get_format(void *arg, struct video_format *format)
 {
@@ -743,14 +775,7 @@ a133cam_get_format(void *arg, struct video_format *format)
 
 	if (sc->sc_sensor == NULL)
 		return ENXIO;
-	memset(format, 0, sizeof(*format));
-	format->pixel_format = sc->sc_mode.input == GCMIPI_YUYV ?
-	    VIDEO_FORMAT_NV12 : VIDEO_FORMAT_SBGGR8;
-	format->width = sc->sc_mode.width;
-	format->height = sc->sc_mode.height;
-	format->stride = sc->sc_mode.stride;
-	format->sample_size = sc->sc_mode.size;
-	format->aspect_x = format->aspect_y = 1;
+	a133cam_describe(&sc->sc_mode, format);
 	return 0;
 }
 
@@ -763,12 +788,188 @@ a133cam_enum_format(void *arg, uint32_t index, struct video_format *format)
 	return a133cam_get_format(arg, format);
 }
 
-/* There is one mode: every request gets it. */
+/* The smallest mode that covers the size, or else the largest one. */
+static u_int
+a133cam_find_mode(const struct gcmipi_sensor *sensor, uint32_t width,
+    uint32_t height)
+{
+	const struct gcmipi_mode *m, *best = &sensor->modes[0];
+	bool covers, best_covers, better;
+	size_t i;
+
+	best_covers = best->width >= width && best->height >= height;
+	for (i = 1; i < sensor->nmodes; i++) {
+		m = &sensor->modes[i];
+		covers = m->width >= width && m->height >= height;
+		if (covers != best_covers)
+			better = covers;
+		else if (covers)
+			better = m->width * m->height <
+			    best->width * best->height;
+		else
+			better = m->width * m->height >
+			    best->width * best->height;
+		if (better) {
+			best = m;
+			best_covers = covers;
+		}
+	}
+	return best - sensor->modes;
+}
+
+static int
+a133cam_try_format(void *arg, struct video_format *format)
+{
+	struct a133cam_softc *sc = arg;
+	struct a133_vin_mode mode;
+
+	if (sc->sc_sensor == NULL)
+		return ENXIO;
+	a133cam_layout(sc->sc_sensor, a133cam_find_mode(sc->sc_sensor,
+	    format->width, format->height), &mode);
+	a133cam_describe(&mode, format);
+	return 0;
+}
+
 static int
 a133cam_set_format(void *arg, struct video_format *format)
 {
+	struct a133cam_softc *sc = arg;
+	u_int modeno;
+	int error = 0;
 
-	return a133cam_get_format(arg, format);
+	if (sc->sc_sensor == NULL)
+		return ENXIO;
+	mutex_enter(&sc->sc_lock);
+	modeno = a133cam_find_mode(sc->sc_sensor, format->width,
+	    format->height);
+	if (modeno != sc->sc_modeno && sc->sc_streaming)
+		error = EBUSY;
+	else {
+		sc->sc_modeno = modeno;
+		a133cam_layout(sc->sc_sensor, modeno, &sc->sc_mode);
+		a133cam_describe(&sc->sc_mode, format);
+	}
+	mutex_exit(&sc->sc_lock);
+	return error;
+}
+
+static const struct a133cam_control {
+	enum video_control_id	id;
+	enum video_control_type	type;
+	const char		*name;
+	int			min, max;
+	size_t			member;	/* of struct gcmipi_controls */
+} a133cam_controls[] = {
+#define A133CAM_CTL(id, type, name, min, max, member) \
+	{ id, type, name, min, max, offsetof(struct gcmipi_controls, member) }
+	A133CAM_CTL(VIDEO_CONTROL_GAIN_AUTO, VIDEO_CONTROL_TYPE_BOOL,
+	    "Auto exposure", 0, 1, autoexposure),
+	A133CAM_CTL(VIDEO_CONTROL_EXPOSURE_TIME_ABSOLUTE,
+	    VIDEO_CONTROL_TYPE_INT, "Exposure, lines", 1, 0x1fff, exposure),
+	A133CAM_CTL(VIDEO_CONTROL_GAIN, VIDEO_CONTROL_TYPE_INT,
+	    "Gain", 1, 255, gain),
+	A133CAM_CTL(VIDEO_CONTROL_BRIGHTNESS, VIDEO_CONTROL_TYPE_INT,
+	    "Auto exposure target", 16, 240, target),
+	A133CAM_CTL(VIDEO_CONTROL_BACKLIGHT_COMPENSATION,
+	    VIDEO_CONTROL_TYPE_BOOL, "Backlight compensation", 0, 1,
+	    backlight),
+#undef A133CAM_CTL
+};
+
+static int *
+a133cam_member(struct gcmipi_controls *ctl, const struct a133cam_control *c)
+{
+
+	return (int *)((char *)ctl + c->member);
+}
+
+static const struct a133cam_control *
+a133cam_find_control(const struct a133cam_softc *sc, uint16_t id)
+{
+	size_t i;
+
+	if (sc->sc_sensor == NULL || !sc->sc_sensor->has_controls)
+		return NULL;
+	for (i = 0; i < __arraycount(a133cam_controls); i++)
+		if (a133cam_controls[i].id == id)
+			return &a133cam_controls[i];
+	return NULL;
+}
+
+static int
+a133cam_get_control_desc_group(void *arg,
+    struct video_control_desc_group *group)
+{
+	struct a133cam_softc *sc = arg;
+	const struct a133cam_control *c;
+	struct video_control_desc *desc = group->desc;
+	struct gcmipi_controls def;
+
+	c = a133cam_find_control(sc, group->group_id);
+	if (c == NULL || group->length != 1)
+		return EINVAL;
+	gcmipi_default_controls(&sc->sc_sensor->modes[sc->sc_modeno], &def);
+	desc->group_id = desc->control_id = c->id;
+	strlcpy((char *)desc->name, c->name, sizeof(desc->name));
+	desc->flags = VIDEO_CONTROL_FLAG_READ | VIDEO_CONTROL_FLAG_WRITE;
+	desc->type = c->type;
+	desc->min = c->min;
+	desc->max = c->max;
+	desc->step = 1;
+	desc->def = *a133cam_member(&def, c);
+	return 0;
+}
+
+/*
+ * While the sensor runs, the exposure and the gain are what it uses now, so
+ * a program can read what the automatic exposure chose.
+ */
+static int
+a133cam_get_control_group(void *arg, struct video_control_group *group)
+{
+	struct a133cam_softc *sc = arg;
+	const struct a133cam_control *c;
+	struct gcmipi_controls now;
+	int error = 0;
+
+	c = a133cam_find_control(sc, group->group_id);
+	if (c == NULL || group->length != 1)
+		return EINVAL;
+	mutex_enter(&sc->sc_lock);
+	gcmipi_default_controls(&sc->sc_sensor->modes[sc->sc_modeno], &now);
+	if (*a133cam_member(&sc->sc_ctl, c) != GCMIPI_UNSET)
+		*a133cam_member(&now, c) = *a133cam_member(&sc->sc_ctl, c);
+	if (sc->sc_streaming && (c->id == VIDEO_CONTROL_GAIN ||
+	    c->id == VIDEO_CONTROL_EXPOSURE_TIME_ABSOLUTE))
+		error = gcmipi_get_exposure(sc->sc_i2c, sc->sc_addr,
+		    sc->sc_sensor, &now.exposure, &now.gain);
+	group->control[0].value = *a133cam_member(&now, c);
+	mutex_exit(&sc->sc_lock);
+	return error;
+}
+
+static int
+a133cam_set_control_group(void *arg, const struct video_control_group *group)
+{
+	struct a133cam_softc *sc = arg;
+	const struct a133cam_control *c;
+	int value, error = 0;
+
+	c = a133cam_find_control(sc, group->group_id);
+	if (c == NULL || group->length != 1)
+		return EINVAL;
+	value = group->control[0].value;
+	if (value < c->min || value > c->max)
+		return ERANGE;
+	mutex_enter(&sc->sc_lock);
+	*a133cam_member(&sc->sc_ctl, c) = value;
+	if (sc->sc_streaming)
+		error = gcmipi_set_controls(sc->sc_i2c, sc->sc_addr,
+		    sc->sc_sensor, &sc->sc_sensor->modes[sc->sc_modeno],
+		    &sc->sc_ctl);
+	mutex_exit(&sc->sc_lock);
+	return error;
 }
 
 static const struct video_hw_if a133cam_hw_if = {
@@ -779,9 +980,12 @@ static const struct video_hw_if a133cam_hw_if = {
 	.enum_format = a133cam_enum_format,
 	.get_format = a133cam_get_format,
 	.set_format = a133cam_set_format,
-	.try_format = a133cam_set_format,
+	.try_format = a133cam_try_format,
 	.start_transfer = a133cam_start_transfer,
 	.stop_transfer = a133cam_stop_transfer,
+	.get_control_desc_group = a133cam_get_control_desc_group,
+	.get_control_group = a133cam_get_control_group,
+	.set_control_group = a133cam_set_control_group,
 };
 
 #ifdef A133CAM_DEBUG
@@ -1110,6 +1314,8 @@ a133cam_attach(device_t parent, device_t self, void *aux)
 	sc->sc_probe = -1;	/* detach also follows a failed attach */
 #endif
 	sc->sc_node = a133cam_find_node();
+	sc->sc_ctl = (struct gcmipi_controls){ GCMIPI_UNSET, GCMIPI_UNSET,
+	    GCMIPI_UNSET, GCMIPI_UNSET, GCMIPI_UNSET };
 	sc->sc_dmat = &arm_generic_dma_tag;
 	sc->sc_vin.bst = &arm_generic_bs_tag;
 	mutex_init(&sc->sc_lock, MUTEX_DEFAULT, IPL_NONE);

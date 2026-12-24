@@ -8,10 +8,12 @@ Files are unchanged copies of esp_cam_sensor/sensors/gc2145/private_include:
 
   9aa0aa0d4ab05286a8fec28fc7c589c4d98bb461719cec7da63f5af1aa2d5207
       gc2145_mipi_1lane_24Minput_1600x1200_rgb565_le_7fps.h
+  f9e1e3934bb948b64a6795bce6636b475fa86af0141424d12b1cbce3d8ac8668
+      gc2145_mipi_1lane_24Minput_800x600_rgb565_le_30fps.h
   a09f7a725e4396b8b5e0d3156b6ce64275291be63420ceb3e98fd01c5cfff840
       gc2145_regs.h
 
-The table sets 1600x1200 at 7 frames per second on one MIPI lane for a 24 MHz
-sensor clock.  It selects RGB565 output.  sys/dev/i2c/gcmipi.c selects YUYV
-output after it writes the table.  In the table, register 0xff is a delay in
-milliseconds.
+The tables set 1600x1200 at 7 and 800x600 at 30 frames per second on one MIPI
+lane for a 24 MHz sensor clock.  They select RGB565 output.
+sys/dev/i2c/gcmipi.c selects YUYV output after it writes a table.  In a table,
+register 0xff is a delay in milliseconds.
