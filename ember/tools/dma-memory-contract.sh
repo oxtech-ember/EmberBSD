@@ -10,6 +10,8 @@ trap 'rm -rf "$work"' EXIT HUP INT TERM
     sed -n '/^fdt_dma_translate(/,/^}/p' "$src/sys/dev/fdt/fdtbus.c"
     printf 'static bus_dma_tag_t\n'
     sed -n '/^fdt_get_dma_tag(/,/^}/p' "$src/sys/dev/fdt/fdtbus.c"
+    printf 'static bool\n'
+    sed -n '/^uvm_pglist_usable(/,/^}/p' "$src/sys/uvm/uvm_pglist.c"
     printf 'static int\n'
     sed -n '/^uvm_pglistalloc_c_ps(/,/^}/p' "$src/sys/uvm/uvm_pglist.c"
     printf 'int\n'

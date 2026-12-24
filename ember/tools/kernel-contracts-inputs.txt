@@ -14,6 +14,8 @@ ember/tools/dma-memory-contract.sh sys/dev/fdt/fdtbus.c
 ember/tools/dma-memory-contract.sh sys/uvm/uvm_pglist.c
 ember/tools/pglist-single-contract.sh ember/tools/pglist-single-contract.c
 ember/tools/pglist-single-contract.sh sys/uvm/uvm_pglist.c
+ember/tools/pglist-wait-contract.sh ember/tools/pglist-wait-contract.c
+ember/tools/pglist-wait-contract.sh sys/uvm/uvm_pglist.c
 ember/tests/a733-npu-observe.py ember/tools/a733-npu-dma-contract.c
 ember/tests/a733-npu-observe.py ember/tools/a733-npu-dma-contract.py
 ember/tests/a733-npu-observe.py ember/tools/a733-npu-engine-contract.c

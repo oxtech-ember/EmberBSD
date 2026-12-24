@@ -8,6 +8,17 @@ trap 'rm -rf "$work"' EXIT HUP INT TERM
 pglist=$src/sys/uvm/uvm_pglist.c
 {
     sed -n '/^#define[[:space:]]*PGLIST_FREE_REJECTS/p' "$pglist"
+    sed -n -e '/^#define[[:space:]]*PGLIST_SMALL_PAGES/p' \
+        -e '/^#define[[:space:]]*PGLIST_SEARCH_SECONDS/p' \
+        -e '/^#define[[:space:]]*PGLIST_STALL_SECONDS/p' \
+        -e '/^#define[[:space:]]*PGLIST_PAUSE_MS/p' \
+        -e '/^#define[[:space:]]*PGLIST_SCAN_MS/p' "$pglist"
+    printf 'static int\n'
+    sed -n '/^uvm_pglist_floor(/,/^}/p' "$pglist"
+    printf 'static bool\n'
+    sed -n '/^uvm_pglist_overdue(/,/^}/p' "$pglist"
+    printf 'static void\n'
+    sed -n '/^uvm_pglist_wait(/,/^}/p' "$pglist"
     if grep -q '^uvm_pglistalloc_s_free(' "$pglist"; then
         printf 'static bool\n'
         sed -n '/^uvm_pglistalloc_s_free(/,/^}/p' "$pglist"

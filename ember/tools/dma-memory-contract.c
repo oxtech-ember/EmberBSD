@@ -19,6 +19,8 @@ struct fdt_node { int n_phandle; };
 struct fdt_dma_range { paddr_t dr_sysbase; bus_addr_t dr_busbase; bus_size_t dr_len; };
 typedef struct fdt_dma_range *bus_dma_tag_t;
 struct pglist { unsigned bits; };
+struct vm_page { int i; unsigned flags; };
+static struct vm_page pages[8];
 
 static int length, width;
 static bool reject_tag;
@@ -27,6 +29,7 @@ static unsigned char cells[24];
 static struct fdt_dma_range result[2];
 static unsigned long hint;
 static unsigned mask;
+static struct { int npages, wired; } uvmexp = { 8, 0 };
 
 #define KM_SLEEP 1
 #define KASSERT(x) assert(x)
@@ -46,6 +49,10 @@ static unsigned mask;
 #define cpu_intr_p() false
 #define cpu_softintr_p() false
 #define TAILQ_INIT(q) ((q)->bits = 0)
+#define TAILQ_REMOVE(q, pg, f) ((q)->bits &= ~(1U << (pg)->i))
+#define TAILQ_INSERT_TAIL(q, pg, f) ((q)->bits |= 1U << (pg)->i)
+#define PG_PGLCA 1U
+#define STAT_INCR(v) ((void)0)
 #define uvm_physseg_get_first() 0
 #define uvm_physseg_get_next(s) ((s) + 1)
 #define uvm_physseg_valid_p(s) ((s) == 0)
@@ -54,8 +61,8 @@ static unsigned mask;
 #define uvm_physseg_get_avail_end(s) 8UL
 #define uvm_physseg_get_start_hint(s) hint
 #define uvm_physseg_set_start_hint(s,n) (hint = (n))
-#define uvm_physseg_get_pg(s,i) (i)
-#define VM_PAGE_IS_FREE(i) ((mask >> (i)) & 1)
+#define uvm_physseg_get_pg(s,i) (&pages[i])
+#define VM_PAGE_IS_FREE(pg) ((mask >> (pg)->i) & 1)
 #define uvm_pgflcache_pause() ((void)0)
 #define uvm_pgflcache_resume() ((void)0)
 /* At the reserve threshold, neither allocator has pages available. */
@@ -84,10 +91,10 @@ uvm_contig_account(int error, int path, uint64_t ns)
 }
 
 static void
-uvm_pglist_add(int i, struct pglist *list)
+uvm_pglist_add(struct vm_page *pg, struct pglist *list)
 {
-	assert(i >= 0 && i < 8 && VM_PAGE_IS_FREE(i));
-	list->bits |= 1U << i;
+	assert(pg->i >= 0 && pg->i < 8 && VM_PAGE_IS_FREE(pg));
+	list->bits |= 1U << pg->i;
 }
 
 static const uint8_t *
@@ -209,18 +216,24 @@ check_fdt(void)
 	assert(result[0].dr_busbase == (bus_addr_t)-1);
 }
 
+/* A run takes free pages and, when the caller holds some, those too. */
 static void
-check_pages(int n, int align, int boundary, int low, int high)
+check_pages(int n, int align, int boundary, int low, int high, unsigned held)
 {
-	struct pglist list = { 0 };
+	struct pglist list = { 0 }, keep = { held };
+	const unsigned usable = mask | held;
+	unsigned taken;
 	bool possible = false, correct = false;
 	int got;
 
+	for (int i = 0; i < 8; i++)
+		pages[i] = (struct vm_page){ i, (held >> i) & 1 ? PG_PGLCA : 0 };
 	got = uvm_pglistalloc_c_ps(0, n, low * PAGE_SIZE, high * PAGE_SIZE,
-	    align * PAGE_SIZE, boundary * PAGE_SIZE, &list);
+	    align * PAGE_SIZE, boundary * PAGE_SIZE, &list,
+	    held ? &keep : NULL);
 	for (int i = low; i + n <= high; i++) {
 		unsigned run = ((1U << n) - 1) << i;
-		if (i % align || (run & mask) != run)
+		if (i % align || (run & usable) != run)
 			continue;
 		if (boundary && i / boundary != (i + n - 1) / boundary)
 			continue;
@@ -230,6 +243,12 @@ check_pages(int n, int align, int boundary, int low, int high)
 	}
 	assert(got == (possible ? n : 0));
 	assert(got ? correct : list.bits == 0);
+	/* Exactly the held pages of the run left the held list. */
+	taken = got ? held & list.bits : 0;
+	assert(keep.bits == (held & ~taken));
+	for (int i = 0; i < 8; i++)
+		assert(pages[i].flags ==
+		    ((keep.bits >> i) & 1 ? PG_PGLCA : 0));
 }
 
 int
@@ -247,10 +266,17 @@ main(void)
 					for (int h = 0; h <= 8; h++) {
 						if (b && b < n)
 							continue;
-						hint = h;
-						check_pages(n, a, b, 0, 8);
-						hint = h;
-						check_pages(n, a, b, 1, 7);
+						for (int k = 0; k < 3; k++) {
+							const unsigned held = ~mask &
+							    (k == 0 ? 0 : k == 1 ?
+							    0xffu : 0x5au);
+							hint = h;
+							check_pages(n, a, b,
+							    0, 8, held);
+							hint = h;
+							check_pages(n, a, b,
+							    1, 7, held);
+						}
 					}
 	list.bits = 1;
 	error = uvm_pglistalloc(PAGE_SIZE, (paddr_t)-1, (paddr_t)-1,
@@ -264,6 +290,10 @@ main(void)
 		    PAGE_SIZE, 0, &list, nseg, 0);
 		assert(error == ENOMEM);
 	}
+	/* More than the machine has: fail before any search. */
+	error = uvm_pglistalloc(9 * PAGE_SIZE, 0, 8 * PAGE_SIZE,
+	    PAGE_SIZE, 0, &list, 1, 1);
+	assert(error == ENOMEM);
 	assert(contig_failures == 1);
 	puts("FDT DMA ranges and UVM page allocation passed");
 	return 0;

@@ -45,6 +45,7 @@ __KERNEL_RCSID(0, "$NetBSD: uvm_pglist.c,v 1.93 2026/08/23 22:08:41 riastradh Ex
 #include <sys/condvar.h>
 #include <sys/evcnt.h>
 #include <sys/kauth.h>
+#include <sys/kernel.h>
 #include <sys/kmem.h>
 #include <sys/kthread.h>
 #include <sys/mutex.h>
@@ -73,6 +74,53 @@ u_long	uvm_pglistalloc_npages;
 #endif
 
 kmutex_t uvm_pglistalloc_contig_lock;
+
+/*
+ * Origin: EmberBSD (AI-assisted).
+ *
+ * A request that may wait keeps the pages that it has while it sleeps.  It
+ * takes them only above a floor of free memory, so that other users still
+ * get pages.  A larger request gives up after a limit: with fragmented or
+ * too small memory it would otherwise wait for ever.  A small contiguous
+ * request releases its pages and the search lock after the limit and starts
+ * again, so that the requests behind it get their turn.
+ */
+#define	PGLIST_SMALL_PAGES	8	/* such a request does not give up */
+#define	PGLIST_SEARCH_SECONDS	60	/* one contiguous search */
+#define	PGLIST_STALL_SECONDS	10	/* a list without progress */
+#define	PGLIST_PAUSE_MS		50
+#define	PGLIST_SCAN_MS		50	/* least time between two searches */
+
+/* Free pages that a waiting request leaves to others. */
+static int
+uvm_pglist_floor(void)
+{
+
+	return MAX(uvmexp.freemin,
+	    uvmexp.reserve_pagedaemon + uvmexp.reserve_kernel);
+}
+
+static bool
+uvm_pglist_overdue(int since, int seconds)
+{
+
+	return (unsigned)getticks() - (unsigned)since >=
+	    (unsigned)(seconds * hz);
+}
+
+/*
+ * Wait for the pagedaemon.  It wakes us at once while there is free memory,
+ * so also pause when the earlier wait did not give a page.
+ */
+static void
+uvm_pglist_wait(const char *wmesg, uint64_t ticket, int idle)
+{
+
+	uvm_wait(wmesg, ticket);
+	if (idle > 1)
+		(void)kpause(wmesg, false, MAX(1, mstohz(PGLIST_PAUSE_MS)),
+		    NULL);
+}
 
 /*
  * Contiguous allocation statistics (vmstat -e, group "uvm contig"):
@@ -162,9 +210,22 @@ uvm_pglist_add(struct vm_page *pg, struct pglist *rlist)
 	STAT_INCR(uvm_pglistalloc_npages);
 }
 
+static bool
+uvm_pglist_usable(const struct vm_page *pg, const struct pglist *held)
+{
+
+	return VM_PAGE_IS_FREE(pg) ||
+	    (held != NULL && (pg->flags & PG_PGLCA) != 0);
+}
+
+/*
+ * Find one run of num pages in a segment and put it on rlist.  A page of the
+ * run is free, or is on the held list of the caller (held != NULL).
+ */
 static int
 uvm_pglistalloc_c_ps(uvm_physseg_t psi, int num, paddr_t low, paddr_t high,
-    paddr_t alignment, paddr_t boundary, struct pglist *rlist)
+    paddr_t alignment, paddr_t boundary, struct pglist *rlist,
+    struct pglist *held)
 {
 	long candidate, limit, first, candidateidx, end, idx;
 	int skip;
@@ -266,7 +327,8 @@ uvm_pglistalloc_c_ps(uvm_physseg_t psi, int num, paddr_t low, paddr_t high,
 		 * testing most of those pages again in the next pass.
 		 */
 		for (idx = end - 1; idx >= candidateidx + skip; idx--) {
-			if (VM_PAGE_IS_FREE(uvm_physseg_get_pg(psi, idx)) == 0) {
+			if (!uvm_pglist_usable(uvm_physseg_get_pg(psi, idx),
+			    held)) {
 				ok = false;
 				break;
 			}
@@ -295,7 +357,8 @@ uvm_pglistalloc_c_ps(uvm_physseg_t psi, int num, paddr_t low, paddr_t high,
 
 		if (ok) {
 			while (skip-- > 0) {
-				KDASSERT(VM_PAGE_IS_FREE(uvm_physseg_get_pg(psi, candidateidx + skip)));
+				KDASSERT(uvm_pglist_usable(uvm_physseg_get_pg(psi,
+				    candidateidx + skip), held));
 			}
 #ifdef PGALLOC_VERBOSE
 			printf(": ok\n");
@@ -326,8 +389,18 @@ uvm_pglistalloc_c_ps(uvm_physseg_t psi, int num, paddr_t low, paddr_t high,
 	/*
 	 * we have a chunk of memory that conforms to the requested constraints.
 	 */
-	for (idx = candidateidx; idx < end; idx++)
-		uvm_pglist_add(uvm_physseg_get_pg(psi, idx), rlist);
+	for (idx = candidateidx; idx < end; idx++) {
+		struct vm_page *pg = uvm_physseg_get_pg(psi, idx);
+
+		if (VM_PAGE_IS_FREE(pg)) {
+			uvm_pglist_add(pg, rlist);
+		} else {
+			TAILQ_REMOVE(held, pg, pageq.queue);
+			pg->flags &= ~PG_PGLCA;
+			TAILQ_INSERT_TAIL(rlist, pg, pageq.queue);
+			STAT_INCR(uvm_pglistalloc_npages);
+		}
+	}
 
 	/*
 	 * the next time we need to search this segment, start after this
@@ -349,158 +422,117 @@ uvm_pglistalloc_c_ps(uvm_physseg_t psi, int num, paddr_t low, paddr_t high,
 	return num; /* number of pages allocated */
 }
 
+/*
+ * Look for a run in all segments.
+ *
+ * => free lists locked
+ */
+static bool
+uvm_pglistalloc_scan(int num, paddr_t low, paddr_t high, paddr_t alignment,
+    paddr_t boundary, struct pglist *rlist, struct pglist *held)
+{
+	uvm_physseg_t psi;
+	int fl;
+
+	for (fl = 0; fl < VM_NFREELIST; fl++) {
+#if (VM_PHYSSEG_STRAT == VM_PSTRAT_BIGFIRST)
+		for (psi = uvm_physseg_get_last(); uvm_physseg_valid_p(psi); psi = uvm_physseg_get_prev(psi))
+#else
+		for (psi = uvm_physseg_get_first(); uvm_physseg_valid_p(psi); psi = uvm_physseg_get_next(psi))
+#endif
+		{
+			if (uvm_physseg_get_free_list(psi) != fl)
+				continue;
+
+			if (uvm_pglistalloc_c_ps(psi, num, low, high,
+			    alignment, boundary, rlist, held) == num)
+				return true;
+		}
+	}
+	return false;
+}
+
 static int
 uvm_pglistalloc_contig_aggressive(int num, paddr_t low, paddr_t high,
     paddr_t alignment, paddr_t boundary, struct pglist *rlist)
 {
 	uint64_t ticket;
 	struct vm_page *pg;
-	struct pglist tmp;
-	paddr_t pa, off, spa, amask, bmask, rlo, rhi;
-	uvm_physseg_t upm;
-	int error, i, run, acnt;
+	struct pglist held;
+	int batch, error, idle, next, since, start;
+	bool found, last, took;
 
 	/*
-	 * Allocate pages the normal way and for each new page, check if
-	 * the page completes a range satisfying the request.
-	 * The pagedaemon will evict pages as we go and we are very likely
-	 * to get compatible pages eventually.
+	 * Allocate pages the normal way and hold them.  The pagedaemon
+	 * will evict pages as we go and we are very likely to get a run of
+	 * free and held pages eventually.  Take only what is above the
+	 * floor: the rest of the system must go on while we wait.
+	 *
+	 * A search of all pages takes the free list locks: bound the share
+	 * of time that it uses.
 	 */
 
+	TAILQ_INIT(&held);
+again:
 	error = ENOMEM;
-	TAILQ_INIT(&tmp);
-	acnt = atop(alignment);
-	amask = ~(alignment - 1);
-	bmask = ~(boundary - 1);
-	KASSERT(bmask <= amask);
+	idle = 0;
 	mutex_enter(&uvm_pglistalloc_contig_lock);
 	uvm_contig_ev_aggrruns.ev_count++;
-	while (uvm_reclaimable()) {
+	since = next = getticks();
+	for (;;) {
 		ticket = uvm_wait_prepare();
-		pg = uvm_pagealloc(NULL, 0, NULL, 0);
-		if (pg == NULL) {
-			uvm_wait("pglac2", ticket);
-			continue;
-		}
-		uvm_contig_ev_aggrpages.ev_count++;	/* contig lock held */
-		pg->flags |= PG_PGLCA;
-		TAILQ_INSERT_HEAD(&tmp, pg, pageq.queue);
-
-		pa = VM_PAGE_TO_PHYS(pg);
-		if (pa < low || pa >= high) {
-			continue;
+		took = false;
+		for (batch = uvm_availmem(false) - uvm_pglist_floor();
+		     batch > 0; batch--) {
+			pg = uvm_pagealloc(NULL, 0, NULL, 0);
+			if (pg == NULL)
+				break;
+			uvm_contig_ev_aggrpages.ev_count++; /* contig lock held */
+			pg->flags |= PG_PGLCA;
+			TAILQ_INSERT_HEAD(&held, pg, pageq.queue);
+			took = true;
 		}
 
-		upm = uvm_physseg_find(atop(pa), &off);
-		KASSERT(uvm_physseg_valid_p(upm));
-
-		spa = pa & amask;
-
-		/*
-		 * Look backward for at most num - 1 pages, back to
-		 * the highest of:
-		 *  - the first page in the physseg
-		 *  - the specified low address
-		 *  - num-1 pages before the one we just allocated
-		 *  - the start of the boundary range containing pa
-		 * all rounded up to alignment.
-		 */
-
-		rlo = roundup2(ptoa(uvm_physseg_get_avail_start(upm)), alignment);
-		rlo = MAX(rlo, roundup2(low, alignment));
-		rlo = MAX(rlo, roundup2(pa - ptoa(num - 1), alignment));
-		if (boundary) {
-			rlo = MAX(rlo, spa & bmask);
-		}
-
-		/*
-		 * Look forward as far as the lowest of:
-		 *  - the last page of the physseg
-		 *  - the specified high address
-		 *  - the boundary after pa
-		 */
-
-		rhi = ptoa(uvm_physseg_get_avail_end(upm));
-		rhi = MIN(rhi, high);
-		if (boundary) {
-			rhi = MIN(rhi, rounddown2(pa, boundary) + boundary);
-		}
-
-		/*
-		 * Make sure our range to consider is big enough.
-		 */
-
-		if (rhi - rlo < ptoa(num)) {
-			continue;
-		}
-
-		run = 0;
-		while (spa > rlo) {
-
-			/*
-			 * Examine pages before spa in groups of acnt.
-			 * If all the pages in a group are marked then add
-			 * these pages to the run.
-			 */
-
-			for (i = 0; i < acnt; i++) {
-				pg = PHYS_TO_VM_PAGE(spa - alignment + ptoa(i));
-				if ((pg->flags & PG_PGLCA) == 0) {
-					break;
-				}
-			}
-			if (i < acnt) {
+		last = uvm_pglist_overdue(since, PGLIST_SEARCH_SECONDS) ||
+		    !uvm_reclaimable();
+		start = getticks();
+		if (last || (int)((unsigned)start - (unsigned)next) >= 0) {
+			uvm_pgfl_lock();
+			found = uvm_pglistalloc_scan(num, low, high, alignment,
+			    boundary, rlist, &held);
+			uvm_pgfl_unlock();
+			if (found) {
+				error = 0;
 				break;
 			}
-			spa -= alignment;
-			run += acnt;
+			next = (int)((unsigned)getticks() +
+			    (unsigned)MAX(MAX(1, mstohz(PGLIST_SCAN_MS)),
+			    10 * (getticks() - start)));
 		}
-
-		/*
-		 * Look forward for any remaining pages.
-		 */
-
-		if (spa + ptoa(num) > rhi) {
-			continue;
-		}
-		for (; run < num; run++) {
-			pg = PHYS_TO_VM_PAGE(spa + ptoa(run));
-			if ((pg->flags & PG_PGLCA) == 0) {
-				break;
-			}
-		}
-		if (run < num) {
-			continue;
-		}
-
-		/*
-		 * We found a match.  Move these pages from the tmp list to
-		 * the caller's list.
-		 */
-
-		for (i = 0; i < num; i++) {
-			pg = PHYS_TO_VM_PAGE(spa + ptoa(i));
-			TAILQ_REMOVE(&tmp, pg, pageq.queue);
-			pg->flags &= ~PG_PGLCA;
-			TAILQ_INSERT_TAIL(rlist, pg, pageq.queue);
-			STAT_INCR(uvm_pglistalloc_npages);
-		}
-
-		error = 0;
-		break;
+		if (last)
+			break;
+		idle = took ? 0 : idle + 1;
+		uvm_pglist_wait("pglac2", ticket, idle);
 	}
 
 	/*
 	 * Free all the pages that we didn't need.
 	 */
 
-	while (!TAILQ_EMPTY(&tmp)) {
-		pg = TAILQ_FIRST(&tmp);
-		TAILQ_REMOVE(&tmp, pg, pageq.queue);
+	while (!TAILQ_EMPTY(&held)) {
+		pg = TAILQ_FIRST(&held);
+		TAILQ_REMOVE(&held, pg, pageq.queue);
 		pg->flags &= ~PG_PGLCA;
 		uvm_pagefree(pg);
 	}
 	mutex_exit(&uvm_pglistalloc_contig_lock);
+
+	/* A small request waits for as long as memory can be reclaimed. */
+	if (error != 0 && num <= PGLIST_SMALL_PAGES && uvm_reclaimable()) {
+		(void)kpause("pglac3", false,
+		    MAX(1, mstohz(PGLIST_PAUSE_MS)), NULL);
+		goto again;
+	}
 	return error;
 }
 
@@ -508,9 +540,7 @@ static int
 uvm_pglistalloc_contig(int num, paddr_t low, paddr_t high, paddr_t alignment,
     paddr_t boundary, struct pglist *rlist, int waitok, int *pathp)
 {
-	int fl;
 	int error;
-	uvm_physseg_t psi;
 
 	/* Default to "lose". */
 	error = ENOMEM;
@@ -525,31 +555,15 @@ uvm_pglistalloc_contig(int num, paddr_t low, paddr_t high, paddr_t alignment,
 	    (uvmexp.reserve_pagedaemon + uvmexp.reserve_kernel))
 		goto out;
 
-	for (fl = 0; fl < VM_NFREELIST; fl++) {
-#if (VM_PHYSSEG_STRAT == VM_PSTRAT_BIGFIRST)
-		for (psi = uvm_physseg_get_last(); uvm_physseg_valid_p(psi); psi = uvm_physseg_get_prev(psi))
-#else
-		for (psi = uvm_physseg_get_first(); uvm_physseg_valid_p(psi); psi = uvm_physseg_get_next(psi))
-#endif
-		{
-			if (uvm_physseg_get_free_list(psi) != fl)
-				continue;
-
-			int done = uvm_pglistalloc_c_ps(psi, num, low, high,
-			    alignment, boundary, rlist);
-			if (done >= 0)
-				num -= done;
-			if (num == 0) {
+	if (uvm_pglistalloc_scan(num, low, high, alignment, boundary, rlist,
+	    NULL)) {
 #ifdef PGALLOC_VERBOSE
-				printf("pgalloc: %"PRIxMAX"-%"PRIxMAX"\n",
-				       (uintmax_t) VM_PAGE_TO_PHYS(TAILQ_FIRST(rlist)),
-				       (uintmax_t) VM_PAGE_TO_PHYS(TAILQ_LAST(rlist, pglist)));
+		printf("pgalloc: %"PRIxMAX"-%"PRIxMAX"\n",
+		       (uintmax_t) VM_PAGE_TO_PHYS(TAILQ_FIRST(rlist)),
+		       (uintmax_t) VM_PAGE_TO_PHYS(TAILQ_LAST(rlist, pglist)));
 #endif
-				error = 0;
-				*pathp = CONTIG_FREERUN;
-				goto out;
-			}
-		}
+		error = 0;
+		*pathp = CONTIG_FREERUN;
 	}
 out:
 	uvm_pgfl_unlock();
@@ -710,12 +724,17 @@ uvm_pglistalloc_simple(int num, paddr_t low, paddr_t high,
     struct pglist *rlist, int waitok)
 {
 	int fl, error;
+	int avail, excess, idle, left, since, total, want;
+	struct vm_page *pg;
 	uint64_t ticket;
 	uvm_physseg_t psi;
 	/* Origin: EmberBSD (AI-assisted), remove the unused allocation retry count. */
 
 	/* Default to "lose". */
 	error = ENOMEM;
+	total = left = num;
+	idle = 0;
+	since = getticks();
 
 again:
 	ticket = uvm_wait_prepare();
@@ -726,8 +745,19 @@ again:
 	uvm_pgfl_lock();
 
 	/* Are there even any free pages? */
-	if (uvm_availmem(false) <=
-	    (uvmexp.reserve_pagedaemon + uvmexp.reserve_kernel))
+	avail = uvm_availmem(false);
+	if (avail <= (uvmexp.reserve_pagedaemon + uvmexp.reserve_kernel))
+		goto out;
+
+	/*
+	 * A request that does not fit now keeps what it gets while it waits.
+	 * It takes only what is above the floor.
+	 */
+	want = num;
+	if (waitok &&
+	    num > avail - (uvmexp.reserve_pagedaemon + uvmexp.reserve_kernel))
+		want = MIN(num, avail - uvm_pglist_floor());
+	if (want <= 0)
 		goto out;
 
 	/*
@@ -735,6 +765,7 @@ again:
 	 * walk, and with it the segments that the walk can merge.
 	 */
 	if (num == 1 && uvm_pglistalloc_s_free(low, high, rlist)) {
+		num = 0;
 		error = 0;
 		goto out;
 	}
@@ -749,14 +780,16 @@ again:
 			if (uvm_physseg_get_free_list(psi) != fl)
 				continue;
 
-			int done = uvm_pglistalloc_s_ps(psi, num, low, high,
-                            rlist);
-			if (done >= 0)
+			int done = uvm_pglistalloc_s_ps(psi, want, low, high,
+			    rlist);
+			if (done >= 0) {
 				num -= done;
-			if (num == 0) {
-				error = 0;
-				goto out;
+				want -= done;
 			}
+			if (num == 0)
+				error = 0;
+			if (want == 0)
+				goto out;
 		}
 
 	}
@@ -771,8 +804,34 @@ out:
 
 	if (error) {
 		if (waitok) {
-			uvm_wait("pglalloc", ticket);
-			goto again;
+			/*
+			 * The address window can hold less than the request
+			 * expected: do not sleep with memory below the floor.
+			 */
+			for (excess = uvm_pglist_floor() - uvm_availmem(false);
+			    excess > 0 &&
+			    (pg = TAILQ_LAST(rlist, pglist)) != NULL;
+			    excess--) {
+				TAILQ_REMOVE(rlist, pg, pageq.queue);
+				uvm_pagefree(pg);
+				STAT_DECR(uvm_pglistalloc_npages);
+				num++;
+			}
+			if (num < left) {
+				/* Progress: the limit starts again. */
+				left = num;
+				idle = 0;
+				since = getticks();
+			} else {
+				idle++;
+			}
+			if (total <= PGLIST_SMALL_PAGES ||
+			    !uvm_pglist_overdue(since,
+			    PGLIST_STALL_SECONDS)) {
+				uvm_pglist_wait("pglalloc", ticket, idle);
+				goto again;
+			}
+			uvm_pglistfree(rlist);
 		} else
 			uvm_pglistfree(rlist);
 	}
@@ -808,6 +867,9 @@ uvm_pglistalloc(psize_t size, paddr_t low, paddr_t high, paddr_t alignment,
 	if (boundary != 0 && boundary < size)
 		return (EINVAL);
 	num = atop(round_page(size));
+	/* No wait can satisfy a request for more than this. */
+	if (num > uvmexp.npages - uvmexp.wired)
+		return ENOMEM;
 	if (low > (paddr_t)-1 - (alignment - 1))
 		return EINVAL;
 	low = roundup2(low, alignment);

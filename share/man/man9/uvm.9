@@ -236,6 +236,13 @@ is the maximum number of physically contiguous segments.
 If
 .Fa waitok
 is non-zero, the function may sleep until enough memory is available.
+While it sleeps, it leaves some free memory to other users.
+A request for more than 8 pages fails with
+.Er ENOMEM
+after a time limit:
+a contiguous request after 60 seconds of search,
+another request when it gets no nearer to its size for 10 seconds.
+Waiting contiguous requests search one at a time.
 (It also may give up in some situations, so a non-zero
 .Fa waitok
 does not imply that

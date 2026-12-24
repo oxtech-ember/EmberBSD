@@ -89,6 +89,7 @@ python=${NETBSD2_PYTHON:-$(command -v python3 || true)}
 run "$python" "$src/ember/tests/efi-runtime-copy-contract.py" "$src"
 run sh "$src/ember/tools/dma-memory-contract.sh"
 run sh "$src/ember/tools/pglist-single-contract.sh"
+run sh "$src/ember/tools/pglist-wait-contract.sh"
 run sh "$src/ember/tools/device-property-contract.sh" "$src"
 run sh "$src/ember/tools/dw-apb-uart-fifo-contract.sh"
 run sh "$src/ember/tools/specfs-rdev-contract.sh"

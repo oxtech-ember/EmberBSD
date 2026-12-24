@@ -48,8 +48,8 @@ static struct {
 	int bucketcount;
 } uvm = { { { { &bucket } } }, 1 };
 static struct {
-	int ncolors, reserve_pagedaemon, reserve_kernel;
-} uvmexp = { NCOLORS, 0, 0 };
+	int ncolors, reserve_pagedaemon, reserve_kernel, freemin;
+} uvmexp = { NCOLORS, 0, 0, 0 };
 
 static struct vm_page pages[PAGES];
 static unsigned long hints[2];
@@ -71,7 +71,16 @@ static int nfree, locked;
 #define uvm_physseg_set_start_hint(s,v)	(hints[s] = (v))
 #define uvm_physseg_get_pg(s,i)		(&pages[uvm_physseg_get_start(s) + (i)])
 #define uvm_wait_prepare()		0
-#define uvm_wait(w, t)			((void)(t), assert(!"slept"))
+#define uvm_wait(w, t)			((void)(w), (void)(t), assert(!"slept"))
+/* No request of this contract waits. */
+#define hz				100
+#define mstohz(ms)			((ms) / 10)
+#define getticks()			0
+#define kpause(w, i, t, m)		((void)(w), assert(!"slept"), 0)
+#define MIN(x,y)			((x) < (y) ? (x) : (y))
+#define MAX(x,y)			((x) > (y) ? (x) : (y))
+#define STAT_DECR(v)			((void)0)
+#define uvm_pagefree(pg)		release(pg)
 #define uvm_kick_pdaemon()		((void)0)
 #define uvm_availmem(x)			((void)(x), nfree)
 #define uvm_pgfl_lock()			(assert(locked == 0), locked++)
@@ -87,6 +96,8 @@ uvm_pglist_add(struct vm_page *pg, struct pglist *rlist)
 	nfree--;
 	TAILQ_INSERT_TAIL(rlist, pg, pageq.queue);
 }
+
+static void release(struct vm_page *);
 
 static void
 release(struct vm_page *pg)
