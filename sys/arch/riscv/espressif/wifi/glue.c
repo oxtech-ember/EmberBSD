@@ -2613,11 +2613,6 @@ espwifi_scan(unsigned int channels)
 	naps = n;
 	espwifi_os_log("espwifi: %u networks, %lu bytes of internal RAM free\n",
 	    n, espwifi_os_free_heap());
-	for (unsigned i = 0; i < n; i++) {
-		espwifi_os_log("espwifi:  %-32s ch %2u rssi %d auth %d\n",
-		    (const char *)aps[i].ssid, aps[i].primary, aps[i].rssi,
-		    aps[i].authmode);
-	}
 	return n;
 }
 
