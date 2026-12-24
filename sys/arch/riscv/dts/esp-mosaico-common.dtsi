@@ -41,84 +41,6 @@
 		status = "disabled";
 	};
 
-	/* Shared sensor bus; standard-mode GPIO I2C during bring-up. */
-	i2c0: i2c {
-		compatible = "i2c-gpio";
-		#address-cells = <1>;
-		#size-cells = <0>;
-		sda-gpios = <&gpio 56 GPIO_OPEN_DRAIN>;
-		scl-gpios = <&gpio 3 GPIO_OPEN_DRAIN>;
-
-		touchscreen@5a {
-			compatible = "hynitron,cst9220";
-			reg = <0x5a>;
-			power-supply = <&vcc_3v3>;
-			interrupt-parent = <&gpio>;
-			interrupts = <6 IRQ_TYPE_EDGE_FALLING>;
-		};
-
-		fuel-gauge@55 {
-			compatible = "ti,bq27220";
-			reg = <0x55>;
-		};
-
-		magnetometer@11 {
-			compatible = "bosch,bmm150";
-			reg = <0x11>;
-		};
-
-		magnetometer@12 {
-			compatible = "bosch,bmm150";
-			reg = <0x12>;
-		};
-
-		imu@69 {
-			compatible = "bosch,bmi270";
-			reg = <0x69>;
-		};
-
-		es8311: audio-codec@19 {
-			compatible = "everest,es8311";
-			reg = <0x19>;
-			#sound-dai-cells = <0>;
-		};
-	};
-
-	/* Shared expansion-slot bus; does not claim slot-control pins. */
-	i2c1: i2c-slots {
-		compatible = "i2c-gpio";
-		#address-cells = <1>;
-		#size-cells = <0>;
-		sda-gpios = <&gpio 0 GPIO_OPEN_DRAIN>;
-		scl-gpios = <&gpio 1 GPIO_OPEN_DRAIN>;
-
-		camera: camera@3c {
-			compatible = "ovti,ov3640";
-			reg = <0x3c>;
-			reset-gpios = <&gpio 53 GPIO_ACTIVE_LOW>;
-			powerdown-gpios = <&gpio 48 GPIO_ACTIVE_HIGH>;
-			power-supply = <&vcc_3v3>;
-			clocks = <&camera_xclk>;
-			clock-names = "xclk";
-			status = "disabled";
-		};
-
-		/* The SC101IOT module carries its own XCLK; its rate is unverified. */
-		camera_sc101iot: camera@68 {
-			compatible = "smartsens,sc101iot";
-			reg = <0x68>;
-			reset-gpios = <&gpio 53 GPIO_ACTIVE_LOW>;
-			powerdown-gpios = <&gpio 48 GPIO_ACTIVE_HIGH>;
-			power-supply = <&vcc_3v3>;
-			status = "disabled";
-			port {
-				sensor_out: endpoint {
-					remote-endpoint = <&dvp_in>;
-				};
-			};
-		};
-	};
-
 	memory@50000000 {
 		device_type = "memory";
 		reg = <0x50000000 0x01000000>;
@@ -176,6 +98,82 @@
 	pinctrl-0 = <&audio_pins>;
 };
 
+/* The sensors, the touch panel and the audio codec. */
+&i2c0 {
+	status = "okay";
+	clock-frequency = <100000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_pins>;
+
+	touchscreen@5a {
+		compatible = "hynitron,cst9220";
+		reg = <0x5a>;
+		power-supply = <&vcc_3v3>;
+		interrupt-parent = <&gpio>;
+		interrupts = <6 IRQ_TYPE_EDGE_FALLING>;
+	};
+
+	fuel-gauge@55 {
+		compatible = "ti,bq27220";
+		reg = <0x55>;
+	};
+
+	magnetometer@11 {
+		compatible = "bosch,bmm150";
+		reg = <0x11>;
+	};
+
+	magnetometer@12 {
+		compatible = "bosch,bmm150";
+		reg = <0x12>;
+	};
+
+	imu@69 {
+		compatible = "bosch,bmi270";
+		reg = <0x69>;
+	};
+
+	es8311: audio-codec@19 {
+		compatible = "everest,es8311";
+		reg = <0x19>;
+		#sound-dai-cells = <0>;
+	};
+};
+
+/* Shared expansion-slot bus; does not claim slot-control pins. */
+&i2c1 {
+	status = "okay";
+	clock-frequency = <100000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c1_pins>;
+
+	camera: camera@3c {
+		compatible = "ovti,ov3640";
+		reg = <0x3c>;
+		reset-gpios = <&gpio 53 GPIO_ACTIVE_LOW>;
+		powerdown-gpios = <&gpio 48 GPIO_ACTIVE_HIGH>;
+		power-supply = <&vcc_3v3>;
+		clocks = <&camera_xclk>;
+		clock-names = "xclk";
+		status = "disabled";
+	};
+
+	/* The SC101IOT module carries its own XCLK; its rate is unverified. */
+	camera_sc101iot: camera@68 {
+		compatible = "smartsens,sc101iot";
+		reg = <0x68>;
+		reset-gpios = <&gpio 53 GPIO_ACTIVE_LOW>;
+		powerdown-gpios = <&gpio 48 GPIO_ACTIVE_HIGH>;
+		power-supply = <&vcc_3v3>;
+		status = "disabled";
+		port {
+			sensor_out: endpoint {
+				remote-endpoint = <&dvp_in>;
+			};
+		};
+	};
+};
+
 &camera_dvp {
 	status = "disabled";
 	pinctrl-names = "default";
@@ -189,6 +187,32 @@
 
 &gpio {
 	status = "okay";
+
+	i2c0_pins: i2c0-pins {
+		bus {
+			pinmux = <ESP32S31_PINMUX(3, ESP32S31_I2C0_SCL,
+			    ESP32S31_I2C0_SCL)>,
+			    <ESP32S31_PINMUX(56, ESP32S31_I2C0_SDA,
+			    ESP32S31_I2C0_SDA)>;
+			input-enable;
+			output-enable;
+			drive-open-drain;
+			bias-pull-up;
+		};
+	};
+
+	i2c1_pins: i2c1-pins {
+		bus {
+			pinmux = <ESP32S31_PINMUX(1, ESP32S31_I2C1_SCL,
+			    ESP32S31_I2C1_SCL)>,
+			    <ESP32S31_PINMUX(0, ESP32S31_I2C1_SDA,
+			    ESP32S31_I2C1_SDA)>;
+			input-enable;
+			output-enable;
+			drive-open-drain;
+			bias-pull-up;
+		};
+	};
 
 	lcd_pins: lcd-pins {
 		control {

@@ -33,6 +33,12 @@
 #define ESP32S31_SPI3_WP 51
 #define ESP32S31_SPI3_CS 52
 
+/* I2C routes, the same numbers for input and output. */
+#define ESP32S31_I2C0_SCL 68
+#define ESP32S31_I2C0_SDA 69
+#define ESP32S31_I2C1_SCL 70
+#define ESP32S31_I2C1_SDA 71
+
 /* ESP-IDF v6.1 ESP32-S31 camera input routes. */
 #define ESP32S31_CAM_PCLK 158
 #define ESP32S31_CAM_DE 159

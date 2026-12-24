@@ -21,8 +21,8 @@ no viornd* 	at virtio?
 # Firmware UART remains the system console.
 esp32s31_gpio* at fdt? pass 2
 fregulator* at fdt? pass 3
-gpioiic_fdt* at fdt? pass 4
-iic* at gpioiic_fdt?
+espi2c* at fdt? pass 4
+iic* at espi2c?
 cst92xx* at iic? addr 0x5a
 wsmouse* at cst92xx?
 bq27220g* at iic?
