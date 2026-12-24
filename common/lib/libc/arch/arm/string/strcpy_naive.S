@@ -47,7 +47,7 @@ WEAK_ALIAS(strlcpy, _strlcpy)
 ENTRY(strlcpy)
 	add	ip, r1, #1		/* save src pointer (+ NUL) */
 	subs	r2, r2, #1		/* make sure there's room for a NUL */
-	blt	3f			/*   no room, do the strlen */
+	blo	3f			/*   no room, do the strlen */
 	add	r2, r2, r0		/* get end of dst */
 1:	cmp	r0, r2			/* room for another char? */
 	beq	2f			/*   no, write NUL and do the strlen */
@@ -76,8 +76,8 @@ ENTRY(strncpy)
 	teq	r3, #0			/* was it a NUL? */
 	bne	1b			/*   no, try next byte */
 2:	cmp	ip, r2			/* are at the end of dst already? */
-	strblt	r3, [ip], #1		/*   no, write a NUL */
-	blt	2b			/*       until dst is filled */
+	strblo	r3, [ip], #1		/*   no, write a NUL */
+	blo	2b			/*       until dst is filled */
 3:	RET				/* return dst pointer */
 END(strncpy)
 #else

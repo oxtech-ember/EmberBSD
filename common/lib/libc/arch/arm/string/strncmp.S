@@ -33,22 +33,26 @@
 RCSID("$NetBSD: strncmp.S,v 1.2 2013/08/19 00:57:25 matt Exp $")
 
 ENTRY(strncmp)
-/* if ((len - 1) < 0) return 0 */
+/* if (len == 0) return 0 */
 	subs	r2, r2, #1
 #ifdef __thumb__
-	bmi	5f
+	blo	5f
 #else
-	movmi	r0, #0
-	RETc(mi)
+	movlo	r0, #0
+	RETc(lo)
 #endif
 
 /* ip == last src address to compare */
 #ifdef __thumb__
 	adds	r3, r0, r2
-	mov	ip, r3
+	bcc	6f
+	movs	r3, #0		/* beyond the address space: no limit */
+	mvns	r3, r3
+6:	mov	ip, r3
 	subs	r1, r1, r0
 #else
-	add	ip, r0, r2
+	adds	ip, r0, r2
+	mvncs	ip, #0		/* beyond the address space: no limit */
 #endif
 1:
 #ifdef __thumb__

@@ -72,6 +72,10 @@ ENTRY(FUNCNAME)
 	.cfi_offset 4, -8
 #endif
 	adds	r5, r0, r1		/* get ptr to end of string */
+#ifdef __thumb__
+	it	cs
+#endif
+	mvncs	r5, #0			/*   beyond memory? no limit */
 	mov	r4, r1			/* save maxlen */
 #endif
 	adds	r2, r0, #4		/* for the final post-inc */

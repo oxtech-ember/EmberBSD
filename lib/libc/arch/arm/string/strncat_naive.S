@@ -41,7 +41,7 @@ ENTRY(strncat)
 	bne	1b			/*   no, get next byte */
 	sub	ip, ip, #1		/* back up one to the NUL */
 2:	subs	r2, r2, #1		/* subtract 1 from the count */
-	blt	3f			/*   <0? write terminating NUL */
+	blo	3f			/*   was 0? write terminating NUL */
 	ldrb	r3, [r1], #1		/* load next byte from append */
 	strb	r3, [ip], #1		/* store it */
 	teq	r3, #0			/* was it a NUL? */

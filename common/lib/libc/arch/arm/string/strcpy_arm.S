@@ -71,6 +71,22 @@ WEAK_ALIAS(strcpy, _strcpy)
 #endif
 
 /*
+ * Store the byte of r5 that comes first in memory and move on to the next.
+ * The end of a string is stored in bytes: the rest of its last word can
+ * belong to something else, which another thread may be changing.
+ */
+#ifdef __ARMEL__
+#define	STORE_BYTE							\
+	strb	r5, [r0], #1;						\
+	mov	r5, r5, lsr #8
+#else
+#define	STORE_BYTE							\
+	mov	r3, r5, lsr #24;					\
+	strb	r3, [r0], #1;						\
+	mov	r5, r5, lsl #8
+#endif
+
+/*
  * On armv6 and later, to quickly determine if a word contains a NUL (0) byte,
  * we add 254 to each byte using the UQADD8 (unsigned saturating add 8)
  * instruction.  For every non-NUL byte, the result for that byte will become
@@ -97,7 +113,8 @@ ENTRY(FUNCNAME)
 	mov	r0, r1			/* move src to r0 */
 	b	PLT_SYM(_C_LABEL(strlen)) /* and tailcall strlen */
 1:
-	sub	r2, r2, #1		/* leave one byte for NUL */
+	subs	r2, r2, #1		/* leave one byte for NUL */
+	mvnmi	r2, #0x80000000		/* the count is signed below */
 #endif
 #if defined(STRNCPY)
 	cmp	r2, #0			/* 0 length? */
@@ -403,21 +420,21 @@ ENTRY(FUNCNAME)
 	cmp	r2, #4			/* room for 4 bytes? */
 	movge	ip, #32			/*   yes, we will write 4 bytes */
 	bge	2f			/*   yes, and go do it */
-	mvn	r3, #0			/* create a mask (again) */
-	mov	ip, r2, lsl #3		/* remaining space bytes -> bits */
-	mov	r3, r3, lshi ip		/* clear remaining bytes */
-#elif defined(STRLCPY)
-	cmp	r2, #3			/* do we have room for 3 bytes & NUL? */
-	bge	2f			/*   yes, just clear out dst */
-	mov	r3, r3, lshi #8		/* mask out trailing NUL */
+1:	subs	r2, r2, #1		/* room for another byte? */
+	bmi	.Ldst_full		/*   no, done */
+	STORE_BYTE
+	b	1b
 #else
 	cmp	ip, #24			/* are we writing 3 bytes & a NUL? */
-	bge	2f			/*   yes, just overwrite dst */
-	mov	r3, r3, lshi #8		/* mask out trailing NUL */
+	beq	2f			/*   yes, just overwrite dst */
+1:	subs	ip, ip, #8		/* another byte to write? */
+	bmi	3f			/*   no, write the NUL */
+	STORE_BYTE
+	b	1b
+3:	mov	r3, #0
+	strb	r3, [r0]		/* write trailing NUL */
+	b	.Lend_of_string
 #endif /* !STRNCPY */
-	ldr	r4, [r0]		/* fetch dst word */
-	and	r4, r4, r3		/* preserve trailing bytes */
-	orr	r5, r5, r4		/* merge dst with src */
 2:	str	r5, [r0], #4		/* store last word */
 #if defined(STRNCPY)
 	subs	r2, r2, ip, lsr #3	/* subtract bytes cleared from count */
@@ -437,18 +454,16 @@ ENTRY(FUNCNAME)
 	b	.Ldst_full_word_aligned	/* the dst buffer is full */
 1:
 #endif /* STRLCPY */
-	add	r2, r2, #4		/* restore remaining space */
-	ldr	r4, [r0]		/* load dst */
-	mvn	r3, #0			/* create a mask */
-	mov	r2, r2, lsl #3		/* bytes -> bits */
-	mov	r3, r3, lshi r2		/* clear leading bytes */
-	bic	r5, r5, r3		/* clear trailing bytes from src */
+	add	r2, r2, #4		/* restore remaining space, 0 to 3 */
+2:	subs	r2, r2, #1		/* room for another byte? */
+	bmi	3f			/*   no, done */
+	STORE_BYTE
+	b	2b
+3:
 #if defined(STRLCPY)
-	mov	r3, r3, lshi #8		/* mask out trailing NUL */
+	mov	r3, #0
+	strb	r3, [r0]		/* write trailing NUL */
 #endif /* STRLCPY */
-	and	r4, r4, r3		/* preserve trailing bytes in dst */
-	orr	r4, r4, r5		/* merge src with dst */
-	str	r4, [r0], #4		/* write last word */
 	b	.Ldst_full_word_aligned
 #endif /* STRLCPY || STRNCPY */
 
@@ -513,7 +528,7 @@ ENTRY(FUNCNAME)
 1:	add	ip, r0, r2		/* calculate stopping point */
 2:	strb	r1, [r0], #1		/* clear a byte */
 	cmp	r0, ip			/* done? */
-	blt	2b			/*   no, clear next byte */
+	blo	2b			/*   no, clear next byte */
 3:	mov	r0, r6			/* restore dst pointer */
 	pop	{r4-r9}			/* restore registers */
 	RET
