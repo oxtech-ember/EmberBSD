@@ -1809,6 +1809,17 @@ do_dlsym(void *handle, const char *name, const Ver_Entry *ventry, void *retaddr)
 	const Obj_Entry *defobj;
 	DoneList donelist;
 	const u_int flags = SYMLOOK_DLSYM | SYMLOOK_IN_PLT;
+	/*
+	 * If the main program takes a function's address without being
+	 * position-independent, its PLT entry is the function's address for
+	 * the whole process.  A search that starts at the main program has
+	 * to say so too, or the two don't compare equal.
+	 */
+#ifdef __HAVE_FUNCTION_DESCRIPTORS
+	const u_int global_flags = flags;
+#else
+	const u_int global_flags = SYMLOOK_DLSYM;
+#endif
 #ifdef __HAVE_FUNCTION_DESCRIPTORS
 	sigset_t mask;
 #endif
@@ -1879,7 +1890,7 @@ do_dlsym(void *handle, const char *name, const Ver_Entry *ventry, void *retaddr)
 
 		case (intptr_t)RTLD_DEFAULT:
 			def = _rtld_symlook_default(name, &hash, obj, &defobj,
-			    flags, ventry);
+			    global_flags, ventry);
 			break;
 
 		default:
@@ -1898,7 +1909,7 @@ do_dlsym(void *handle, const char *name, const Ver_Entry *ventry, void *retaddr)
 		if (obj->mainprog) {
 			/* Search main program and all libraries loaded by it */
 			def = _rtld_symlook_list(name, &hash, &_rtld_list_main,
-			    &defobj, flags, ventry, &donelist);
+			    &defobj, global_flags, ventry, &donelist);
 		} else {
 			Needed_Entry fake;
 			DoneList depth;

@@ -48,6 +48,8 @@ TESTS_C+=	t_dlclose_thread
 TESTS_C+=	t_dlerror-cleared
 TESTS_C+=	t_dlerror-false
 TESTS_C+=	t_dlinfo
+TESTS_C+=	t_dlsym_canonical
+TESTS_C+=	t_dlsym_canonical_nopie
 TESTS_C+=	t_dlsym_next
 TESTS_C+=	t_dlvsym
 TESTS_C+=	t_hash
@@ -61,6 +63,10 @@ TESTS_C+=	t_tls_extern
 TESTS_C+=	t_tls_alignment
 
 LDFLAGS.t_dladdr+=		-Wl,-export-dynamic
+
+# Only a non-PIE program has its library function address in the PLT.
+COPTS.t_dlsym_canonical_nopie.c+=	-fno-pie
+LDADD.t_dlsym_canonical_nopie+=	-no-pie
 
 SRCS.t_ifunc_now=		t_ifunc.c
 SRCS.t_ifunc_norelro=		t_ifunc.c
