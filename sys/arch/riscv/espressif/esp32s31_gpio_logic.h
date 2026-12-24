@@ -30,4 +30,12 @@ esp32s31_route_decode(uint32_t cell, struct esp32s31_route *route)
 	*route = decoded;
 	return true;
 }
+
+/* Convert an edge of the device tree to a value of GPIO_PINn_INT_TYPE. */
+static inline int
+esp32s31_intr_type(uint32_t type)
+{
+	/* IRQ_TYPE_EDGE_RISING, _FALLING and _BOTH have the same numbers. */
+	return type >= 1 && type <= 3 ? (int)type : -1;
+}
 #endif

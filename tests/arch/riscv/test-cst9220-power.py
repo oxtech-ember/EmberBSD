@@ -26,9 +26,10 @@ def main():
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <string.h>
 typedef struct cst9220_softc *device_t;
 struct fdtbus_regulator { int unused; };
-struct cst9220_softc { void *dev, *mouse, *thread; int phandle; struct fdtbus_regulator *supply; bool ready,dying; uint16_t width,height; };
+struct cst9220_softc { void *dev, *mouse, *thread; int phandle; struct fdtbus_regulator *supply; bool ready,dying; void *ih; uint16_t width,height; };
 struct wsmousedev_attach_args { const void *accessops; void *accesscookie; };
 static struct fdtbus_regulator rail; static int has_supply,enabled,identify_count,release_count,fail_enable,fail_id;
 #define PRI_NONE 0
@@ -39,7 +40,16 @@ static struct fdtbus_regulator rail; static int has_supply,enabled,identify_coun
 #define aprint_error_dev(...) ((void)0)
 #define aprint_normal_dev(...) ((void)0)
 #define aprint_normal(...) ((void)0)
-static int of_hasprop(int p,const char *name) { (void)p;(void)name;return has_supply; }
+static int has_intr,established,wakes;
+#define IPL_VM 0
+#define cv_destroy(x) ((void)0)
+#define mutex_destroy(x) ((void)0)
+#define FDT_INTR_MPSAFE 0
+static int of_hasprop(int p,const char *name) { (void)p;return strcmp(name,"interrupts")==0 ? has_intr : has_supply; }
+static int cst_intr(void *p) { (void)p;return 1; }
+static void cst_wake(struct cst9220_softc *s) { (void)s;wakes++; }
+static void *fdtbus_intr_establish_xname(int p,int i,int l,int f,int (*h)(void *),void *a,const char *n) { (void)p;(void)i;(void)l;(void)f;(void)h;(void)a;(void)n;established++;return &established; }
+static void fdtbus_intr_disestablish(int p,void *c) { (void)p;assert(c==&established);established--; }
 static struct fdtbus_regulator *fdtbus_regulator_acquire(int p,const char *name) { (void)p;(void)name;return &rail; }
 static int fdtbus_regulator_enable(struct fdtbus_regulator *p) { (void)p;if (fail_enable)return 1;enabled=1;return 0; }
 static void fdtbus_regulator_release(struct fdtbus_regulator *p) { (void)p;release_count++; }
@@ -59,7 +69,11 @@ int main(void) {
  assert(!enabled && identify_count==1 && release_count==1 && !b.supply);
  struct cst9220_softc c={0};fail_enable=0;fail_id=1;cst_init(&c);
  assert(enabled && identify_count==2 && release_count==2 && !c.supply);
- assert(cst_detach(&a, 0)==0 && enabled && release_count==3 && !a.supply);
+ assert(!a.ih && !established);
+ assert(cst_detach(&a, 0)==0 && enabled && release_count==3 && !a.supply && wakes==1);
+ struct cst9220_softc d={0};fail_id=0;has_intr=1;cst_init(&d);
+ assert(d.ready && d.ih && established==1);
+ assert(cst_detach(&d, 0)==0 && !d.ih && !established && wakes==2);
  return 0;
 }
 '''

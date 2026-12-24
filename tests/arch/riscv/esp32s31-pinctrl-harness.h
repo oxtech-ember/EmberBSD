@@ -106,4 +106,27 @@ of_hasprop(int g, const char *name)
 			return !!(props & p[i].bit);
 	return 0;
 }
+typedef unsigned int u_int;
+#define IPL_VM 6
+#define FDT_INTR_MPSAFE 1
+#define __arraycount(a) (sizeof(a) / sizeof(*(a)))
+#define device_xname(x) "gpio"
+#define aprint_error_dev(...) ((void)0)
+#define xc_barrier(x) ((void)0)
+#define ffs32(x) __builtin_ffs((int)(x))
+static int parents;
+static void *
+fdtbus_intr_establish_xname(int phandle, u_int index, int ipl, int flags,
+    int (*func)(void *), void *arg, const char *xname)
+{
+	(void)phandle;
+	(void)index;
+	(void)ipl;
+	(void)flags;
+	(void)func;
+	(void)arg;
+	(void)xname;
+	parents++;
+	return &parents;
+}
 #include "esp32s31_gpio_logic.h"

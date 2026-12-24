@@ -24,6 +24,19 @@ cst9220_settle_ticks(unsigned int ms, unsigned int tick_rate)
 	return ticks >= INT_MAX ? INT_MAX : (int)ticks + 1;
 }
 
+/*
+ * With an interrupt, read the reports only after an edge, until this many in a
+ * row have no touch. The slow poll covers an edge that did not come.
+ */
+#define CST9220_QUIET_REPORTS 5
+#define CST9220_IDLE_MS 1000
+
+static inline bool
+cst9220_idle(bool interrupt, unsigned int quiet)
+{
+	return interrupt && quiet >= CST9220_QUIET_REPORTS;
+}
+
 /* Return one for a press, zero for release, or -1 for invalid data. */
 static inline int
 cst9220_decode(const uint8_t *data, size_t len, unsigned int width,

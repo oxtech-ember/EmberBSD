@@ -19,6 +19,10 @@ main(void)
 	assert(cst9220_settle_ticks(10, 100) == 2);
 	assert(cst9220_settle_ticks(10, 1000) == 11);
 
+	assert(!cst9220_idle(false, CST9220_QUIET_REPORTS));
+	assert(!cst9220_idle(true, CST9220_QUIET_REPORTS - 1));
+	assert(cst9220_idle(true, CST9220_QUIET_REPORTS));
+
 	assert(cst9220_decode(report, sizeof(report), 480, 480, &point) == 0);
 	report[0] = 6;
 	report[1] = 12;

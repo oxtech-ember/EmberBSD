@@ -26,7 +26,7 @@ def function(source, name):
 def main():
     p = argparse.ArgumentParser(); p.add_argument('--source',type=Path,required=True);p.add_argument('--clang',type=Path,required=True);a=p.parse_args()
     src=(a.source/'sys/dev/i2c/cst9220.c').read_text()
-    defs=src[src.index('#define CST_REPORT'):src.index('struct cst9220_softc')]
+    defs=src[src.index('#define CST_MODE_SETTLE_MS'):src.index('struct cst9220_softc')]
     f=function((a.source/'sys/dev/i2c/cst9220_frame.h').read_text(),'cst9220_settle_ticks')+'\n'+'\n'.join(function(src,n) for n in ('cst_le16','cst_identify'))
     harness=r'''
 #include <assert.h>

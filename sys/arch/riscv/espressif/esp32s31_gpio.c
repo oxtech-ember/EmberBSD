@@ -15,6 +15,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <sys/mutex.h>
 #include <sys/sysctl.h>
 #include <sys/systm.h>
+#include <sys/xcall.h>
 #include <dev/fdt/fdtvar.h>
 #include <dev/fdt/syscon.h>
 #include "esp32s31_gpio_logic.h"
@@ -33,12 +34,19 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #define GPIO_EN1_CLR 0x048
 #define GPIO_IN 0x064
 #define GPIO_IN1 0x068
+#define GPIO_STATUS_CLR 0x07c
+#define GPIO_STATUS1_CLR 0x088
+#define GPIO_INT 0x0a4		/* pins 0-31, enabled for interrupt 0 */
+#define GPIO_INT1 0x0b4		/* pins 32-61 */
 #define USB_SERIAL_JTAG_CONF0 0x018
 #define USB_SERIAL_JTAG_USB_PAD_ENABLE __BIT(14)
 #define GPIO_PIN(n) (0x0f4 + 4 * (n))
 #define GPIO_INSEL(n) (0x2f4 + 4 * (n))
 #define GPIO_OUTSEL(n) (0xaf4 + 4 * (n))
 #define GPIO_PAD_OD __BIT(2)
+#define GPIO_INT_TYPE __BITS(9, 7)
+#define GPIO_INT_ENA __BITS(17, 13)
+#define GPIO_INT_ENA_0 __BIT(13)
 #define GPIO_IN_MATRIX __BIT(9)
 #define GPIO_IN_FIELDS (__BITS(7, 0) | __BIT(8) | GPIO_IN_MATRIX)
 #define GPIO_OUT_GPIO 256
@@ -57,8 +65,16 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #define ROUTE_NONE 511
 #define PIN_MAX 62
 
+struct esp_gpio_intr {
+	int (*func)(void *);
+	void *arg;
+	unsigned int pin;
+};
 struct esp_gpio_softc {
 	device_t dev;
+	int phandle;
+	void *ih;
+	struct esp_gpio_intr intr[PIN_MAX];
 	bus_space_tag_t bst;
 	bus_space_handle_t gpio, iomux, usb_serial_jtag;
 	bool sc_usb_serial_jtag_mapped;
@@ -358,6 +374,113 @@ esp_gpio_write(device_t dev, void *priv, int value, bool raw)
 }
 
 static int
+esp_gpio_intr(void *arg)
+{
+	struct esp_gpio_softc *sc = arg;
+	uint32_t status[2];
+	int handled = 0;
+
+	status[0] = bus_space_read_4(sc->bst, sc->gpio, GPIO_INT);
+	status[1] = bus_space_read_4(sc->bst, sc->gpio, GPIO_INT1);
+	/* Clear first, so that an edge during a handler is not lost. */
+	bus_space_write_4(sc->bst, sc->gpio, GPIO_STATUS_CLR, status[0]);
+	bus_space_write_4(sc->bst, sc->gpio, GPIO_STATUS1_CLR, status[1]);
+	for (unsigned int i = 0; i < __arraycount(status); i++) {
+		while (status[i] != 0) {
+			const unsigned int bit = ffs32(status[i]) - 1;
+			const unsigned int pin = i * 32 + bit;
+
+			status[i] &= ~__BIT(bit);
+			if (pin < PIN_MAX && sc->intr[pin].func != NULL)
+				handled |=
+				    (*sc->intr[pin].func)(sc->intr[pin].arg);
+		}
+	}
+	return handled;
+}
+
+static void *
+esp_gpio_intr_establish(device_t dev, u_int *specifier, int ipl, int flags,
+    int (*func)(void *), void *arg, const char *xname)
+{
+	struct esp_gpio_softc *sc = device_private(dev);
+	const unsigned int pin = be32toh(specifier[0]);
+	const int type = esp32s31_intr_type(be32toh(specifier[1]));
+	struct esp_gpio_intr *ih;
+	uint32_t v;
+
+	/* All pins have one interrupt at IPL_VM. A level would come again at
+	 * once, because nobody can mask the pin during a slow bus transfer. */
+	if (!esp32s31_pin_valid(pin) || type < 0 || func == NULL ||
+	    arg == NULL || ipl > IPL_VM || (flags & FDT_INTR_MPSAFE) == 0) {
+		aprint_error_dev(dev, "invalid interrupt of pin %u\n", pin);
+		return NULL;
+	}
+	if (sc->ih == NULL)
+		sc->ih = fdtbus_intr_establish_xname(sc->phandle, 0, IPL_VM,
+		    FDT_INTR_MPSAFE, esp_gpio_intr, sc, device_xname(dev));
+	if (sc->ih == NULL)
+		return NULL;
+	ih = &sc->intr[pin];
+	mutex_enter(&sc->lock);
+	if ((sc->gpio_used & (UINT64_C(1) << pin)) || sc->pin_owner[pin]) {
+		mutex_exit(&sc->lock);
+		return NULL;
+	}
+	esp_gpio_enable(sc, pin, false);
+	/* An interrupt line can be open drain. */
+	if (esp_gpio_pad(sc, pin, PC_INPUT | PC_PULLUP) != 0) {
+		mutex_exit(&sc->lock);
+		return NULL;
+	}
+	sc->gpio_used |= UINT64_C(1) << pin;
+	*ih = (struct esp_gpio_intr){ .func = func, .arg = arg, .pin = pin };
+	v = bus_space_read_4(sc->bst, sc->gpio, GPIO_PIN(pin));
+	v &= ~(GPIO_INT_TYPE | GPIO_INT_ENA);
+	v |= __SHIFTIN(type, GPIO_INT_TYPE);
+	bus_space_write_4(sc->bst, sc->gpio, GPIO_PIN(pin), v);
+	bus_space_write_4(sc->bst, sc->gpio,
+	    pin < 32 ? GPIO_STATUS_CLR : GPIO_STATUS1_CLR, __BIT(pin % 32));
+	bus_space_write_4(sc->bst, sc->gpio, GPIO_PIN(pin), v | GPIO_INT_ENA_0);
+	mutex_exit(&sc->lock);
+	return ih;
+}
+
+static void
+esp_gpio_intr_disestablish(device_t dev, void *cookie)
+{
+	struct esp_gpio_softc *sc = device_private(dev);
+	struct esp_gpio_intr *ih = cookie;
+	uint32_t v;
+
+	mutex_enter(&sc->lock);
+	v = bus_space_read_4(sc->bst, sc->gpio, GPIO_PIN(ih->pin));
+	bus_space_write_4(sc->bst, sc->gpio, GPIO_PIN(ih->pin),
+	    v & ~(GPIO_INT_TYPE | GPIO_INT_ENA));
+	mutex_exit(&sc->lock);
+	/* A handler on the other processor can still run. */
+	xc_barrier(0);
+	mutex_enter(&sc->lock);
+	ih->func = NULL;
+	sc->gpio_used &= ~(UINT64_C(1) << ih->pin);
+	mutex_exit(&sc->lock);
+}
+
+static bool
+esp_gpio_intrstr(device_t dev, u_int *specifier, char *buf, size_t buflen)
+{
+	snprintf(buf, buflen, "%s pin %u", device_xname(dev),
+	    be32toh(specifier[0]));
+	return true;
+}
+
+static const struct fdtbus_interrupt_controller_func intr_funcs = {
+    .establish = esp_gpio_intr_establish,
+    .disestablish = esp_gpio_intr_disestablish,
+    .intrstr = esp_gpio_intrstr,
+};
+
+static int
 esp_gpio_set_config(device_t dev, const void *data, size_t len)
 {
 	struct esp_gpio_softc *sc = device_private(dev);
@@ -494,6 +617,7 @@ esp_gpio_attach(device_t parent, device_t self, void *aux)
 	uint32_t v;
 
 	sc->dev = self;
+	sc->phandle = phandle;
 	sc->bst = faa->faa_bst;
 	sc->lp_syscon = fdtbus_syscon_acquire(phandle,
 	    "espressif,lp-syscon");
@@ -528,6 +652,9 @@ esp_gpio_attach(device_t parent, device_t self, void *aux)
 	aprint_naive("\n");
 	aprint_normal(": GPIO and pin controller\n");
 	fdtbus_register_gpio_controller(self, phandle, &gpio_funcs);
+	if (of_hasprop(phandle, "interrupt-controller"))
+		fdtbus_register_interrupt_controller(self, phandle,
+		    &intr_funcs);
 	for (int child = OF_child(phandle); child; child = OF_peer(child))
 		fdtbus_register_pinctrl_config(self, child, &pinctrl_funcs);
 }

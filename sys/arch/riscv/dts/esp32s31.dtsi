@@ -89,6 +89,10 @@
 			espressif,lp-syscon = <&lp_sys>;
 			gpio-controller;
 			#gpio-cells = <2>;
+			interrupt-parent = <&intmtx>;
+			interrupts = <61 4>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
 			status = "disabled";
 		};
 

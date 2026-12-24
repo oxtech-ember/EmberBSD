@@ -44,6 +44,10 @@ struct cst9220_softc {
 	struct fdtbus_regulator *supply;
 	lwp_t *thread;
 	bool ready, enabled, dying, pressed, legacy;
+	void *ih;
+	kmutex_t intr_lock;
+	kcondvar_t intr_cv;
+	bool event;		/* protected by intr_lock */
 	uint16_t width, height, x, y;
 };
 static int cst_match(device_t, cfdata_t, void *);
@@ -175,16 +179,34 @@ cst_report(struct cst9220_softc *sc, bool pressed, uint16_t x, uint16_t y)
 	sc->y = y;
 }
 static void
+cst_wake(struct cst9220_softc *sc)
+{
+	mutex_enter(&sc->intr_lock);
+	sc->event = true;
+	cv_signal(&sc->intr_cv);
+	mutex_exit(&sc->intr_lock);
+}
+static int
+cst_intr(void *arg)
+{
+	cst_wake(arg);
+	return 1;
+}
+static void
 cst_poll(void *arg)
 {
 	struct cst9220_softc *sc = arg;
+	unsigned int quiet = 0;
+
 	KASSERT(KERNEL_LOCKED_P());
 	while (!sc->dying) {
 		uint8_t report[15], ack = CST_ACK;
 		struct cst9220_point point;
 		int error, decoded;
-		if (!sc->enabled || sc->mouse == NULL)
+		if (!sc->enabled || sc->mouse == NULL) {
+			quiet = CST9220_QUIET_REPORTS;
 			goto wait;
+		}
 		error = cst_io(sc, true, CST_REPORT, report, sizeof(report));
 		if (!error && !sc->legacy)
 			error = cst_io(sc, false, CST_REPORT, &ack, 1);
@@ -195,8 +217,23 @@ cst_poll(void *arg)
 			cst_report(sc, true, point.x, point.y);
 		else if (sc->pressed)
 			cst_report(sc, false, sc->x, sc->y);
+		quiet = decoded == 1 ? 0 : MIN(quiet + 1, CST9220_QUIET_REPORTS);
 	wait:
-		kpause("cstpoll", false, MAX(1, mstohz(20)), NULL);
+		mutex_enter(&sc->intr_lock);
+		if (!cst9220_idle(sc->ih != NULL, quiet)) {
+			/* Edges come during a touch, too: keep the period. */
+			sc->event = false;
+			mutex_exit(&sc->intr_lock);
+			kpause("cstpoll", false, MAX(1, mstohz(20)), NULL);
+			continue;
+		}
+		if (!sc->event && !sc->dying)
+			(void)cv_timedwait(&sc->intr_cv, &sc->intr_lock,
+			    MAX(1, mstohz(CST9220_IDLE_MS)));
+		if (sc->event)
+			quiet = 0;
+		sc->event = false;
+		mutex_exit(&sc->intr_lock);
 	}
 	kthread_exit(0);
 }
@@ -212,6 +249,8 @@ cst_attach(device_t parent, device_t self, void *aux)
 	sc->phandle = devhandle_to_of(device_handle(self));
 	aprint_naive("\n");
 	aprint_normal(": CST9220 touch controller\n");
+	mutex_init(&sc->intr_lock, MUTEX_DEFAULT, IPL_VM);
+	cv_init(&sc->intr_cv, "cstintr");
 	config_interrupts(self, cst_init);
 }
 
@@ -245,8 +284,12 @@ cst_init(device_t self)
 		                 error);
 		goto fail;
 	}
-	aprint_normal(": CST9220 project %04x, %ux%u, 20ms polling\n", project,
-	              sc->width, sc->height);
+	if (of_hasprop(sc->phandle, "interrupts"))
+		sc->ih = fdtbus_intr_establish_xname(sc->phandle, 0, IPL_VM,
+		    FDT_INTR_MPSAFE, cst_intr, sc, device_xname(self));
+	aprint_normal(": CST9220 project %04x, %ux%u, %s\n", project,
+	              sc->width, sc->height,
+	              sc->ih != NULL ? "interrupt" : "20ms polling");
 	error = kthread_create(PRI_NONE, KTHREAD_MUSTJOIN, NULL, cst_poll, sc,
 	                       &sc->thread, "%s", device_xname(self));
 	if (error != 0) {
@@ -260,12 +303,17 @@ cst_init(device_t self)
 	if (sc->mouse == NULL) {
 		sc->ready = false;
 		sc->dying = true;
+		cst_wake(sc);
 		(void)kthread_join(sc->thread);
 		sc->thread = NULL;
 		goto fail;
 	}
 	return;
 fail:
+	if (sc->ih != NULL) {
+		fdtbus_intr_disestablish(sc->phandle, sc->ih);
+		sc->ih = NULL;
+	}
 	if (sc->supply != NULL) {
 		fdtbus_regulator_release(sc->supply);
 		sc->supply = NULL;
@@ -282,6 +330,7 @@ cst_enable(void *arg)
 		return EBUSY;
 	sc->enabled = true;
 	sc->pressed = false;
+	cst_wake(sc);
 	return 0;
 }
 static void
@@ -325,10 +374,17 @@ cst_detach(device_t self, int flags)
 	sc->dying = true;
 	sc->ready = false;
 	if (sc->thread != NULL) {
+		cst_wake(sc);
 		error = kthread_join(sc->thread);
 		if (error != 0)
 			return error;
 	}
+	if (sc->ih != NULL) {
+		fdtbus_intr_disestablish(sc->phandle, sc->ih);
+		sc->ih = NULL;
+	}
+	cv_destroy(&sc->intr_cv);
+	mutex_destroy(&sc->intr_lock);
 	if (sc->supply != NULL) {
 		fdtbus_regulator_release(sc->supply);
 		sc->supply = NULL;

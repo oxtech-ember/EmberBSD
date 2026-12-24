@@ -2,6 +2,7 @@
 
 #include "esp32s31.dtsi"
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
 #include "include/dt-bindings/pinctrl/esp32s31-pinctrl.h"
 
 / {
@@ -52,6 +53,8 @@
 			compatible = "hynitron,cst9220";
 			reg = <0x5a>;
 			power-supply = <&vcc_3v3>;
+			interrupt-parent = <&gpio>;
+			interrupts = <6 IRQ_TYPE_EDGE_FALLING>;
 		};
 
 		fuel-gauge@55 {
