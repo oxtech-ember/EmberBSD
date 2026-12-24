@@ -43,35 +43,42 @@ __RCSID("$NetBSD: s_fmaf.c,v 1.3 2017/05/06 18:02:52 christos Exp $");
 /*
  * Fused multiply-add: Compute x * y + z with a single rounding error.
  *
- * A double has more than twice as much precision than a float, so
- * direct double-precision arithmetic suffices, except where double
- * rounding occurs.
+ * The product is exact in double.  The sum is rounded to odd: when it is
+ * inexact, take the one of the two enclosing doubles whose last bit is
+ * set.  Such a value is never a halfway case of a shorter format, so the
+ * conversion to float rounds correctly, to subnormal numbers too, where
+ * fewer bits remain than in a normal float.
  */
 float
 fmaf(float x, float y, float z)
 {
-	double xy, result;
+	volatile double sum, t, ez, exy;
+	double xy, result, err;
 	uint32_t hr, lr;
 
 	xy = (double)x * y;
-	result = xy + z;
+	sum = xy + z;
+	result = sum;
 	EXTRACT_WORDS(hr, lr, result);
-	/* Common case: The double precision result is fine. */
-	if ((lr & 0x1fffffff) != 0x10000000 ||	/* not a halfway case */
-	    (hr & 0x7ff00000) == 0x7ff00000 ||	/* NaN */
-	    result - xy == z ||			/* exact */
-	    fegetround() != FE_TONEAREST)	/* not round-to-nearest */
+	if ((lr & 1) != 0 ||			/* odd already */
+	    (hr & 0x7ff00000) == 0x7ff00000 ||	/* Inf or NaN */
+	    fegetround() != FE_TONEAREST)	/* rounds twice the same way */
 		return (result);
 
-	/*
-	 * If result is inexact, and exactly halfway between two float values,
-	 * we need to adjust the low-order bit in the direction of the error.
-	 */
-	fesetround(FE_TOWARDZERO);
-	volatile double vxy = xy;  /* XXX work around gcc CSE bug */
-	double adjusted_result = vxy + z;
-	fesetround(FE_TONEAREST);
-	if (result == adjusted_result)
-		SET_LOW_WORD(adjusted_result, lr + 1);
-	return (adjusted_result);
+	/* The error of the sum (Knuth's TwoSum); its sign is used. */
+	t = sum - xy;
+	ez = z - t;
+	exy = sum - t;
+	exy = xy - exy;
+	err = exy + ez;
+	if (err == 0)
+		return (result);
+
+	/* Step to the neighbour on the side of the exact sum. */
+	if ((err > 0) == (result > 0))
+		lr++;
+	else if (lr-- == 0)
+		SET_HIGH_WORD(result, hr - 1);
+	SET_LOW_WORD(result, lr);
+	return (result);
 }
