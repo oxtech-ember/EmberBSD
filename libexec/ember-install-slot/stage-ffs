@@ -226,7 +226,9 @@ if [ "$method" = packages ] &&
 	fi
 fi
 if [ -z "$copied" ]; then
-	newfs -O "$format" "$raw"
+	# ember-os-slot accepts the partition type of a slot: a vendor GPT
+	# does not always call it FFS.
+	newfs -I -O "$format" "$raw"
 	mount -t ffs -o async,noatime "$device" "$root"
 	copy_tree "$work/paths"
 fi

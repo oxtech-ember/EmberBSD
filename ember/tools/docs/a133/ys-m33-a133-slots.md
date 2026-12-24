@@ -15,6 +15,8 @@ Host tests check the parts. No tablet has run them yet.
 | `ember/boot/a133-private-video.rc` | Sets mode 0600 on `/dev/video*` at each start. The image profile installs it. |
 
 Root A is the GPT partition `UDISK`. Root B is `ember-root-b`.
+The vendor GPT gives `UDISK` the Microsoft basic data type, so NetBSD calls it
+NTFS. The slot tool accepts that type on a U-Boot board. It holds FFS.
 The FAT partition `EFI` keeps the selector, the markers and both kernels.
 The U-Boot environment needs one change: it runs the selector before
 `boot_normal`. The factory boot path stays as the fallback.
@@ -52,6 +54,9 @@ boot timer with a timer that it feeds itself. It does this only when
 `ember-os-slot status` names the running slot as the confirmed slot. During a
 trial the timer and the count stay as they are, and the script waits. After
 `ember-os-slot confirm` it arms the watchdog.
+
+If `ember-os-slot status` fails, the script writes the reason to the system log
+once. The boot timer then restarts the board.
 
 Enable it in `rc.conf`, and name the line that the product writes when its
 screen is ready:

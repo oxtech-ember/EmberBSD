@@ -449,6 +449,17 @@ class HealthTests(unittest.TestCase):
             _, calls = self.run_health(status, rounds=6)
         self.assertEqual(self.ticks(calls), 4)
 
+    def test_unreadable_slot_state_is_logged_once_and_keeps_the_boot_timer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            alerts = Path(directory) / 'alerts'
+            count, calls = self.run_health(
+                'echo "ambiguous or non-FFS slot A" >&2; exit 1', rounds=4,
+                settings=f'logger() {{ echo "$*" >> {alerts}; }}\n')
+            lines = alerts.read_text().splitlines()
+        self.assertEqual((calls, count), ([], b'2'))
+        self.assertEqual(len(lines), 1)
+        self.assertIn('non-FFS slot A', lines[0])
+
     def test_disarmed_timer_is_armed_again(self):
         _, calls = self.run_health(self.status('A', 'A'), rounds=5, disarm_at=2)
         self.assertEqual(calls, self.ARM + ['-t', '-t'] + self.ARM + ['-t', '-t', '-t'])

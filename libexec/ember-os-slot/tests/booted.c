@@ -69,6 +69,16 @@ main(void)
 	booted("{\"recovery\":\"spare\"}");
 	expect("0");
 
+	/* A vendor GPT gives a U-Boot slot the NTFS type. */
+	struct slot kind;
+	memset(&kind, 0, sizeof(kind));
+	assert(slot_type(&kind, DKW_PTYPE_FFS));
+	assert(slot_type(&kind, DKW_PTYPE_NTFS));
+	assert(!slot_type(&kind, DKW_PTYPE_FAT));
+	kind.efi = 1;
+	assert(slot_type(&kind, DKW_PTYPE_FFS));
+	assert(!slot_type(&kind, DKW_PTYPE_NTFS));
+
 	assert(unlink(path) == 0 && rmdir(dir) == 0);
 	puts("boot attempt count ok");
 	return 0;

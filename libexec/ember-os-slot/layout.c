@@ -278,6 +278,21 @@ slot_shared_data(const struct eu_json *profile)
 	return active;
 }
 
+/*
+ * Origin: EmberBSD (AI-assisted).
+ *
+ * The vendor GPT of a U-Boot board can give every partition the Microsoft
+ * basic data type, which the kernel reports as NTFS.  The profile names the
+ * slot, and the installer looks at the content before it writes there.
+ */
+static int
+slot_type(const struct slot *s, const char *ptype)
+{
+
+	return strcmp(ptype, DKW_PTYPE_FFS) == 0 ||
+	    (!s->efi && strcmp(ptype, DKW_PTYPE_NTFS) == 0);
+}
+
 static void
 devices(struct slot *s)
 {
@@ -312,7 +327,7 @@ devices(struct slot *s)
 		for (j = 0; j < 2; j++) {
 			if (strcmp((char *)w->dkw_wname, s->label[j]))
 				continue;
-			if (s->device[j][0] || strcmp(w->dkw_ptype, DKW_PTYPE_FFS))
+			if (s->device[j][0] || !slot_type(s, w->dkw_ptype))
 				errx(1, "ambiguous or non-FFS slot %c", 'A' + j);
 			slot_path(s->device[j], sizeof(s->device[j]), "/dev", w->dkw_devname);
 			if (!strcmp(w->dkw_devname, root.dkw_devname))
