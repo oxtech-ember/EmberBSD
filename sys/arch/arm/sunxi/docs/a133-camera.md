@@ -86,7 +86,8 @@ the log gives the exposure, the three gains and the measured luminance.
 
 ### Open questions
 
-A tablet run does not agree with the controls:
+The exposure controls are not verified. The other parts of this tablet run
+passed. The run does not agree with the controls:
 
 | Controls | Lines read back | Mean of the picture | Bright pixels |
 |---|---|---|---|
