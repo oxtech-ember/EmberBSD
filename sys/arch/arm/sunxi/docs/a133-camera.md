@@ -14,6 +14,7 @@ until a program opens `/dev/video0`. It loses power at the last close.
 | Receiver, parser and memory writer registers | `sun50i_a133_vin.c` |
 | Sensor identification, modes, exposure and stream | `dev/i2c/gcmipi.c` |
 | Frame grab tool | `ember/tools/video-grab.c` |
+| Long stream check, numbers only | `ember/tools/video-stream.c` |
 
 The FDT adapter acts only on an `allwinner,sunxi-vin-media` node. It adds
 clocks, resets, two pin groups and `ember,i2c-bus` to that node. It enables
@@ -191,7 +192,8 @@ A later run streamed 1600x1200 for 600 seconds at 8.14 frames each second,
 with no lost frames and no overflows. It also opened the camera 20 times.
 
 A later run streamed 800x600 for 60 seconds: 1809 frames, 30.14 each second,
-no lost or short frames. The longest gap was 34 ms. A 1600x1200 colour frame
+no lost or short frames. The longest gap was 34 ms. `video-stream -t 60` gives
+these numbers. A 1600x1200 colour frame
 had correct colours and orientation.
 
 Not tested: the pre and post gain writes, the exposure log line, a GC02M1
