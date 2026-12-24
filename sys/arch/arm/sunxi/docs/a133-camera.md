@@ -12,7 +12,7 @@ until a program opens `/dev/video0`. It loses power at the last close.
 | Resources in the vendor tree | `sun50i_a133_fdt.c` |
 | Power, interrupt, buffers, video(4) | `sun50i_a133_camera.c` |
 | Receiver, parser and memory writer registers | `sun50i_a133_vin.c` |
-| Sensor identification, mode and stream | `dev/i2c/gcmipi.c` |
+| Sensor identification, modes, exposure and stream | `dev/i2c/gcmipi.c` |
 | Frame grab tool | `ember/tools/video-grab.c` |
 
 The FDT adapter acts only on an `allwinner,sunxi-vin-media` node. It adds
@@ -38,8 +38,45 @@ system that the profile did not build, install
 `ember/boot/a133-private-video.rc` under that name. A product that needs the
 camera without root needs a group of its own and the mode 0660.
 
-`video-grab` writes one brightness image in PGM format. It uses memory mapped
-streaming.
+`video-grab` writes one brightness image in PGM format. With `-c` it writes a
+colour PPM image. It uses memory mapped streaming.
+
+```sh
+video-grab -c > frame.ppm
+video-grab -c -m 1600x1200 > large.ppm
+video-grab -c -b -v > backlit.ppm
+```
+
+## Picture size
+
+| Size | Frames each second | Status |
+|---|---|---|
+| 800x600, default | 30 in the table | Not tested on a tablet |
+| 1600x1200 | 7 in the table, 8.14 measured | Tested |
+
+`VIDIOC_S_FMT` selects the smallest mode that covers the size. It fails with
+`EBUSY` while another size streams. The driver keeps the mode until the module
+unloads.
+
+## Exposure
+
+The GC2145 sets its exposure and gain itself. The mode tables turn the
+automatic white balance on too. V4L2 controls change the exposure.
+
+| Control | `video-grab` | Meaning |
+|---|---|---|
+| `V4L2_CID_AUTOGAIN` | `-e` turns it off | Automatic exposure on the sensor |
+| `V4L2_CID_BACKLIGHT_COMPENSATION` | `-b` | Measure only the centre of the picture |
+| `V4L2_CID_BRIGHTNESS` | `-y` | Luminance that the automatic exposure aims at, 16 to 240 |
+| `V4L2_CID_EXPOSURE` | `-e` | Exposure in sensor lines, without automatic exposure |
+| `V4L2_CID_GAIN` | `-g` | Global gain register, 4.4 fixed point |
+
+A dark object before a bright ceiling needs `-b`, or a larger `-y`. The object
+must be in the centre for `-b`. While the camera streams, `VIDIOC_G_CTRL`
+reads the exposure and the gain from the sensor. `video-grab -v` prints them.
+
+The driver keeps the controls until the module unloads. `video-grab -a`
+returns them to the defaults. The controls are not tested on a tablet.
 
 ## Bring-up build
 
@@ -70,10 +107,11 @@ A YUV sensor gives NV12 frames. A raw sensor gives 8-bit Bayer frames. The
 memory writer has no packed YUYV output.
 
 The vendor driver makes 4:2:0 chroma with the scaler. This driver does not
-program the scaler, and it is not known what the writer then does. Each buffer
-therefore has room for a 4:2:2 frame. At the start of a stream the module
-fills the space behind the frame. At the stop it reports a writer that changed
-this space. Use only the luminance until a tablet shows the result.
+program the scaler. A tablet run showed that the writer then stays inside an
+NV12 frame. Nobody has looked at the chroma yet, so the colours are not
+confirmed. Each buffer keeps room for a 4:2:2 frame. At the start of a stream
+the module fills the space behind the frame. At the stop it reports a writer
+that changed this space.
 
 The module uses three contiguous buffers. At each frame start the interrupt
 handler gives the writer the next buffer. A workqueue copies the complete
@@ -92,8 +130,9 @@ The vendor tree lists several sensor candidates on the same pins. The first
 open of the device reads the identifier of the front candidate first. Only
 GC2145 and GC02M1 are known to the driver.
 
-GC2145 uses an Apache-2.0 mode table from Espressif, see
-`sys/external/apache2/esp-cam-sensor/README`. The mode is 1600x1200 YUYV.
+GC2145 uses Apache-2.0 mode tables from Espressif, see
+`sys/external/apache2/esp-cam-sensor/README`. The modes give YUYV. The
+800x600 mode reads the whole sensor area and scales it down.
 
 GC02M1 has no mode table, because the known tables are under the GPL. The
 driver identifies this sensor but gets no frames from it.
@@ -123,6 +162,8 @@ That module also had 4:2:0 buffers, and no frame was ever captured with them.
 The earlier frames came from a bring-up build with 4:2:2 buffers, in the first
 minutes after a boot.
 
-Not tested: colour, a GC02M1 board, `modunload`, power use and long runs. The
-hardware test used a module without the later changes to the frame number, the
-stream stop and the unload, and a kernel without the `video(4)` changes.
+A later run streamed 1600x1200 for 600 seconds at 8.14 frames each second,
+with no lost frames and no overflows. It also opened the camera 20 times.
+
+Not tested: colour, the 800x600 mode, the exposure controls, a GC02M1 board,
+`modunload` and power use.
