@@ -51,7 +51,7 @@ video-grab -c -b -v > backlit.ppm
 
 | Size | Frames each second | Status |
 |---|---|---|
-| 800x600, default | 30 in the table | Not tested on a tablet |
+| 800x600, default | 30 in the table, 30.14 measured | Tested |
 | 1600x1200 | 7 in the table, 8.14 measured | Tested |
 
 `VIDIOC_S_FMT` selects the smallest mode that covers the size. It fails with
@@ -76,7 +76,33 @@ must be in the centre for `-b`. While the camera streams, `VIDIOC_G_CTRL`
 reads the exposure and the gain from the sensor. `video-grab -v` prints them.
 
 The driver keeps the controls until the module unloads. `video-grab -a`
-returns them to the defaults. The controls are not tested on a tablet.
+returns them to the defaults.
+
+The automatic exposure also drives a pre gain and a post gain, registers
+`b1` and `b2`. `V4L2_CID_GAIN` does not include them. Without the automatic
+exposure the driver writes their reset values, 32 and 64. At each stream stop
+the log gives the exposure, the three gains and the measured luminance.
+
+### Open questions
+
+A tablet run does not agree with the controls:
+
+| Controls | Lines read back | Mean of the picture | Bright pixels |
+|---|---|---|---|
+| automatic | 1284 | 68 | 3 % |
+| automatic, target 180 | | 71 | 3 % |
+| manual, 100 lines | 100 | 150 | 49 % |
+
+1284 lines is the longest exposure of the 30 frame table, three flicker steps.
+The manual picture must be darker, and it is brighter. The cause is not known.
+The registers do not show it: the datasheet lists `03` and `04` as read only,
+but the readback follows the write. The module of that run did not set `b1`
+and `b2`.
+
+The share of bright pixels stays at 3 % with every automatic setting. A
+highlight limit of the automatic exposure can explain that the target has
+almost no effect. The table leaves bit 7 of page 1 register `0b`, "fix
+target", clear. This is not tested.
 
 ## Bring-up build
 
@@ -108,8 +134,7 @@ memory writer has no packed YUYV output.
 
 The vendor driver makes 4:2:0 chroma with the scaler. This driver does not
 program the scaler. A tablet run showed that the writer then stays inside an
-NV12 frame. Nobody has looked at the chroma yet, so the colours are not
-confirmed. Each buffer keeps room for a 4:2:2 frame. At the start of a stream
+NV12 frame. Each buffer keeps room for a 4:2:2 frame. At the start of a stream
 the module fills the space behind the frame. At the stop it reports a writer
 that changed this space.
 
@@ -165,5 +190,9 @@ minutes after a boot.
 A later run streamed 1600x1200 for 600 seconds at 8.14 frames each second,
 with no lost frames and no overflows. It also opened the camera 20 times.
 
-Not tested: colour, the 800x600 mode, the exposure controls, a GC02M1 board,
-`modunload` and power use.
+A later run streamed 800x600 for 60 seconds: 1809 frames, 30.14 each second,
+no lost or short frames. The longest gap was 34 ms. A 1600x1200 colour frame
+had correct colours and orientation.
+
+Not tested: the pre and post gain writes, the exposure log line, a GC02M1
+board, `modunload` and power use.

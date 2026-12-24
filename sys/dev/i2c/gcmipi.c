@@ -38,11 +38,17 @@ __CTASSERT(GC2145_REG_DELAY == GCMIPI_DELAY);
 #define GC_EXPOSURE_HIGH	0x03	/* lines, bits 12:8 */
 #define GC_EXPOSURE_LOW		0x04
 #define GC_GLOBAL_GAIN		0xb0	/* 4.4 fixed point */
+/* The AEC drives these.  A program can set them while the AEC is off. */
+#define GC_AUTO_PREGAIN		0xb1
+#define GC_AUTO_POSTGAIN	0xb2
+#define GC_AUTO_PREGAIN_RESET	0x20
+#define GC_AUTO_POSTGAIN_RESET	0x40
 #define GC_AEC_ENABLE		0xb6
 /* GC2145, page 1. */
 #define GC_AEC_WINDOW		0x01	/* x1, x2, y1, y2, units of 8 pixels */
 #define GC_AEC_CENTRE		0x05	/* the same for the centre window */
 #define GC_AEC_TARGET		0x13
+#define GC_AEC_LUMINANCE	0x14
 
 /* Page 3 gates the MIPI output of the GC2145. */
 static const struct gcmipi_reg gc2145_start[] = {
@@ -260,9 +266,18 @@ gcmipi_set_controls(i2c_tag_t tag, i2c_addr_t addr,
 	n = gcmipi_add(list, n, GC_AEC_ENABLE,
 	    ctl->autoexposure != GCMIPI_UNSET ? ctl->autoexposure :
 	    gcmipi_table_value(mode, 0, GC_AEC_ENABLE));
-	if (ctl->autoexposure == 0 && ctl->exposure != GCMIPI_UNSET) {
-		n = gcmipi_add(list, n, GC_EXPOSURE_HIGH, ctl->exposure >> 8);
-		n = gcmipi_add(list, n, GC_EXPOSURE_LOW, ctl->exposure & 0xff);
+	if (ctl->autoexposure == 0) {
+		if (ctl->exposure != GCMIPI_UNSET) {
+			n = gcmipi_add(list, n, GC_EXPOSURE_HIGH,
+			    ctl->exposure >> 8);
+			n = gcmipi_add(list, n, GC_EXPOSURE_LOW,
+			    ctl->exposure & 0xff);
+		}
+		/* Else the manual picture depends on what the AEC left. */
+		n = gcmipi_add(list, n, GC_AUTO_PREGAIN,
+		    GC_AUTO_PREGAIN_RESET);
+		n = gcmipi_add(list, n, GC_AUTO_POSTGAIN,
+		    GC_AUTO_POSTGAIN_RESET);
 	}
 	n = gcmipi_add(list, n, GC_GLOBAL_GAIN, ctl->gain);
 	KASSERT(n <= __arraycount(list));
@@ -270,12 +285,16 @@ gcmipi_set_controls(i2c_tag_t tag, i2c_addr_t addr,
 }
 
 int
-gcmipi_get_exposure(i2c_tag_t tag, i2c_addr_t addr,
-    const struct gcmipi_sensor *sensor, int *exposure, int *gain)
+gcmipi_get_state(i2c_tag_t tag, i2c_addr_t addr,
+    const struct gcmipi_sensor *sensor, struct gcmipi_state *state)
 {
 	static const struct gcmipi_reg page0 = { GC_PAGE, 0x00 };
-	uint8_t high, low, value;
-	int error;
+	static const struct gcmipi_reg page1 = { GC_PAGE, 0x01 };
+	static const uint8_t regs[] = { GC_EXPOSURE_HIGH, GC_EXPOSURE_LOW,
+	    GC_GLOBAL_GAIN, GC_AUTO_PREGAIN, GC_AUTO_POSTGAIN };
+	uint8_t val[__arraycount(regs)], luminance = 0;
+	size_t i;
+	int error, restore;
 
 	if (!sensor->has_controls)
 		return ENOTSUP;
@@ -285,15 +304,31 @@ gcmipi_get_exposure(i2c_tag_t tag, i2c_addr_t addr,
 	error = iic_acquire_bus(tag, 0);
 	if (error != 0)
 		return error;
-	error = gcmipi_read(tag, addr, GC_EXPOSURE_HIGH, &high);
-	if (error == 0)
-		error = gcmipi_read(tag, addr, GC_EXPOSURE_LOW, &low);
-	if (error == 0)
-		error = gcmipi_read(tag, addr, GC_GLOBAL_GAIN, &value);
+	for (i = 0; i < __arraycount(regs) && error == 0; i++)
+		error = gcmipi_read(tag, addr, regs[i], &val[i]);
 	iic_release_bus(tag, 0);
+	if (error != 0)
+		return error;
+
+	error = gcmipi_write(tag, addr, &page1, 1);
 	if (error == 0) {
-		*exposure = (high & 0x1f) << 8 | low;
-		*gain = value;
+		error = iic_acquire_bus(tag, 0);
+		if (error == 0) {
+			error = gcmipi_read(tag, addr, GC_AEC_LUMINANCE,
+			    &luminance);
+			iic_release_bus(tag, 0);
+		}
+	}
+	/* Page 0 is what the other functions expect. */
+	restore = gcmipi_write(tag, addr, &page0, 1);
+	if (error == 0)
+		error = restore;
+	if (error == 0) {
+		state->exposure = (val[0] & 0x1f) << 8 | val[1];
+		state->gain = val[2];
+		state->pregain = val[3];
+		state->postgain = val[4];
+		state->luminance = luminance;
 	}
 	return error;
 }

@@ -36,6 +36,7 @@ struct gcmipi_mode {
 /*
  * Exposure and gain.  A member with GCMIPI_UNSET keeps what the mode table
  * sets.  The sensor forgets all of this when it loses power or takes a mode.
+ * Without autoexposure the two gains that autoexposure drives are neutral.
  */
 #define GCMIPI_UNSET	(-1)
 
@@ -45,6 +46,15 @@ struct gcmipi_controls {
 	int	gain;		/* global gain register */
 	int	target;		/* luminance that autoexposure aims at */
 	int	backlight;	/* 1: measure the centre of the picture only */
+};
+
+/* What a running sensor uses. */
+struct gcmipi_state {
+	int	exposure;	/* lines */
+	int	gain;		/* global gain register */
+	int	pregain;	/* driven by autoexposure */
+	int	postgain;	/* driven by autoexposure */
+	int	luminance;	/* average that the sensor measures */
 };
 
 struct gcmipi_sensor {
@@ -81,7 +91,7 @@ int	gcmipi_set_controls(i2c_tag_t, i2c_addr_t,
 	    const struct gcmipi_sensor *, const struct gcmipi_mode *,
 	    const struct gcmipi_controls *);
 /* Read what a configured sensor uses now. */
-int	gcmipi_get_exposure(i2c_tag_t, i2c_addr_t,
-	    const struct gcmipi_sensor *, int *, int *);
+int	gcmipi_get_state(i2c_tag_t, i2c_addr_t,
+	    const struct gcmipi_sensor *, struct gcmipi_state *);
 
 #endif /* !_DEV_I2C_GCMIPI_H_ */

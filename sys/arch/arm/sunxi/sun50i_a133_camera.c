@@ -604,6 +604,21 @@ a133cam_check_guard(struct a133cam_softc *sc)
 	}
 }
 
+/* What the automatic exposure chose, for the log. */
+static void
+a133cam_report_exposure(struct a133cam_softc *sc)
+{
+	struct gcmipi_state state;
+
+	if (!sc->sc_sensor->has_controls || gcmipi_get_state(sc->sc_i2c,
+	    sc->sc_addr, sc->sc_sensor, &state) != 0)
+		return;
+	aprint_verbose_dev(sc->sc_dev,
+	    "exposure %d lines, gain %d/%d/%d, luminance %d\n",
+	    state.exposure, state.gain, state.pregain, state.postgain,
+	    state.luminance);
+}
+
 static int
 a133cam_stop_transfer(void *arg)
 {
@@ -622,6 +637,7 @@ a133cam_stop_transfer(void *arg)
 		sc->sc_streaming = false;
 		mutex_spin_exit(&sc->sc_intr_lock);
 		workqueue_wait(sc->sc_wq, &sc->sc_work);
+		a133cam_report_exposure(sc);
 		(void)gcmipi_set_stream(sc->sc_i2c, sc->sc_addr,
 		    sc->sc_sensor, false);
 		a133_vin_stop(&sc->sc_vin);
@@ -931,6 +947,7 @@ a133cam_get_control_group(void *arg, struct video_control_group *group)
 	struct a133cam_softc *sc = arg;
 	const struct a133cam_control *c;
 	struct gcmipi_controls now;
+	struct gcmipi_state state;
 	int error = 0;
 
 	c = a133cam_find_control(sc, group->group_id);
@@ -941,9 +958,14 @@ a133cam_get_control_group(void *arg, struct video_control_group *group)
 	if (*a133cam_member(&sc->sc_ctl, c) != GCMIPI_UNSET)
 		*a133cam_member(&now, c) = *a133cam_member(&sc->sc_ctl, c);
 	if (sc->sc_streaming && (c->id == VIDEO_CONTROL_GAIN ||
-	    c->id == VIDEO_CONTROL_EXPOSURE_TIME_ABSOLUTE))
-		error = gcmipi_get_exposure(sc->sc_i2c, sc->sc_addr,
-		    sc->sc_sensor, &now.exposure, &now.gain);
+	    c->id == VIDEO_CONTROL_EXPOSURE_TIME_ABSOLUTE)) {
+		error = gcmipi_get_state(sc->sc_i2c, sc->sc_addr,
+		    sc->sc_sensor, &state);
+		if (error == 0) {
+			now.exposure = state.exposure;
+			now.gain = state.gain;
+		}
+	}
 	group->control[0].value = *a133cam_member(&now, c);
 	mutex_exit(&sc->sc_lock);
 	return error;
