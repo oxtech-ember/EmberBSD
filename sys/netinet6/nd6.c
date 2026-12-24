@@ -502,7 +502,13 @@ nd6_timer_work(struct work *wk, void *arg)
 	(void)atomic_swap_uint(&nd6_timer_queued, 0);
 	membar_acquire();
 
-	SOFTNET_KERNEL_LOCK_UNLESS_NET_MPSAFE();
+	/*
+	 * Do not take softnet_lock here.  A holder of IFNET_LOCK can wait
+	 * for a cross-call that runs in the softnet soft interrupt, and
+	 * that soft interrupt can block on softnet_lock.  The address
+	 * ioctls also change addresses under KERNEL_LOCK and IFNET_LOCK.
+	 */
+	KERNEL_LOCK_UNLESS_NET_MPSAFE();
 	bound = curlwp_bind();
 	s = pserialize_read_enter();
 	IFNET_READER_FOREACH(ifp) {
@@ -517,7 +523,7 @@ nd6_timer_work(struct work *wk, void *arg)
 	}
 	pserialize_read_exit(s);
 	curlwp_bindx(bound);
-	SOFTNET_KERNEL_UNLOCK_UNLESS_NET_MPSAFE();
+	KERNEL_UNLOCK_UNLESS_NET_MPSAFE();
 
 	if (next == 0)
 		callout_stop(&nd6_timer_ch);
