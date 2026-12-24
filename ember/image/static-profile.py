@@ -108,7 +108,7 @@ def network_build_compatibility(target, settings, target_abi, compiler, runtime,
         },
         'build_flags': list(settings['flags']) + [
             '-Oz', '-ffunction-sections', '-fdata-sections',
-            'LDFLAGS.console-tools=-Wl,--gc-sections'],
+            'LDFLAGS.console-tools=-Wl,--gc-sections,-T,static-program.ld,--no-eh-frame-hdr'],
         'wpa_backend': wpa_backend or 'default',
     }
 

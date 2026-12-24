@@ -503,11 +503,14 @@ check('usr.sbin usr.bin/videoctl' in peripheral_crunch_conf[0] and
       '"$wolfssl_prefix/lib"' in crunch_source,
       'crunchgen query/build receive selected network source and crypto settings')
 check('LDFLAGS="${LDFLAGS:+$LDFLAGS }-Wl,--gc-sections"' not in crunch_source and
-      "-V 'LDFLAGS.console-tools=-Wl,--gc-sections'" in crunch_source,
+      '-V "LDFLAGS.console-tools=$static_link"' in crunch_source,
       'section GC applies to the final crunch executable, not program relocatables')
-check('link_gc="LDFLAGS.${part##*/}=-Wl,--gc-sections"' in crunch_source and
+check('link_gc="LDFLAGS.${part##*/}=$static_link"' in crunch_source and
       'component_make "$label-build" "$part" -j"$jobs" "$link_gc"' in crunch_source,
       'section GC reaches each standalone network executable through per-program link flags')
+check('static_link="-Wl,--gc-sections,-T,$here/static-program.ld,--no-eh-frame-hdr"' in crunch_source and
+      '.eh_frame' in (source / 'ember/image/static-program.ld').read_text(),
+      'static network programs have no unwind tables')
 prog_makefile = (source / 'share/mk/bsd.prog.mk').read_text()
 check('_LDFLAGS.${_P}=\t\t${LDFLAGS}  ${LDFLAGS.${_P}}' in prog_makefile and
       '${CC} ${LDFLAGS:N-pie} ${LD_DRIVER_FLAGS} -nostdlib -r -o ${.TARGET}' in

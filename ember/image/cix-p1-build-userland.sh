@@ -81,7 +81,7 @@ component()
     part=$1; shift
     label=$(printf '%s' "$part" | tr / _)
     if [ "${profile:-}" = network ]; then
-        link_gc="LDFLAGS.${part##*/}=-Wl,--gc-sections"
+        link_gc="LDFLAGS.${part##*/}=$static_link"
         component_make "$label-obj" "$part" "$link_gc" "$@" obj
         component_make "$label-build" "$part" -j"$jobs" "$link_gc" "$@" dependall
         component_make "$label-install" "$part" "$link_gc" "$@" install
@@ -91,6 +91,8 @@ component()
         component_make "$label-install" "$part" "$@" install
     fi
 }
+# Unused sections, unwind tables and RCS strings stay out of static programs.
+static_link="-Wl,--gc-sections,-T,$here/static-program.ld,--no-eh-frame-hdr"
 # The same component runner also builds a target-independent console subset.
 if [ "${1:-}" = --console-selected ]; then
     shift
@@ -181,7 +183,7 @@ if [ "${1:-}" = --console-selected ]; then
             cd "$out/crunch"
             export MAKE="$HOST_SH $wrapper $network_auth_flags"
             set -- -f -V EMBER_GREP_UNCOMPRESSED_ONLY=yes \
-                -V 'LDFLAGS.console-tools=-Wl,--gc-sections' -D "$src" \
+                -V "LDFLAGS.console-tools=$static_link" -D "$src" \
                 -V MKPAM=no -V USE_PAM=no -V MKKERBEROS=no -V USE_KERBEROS=no \
                 -V MKLDAP=no -V USE_LDAP=no -V MKYP=no -V USE_YP=no \
                 -V MKSKEY=no -V USE_SKEY=no -V MKHESIOD=no -V USE_HESIOD=no \
