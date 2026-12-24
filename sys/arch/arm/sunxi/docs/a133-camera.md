@@ -72,8 +72,11 @@ automatic white balance on too. V4L2 controls change the exposure.
 | `V4L2_CID_EXPOSURE` | `-e` | Exposure in sensor lines, without automatic exposure |
 | `V4L2_CID_GAIN` | `-g` | Global gain register, 4.4 fixed point |
 
-A dark object before a bright ceiling needs `-b`, or a larger `-y`. The object
-must be in the centre for `-b`. While the camera streams, `VIDIOC_G_CTRL`
+Manual exposure (`-e`) and manual gain (`-g`) are not verified. Use the
+automatic exposure. See [Open questions](#open-questions).
+
+`-b` or a larger `-y` are meant for a dark object before a bright ceiling. The
+object must be in the centre for `-b`. Neither is verified. While the camera streams, `VIDIOC_G_CTRL`
 reads the exposure and the gain from the sensor. `video-grab -v` prints them.
 
 The driver keeps the controls until the module unloads. `video-grab -a`
@@ -86,25 +89,57 @@ the log gives the exposure, the three gains and the measured luminance.
 
 ### Open questions
 
-The exposure controls are not verified. The other parts of this tablet run
-passed. The run does not agree with the controls:
+Do not rely on manual exposure or manual gain. The automatic exposure repeats:
+its means were 68, 67 and 72 in the run below. The manual controls did not give
+a predictable picture.
 
-| Controls | Lines read back | Mean of the picture | Bright pixels |
-|---|---|---|---|
-| automatic | 1284 | 68 | 3 % |
-| automatic, target 180 | | 71 | 3 % |
-| manual, 100 lines | 100 | 150 | 49 % |
+A run on 25 December 2026 took eight 800x600 frames of one scene. The module
+writes `b1` and `b2` in manual mode. The mean is the brightness from 0 to 255.
+Dark pixels are below 32. Bright pixels are 224 and above.
 
-1284 lines is the longest exposure of the 30 frame table, three flicker steps.
-The manual picture must be darker, and it is brighter. The cause is not known.
-The registers do not show it: the datasheet lists `03` and `04` as read only,
-but the readback follows the write. The module of that run did not set `b1`
-and `b2`.
+| Frame | Setting | Lines read back | Gain `b0`/`b1`/`b2` | Mean | Centre mean | Dark | Bright |
+|---|---|---|---|---|---|---|---|
+| 1 | automatic | 1284 | 85/53/64 | 68 | 116 | 37 % | 3 % |
+| 2 | 25 lines | 25 | 85/32/64 | 74 | 86 | 66 % | 25 % |
+| 3 | 100 lines | 100 | 85/32/64 | 111 | 149 | 51 % | 39 % |
+| 4 | 400 lines | 400 | 85/32/64 | 100 | 139 | 18 % | 3 % |
+| 5 | 100 lines, gain 32 | 100 | 32/32/64 | 138 | 166 | 44 % | 53 % |
+| 6 | automatic | 1284 | 85/53/64 | 67 | 115 | 36 % | 3 % |
+| 7 | automatic, frame 301 | 1284 | 85/53/64 | 72 | 120 | 33 % | 3 % |
+| 8 | 100 lines, frame 301 | 100 | 85/32/64 | 84 | 101 | 26 % | 1 % |
 
-The share of bright pixels stays at 3 % with every automatic setting. A
-highlight limit of the automatic exposure can explain that the target has
-almost no effect. The table leaves bit 7 of page 1 register `0b`, "fix
-target", clear. This is not tested.
+Frames 1 to 6 are the 31st frame of the stream.
+
+- More lines gave a darker picture: 100 lines gave 111, 400 lines gave 100.
+- Less gain gave a brighter picture: gain 85 gave 111, gain 32 gave 138.
+- One setting did not repeat: frame 3 gave 111, frame 8 gave 84.
+
+Four explanations were written before the run:
+
+| Explanation | Result |
+|---|---|
+| The automatic exposure uses another exposure than it reports | Not confirmed: the manual means do not rise with the lines |
+| A manual write does nothing, or uses other units | Rejected: the means differ by more than 5. This is weak, because one setting did not repeat |
+| The automatic exposure uses much less gain | Rejected: its gain is 85/53/64, the manual gain is 85/32/64 |
+| The frame comes before the setting, or is not settled | Remains: only its sign appeared, frames 3 and 8 differ |
+
+The cause is not known. All manual exposures of the run are shorter than one
+flicker step of 428 lines. The light can then change the mean from frame to
+frame. This is a guess.
+
+Next step: take two frames at 428 lines and two at 856 lines, with steady light
+and no screen in view. Equal settings must agree within 5. The frames at 856
+lines must be brighter than the frames at 428 lines.
+
+The datasheet lists `03` and `04` as read only, but the readback follows the
+write. The measured luminance read 4 with automatic frames and 1 with manual
+frames, against a target of 123. Do not rely on this value.
+
+The target (`-y`) and the centre measurement (`-b`) showed no clear effect. An
+earlier run got means of 71 and 74 with them, against 68 without them. The
+automatic frames alone spread from 67 to 72. A highlight limit of the
+automatic exposure can explain that. The table leaves bit 7 of page 1 register `0b`,
+"fix target", clear. This is not tested.
 
 ## Bring-up build
 
@@ -197,5 +232,4 @@ no lost or short frames. The longest gap was 34 ms. `video-stream -t 60` gives
 these numbers. A 1600x1200 colour frame
 had correct colours and orientation.
 
-Not tested: the pre and post gain writes, the exposure log line, a GC02M1
-board, `modunload` and power use.
+Not tested: a GC02M1 board, `modunload` and power use.
