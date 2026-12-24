@@ -2500,8 +2500,14 @@ sdmmc_mem_write_block_subr(struct sdmmc_function *sf, bus_dmamap_t dmap,
 				error = ETIMEDOUT;
 				break;
 			}
+			/*
+			 * Most writes end in less than 1 ms.  Look often at
+			 * first: a pause lasts for at least one clock tick.
+			 */
+			if (waits <= 6)
+				sdmmc_delay(10U << waits);
 			/* Bound dump-time polling even without advancing ticks. */
-			if (panicstr != NULL || doing_shutdown)
+			else if (panicstr != NULL || doing_shutdown)
 				sdmmc_delay(10000);
 			else
 				sdmmc_pause(10000, NULL);

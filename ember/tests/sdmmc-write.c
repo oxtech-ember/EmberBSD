@@ -98,7 +98,8 @@ static void sdmmc_pause(u_int usecs, void *lock) {
 	(void)kpause("sdmmcdelay", false, hz / 100, lock);
 }
 static void sdmmc_delay(u_int usecs) {
-	assert(usecs == 10000);
+	/* The first looks are short; only a dump waits 10 ms here. */
+	assert(usecs == (delays < 6 ? 20U << delays : 10000U));
 	delays++;
 }
 
@@ -221,10 +222,10 @@ main(int argc, char **argv)
 	} else if (strcmp(argv[1], "timeout") == 0) {
 		status_never_ready = true;
 		run_bio(true, false, 0, 0, 1, 0, ETIMEDOUT);
-		assert(statuses == 501 && pauses == 500 && delays == 0);
+		assert(statuses == 501 && pauses == 494 && delays == 6);
 		frozen_clock = true;
 		run_bio(true, false, 0, 0, 1, 0, ETIMEDOUT);
-		assert(statuses == 501 && pauses == 500 && delays == 0);
+		assert(statuses == 501 && pauses == 494 && delays == 6);
 		panicstr = "test panic";
 		run_bio(true, false, 0, 0, 1, 0, ETIMEDOUT);
 		assert(statuses == 501 && delays == 500 && pauses == 0);
