@@ -559,7 +559,7 @@ def network(target, toolsets=(), spi_units=(), root_filesystem='ffs',
     import re
 
     allowed_toolsets = {'system', 'audio', 'video', 'envsys', 'spi', 'transfer',
-                        'mdns', 'ssh', 'sftp', 'logging', 'display', 'usb'}
+                        'mdns', 'ssh', 'sftp', 'logging', 'display', 'usb', 'spark'}
     if (len(set(toolsets)) != len(toolsets) or
             any(not re.fullmatch(r'[a-z]+', item) or item not in allowed_toolsets
                 for item in toolsets)):
@@ -579,6 +579,8 @@ def network(target, toolsets=(), spi_units=(), root_filesystem='ffs',
         raise ValueError('SSH server must be openssh or dropbear')
     if 'ssh' not in toolsets:
         ssh_server = 'not-selected'
+    if 'spark' in toolsets and wpa_backend != 'wolfssl':
+        raise ValueError('the spark toolset requires the WolfSSL backend')
     if ssh_server != 'openssh' and 'sftp' in toolsets:
         raise ValueError('the static SFTP toolset requires the OpenSSH provider')
     if ssh_server != 'openssh':
@@ -663,6 +665,11 @@ def network(target, toolsets=(), spi_units=(), root_filesystem='ffs',
     if 'mdns' in toolsets:
         selected['crunch_programs'] += (
             'external/apache2/mDNSResponder/usr.sbin/mdnsd',)
+    if 'spark' in toolsets:
+        selected['libraries'] += ('external/mit/lua/lib/liblua',)
+        selected['crunch_programs'] += ('external/bsd/spark/bin/agent-lua',)
+        selected['device_nodes'] += ('crypto',)
+        selected['device_make_groups'] += ('crypto',)
     install_map = [('usr.bin/login', 'usr/bin/login')]
     if 'ssh' in toolsets:
         selected['device_nodes'] += ('ptm', 'ptmx')
@@ -771,7 +778,7 @@ def network_crunch_configuration(crunch_programs, wpa_backend):
 
     lines = [
         'srcdirs bin sbin usr.bin usr.sbin usr.bin/videoctl libexec '
-        'external/bsd/dhcpcd/sbin external/bsd/wpa/bin '
+        'external/bsd/dhcpcd/sbin external/bsd/spark/bin external/bsd/wpa/bin '
         'external/apache2/mDNSResponder/usr.sbin',
         'progs ' + ' '.join(names),
         'ln sh -sh',
@@ -788,6 +795,9 @@ def network_crunch_configuration(crunch_programs, wpa_backend):
         libraries.append('-laudio')
     if 'envstat' in names:
         libraries.append('-lmj')
+    if 'agent-lua' in names:
+        libraries.insert(0, '-llua')
+        libraries.append('-lcurl')
     if wpa_backend == 'wolfssl':
         libraries.extend(('-lwolfssl', '-lpthread'))
     elif wpa_backend in ('openssl', ''):
@@ -1341,6 +1351,8 @@ def run_console(arguments):
                                      'EMBER_PKGSRC_EXPORT'))
             if 'mdns' in selected_toolsets:
                 extra_path_names.append('EMBER_MDNS_SOURCE')
+            if 'spark' in selected_toolsets:
+                extra_path_names.append('EMBER_SPARK_SOURCE')
             needs_openssl = wpa_backend != 'wolfssl' or openssh_crypto == 'openssl'
             if needs_openssl:
                 network_service_sources.append('EMBER_OPENSSL_SOURCE')
@@ -1405,10 +1417,12 @@ def run_console(arguments):
                                                 '' if network_root_device.startswith('NAME=') else 'a')
         mdns_source = (os.environ.get('EMBER_MDNS_SOURCE', '')
                        if 'mdns' in selected_toolsets else '')
+        spark_source = (os.environ.get('EMBER_SPARK_SOURCE', '')
+                        if 'spark' in selected_toolsets else '')
         wolfssl_prefix = os.environ.get('EMBER_WOLFSSL_PREFIX', '') if is_network else ''
         network_sources = {}
         network_source_inputs = {}
-        wolfssl_hash = ''
+        wolfssl_hash = spark_hash = libcurl_hash = ''
         libpcap_archive_hash = ''
         if is_network:
             pkgsrc_export = os.environ['EMBER_PKGSRC_EXPORT']
@@ -1432,6 +1446,15 @@ def run_console(arguments):
                 wolfssl_hash = hashlib.sha256(
                     Path(wolfssl_prefix, 'lib/libwolfssl.a').read_bytes()).hexdigest()
                 paths.reject_overlap(str(output), wolfssl_prefix)
+            if spark_source:
+                spark_source = paths.canonical_existing(spark_source)
+                libcurl = Path(wolfssl_prefix, 'lib/libcurl.a')
+                if not wolfssl_prefix or not libcurl.is_file():
+                    raise SDKError('EMBER_WOLFSSL_PREFIX must contain libcurl.a for the spark toolset')
+                libcurl_hash = hashlib.sha256(libcurl.read_bytes()).hexdigest()
+                spark_hash = hashlib.sha256(json.dumps(
+                    inventory.snapshot_tree(Path(spark_source) / 'src'), sort_keys=True).encode()).hexdigest()
+                paths.reject_overlap(str(output), spark_source)
             source_variables = ['EMBER_DHCPCD_SOURCE', 'EMBER_LIBPCAP_SOURCE',
                                 'EMBER_WPA_SOURCE']
             if 'mdns' in selected_toolsets:
@@ -1585,6 +1608,8 @@ def run_console(arguments):
                 refresh_flags.append('EMBER_WPA_CRYPTO_BACKEND=' + wpa_backend)
             if wolfssl_prefix:
                 refresh_flags.append('EMBER_WOLFSSL_PREFIX=' + wolfssl_prefix)
+            if spark_source:
+                refresh_flags.append('EMBER_SPARK_SOURCE=' + spark_source)
 
             def clean_native(directory):
                 base = [str(output / ('nbmake-' + settings['machine'])),
@@ -1646,6 +1671,7 @@ def run_console(arguments):
                                'EMBER_ZLIB_SOURCE'))
             command.append(openssh_crypto)
             command.append(dropbear_prefix)
+            command.append(spark_source)
         orchestrator_log = network_orchestrator_log(output) if is_network else output / 'logs/orchestrator.log'
         native_os.run_native_os(native, source=str(source), routing=str(output / 'routing'), cwd=str(source),
                                 arguments=command, shell=True, log=str(orchestrator_log))
@@ -1694,6 +1720,7 @@ def run_console(arguments):
              f'syslogd-tls={settings["syslogd_tls"]}\n' +
              f'syslogd-sign={settings["syslogd_sign"]}\n' +
              (f'wolfssl-sha256={wolfssl_hash}\n' if wolfssl_hash else '') +
+             (f'spark-sha256={spark_hash}\nlibcurl-sha256={libcurl_hash}\n' if spark_source else '') +
              (f'libpcap-archive-sha256={libpcap_archive_hash}\n' if libpcap_archive_hash else '') +
              ''.join(f'{name}-source-record-sha256={digest}\n' for name, digest in sorted(network_sources.items()))
              if is_network else ''))

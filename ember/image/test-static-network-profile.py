@@ -487,6 +487,27 @@ check('-ledit -lterminfo -lutil -lkvm -lprop -lcrypt -lpcap -lipsec -lm' in peri
       '-laudio' in peripheral_libs and '-lmj' in peripheral_libs and
       '-V EMBER_GREP_UNCOMPRESSED_ONLY=yes' in crunch_source,
       'network crunch includes service dependencies and compact grep option')
+spark = profile.network('riscv32', ('spark',), wpa_backend='wolfssl')
+spark_conf = profile.network_crunch_configuration(
+    ' '.join(spark['crunch_programs']), 'wolfssl').splitlines()
+spark_libs = next(line for line in spark_conf if line.startswith('libs ')).split()
+check('external/bsd/spark/bin/agent-lua' in spark['crunch_programs'] and
+      native_program_makefile('external/bsd/spark/bin/agent-lua') and
+      'external/bsd/spark/bin' in spark_conf[0].split() and
+      'external/mit/lua/lib/liblua' in spark['libraries'] and
+      'crypto' in spark['device_nodes'] and
+      spark_libs.index('-llua') < spark_libs.index('-lm') and
+      spark_libs.index('-lcurl') < spark_libs.index('-lwolfssl') and
+      'external/bsd/spark/bin/agent-lua' not in selected['crunch_programs'] and
+      'if (n == "crypto") sub(/mode=[0-7]+/,"mode=600")' in crunch_source and
+      '"EMBER_SPARK_SOURCE=$spark_source"' in crunch_source,
+      'the spark toolset adds its Lua host, libraries and crypto(4) node to the crunch')
+try:
+    profile.network('riscv32', ('spark',))
+except ValueError:
+    pass
+else:
+    check(False, 'the spark toolset needs the WolfSSL backend')
 openssl_config = profile.network_crunch_configuration(' '.join(selected['crunch_programs']), 'openssl')
 check('-lcrypto -lpthread' in openssl_config, 'static OpenSSL links its thread provider after libcrypto')
 check('-lwolfssl' in peripheral_libs and '-lpthread' in peripheral_libs,

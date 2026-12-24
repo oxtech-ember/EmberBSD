@@ -103,7 +103,7 @@ if [ "${1:-}" = --console-selected ]; then
     runtime_prefix=$1 resource=$2 unwinder=$3 compiler_resource=$4 jobs=$5 timestamp=$6 revision=$7
     shift 7
     headers=$1 libraries=$2 programs=$3 python=$4 profile=${5:-console} overlay=${6:-} extra=${7:-} selected_awk=${8:-$host_prefix/bin/nawk}
-    wolfssl_prefix=${9:-} network_interface=${10:-} mdns_source=${11:-} dhcpcd_source=${12:-} install_map=${13:-} wpa_backend=${14:-} crunch_programs=${15:-} device_nodes=${16:-} device_links=${17:-} libpcap_source=${18:-} device_make=${19:-} wpa_source=${20:-} device_block_nodes=${21:-} network_root_device=${22:-} network_root_partition=${23-a} network_root_stage=${24:-} data_components=${25:-} console_root_size=${26-4194304} network_root_filesystem=${27:-ffs} openssl_source=${28:-} openssh_source=${29:-} libevent_source=${30:-} tcp_wrappers_source=${31:-} zlib_source=${32:-} openssh_crypto=${33:-} dropbear_prefix=${34:-}
+    wolfssl_prefix=${9:-} network_interface=${10:-} mdns_source=${11:-} dhcpcd_source=${12:-} install_map=${13:-} wpa_backend=${14:-} crunch_programs=${15:-} device_nodes=${16:-} device_links=${17:-} libpcap_source=${18:-} device_make=${19:-} wpa_source=${20:-} device_block_nodes=${21:-} network_root_device=${22:-} network_root_partition=${23-a} network_root_stage=${24:-} data_components=${25:-} console_root_size=${26-4194304} network_root_filesystem=${27:-ffs} openssl_source=${28:-} openssh_source=${29:-} libevent_source=${30:-} tcp_wrappers_source=${31:-} zlib_source=${32:-} openssh_crypto=${33:-} dropbear_prefix=${34:-} spark_source=${35:-}
     if [ "$profile" = network ]; then
         COPTS="${COPTS:+$COPTS }-Oz -ffunction-sections -fdata-sections"
         network_auth_flags=$("$python" -B "$here/static-profile.py" \
@@ -212,6 +212,10 @@ if [ "${1:-}" = --console-selected ]; then
                 set -- "$@" -v "EMBER_WOLFSSL_PREFIX=$wolfssl_prefix" \
                     -V "EMBER_WOLFSSL_PREFIX=$wolfssl_prefix"
             fi
+            if [ -n "$spark_source" ]; then
+                set -- "$@" -v "EMBER_SPARK_SOURCE=$spark_source" \
+                    -V "EMBER_SPARK_SOURCE=$spark_source"
+            fi
             set -- "$@" -L "$out/dest/usr/lib"
             case " $crunch_programs " in
                 *" usr.bin/audio/ctl/audioctl "*)
@@ -279,6 +283,7 @@ if [ "${1:-}" = --console-selected ]; then
                 usr.sbin/*) target_files mkdir -p "$root/usr/sbin"; link_if_same ../../bin/console-tools "$root/usr/sbin/${part##*/}" ;;
                 libexec/*) target_files mkdir -p "$root/usr/libexec"; link_if_same ../../bin/console-tools "$root/usr/libexec/${part##*/}" ;;
                 external/bsd/dhcpcd/sbin/*) target_files mkdir -p "$root/sbin"; link_if_same ../bin/console-tools "$root/sbin/${part##*/}" ;;
+                external/bsd/spark/bin/*) target_files mkdir -p "$root/usr/bin"; link_if_same ../../bin/console-tools "$root/usr/bin/${part##*/}" ;;
                 external/bsd/wpa/bin/*|external/apache2/mDNSResponder/usr.sbin/*) target_files mkdir -p "$root/usr/sbin"; link_if_same ../../bin/console-tools "$root/usr/sbin/${part##*/}" ;;
                 *) echo 'Invalid network utility path.' >&2; exit 1 ;;
             esac
@@ -357,8 +362,9 @@ if [ "${1:-}" = --console-selected ]; then
             sed -E 's/(\/set[[:space:]].*)/\1 uid=0 gid=0/' > "$root_spec"
         run network-target-modes "$python" -B "$here/static-profile.py" \
             apply-metalog-modes "$root_spec" "$root" "$out/dest" "$out/dest/METALOG" "$install_map"
+        # The services that use the AES hardware run as root.
         for node in $devices; do
-            awk -v n="$node" '$1 == "./" n && $2 == "type=char" {sub(/^\./,"./dev"); print}' \
+            awk -v n="$node" '$1 == "./" n && $2 == "type=char" {sub(/^\./,"./dev"); if (n == "crypto") sub(/mode=[0-7]+/,"mode=600"); print}' \
                 "$out/devices-all.spec" >> "$root_spec"
             [ "$(grep -c "^\./dev/$node type=char " "$root_spec")" -eq 1 ] || {
                 echo "Missing or duplicate device: $node" >&2; exit 1
