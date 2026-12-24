@@ -117,7 +117,7 @@ if [ "${FAIL_AT:-}" = "${0##*/}" ]; then
     exit 1
 fi
 SH
-for contract in specfs-rdev pglist-single; do
+for contract in specfs-rdev pglist-single pglist-wait; do
 cat > "$work/src/ember/tools/$contract-contract.sh" <<'SH'
 #!/bin/sh
 set -eu
@@ -751,6 +751,7 @@ count_contracts() {
     test "$(grep -c '^sys-contract dw-apb-uart-fifo-contract.sh ' "$TEST_LOG")" -eq 1
     test "$(grep -c '^sys-contract specfs-rdev-contract.sh ' "$TEST_LOG")" -eq 1
     test "$(grep -c '^sys-contract pglist-single-contract.sh ' "$TEST_LOG")" -eq 1
+    test "$(grep -c '^sys-contract pglist-wait-contract.sh ' "$TEST_LOG")" -eq 1
 }
 # The build runs only its DTB boot-mode contract and the shared source check.
 # check-kernel.sh then runs the source contracts: $1 Python contracts on
