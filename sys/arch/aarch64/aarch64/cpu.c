@@ -753,6 +753,7 @@ cpu_setup_aes(device_t dv, struct cpu_info *ci)
 	/* Failing that, check for SIMD support.  */
 	switch (__SHIFTOUT(id->ac_aa64pfr0, ID_AA64PFR0_EL1_ADVSIMD)) {
 	case ID_AA64PFR0_EL1_ADV_SIMD_IMPL:
+	case ID_AA64PFR0_EL1_ADV_SIMD_HP:
 		aes_md_init(&aes_neon_impl);
 		return;
 	default:
@@ -771,6 +772,7 @@ cpu_setup_chacha(device_t dv, struct cpu_info *ci)
 	/* Check for SIMD support.  */
 	switch (__SHIFTOUT(id->ac_aa64pfr0, ID_AA64PFR0_EL1_ADVSIMD)) {
 	case ID_AA64PFR0_EL1_ADV_SIMD_IMPL:
+	case ID_AA64PFR0_EL1_ADV_SIMD_HP:
 		chacha_md_init(&chacha_neon_impl);
 		return;
 	default:
