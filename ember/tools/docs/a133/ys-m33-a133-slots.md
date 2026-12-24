@@ -47,15 +47,11 @@ A reset without a confirmation starts the old slot.
 
 `attempts.dat` on the FAT partition turns on a limit for the good slot.
 The selector adds one before each boot and arms the watchdog as for a trial.
-When the product is on screen,
-`ember/boot/a133-boot-health.rc` stops the boot timer and writes `0`.
-It does this only when `ember-os-slot status` names the running slot as the
-confirmed slot. During a trial the timer and the count stay as they are:
-
-```sh
-wdogctl -d && wdogctl -k -p 16 sunxiwdt0
-printf 0 > /boot/attempts.dat
-```
+When the product is on screen, `ember/boot/a133-boot-health.rc` replaces the
+boot timer with a timer that it feeds itself. It does this only when
+`ember-os-slot status` names the running slot as the confirmed slot. During a
+trial the timer and the count stay as they are, and the script waits. After
+`ember-os-slot confirm` it arms the watchdog.
 
 Enable it in `rc.conf`, and name the line that the product writes when its
 screen is ready:
@@ -66,13 +62,45 @@ a133_boot_health_log=/var/log/product.log
 a133_boot_health_pattern='first frame'
 ```
 
-The kernel keeps the timer for 120 seconds. A hang or a panic therefore
-restarts the board. After three boots that nothing cleared, the selector
-starts the backup slot when it differs, or else it returns to the factory
-boot. The count goes on during the fallback. Each fourth boot tries the good
-slot once more, with the watchdog armed. A confirmed boot writes `0`, and the
-tablet stays on that slot. Three power losses before the health check also
-count. An installation without the file has no limit and no watchdog.
+The kernel keeps the boot timer for 120 seconds. A hang or a panic in that time
+therefore restarts the board. After three boots that nothing cleared, the
+selector starts the backup slot when it differs, or else it returns to the
+factory boot. The count goes on during the fallback. Each fourth boot tries the
+good slot once more, with the watchdog armed. Three power losses before the
+count is cleared also count. An installation without the file has no limit and
+no watchdog.
+
+## System watchdog
+
+The watchdog stays armed while the tablet runs. The script feeds it every four
+seconds, and only while the system works:
+
+- it can start a process;
+- it can write to the root file system;
+- the GPU reports a live DRM device;
+- the heartbeat file of the product changes, when `a133_boot_health_alive`
+  names one. The product removes the file when it stops on purpose.
+
+A system that cannot start a process resets after 16 seconds. A failed or hung
+check resets it after about 100 seconds, and a heartbeat that stops after about
+four minutes. A timer that the kernel feeds does not do that, because the kernel
+can run while no process does.
+
+The script writes `0` to `attempts.dat` after ten minutes without a fault. A
+clean reboot also writes it, after one minute without a fault. A reset before
+that counts against the slot. Faults that start later restart the board, but
+they do not change the slot.
+
+A command that disarms the timer does not stop the watchdog. The script arms the
+timer again within four seconds. Use `stop` for that purpose.
+
+Stop the service before long work that can stall the disk, and before a change
+to single-user mode:
+
+```sh
+/etc/rc.d/a133_boot_health stop
+/etc/rc.d/a133_boot_health start
+```
 
 ## Kernel
 

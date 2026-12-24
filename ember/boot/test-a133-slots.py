@@ -3,11 +3,13 @@
 """Run the A133 slot selector on a model of the U-Boot simple parser."""
 
 import importlib.util
+import os
 from pathlib import Path
 import re
 import sys
 import subprocess
 import tempfile
+import time
 import unittest
 
 BOOT = Path(__file__).resolve().parent
@@ -334,47 +336,202 @@ class SlotTests(unittest.TestCase):
 
 
 class HealthTests(unittest.TestCase):
-    def run_health(self, status, count=b'2'):
+    def run_health(self, status, count=b'2', settings='', rounds=12,
+                   sysctl='echo 0', arm=':', stop=None, heartbeat=None,
+                 timer='sunxiwdt0', seen=False, entry='a133_boot_health_watch 0',
+                 disarm_at=0, beats=False):
+        """Run the health script. The timer and the GPU node are mocks.
+
+        The feed has no end, so the test ends it: "stop" names the signal that
+        the shell gets after "rounds" rounds. No signal name means SIGKILL,
+        which models a reset.
+        """
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'log').write_text('first frame\n')
             (root / 'attempts.dat').write_bytes(count)
-            (root / 'wdogctl').write_text(f'#!/bin/sh\necho "$*" >> {root}/calls\n')
-            (root / 'wdogctl').chmod(0o755)
+            # The mock keeps the armed state, as "wdogctl" lists it.
+            listed = (f'printf "\\t{timer}, 16 second period"; '
+                      f'[ -f {root}/armed ] && printf " [armed, external tickle]"; echo')
+            tick = ''
+            if disarm_at:
+                tick = (f'[ $(grep -c -e "^-t" {root}/calls) -eq {disarm_at} ] && '
+                        f'rm -f {root}/armed')
+            mocks = {'wdogctl': f'if [ $# -eq 0 ]; then {listed}; exit 0; fi\n'
+                                f'echo "$*" >> {root}/calls\n'
+                                f'case $1 in\n'
+                                f'-d) rm -f {root}/armed ;;\n'
+                                f'-e) {arm}; : > {root}/armed ;;\n'
+                                f'-t) {tick or ":"} ;;\n'
+                                f'esac\n'
+                                f'exit 0',
+                     'sysctl': sysctl}
+            if seen:
+                (root / 'seen').write_text('')
             if status is not None:
-                (root / 'slot').write_text(f"#!/bin/sh\n{status}\n")
-                (root / 'slot').chmod(0o755)
+                mocks['slot'] = status
+            for name, body in mocks.items():
+                (root / name).write_text(f'#!/bin/sh\n{body}\n')
+                (root / name).chmod(0o755)
+            if heartbeat is not None:
+                (root / 'alive').write_text('')
+                changed = time.time() - heartbeat
+                os.utime(root / 'alive', (changed, changed))
             rc = (Path(__file__).parent / 'a133-boot-health.rc').read_text()
             rc = rc.split('load_rc_config "$name"')[0].replace('. /etc/rc.subr\n', '')
-            settings = (f'a133_boot_health_log={root}/log\n'
-                        "a133_boot_health_pattern='first frame'\n"
-                        f'a133_boot_health_count={root}/attempts.dat\n'
-                        f'a133_boot_health_slot={root}/slot\n'
-                        f'a133_boot_health_wdogctl={root}/wdogctl\n')
-            subprocess.run(['sh', '-c', settings + rc + 'a133_boot_health_watch 0\n'],
-                           check=True, timeout=30)
+            signal = stop or 'KILL'
+            common = (f'a133_boot_health_log={root}/log\n'
+                      "a133_boot_health_pattern='first frame'\n"
+                      f'a133_boot_health_count={root}/attempts.dat\n'
+                      f'a133_boot_health_slot={root}/slot\n'
+                      f'a133_boot_health_wdogctl={root}/wdogctl\n'
+                      f'a133_boot_health_sysctl={root}/sysctl\n'
+                      f'a133_boot_health_probe={root}/probe\n'
+                      f'a133_boot_health_alive={root}/alive\n'
+                      f'a133_boot_health_seen={root}/seen\n'
+                      'round=0\n'
+                      'sleep() {\n'
+                      '    round=$((round + 1))\n'
+                      f'    [ $round -gt {rounds} ] && kill -{signal} $$\n'
+                      + (f'    touch -mt 202001010000.$(printf %02d $round) {root}/alive\n'
+                         if beats else '') +
+                      '    command sleep 0.2\n'
+                      '}\n')
+            subprocess.run(['sh', '-c', rc + common + settings +
+                            f'{entry}\n'], timeout=60)
             calls = (root / 'calls').read_text() if (root / 'calls').exists() else ''
-            return (root / 'attempts.dat').read_bytes(), calls
+            return (root / 'attempts.dat').read_bytes(), calls.splitlines()
 
     def status(self, running, confirmed):
         line = f'{{"running":"{running}","confirmed":"{confirmed}","next":null,"trial":true}}'
         return f"echo '{line}'"
 
-    def test_confirmed_slot_stops_the_timer_and_clears_the_count(self):
+    ARM = ['-d', '-e -p 16 sunxiwdt0']
+
+    def ticks(self, calls):
+        self.assertEqual(calls[:2], self.ARM)
+        self.assertEqual(set(calls[2:]) - {'-t'}, set())
+        return len(calls) - 2
+
+    def test_confirmed_slot_arms_the_timer_and_feeds_it(self):
         for slot in 'AB':
-            count, calls = self.run_health(self.status(slot, slot))
-            self.assertEqual(count, b'0')
-            self.assertEqual(calls, '-d\n-k -p 16 sunxiwdt0\n')
+            count, calls = self.run_health(self.status(slot, slot), rounds=4)
+            self.assertEqual(self.ticks(calls), 4)
+            self.assertEqual(count, b'2')
+
+    def test_stable_system_clears_the_count(self):
+        count, calls = self.run_health(self.status('A', 'A'),
+                                       settings='a133_boot_health_stable=3\n')
+        self.assertEqual(count, b'0')
+        self.assertEqual(self.ticks(calls), 12)
+
+    def test_reset_before_that_keeps_the_count(self):
+        count, _ = self.run_health(self.status('A', 'A'), rounds=3)
+        self.assertEqual(count, b'2')
+
+    def test_clean_reboot_clears_the_count_and_feeds_once_more(self):
+        count, calls = self.run_health(self.status('A', 'A'), rounds=4, stop='TERM',
+                                       settings='a133_boot_health_clean=2\n')
+        self.assertEqual(count, b'0')
+        self.assertEqual(self.ticks(calls), 5)
+
+    def test_early_reboot_keeps_the_count(self):
+        count, calls = self.run_health(self.status('A', 'A'), rounds=3, stop='TERM')
+        self.assertEqual(count, b'2')
+        self.assertEqual(self.ticks(calls), 4)
+
+    def test_confirmation_after_a_trial_arms_the_timer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            looks = Path(directory) / 'looks'
+            status = (f'echo x >> {looks}; n=$(wc -l < {looks}); '
+                      'c=A; [ $n -gt 2 ] && c=B; '
+                      'echo "{\\"running\\":\\"B\\",\\"confirmed\\":\\"$c\\"}"')
+            _, calls = self.run_health(status, rounds=6)
+        self.assertEqual(self.ticks(calls), 4)
+
+    def test_disarmed_timer_is_armed_again(self):
+        _, calls = self.run_health(self.status('A', 'A'), rounds=5, disarm_at=2)
+        self.assertEqual(calls, self.ARM + ['-t', '-t'] + self.ARM + ['-t', '-t', '-t'])
+
+    def test_rc_output_pipe_is_left(self):
+        # Under /etc/rc, rc.subr replaces printf with one that writes to fd 9.
+        script = ('exec 9>&1; _rc_pid=1; _rc_postprocessor_fd=9\n'
+                  'printf() { command printf "$@"; command printf LEAK >&9; }\n')
+        count, _ = self.run_health(
+            self.status('A', 'A'),
+            settings='a133_boot_health_stable=3\n' + script +
+                     'trap \'[ -z "$_rc_pid$_rc_postprocessor_fd" ] || exit 9\' EXIT\n')
+        self.assertEqual(count, b'0')
+
+    def test_start_after_stop_needs_no_new_line(self):
+        _, calls = self.run_health(self.status('A', 'A'), rounds=2, seen=True,
+                                   entry='a133_boot_health_watch 9')
+        self.assertEqual(self.ticks(calls), 2)
+
+    def test_bad_period_falls_back(self):
+        _, calls = self.run_health(self.status('A', 'A'), rounds=2,
+                                   arm='[ "$3" = 16 ] || exit 1',
+                                   settings='a133_boot_health_period=600\n')
+        self.assertEqual(calls[:3], ['-d', '-e -p 600 sunxiwdt0', '-e -p 16 sunxiwdt0'])
+
+    def test_absent_timer_leaves_the_boot_timer(self):
+        self.assertEqual(self.run_health(self.status('A', 'A'), timer='otherwdt0'),
+                         (b'2', []))
+
+    def assert_feed_stops(self, **options):
+        options.setdefault('settings', '')
+        options['settings'] += 'a133_boot_health_misses=3\n'
+        options['settings'] += 'a133_boot_health_stable=3\n'
+        count, calls = self.run_health(self.status('A', 'A'), **options)
+        self.assertEqual(self.ticks(calls), 2)
+        self.assertEqual(count, b'2')
+
+    def test_dead_gpu_stops_the_feed(self):
+        self.assert_feed_stops(sysctl='echo 1')
+
+    def test_failed_write_stops_the_feed(self):
+        self.assert_feed_stops(settings='a133_boot_health_probe=/nonexistent/probe\n')
+
+    def test_hung_check_stops_the_feed(self):
+        self.assert_feed_stops(
+            settings='a133_boot_health_check() { command sleep 4; }\n')
+
+    def test_still_heartbeat_stops_the_feed(self):
+        count, calls = self.run_health(
+            self.status('A', 'A'), heartbeat=0,
+            settings='a133_boot_health_alive_age=4\na133_boot_health_misses=3\n'
+                     'a133_boot_health_stable=3\n')
+        self.assertEqual((self.ticks(calls), count), (4, b'2'))
+
+    def test_changing_heartbeat_keeps_the_feed(self):
+        # An old time stamp is good while it changes: the clock can jump.
+        _, calls = self.run_health(
+            self.status('A', 'A'), heartbeat=600, beats=True, rounds=6,
+            settings='a133_boot_health_alive_age=4\na133_boot_health_misses=3\n')
+        self.assertEqual(self.ticks(calls), 6)
+
+    def test_fault_that_ends_resumes_the_feed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            seen = Path(directory) / 'seen'
+            body = f'echo x >> {seen}; [ $(wc -l < {seen}) -le 2 ] && echo 1 || echo 0'
+            _, calls = self.run_health(self.status('A', 'A'), sysctl=body, rounds=8,
+                                       settings='a133_boot_health_misses=4\n')
+        self.assertEqual(self.ticks(calls), 8)
+
+    def test_no_new_timer_means_no_feed(self):
+        count, calls = self.run_health(self.status('A', 'A'), arm='exit 1')
+        self.assertEqual((count, calls), (b'2', self.ARM + self.ARM[1:]))
 
     def test_trial_keeps_the_timer_and_the_count(self):
         for running, confirmed in ('AB', 'BA'):
-            self.assertEqual(self.run_health(self.status(running, confirmed)), (b'2', ''))
+            self.assertEqual(self.run_health(self.status(running, confirmed)), (b'2', []))
 
     def test_unknown_state_keeps_the_timer(self):
-        self.assertEqual(self.run_health('exit 1'), (b'2', ''))
+        self.assertEqual(self.run_health('exit 1'), (b'2', []))
 
-    def test_system_without_slot_tool_stops_the_timer(self):
-        self.assertEqual(self.run_health(None)[0], b'0')
+    def test_system_without_slot_tool_arms_the_timer(self):
+        _, calls = self.run_health(None, rounds=2)
+        self.assertEqual(self.ticks(calls), 2)
 
 
 if __name__ == '__main__':

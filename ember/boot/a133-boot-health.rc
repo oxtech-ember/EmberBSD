@@ -1,17 +1,33 @@
 #!/bin/sh
-# Origin: EmberBSD - clear the A133 boot limit when the product is on screen.
+# Origin: EmberBSD - A133 boot limit and permanent system watchdog.
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The slot selector adds one to attempts.dat on the FAT partition and arms the
-# watchdog. This script waits for one new line with the health pattern in the
-# health log. Set both in rc.conf, and order the product after this service. Then it keeps the watchdog in kernel tickle mode and writes "0".
-# Without that line the script does nothing, and the watchdog restarts the
-# board. Without attempts.dat the script leaves the watchdog unchanged.
-# It also leaves both alone while the running slot is not the confirmed slot:
-# "ember-os-slot confirm" needs the trial timer as the loader armed it.
+# watchdog.  This script waits for one new line with the health pattern in the
+# health log.  Set both in rc.conf, and order the product after this service.
+# Then it arms the watchdog for itself and feeds it only while the system works:
+#   - it can start a process (each feed runs wdogctl);
+#   - it can write to the root file system;
+#   - the GPU node, if present, reports a live DRM device;
+#   - the product heartbeat file, if set and present, is fresh.
+# A hang therefore resets the board.  A timer that the kernel feeds cannot do
+# that: the kernel can run while no process does.
+#
+# It writes "0" to attempts.dat after a133_boot_health_stable rounds without a
+# fault.  A clean reboot also writes it, after a133_boot_health_clean rounds.  A
+# reset before that counts against the slot.
+#
+# Without the health line the script does nothing, and the watchdog restarts the
+# board.  Without attempts.dat the script leaves the watchdog unchanged.
+# While the running slot is not the confirmed slot, it leaves both alone and
+# waits: "ember-os-slot confirm" needs the trial timer as the loader armed it.
+# That command also disarms the timer.  The feeder arms a disarmed timer again.
+#
+# "stop" disarms the watchdog.  Use it before long work that can stall the disk.
+# "start" arms it again: one health line in each boot is enough.
 
 # PROVIDE: a133_boot_health
-# REQUIRE: mountcritlocal
+# REQUIRE: CRITLOCALMOUNTED
 # BEFORE: a133_gpu
 
 . /etc/rc.subr
@@ -19,7 +35,7 @@
 name=a133_boot_health
 rcvar=$name
 start_cmd=a133_boot_health_start
-stop_cmd=:
+stop_cmd=a133_boot_health_stop
 : ${a133_boot_health:=NO}
 : ${a133_boot_health_log:=}
 : ${a133_boot_health_pattern:=}
@@ -27,6 +43,24 @@ stop_cmd=:
 : ${a133_boot_health_wait:=100}
 : ${a133_boot_health_slot:=/usr/libexec/ember-os-slot}
 : ${a133_boot_health_wdogctl:=/sbin/wdogctl}
+: ${a133_boot_health_sysctl:=/sbin/sysctl}
+: ${a133_boot_health_timer:=sunxiwdt0}
+# The Allwinner timer counts 16 seconds at most.
+: ${a133_boot_health_period:=16}
+# Seconds between two rounds.
+: ${a133_boot_health_interval:=4}
+# Rounds without a passed check before the feed stops.
+: ${a133_boot_health_misses:=22}
+# Passed rounds before the boot counts as good.
+: ${a133_boot_health_stable:=150}
+# Passed rounds before a clean reboot counts the boot as good.
+: ${a133_boot_health_clean:=15}
+: ${a133_boot_health_probe:=/var/db/a133_boot_health.probe}
+: ${a133_boot_health_gpu:=hw.sun50ia133gpu0.drm_failed}
+: ${a133_boot_health_alive:=}
+: ${a133_boot_health_alive_age:=120}
+: ${a133_boot_health_pidfile:=/var/run/a133_boot_health.pid}
+: ${a133_boot_health_seen:=/var/run/a133_boot_health.seen}
 
 a133_boot_health_lines()
 {
@@ -46,26 +80,144 @@ a133_boot_health_confirmed()
 	return 1
 }
 
+# One check of the parts that a timer in the kernel does not see.
+a133_boot_health_check()
+{
+	dd if=/dev/zero of="$a133_boot_health_probe" bs=512 count=1 \
+	    oflag=creat,sync 2>/dev/null || return 1
+	if [ -n "$a133_boot_health_gpu" ]; then
+		dead=$("$a133_boot_health_sysctl" -n "$a133_boot_health_gpu" \
+		    2>/dev/null) || dead=0
+		[ "$dead" = 0 ] || return 1
+	fi
+	return 0
+}
+
+# The heartbeat file must change.  Its age is counted in rounds, because the
+# clock jumps when NTP sets it.  The product removes the file when it stops on
+# purpose.
+a133_boot_health_beat()
+{
+	if [ -z "$a133_boot_health_alive" ] ||
+	    [ ! -f "$a133_boot_health_alive" ]; then
+		beat=
+		still=0
+		return 0
+	fi
+	changed=$(stat -f %m "$a133_boot_health_alive") || return 1
+	if [ "$changed" = "$beat" ]; then
+		still=$((still + 1))
+	else
+		beat=$changed
+		still=0
+	fi
+	[ $((still * a133_boot_health_interval)) -le "$a133_boot_health_alive_age" ]
+}
+
+a133_boot_health_arm()
+{
+	# Keep the boot timer if the wanted timer does not exist.
+	"$a133_boot_health_wdogctl" |
+	    grep -q "[[:space:]]$a133_boot_health_timer," || return 1
+	"$a133_boot_health_wdogctl" -d 2>/dev/null
+	"$a133_boot_health_wdogctl" -e -p "$a133_boot_health_period" \
+	    "$a133_boot_health_timer" ||
+	    "$a133_boot_health_wdogctl" -e -p 16 "$a133_boot_health_timer"
+}
+
+# False only if the list is readable and shows that the timer is not armed.
+a133_boot_health_armed()
+{
+	list=$("$a133_boot_health_wdogctl") || return 0
+	echo "$list" |
+	    grep -q "[[:space:]]$a133_boot_health_timer,.*\[armed, external tickle\]"
+}
+
+a133_boot_health_clear()
+{
+	# Not the printf of rc.subr: it also writes to the pipe of /etc/rc.
+	command printf 0 > "$a133_boot_health_count" && sync
+}
+
+# A reboot ends all processes with SIGTERM.  Feed the timer once more, so that
+# the kernel has a full period to sync and reset.
+a133_boot_health_leave()
+{
+	[ "$good" -ge "$a133_boot_health_clean" ] && a133_boot_health_clear
+	"$a133_boot_health_wdogctl" -t
+	exit 0
+}
+
+# Rounds are counted, not clock time: the clock jumps when NTP sets it.
+a133_boot_health_feed()
+{
+	misses=0
+	good=0
+	cleared=no
+	check=
+	beat=
+	still=0
+	trap a133_boot_health_leave TERM
+	while :; do
+		# A check that waits for the disk must not stop the feed.
+		if [ -z "$check" ]; then
+			a133_boot_health_check &
+			check=$!
+		fi
+		sleep "$a133_boot_health_interval"
+		if kill -0 "$check" 2>/dev/null; then
+			misses=$((misses + 1))
+			good=0
+		elif wait "$check" && a133_boot_health_beat; then
+			check=
+			misses=0
+			good=$((good + 1))
+		else
+			check=
+			misses=$((misses + 1))
+			good=0
+		fi
+		a133_boot_health_armed || a133_boot_health_arm
+		if [ $misses -lt "$a133_boot_health_misses" ]; then
+			"$a133_boot_health_wdogctl" -t
+		elif [ $misses -eq "$a133_boot_health_misses" ]; then
+			logger -p daemon.alert -t a133_boot_health \
+			    "system check failed, the watchdog will reset" &
+		fi
+		if [ $cleared = no ] &&
+		    [ $good -ge "$a133_boot_health_stable" ]; then
+			a133_boot_health_clear && cleared=yes
+		fi
+	done
+}
+
 a133_boot_health_watch()
 {
 	before=$1
 	waited=0
-	while [ $(($(a133_boot_health_lines) + 0)) -le $((before + 0)) ]; do
+	# This process outlives /etc/rc.  A write to its pipe after that would
+	# end the shell with SIGPIPE, and the timer would reset the board.
+	unset _rc_pid _rc_postprocessor_fd
+	exec 7>&- 8>&- 9>&-
+	while [ ! -f "$a133_boot_health_seen" ] &&
+	    [ $(($(a133_boot_health_lines) + 0)) -le $((before + 0)) ]; do
 		[ $waited -ge "$a133_boot_health_wait" ] && return 1
 		sleep 1
 		waited=$((waited + 1))
 	done
+	: > "$a133_boot_health_seen"
 	# The FAT partition can mount after the screen is ready.
 	while [ ! -f "$a133_boot_health_count" ]; do
 		[ $waited -ge "$a133_boot_health_wait" ] && return 0
 		sleep 1
 		waited=$((waited + 1))
 	done
-	a133_boot_health_confirmed || return 0
-	# Stop the boot timer first. If that fails, the count must grow.
-	"$a133_boot_health_wdogctl" -d &&
-	    "$a133_boot_health_wdogctl" -k -p 16 sunxiwdt0 || return 1
-	printf 0 > "$a133_boot_health_count" && sync
+	until a133_boot_health_confirmed; do
+		sleep "$a133_boot_health_interval"
+	done
+	# Replace the boot timer.  If that fails, the count must grow.
+	a133_boot_health_arm || return 1
+	a133_boot_health_feed
 }
 
 a133_boot_health_start()
@@ -74,8 +226,24 @@ a133_boot_health_start()
 		warn "set a133_boot_health_log and a133_boot_health_pattern"
 		return 1
 	fi
+	if [ -f "$a133_boot_health_pidfile" ] &&
+	    kill -0 "$(cat "$a133_boot_health_pidfile")" 2>/dev/null; then
+		warn "$name is already running"
+		return 0
+	fi
 	before=$(a133_boot_health_lines)
 	a133_boot_health_watch "$before" </dev/null >/dev/null 2>&1 &
+	echo $! > "$a133_boot_health_pidfile"
+}
+
+a133_boot_health_stop()
+{
+	if [ -f "$a133_boot_health_pidfile" ]; then
+		# No TERM: that is the reboot path, and it clears the count.
+		kill -KILL "$(cat "$a133_boot_health_pidfile")" 2>/dev/null
+		rm -f "$a133_boot_health_pidfile"
+	fi
+	"$a133_boot_health_wdogctl" -d
 }
 
 load_rc_config "$name"
