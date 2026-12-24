@@ -83,8 +83,11 @@ __RCSID("$NetBSD$");
 /* The kernel takes interrupt codes up to 31. */
 #define	CLIC_SLOT_FIRST		16
 #define	CLIC_SLOT_LAST		31
-/* Slots that wait for users that cannot share: the Wi-Fi driver takes two. */
-#define	CLIC_RESERVED		2
+/*
+ * Slots that wait for users that cannot share: the Wi-Fi driver takes two, and
+ * the system timer, which has a level of its own, one.
+ */
+#define	CLIC_RESERVED		3
 
 struct espintmtx_softc {
 	device_t		sc_dev;
