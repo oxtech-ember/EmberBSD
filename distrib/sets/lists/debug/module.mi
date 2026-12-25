@@ -455,6 +455,8 @@
 ./usr/libdata/debug/stand/@MACHINE@/@OSRELEASE@			modules-base-kernel	kmod,!kernel_dir,debug
 ./usr/libdata/debug/usr/tests/kernel/setjmp_tester		tests-sys-debug	atf,debug
 ./usr/libdata/debug/usr/tests/kernel/setjmp_tester/setjmp_tester.kmod.debug		tests-sys-debug	atf,debug
+./usr/libdata/debug/usr/tests/modules/affinity_tester				tests-sys-debug	atf,debug,rump
+./usr/libdata/debug/usr/tests/modules/affinity_tester/affinity_tester.kmod.debug			tests-sys-debug	atf,debug,rump
 ./usr/libdata/debug/usr/tests/modules/k_helper				tests-sys-debug	atf,debug,rump
 ./usr/libdata/debug/usr/tests/modules/k_helper/k_helper.kmod.debug			tests-sys-debug	atf,debug,rump
 ./usr/libdata/debug/usr/tests/modules/k_helper2				tests-sys-debug	atf,debug,rump
