@@ -42,6 +42,12 @@ __RCSID("$NetBSD: s_fma.c,v 1.7 2017/05/06 18:02:52 christos Exp $");
 
 #include "math_private.h"
 
+#if defined(__arm__) && defined(__ARM_PCS_VFP)
+/* Keep the hard-float ABI names of the ARM assembly routines. */
+__strong_alias(_fma, fma)
+__strong_alias(_fmal, fma)
+#endif
+
 #ifndef __HAVE_LONG_DOUBLE
 __strong_alias(fmal, fma)
 #endif

@@ -40,6 +40,10 @@ __RCSID("$NetBSD: s_fmaf.c,v 1.3 2017/05/06 18:02:52 christos Exp $");
 #include "math.h"
 #include "math_private.h"
 
+#if defined(__arm__) && defined(__ARM_PCS_VFP)
+__strong_alias(_fmaf, fmaf)
+#endif
+
 /*
  * Fused multiply-add: Compute x * y + z with a single rounding error.
  *

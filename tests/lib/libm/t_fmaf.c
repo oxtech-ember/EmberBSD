@@ -68,8 +68,23 @@ ATF_TC_BODY(halfway_neighbors, tc)
 	ATF_REQUIRE_EQ(fesetround(saved), 0);
 }
 
+ATF_TC(single_rounding);
+ATF_TC_HEAD(single_rounding, tc)
+{
+	atf_tc_set_md_var(tc, "descr", "fma retains the low bits of the product");
+}
+ATF_TC_BODY(single_rounding, tc)
+{
+	double (*volatile call_fma)(double, double, double) = fma;
+
+	/* Rounding the product before the addition would give zero. */
+	ATF_CHECK_EQ(call_fma(1.0 + 0x1p-27, 1.0 - 0x1p-27, -1.0),
+	    -0x1p-54);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 	ATF_TP_ADD_TC(tp, halfway_neighbors);
+	ATF_TP_ADD_TC(tp, single_rounding);
 	return atf_no_error();
 }
