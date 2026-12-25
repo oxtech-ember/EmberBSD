@@ -320,6 +320,52 @@ load_hardware(struct hardware *h)
 	eu_put(ui, "os_hold", eu_text(h->custom ? "custom-kernel" : NULL));
 }
 
+/* A source revision in the first line of TEXT, or NULL. */
+static const char *
+revision_line(char *text)
+{
+	text[strcspn(text, "\n")] = 0;
+	size_t n = strspn(text, "0123456789abcdef");
+	return n == 40 && (!text[n] || !strcmp(text + n, "-modified")) ?
+	    text : NULL;
+}
+
+/*
+ * Compare the running kernel with the revision that the installer recorded
+ * next to the modules of this root.  Any user can read both.
+ */
+void
+add_revision(struct eu_json *j)
+{
+	static const char prefix[] = "EmberBSD:";
+	const char *build[] = {"/sbin/sysctl", "-r", "kern.buildinfo", NULL};
+	const char *where[] = {"/sbin/sysctl", "-n", "kern.module.path", NULL};
+	const char *running = NULL, *modules = NULL;
+	char *kernel = NULL, *dir = NULL, path[PATH_MAX], text[64];
+
+	if (eu_run(build, &kernel, 512) >= 0 &&
+	    !strncmp(kernel, prefix, strlen(prefix)))
+		running = revision_line(kernel + strlen(prefix));
+	if (eu_run(where, &dir, sizeof(path) - 16) >= 0 && dir[0] == '/') {
+		dir[strcspn(dir, "\n")] = 0;
+		snprintf(path, sizeof(path), "%s/REVISION", dir);
+		FILE *f = fopen(path, "r");
+		if (f) {
+			if (fgets(text, sizeof(text), f))
+				modules = revision_line(text);
+			fclose(f);
+		}
+	}
+	struct eu_json *r = eu_new(EU_OBJECT);
+	eu_put(r, "running", eu_text(running));
+	eu_put(r, "modules", eu_text(modules));
+	eu_put(r, "match", running && modules ?
+	    eu_bool(!strcmp(running, modules)) : eu_new(EU_NULL));
+	eu_put(j, "revision", r);
+	free(kernel);
+	free(dir);
+}
+
 static int64_t
 monotonic_ms(void)
 {

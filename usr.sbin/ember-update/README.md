@@ -643,6 +643,28 @@ Run `libexec/ember-install-slot/tests/adopt-vm.sh all` on an amd64 host with
 QEMU and edk2 for the complete move in a disposable guest. The test writes
 only below its `WORK` directory.
 
+## Module revision
+
+A driver that is not in the kernel fits one kernel build. The installer
+records the source revision of the modules in `REVISION`, in the module
+directory of the profile. It also writes it in `/netbsd.debug/modules` when
+the boot set has a debug kernel. A signed OS update records its `os_commit`.
+`apply-kernel` records the build ID of the local kernel. A local kernel
+without a build ID gets no record. The file is a part of its root. A rollback
+or a failed trial starts a root with its own record.
+
+A service that loads a module compares the record next to it with
+`kern.buildinfo`. No record means that the revision is not known.
+
+`ember-update status` adds a `revision` object from the running system.
+`running` is the revision in `kern.buildinfo`. `modules` is the record in
+`kern.module.path`. `match` is true or false, or null when one of them is not
+known. `state.json` does not hold this object.
+
+The installer of the running system prepares the other slot. An update that an
+older installer prepares writes no record. So does the image builder. The
+record appears with the first update that this installer prepares.
+
 ## Local state for applications
 
 The controller atomically replaces the world-readable
@@ -672,6 +694,8 @@ names are `prepared`, `confirmed`, `rolled-back`, and `error`.
 ## Tests
 
 Run `tests/slots.sh` from this directory to exercise the boot state machine.
+Run `libexec/ember-install-slot/tests/adopt-vm.sh revision` to check the module
+revision through an update, a rollback and an interrupted installation.
 Run `tests/handoff-copy.sh` to check a complete receipt and a short read
 with an I/O error. The importer must stop at the first read error.
 Run `tests/args.sh` to check which operation and restart consent each command line selects.

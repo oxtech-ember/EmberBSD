@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Guest side of the adoption test. adopt-vm.sh copies it into the disposable
 # single-root guest and runs it in stages: pre, adopt, trial and final.
+# The rev_* stages check the module revision through later updates.
 # The test writes the guest disk. It refuses to run anywhere else.
 set -eu
 PATH=/sbin:/usr/sbin:/bin:/usr/bin
@@ -296,10 +297,136 @@ stage_final()
 	echo FINAL-OK
 }
 
+# The recorded revision of the modules of the running root.
+revdir=/stand/amd64/11.2/modules
+
+# expect RUNNING MODULES MATCH: what status says, also to an ordinary user.
+expect()
+{
+	want="\"revision\":{\"running\":\"$1\",\"modules\":\"$2\",\"match\":$3}"
+	/usr/sbin/ember-update status >"$out" || fail "status"
+	grep -qF "$want" "$out" || { cat "$out"; fail "status, wanted $want"; }
+	su -m nobody -c '/usr/sbin/ember-update status' | grep -qF "$want" ||
+	    fail "status for an ordinary user"
+	test "$(cat $revdir/REVISION)" = "$2" || fail "$revdir/REVISION"
+	pass "running ${1%??????????????????????????????}, modules ${2%??????????????????????????????}, match $3"
+}
+
+# confirmed SLOT: the boot check accepts the running slot.
+confirmed()
+{
+	i=0
+	while [ $i -lt 60 ]; do
+		/usr/libexec/ember-os-slot status >"$out" || :
+		if grep -q "\"running\":\"$1\"" "$out" &&
+		    grep -q "\"confirmed\":\"$1\"" "$out"; then
+			return 0
+		fi
+		sleep 5
+		i=$((i + 1))
+	done
+	cat "$out"
+	/usr/sbin/ember-update boot || :
+	/usr/libexec/ember-os-slot status | grep -q "\"confirmed\":\"$1\"" ||
+	    fail "slot $1 was not confirmed"
+}
+
+# other_revision SLOT: print the record in the root that does not run.
+other_revision()
+{
+	mkdir -p /mnt/other
+	mount -t ffs -o ro "/dev/$(wedge adopt-$1)" /mnt/other || fail "mount slot $1"
+	cat /mnt/other$revdir/REVISION || :
+	umount /mnt/other
+}
+
+commits()
+{
+	first=$(cat /var/app/commit)
+	next=$(printf '%040d' 0 | tr 0 2)
+	local_build=$(printf '%040d' 0 | tr 0 3)
+}
+
+stage_rev_update()
+{
+	guard
+	commits
+	expect "$first" "$first" true
+	"$slot" prepare A /var/app/next --overwrite-foreign >"$out" 2>&1 ||
+	    { cat "$out"; fail "prepare A"; }
+	expect "$first" "$first" true
+	test "$(other_revision a)" = "$next" || fail "record of the new slot"
+	/usr/libexec/ember-os-slot arm A || fail "arm A"
+	pass "update installed in slot A"
+	echo REV-UPDATE-OK
+}
+
+stage_rev_updated()
+{
+	guard
+	commits
+	confirmed A
+	expect "$next" "$next" true
+	/usr/sbin/ember-update rollback -y >"$out" 2>&1 || { cat "$out"; fail "rollback"; }
+	test "$(other_revision b)" = "$first" || fail "record of the previous slot"
+	pass "rollback armed"
+	echo REV-UPDATED-OK
+}
+
+stage_rev_rolled_back()
+{
+	guard
+	commits
+	confirmed B
+	expect "$first" "$first" true
+	test "$(other_revision a)" = "$next" || fail "the rollback changed slot A"
+	# A kernel that someone copies in place, without the updater.
+	cp -p /netbsd /root/netbsd.installed
+	cp /var/app/local/netbsd /netbsd
+	sync
+	pass "rolled back; kernel replaced by hand"
+	echo REV-ROLLED-BACK-OK
+}
+
+stage_rev_mismatch()
+{
+	guard
+	commits
+	expect "$local_build" "$first" false
+	cp -p /root/netbsd.installed /netbsd
+	sync
+	# Leave the installation running for the power cut.
+	nohup "$slot" prepare A /var/app/next >/var/tmp/rev-cut.log 2>&1 </dev/null &
+	echo REV-MISMATCH-OK
+}
+
+stage_rev_after_cut()
+{
+	guard
+	commits
+	b=$(wedge adopt-b)
+	mount | grep -q "^/dev/$b on / " || fail "the cut left slot B"
+	/usr/libexec/ember-os-slot status >"$out"
+	cat "$out"
+	grep -q '"confirmed":"B"' "$out" || fail "slot B is not confirmed"
+	grep -q '"next":null' "$out" || fail "the unfinished slot is armed"
+	! grep -q '"prepared":"A"' "$out" || fail "the unfinished slot counts as prepared"
+	expect "$first" "$first" true
+	pass "power cut: the confirmed slot and its record remain"
+	# The same slot takes a local kernel: its record is the build of that kernel.
+	"$slot" prepare-kernel A /var/app/local >"$out" 2>&1 ||
+	    { cat "$out"; fail "prepare-kernel A"; }
+	test "$(other_revision a)" = "$local_build" || fail "record of the local kernel"
+	expect "$first" "$first" true
+	pass "local kernel records its own build"
+	echo REV-AFTER-CUT-OK
+}
+
 case ${1-} in
+rev_update|rev_updated|rev_rolled_back|rev_mismatch|rev_after_cut) "stage_$1" ;;
 pre) stage_pre ;;
 adopt) stage_adopt ;;
 trial) stage_trial ;;
 final) stage_final ;;
-*) echo "usage: $0 pre|adopt|trial|final" >&2; exit 2 ;;
+*) echo "usage: $0 pre|adopt|trial|final|rev_STAGE" >&2; exit 2 ;;
 esac

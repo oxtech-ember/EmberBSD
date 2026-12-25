@@ -150,6 +150,12 @@ load_ui(void)
 	return eu_json_parse(s, strlen(s));
 }
 void
+add_revision(struct eu_json *j)
+{
+	(void)j;
+}
+
+void
 report(const char *s, const char *e)
 {
 	(void)e;

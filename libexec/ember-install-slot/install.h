@@ -4,6 +4,9 @@
 #include <stdbool.h>
 
 #include "slot.h"
+/* 40 hex digits, "-modified" and the terminator. */
+#define REVISION_LEN	50
+
 struct input {
 	const struct eu_json *plan, *os, *packages;
 	const char *dir, *commit;
@@ -53,6 +56,7 @@ void install_mkdirs(const char *, const char *);
 void install_trusted_input(const char *, const char *);
 void install_copy(const char *, const char *, const char *, const char *, mode_t, enum install_method);
 void install_check_kernel(const char *, const char *, const char *, const char *, int);
+void install_kernel_revision(const char *, const char *, char [REVISION_LEN]);
 void check_loader_inputs(const struct slot *, const char *);
 void install_loader_files(const struct slot *, int, const char *, const char *);
 #endif

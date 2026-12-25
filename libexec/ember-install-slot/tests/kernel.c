@@ -5,6 +5,7 @@
 #include <err.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "install.h"
 
@@ -27,6 +28,12 @@ slot_path(char *dst, size_t cap, const char *dir, const char *leaf)
 int
 main(int argc, char **argv)
 {
+	if (argc == 4 && !strcmp(argv[1], "revision")) {
+		char revision[REVISION_LEN];
+		install_kernel_revision(argv[2], argv[3], revision);
+		puts(revision);
+		return 0;
+	}
 	if (argc != 4)
 		return 2;
 	mounted = argv[1];

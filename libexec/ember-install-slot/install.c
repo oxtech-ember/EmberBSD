@@ -483,6 +483,29 @@ additional_modules(const char *src, const char *from_dir, const char *root, cons
 		err(1, "%s", dir);
 }
 
+/*
+ * Name the source revision of the modules next to them.  A service that loads
+ * one of them compares it with kern.buildinfo.  The file belongs to this root,
+ * so a rollback keeps the record of the modules that it starts.
+ */
+static void
+record_revision(const char *work, const char *root, const char *moddir,
+    const char *revision)
+{
+	char path[MAXPATHLEN], to[MAXPATHLEN];
+	FILE *f;
+
+	if (!revision[0])
+		return;
+	slot_path(path, sizeof(path), work, "REVISION");
+	f = fopen(path, "w");
+	if (f == NULL || fprintf(f, "%s\n", revision) < 0 || fclose(f))
+		err(1, "%s", path);
+	install_mkdirs(root, moddir);
+	slot_path(to, sizeof(to), moddir, "REVISION");
+	install_copy(work, "REVISION", root, to, 0444, INSTALL_ATOMIC);
+}
+
 /* "(NAME)" of a profile, or of its debug companion, as the built kernel says it. */
 static void
 kernel_tag(char *buf, size_t cap, const char *tag, const char *moddir, int switching, int debug)
@@ -513,7 +536,8 @@ kernel_tag(char *buf, size_t cap, const char *tag, const char *moddir, int switc
  */
 static void
 debug_files(const struct input *in, const char *src, const char *root,
-    const struct eu_json *mods, const char *profile_tag, const char *moddir)
+    const struct eu_json *mods, const char *profile_tag, const char *moddir,
+    const char *work)
 {
 	char path[MAXPATHLEN], tag[MAXPATHLEN];
 	const struct eu_json *p;
@@ -538,6 +562,7 @@ debug_files(const struct input *in, const char *src, const char *root,
 	additional_modules(src, DEBUG_MODULES, root, DEBUG_MODULES, mods);
 	for (p = mods; p; p = p->next)
 		copy_module(src, DEBUG_MODULES, root, DEBUG_MODULES, install_component(p));
+	record_revision(work, root, DEBUG_MODULES, in->commit);
 }
 
 /* Install the shared ELF kernel and modules before the adapter prepares its boot files. */
@@ -593,6 +618,11 @@ boot_files(
 		if (f && (ferror(f) || fclose(f)))
 			err(1, "%s", path);
 		free(line);
+		/*
+		 * The staging script runs with umask 077.  Any user reads the
+		 * record next to the modules, as in the base of an image.
+		 */
+		mode_t mask = umask(022);
 		check_parents(root, moddir);
 		slot_path(path, sizeof(path), root, moddir);
 		install_run("/bin/rm", "-rf", path, (const char *)NULL);
@@ -601,7 +631,15 @@ boot_files(
 			additional_modules(src, "modules", root, moddir, mods);
 		for (p = mods; p; p = p->next)
 			copy_module(src, "modules", root, moddir, install_component(p));
-		debug_files(in, src, root, mods, tag, moddir);
+		/* A signed release names its commit; a local kernel its build. */
+		char revision[REVISION_LEN];
+		if (in->os)
+			strlcpy(revision, in->commit, sizeof(revision));
+		else
+			install_kernel_revision(src, "netbsd", revision);
+		record_revision(work, root, moddir, revision);
+		debug_files(in, src, root, mods, tag, moddir, work);
+		(void)umask(mask);
 	}
 	install_loader_files(s, dest, in->os || in->local ? src : NULL, in->commit);
 }

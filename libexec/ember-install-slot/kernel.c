@@ -49,6 +49,53 @@ rejected(const unsigned char *map, size_t len, const char *commit,
 }
 
 /*
+ * The source revision that the build recorded in a kernel, as kern.buildinfo
+ * says it.  Leave REV empty if the file records none.
+ */
+void
+install_kernel_revision(const char *dir, const char *name, char rev[REVISION_LEN])
+{
+	static const char prefix[] = "EmberBSD:", dirty[] = "-modified";
+	char path[MAXPATHLEN];
+	const unsigned char *map, *p, *end;
+	struct stat st;
+	int fd;
+
+	rev[0] = '\0';
+	slot_path(path, sizeof(path), dir, name);
+	if ((fd = open(path, O_RDONLY | O_NOFOLLOW)) < 0 || fstat(fd, &st))
+		err(1, "%s", path);
+	if (!S_ISREG(st.st_mode) || st.st_size == 0 ||
+	    (uintmax_t)st.st_size > SIZE_MAX)
+		errx(1, "unexpected kernel format: %s", path);
+	map = mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+	if (map == MAP_FAILED)
+		err(1, "%s", path);
+	(void)close(fd);
+	end = map + st.st_size;
+	for (p = map; (p = memmem(p, end - p, prefix, strlen(prefix))) != NULL;) {
+		size_t n = 0, left;
+
+		p += strlen(prefix);
+		left = end - p;
+		while (n < 40 && n < left && p[n] != '\0' &&
+		    strchr("0123456789abcdef", p[n]) != NULL)
+			n++;
+		if (n != 40)
+			continue;
+		if (left - n >= strlen(dirty) &&
+		    !memcmp(p + n, dirty, strlen(dirty)))
+			n += strlen(dirty);
+		if (n < left && (p[n] == '\0' || p[n] == '\n')) {
+			memcpy(rev, p, n);
+			rev[n] = '\0';
+			break;
+		}
+	}
+	(void)munmap(__UNCONST(map), st.st_size);
+}
+
+/*
  * Check both kernel file formats and the build ID carried by the booted kernel.
  * The caller can have a slot mounted and unmounts it at exit.  An open or
  * mapped file keeps that file system busy, so release both before an error.

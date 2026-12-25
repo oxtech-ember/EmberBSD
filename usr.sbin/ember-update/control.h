@@ -82,6 +82,8 @@ const char *text_field(const struct eu_json *, const char *);
 int64_t int_field(const struct eu_json *, const char *);
 struct eu_json *read_record(const char *, bool);
 struct eu_json *load_ui(void);
+/* Add the revisions of the running kernel and of the recorded modules. */
+void add_revision(struct eu_json *);
 void report(const char *, const char *);
 void history(const char *, const char *);
 void fail(const char *) __attribute__((__noreturn__));

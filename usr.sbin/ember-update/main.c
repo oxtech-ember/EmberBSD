@@ -285,6 +285,8 @@ main(int argc, char **argv)
 	bool now = argc < 2;
 	if (argc == 2 && (eu_equal(op, "status") || eu_equal(op, "history"))) {
 		struct eu_json *j = load_ui();
+		if (eu_equal(op, "status"))
+			add_revision(j);
 		const struct eu_json *p =
 		    eu_equal(op, "history") ? eu_get(j, "history") : j;
 		if (eu_emit(stdout, p) < 0 || putchar('\n') == EOF ||

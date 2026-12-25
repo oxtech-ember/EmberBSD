@@ -119,6 +119,12 @@ restart, and install the package again.
 .Bl -tag -width apply-kernel
 .It Cm status
 Print the local status as JSON.
+The
+.Va revision
+object compares the running kernel with the revision that the installer
+recorded next to the modules.
+.Va match
+is false when they differ and null when one of them is not known.
 .It Cm history
 Print up to 32 recent local update events as JSON.
 .It Cm check
@@ -301,6 +307,9 @@ Any other exit status or a signal fails the check.
 .It Pa /var/db/ember-update/state.json
 Atomic status for local applications.
 All users can read it.
+.It Pa /stand/ Ns Ar arch Ns Pa / Ns Ar release Ns Pa /modules/REVISION
+Source revision of the installed modules.
+The installer writes it with the modules.
 .El
 .Sh EXIT STATUS
 The

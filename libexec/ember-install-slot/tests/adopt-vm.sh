@@ -5,12 +5,17 @@
 # it and drives tests/adopt-guest.sh over SSH. It writes only below WORK,
 # creates no vnd and touches no host disk.
 #
-#   adopt-vm.sh image|start|stop|guest STAGE|reboot|all
+#   adopt-vm.sh image|start|stop|guest STAGE|reboot|cut|all|revision
+#
+# "all" tests the move to A/B.  "revision" continues from it: an OS update of
+# the other slot, a rollback, a kernel that does not match the recorded modules
+# and a power cut during an installation.  It needs ember-update in BIN too.
 #
 # Environment:
 #   SETS     directory with base.tar.xz, etc.tar.xz and kern-GENERIC.tar.xz of the release
 #   COMMIT   source revision that built the kernel in SETS (40 hex digits)
-#   BIN      directory with the ember-install-slot under test
+#   BIN      directory with the ember-install-slot under test; an ember-update
+#            there replaces the programs of the base set, in both slots
 #   WORK     scratch directory, at least 8 GiB free
 #   NBTOOLS  directory with nbmakefs (default /build/xprod/os-tools/bin)
 #   PORT     host port for the guest SSH (default 2255)
@@ -31,15 +36,68 @@ SSH="ssh -i $KEY -p $PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=$WOR
     -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR root@127.0.0.1"
 umask 022
 
+# release DIR COMMIT GENERATION KERNEL: files that a controller stages.
+release()
+{
+	i=$1
+	rm -rf "$WORK/boot"
+	mkdir -p "$i" "$WORK/boot/modules"
+	cp "$4" "$WORK/boot/netbsd"
+	cp "$WORK/bootx64.efi" "$WORK/boot/bootx64.efi"
+	# The installed profile predates this optional boot-set module.
+	printf 'module fixture\n' >"$WORK/boot/modules/fixture.kmod"
+	tar -cJf "$i/boot.tar.xz" -C "$WORK/boot" ./netbsd ./bootx64.efi ./modules/fixture.kmod
+	cp "$BASE" "$i/base.tar.xz"
+	cp "$SETS/etc.tar.xz" "$i/"
+	$PY - "$i" "$2" "$3" <<'PYEOF'
+import hashlib, json, sys
+d, commit, generation = sys.argv[1], sys.argv[2], int(sys.argv[3])
+target = {"arch": "x86_64", "triplet": "x86_64--netbsd", "abi": "netbsd-11", "runtime": "libc++"}
+update = {"schema": "emberbsd.os-update.v1", "profile": "adopt-test-amd64", "os_commit": commit,
+          "generation": generation, "target": target,
+          "sets": {"base": "os-base-test", "etc": "os-etc-test", "boot": "os-boot-test"}}
+data = (json.dumps(update, sort_keys=True, indent=2) + "\n").encode()
+open(d + "/update.json", "wb").write(data)
+plan = {"schema": "emberbsd.install-plan.v1", "profile": "adopt-test-amd64", "target": target,
+        "os_generation": generation, "os_commit": commit,
+        "os_update_sha256": hashlib.sha256(data).hexdigest(), "packages": []}
+open(d + "/plan.json", "wb").write((json.dumps(plan, sort_keys=True, indent=2) + "\n").encode())
+PYEOF
+	chmod 700 "$i"
+}
+
+# other_kernel COMMIT OUT: the same kernel that reports another revision.
+other_kernel()
+{
+	$PY - "$WORK/netbsd" "$2" "$COMMIT" "$1" <<'PYEOF'
+import sys
+src, dst, old, new = sys.argv[1:5]
+data = open(src, "rb").read()
+assert old.encode() in data, "the kernel does not record COMMIT"
+open(dst, "wb").write(data.replace(old.encode(), new.encode()))
+PYEOF
+}
+
 image()
 {
 	mkdir -p "$WORK/keys"
 	chmod 700 "$WORK/keys"
 	[ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N '' -C adopt-test -f "$KEY"
 	t=$WORK/cur
-	rm -rf "$t" "$WORK/in" "$WORK/esp" "$WORK/known_hosts"
+	rm -rf "$t" "$WORK/in" "$WORK/esp" "$WORK/known_hosts" "$WORK/base"
 	mkdir -p "$t" "$WORK/in" "$WORK/esp/EFI/BOOT"
-	for s in base etc; do tar -xpJf "$SETS/$s.tar.xz" -C "$t"; done
+	BASE=$SETS/base.tar.xz
+	if [ -x "$BIN/ember-update" ]; then
+		mkdir "$WORK/base"
+		tar -xpJf "$BASE" -C "$WORK/base"
+		cp "$BIN/ember-update" "$WORK/base/usr/sbin/ember-update"
+		cp "$BIN/ember-install-slot" "$WORK/base/usr/libexec/ember-install-slot"
+		BASE=$WORK/base.tar.xz
+		tar -cpf - -C "$WORK/base" . | xz -1 >"$BASE"
+		rm -rf "$WORK/base"
+	fi
+	tar -xpJf "$BASE" -C "$t"
+	tar -xpJf "$SETS/etc.tar.xz" -C "$t"
 	tar -xpJf "$SETS/kern-GENERIC.tar.xz" -C "$t" ./netbsd
 	(cd "$t/dev" && sh ./MAKEDEV all >/dev/null 2>&1) || :
 	cat >>"$t/etc/rc.conf" <<CONF
@@ -88,32 +146,23 @@ CONF
 
 	# Signed-set stand-ins: the installer takes the same files as a controller stages.
 	i=$t/var/adopt-in
-	mkdir -p "$i" "$WORK/boot"
-	tar -xpJf "$SETS/kern-GENERIC.tar.xz" -C "$WORK/boot" ./netbsd
-	cp "$t/usr/mdec/bootx64.efi" "$WORK/boot/bootx64.efi"
-	# The installed profile predates this optional boot-set module.
-	mkdir -p "$WORK/boot/modules"
-	printf 'module fixture\n' >"$WORK/boot/modules/fixture.kmod"
-	tar -cJf "$i/boot.tar.xz" -C "$WORK/boot" ./netbsd ./bootx64.efi ./modules/fixture.kmod
-	cp "$SETS/base.tar.xz" "$SETS/etc.tar.xz" "$i/"
+	tar -xpJf "$SETS/kern-GENERIC.tar.xz" -C "$WORK" ./netbsd
+	cp "$t/usr/mdec/bootx64.efi" "$WORK/bootx64.efi"
+	release "$i" "$COMMIT" 1 "$WORK/netbsd"
 	printf '#!/bin/sh\nexit 0\n' >"$i/health"
 	chmod 755 "$i/health"
 	printf 'etc/rc.conf.d\nvar/app\n# comment\n' >"$i/carry"
-	$PY - "$i" "$COMMIT" <<'PYEOF'
-import hashlib, json, sys
-d, commit = sys.argv[1:3]
-target = {"arch": "x86_64", "triplet": "x86_64--netbsd", "abi": "netbsd-11", "runtime": "libc++"}
-update = {"schema": "emberbsd.os-update.v1", "profile": "adopt-test-amd64", "os_commit": commit,
-          "generation": 1, "target": target,
-          "sets": {"base": "os-base-test", "etc": "os-etc-test", "boot": "os-boot-test"}}
-data = (json.dumps(update, sort_keys=True, indent=2) + "\n").encode()
-open(d + "/update.json", "wb").write(data)
-plan = {"schema": "emberbsd.install-plan.v1", "profile": "adopt-test-amd64", "target": target,
-        "os_generation": 1, "os_commit": commit,
-        "os_update_sha256": hashlib.sha256(data).hexdigest(), "packages": []}
-open(d + "/plan.json", "wb").write((json.dumps(plan, sort_keys=True, indent=2) + "\n").encode())
-PYEOF
-	chmod 700 "$i"
+	# The next release and a local kernel travel to slot B with var/app.
+	if [ -x "$BIN/ember-update" ]; then
+		next=$(printf '%040d' 0 | tr 0 2)
+		local=$(printf '%040d' 0 | tr 0 3)
+		other_kernel "$next" "$WORK/netbsd.next"
+		release "$t/var/app/next" "$next" 2 "$WORK/netbsd.next"
+		mkdir -p "$t/var/app/local"
+		other_kernel "$local" "$t/var/app/local/netbsd"
+		chmod 700 "$t/var/app/local"
+		echo "$COMMIT" >"$t/var/app/commit"
+	fi
 
 	# The ESP boots the single root: the release loader and a menu for slot A.
 	cp "$t/usr/mdec/bootx64.efi" "$WORK/esp/EFI/BOOT/bootx64.efi"
@@ -139,6 +188,7 @@ PYEOF
 	    conv=notrunc,sparse 2>/dev/null
 	cp /usr/pkg/share/qemu/edk2-i386-vars.fd "$WORK/vars.fd"
 	rm -rf "$t" "$WORK/a.ffs" "$WORK/esp.img" "$WORK/esp" "$WORK/boot"
+	rm -f "$WORK/netbsd" "$WORK/netbsd.next" "$WORK/bootx64.efi" "$WORK/base.tar.xz"
 	gpt show -l "$WORK/disk.img"
 	echo IMAGE-READY
 }
@@ -200,12 +250,60 @@ reboot_guest()
 	wait_up "$old"
 }
 
+# Cut the power while the guest prepares the other slot.
+cut_power()
+{
+	i=0
+	until $SSH "/sbin/mount | grep -q ' on /var/tmp/ember-slot\..*/root '"; do
+		i=$((i + 1))
+		[ $i -lt 100 ] || { echo "the installation did not start" >&2; return 1; }
+		sleep 3
+	done
+	sleep "${CUT_DELAY:-30}"
+	$SSH "/sbin/mount | grep -q ' on /var/tmp/ember-slot\..*/root '" ||
+	    { echo "the installation ended before the cut; lower CUT_DELAY" >&2; return 1; }
+	kill -9 "$(cat "$WORK/qemu.pid")"
+	rm -f "$WORK/qemu.pid"
+	echo POWER-CUT
+	sleep 5
+}
+
+# From a confirmed slot B.
+revision()
+{
+	guest rev_update
+	reboot_guest
+	guest rev_updated
+	reboot_guest
+	guest rev_rolled_back
+	reboot_guest
+	guest rev_mismatch
+	cut_power
+	start
+	wait_up ""
+	guest rev_after_cut
+}
+
 case ${1-} in
 image) image ;;
 start) start; wait_up "" ;;
 stop) stop ;;
 guest) guest "$2" ;;
 reboot) reboot_guest ;;
+cut) cut_power ;;
+revision)
+	test -x "$BIN/ember-update"
+	image
+	start
+	wait_up ""
+	guest pre
+	guest adopt
+	reboot_guest
+	guest trial
+	revision
+	stop
+	echo REVISION-VM-OK
+	;;
 all)
 	image
 	start

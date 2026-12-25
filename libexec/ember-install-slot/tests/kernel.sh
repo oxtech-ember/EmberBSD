@@ -51,3 +51,23 @@ printf '(TEST)\0EmberBSD:%s\0' $commit >>"$work/mnt/netbsd"
 test ! -s "$work/err"
 test "$(mount | grep -c " on $work/mnt ")" -eq 0
 echo 'PASS: a checked kernel does not keep its file system mounted'
+
+# The revision of a kernel is the one that kern.buildinfo will show.
+revision()
+{
+	got=$("$tool" revision "$work" kernel)
+	test "$got" = "$1" || { echo "revision: wanted '$1', got '$got'" >&2; exit 1; }
+}
+
+printf 'EmberBSD:%s\n\0' $commit >"$work/kernel"
+revision $commit
+printf 'x\0EmberBSD:%s-modified\0' $commit >"$work/kernel"
+revision $commit-modified
+# A message that only starts like a build ID is not one.
+printf 'EmberBSD:%%s\0EmberBSD:abc\0EmberBSD:%s\0' $commit >"$work/kernel"
+revision $commit
+printf 'EmberBSD:%sZ\0' $commit >"$work/kernel"
+revision ''
+printf 'no build ID\0' >"$work/kernel"
+revision ''
+echo 'PASS: the revision of a kernel file'
