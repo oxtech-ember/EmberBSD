@@ -381,7 +381,10 @@ the rc scripts on the screen also, set `rc_status_display=/dev/ttyE0` in
 Only `root` can open this device. Set
 `EMBER_SPARK_SOURCE` to a checkout of that repository. This toolset needs the
 WolfSSL backend, and a static `libcurl.a` with WolfSSL in
-`EMBER_WOLFSSL_PREFIX`. `wpa_supplicant` and `agent-lua` then share one copy of
+`EMBER_WOLFSSL_PREFIX`. The Ports packages `security/wolfssl` with
+`PKG_OPTIONS.wolfssl="appliance cryptodev -shared -tests"` and `www/curl` with
+`PKG_OPTIONS.curl="appliance wolfssl inet6 -openssl -idn -http2"` have the
+correct settings. `wpa_supplicant` and `agent-lua` then share one copy of
 WolfSSL.
 `mdns` adds `mdnsd` to `console-tools` and stages its standard service script,
 service account, and enabled rc configuration. Without `mdns`, the service
