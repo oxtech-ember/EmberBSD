@@ -29,25 +29,34 @@ ATF_TC_HEAD(huge_bounds, tc)
 }
 ATF_TC_BODY(huge_bounds, tc)
 {
+	/* Call the actual libc entry points even with constant operands. */
+	size_t (*volatile nlen)(const char *, size_t) = strnlen;
+	int (*volatile ncmp)(const char *, const char *, size_t) = strncmp;
+	size_t (*volatile lcpy)(char *, const char *, size_t) = strlcpy;
+	size_t (*volatile lcat)(char *, const char *, size_t) = strlcat;
+	char *(*volatile ncat)(char *, const char *, size_t) = strncat;
 	char dst[16];
 
-	ATF_CHECK_EQ(strnlen("abc", SIZE_MAX), 3);
-	ATF_CHECK_EQ(strncmp("abc", "abc", SIZE_MAX), 0);
-	ATF_CHECK(strncmp("abc", "abd", SIZE_MAX) < 0);
+	ATF_CHECK_EQ(nlen("abc", SIZE_MAX), 3);
+	ATF_CHECK_EQ(ncmp("abc", "abc", SIZE_MAX), 0);
+	ATF_CHECK(ncmp("abc", "abd", SIZE_MAX) < 0);
 
 	memset(dst, 0xa5, sizeof(dst));
-	ATF_CHECK_EQ(strlcpy(dst, "abc", SIZE_MAX), 3);
+	ATF_CHECK_EQ(lcpy(dst, "abc", SIZE_MAX), 3);
 	ATF_CHECK_STREQ(dst, "abc");
+	ATF_CHECK_EQ((unsigned char)dst[4], 0xa5);
 
 	memset(dst, 0xa5, sizeof(dst));
 	strcpy(dst, "x");
-	ATF_CHECK_EQ(strlcat(dst, "abc", SIZE_MAX), 4);
+	ATF_CHECK_EQ(lcat(dst, "abc", SIZE_MAX), 4);
 	ATF_CHECK_STREQ(dst, "xabc");
+	ATF_CHECK_EQ((unsigned char)dst[5], 0xa5);
 
 	memset(dst, 0xa5, sizeof(dst));
 	strcpy(dst, "x");
-	ATF_CHECK_EQ_FN(strncat(dst, "abc", SIZE_MAX), dst);
+	ATF_CHECK(ncat(dst, "abc", SIZE_MAX) == dst);
 	ATF_CHECK_STREQ(dst, "xabc");
+	ATF_CHECK_EQ((unsigned char)dst[5], 0xa5);
 }
 
 ATF_TP_ADD_TCS(tp)
