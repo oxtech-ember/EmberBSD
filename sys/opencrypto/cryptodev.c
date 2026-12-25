@@ -105,6 +105,7 @@ __KERNEL_RCSID(0, "$NetBSD: cryptodev.c,v 1.139 2026/09/22 14:46:27 riastradh Ex
 #include "ioconf.h"
 
 #define	CRYPTOP_IOV_MAX	(256*1024 - 4) /* XXX ??? */
+#define	CRYPTKOP_NBITS_MAX	65536	/* of one parameter */
 
 static kmutex_t cryptodev_mtx;
 
@@ -136,6 +137,8 @@ struct fcrypt {
 	uint32_t	sesn;
 	struct selinfo	sinfo;
 	uint32_t	requestid;
+	u_int		pending;	/* requests without a callback yet */
+	kcondvar_t	cv;		/* pending == 0 */
 	struct timespec atime;
 	struct timespec mtime;
 	struct timespec btime;
@@ -223,6 +226,8 @@ static void	cryptodev_msessionfin(struct fcrypt *, size_t, uint32_t *);
 static void	cryptodev_cb(struct cryptop *);
 static void	cryptodevkey_cb(struct cryptkop *);
 
+static void	cryptodev_start(struct fcrypt *);
+static void	cryptodev_done(struct fcrypt *);
 static void	cryptodev_mcb(struct cryptop *);
 static void	cryptodevkey_mcb(struct cryptkop *);
 
@@ -268,6 +273,38 @@ cod_dtor(struct cryptop_data *cod)
 	}
 }
 
+/* Free a completed request of cryptodev_mop(). */
+static void
+cryptodev_mop_free(struct cryptop *crp)
+{
+	struct cryptop_data *cod = crp->crp_opaque;
+	struct csession *cse = cod->cse;
+
+	cod_dtor(cod);
+	crypto_freereq(crp);
+	cse_free(cse);
+}
+
+/* Free a request of cryptodev_key() or cryptodev_mkey(). */
+static void
+cryptodev_key_free(struct cryptkop *krp)
+{
+	size_t i, size;
+
+	for (i = 0; i < CRK_MAXPARAM; i++) {
+		struct crparam *kp = &krp->krp_param[i];
+
+		if (kp->crp_p) {
+			size = (kp->crp_nbits + 7) / 8;
+			KASSERT(size > 0);
+			explicit_memset(kp->crp_p, 0, size);
+			kmem_free(kp->crp_p, size);
+		}
+	}
+	cv_destroy(&krp->krp_cv);
+	crypto_kfreereq(krp);
+}
+
 static void
 fcrypt_settime(struct fcrypt *fcr)
 {
@@ -294,7 +331,9 @@ fcrypt_ctor(void)
 	 */
 	fcr->sesn = 1;
 	fcr->requestid = 1;
+	fcr->pending = 0;
 	mutex_init(&fcr->lock, MUTEX_DEFAULT, IPL_NONE);
+	cv_init(&fcr->cv, "crydrain");
 
 	return fcr;
 }
@@ -303,6 +342,24 @@ static void
 fcrypt_dtor(struct fcrypt *fcr)
 {
 	struct csession *cse;
+	struct cryptop *crp;
+	struct cryptkop *krp;
+
+	/* The callbacks use fcr, so let them all finish. */
+	mutex_enter(&fcr->lock);
+	while (fcr->pending != 0)
+		cv_wait(&fcr->cv, &fcr->lock);
+	mutex_exit(&fcr->lock);
+
+	/* Nobody can collect these results any more. */
+	while ((crp = TAILQ_FIRST(&fcr->crp_ret_mq)) != NULL) {
+		TAILQ_REMOVE(&fcr->crp_ret_mq, crp, crp_next);
+		cryptodev_mop_free(crp);
+	}
+	while ((krp = TAILQ_FIRST(&fcr->crp_ret_mkq)) != NULL) {
+		TAILQ_REMOVE(&fcr->crp_ret_mkq, krp, krp_next);
+		cryptodev_key_free(krp);
+	}
 
 	while ((cse = TAILQ_FIRST(&fcr->csessions))) {
 		TAILQ_REMOVE(&fcr->csessions, cse, next);
@@ -310,6 +367,7 @@ fcrypt_dtor(struct fcrypt *fcr)
 		cse_free(cse);
 	}
 	seldestroy(&fcr->sinfo);
+	cv_destroy(&fcr->cv);
 	mutex_destroy(&fcr->lock);
 
 	pool_put(&fcrpl, fcr);
@@ -776,15 +834,37 @@ cryptodev_cb(struct cryptop *crp)
 	mutex_exit(&cod->cse->lock);
 }
 
+/* Count a request that is about to go to the driver. */
+static void
+cryptodev_start(struct fcrypt *fcr)
+{
+
+	mutex_enter(&fcr->lock);
+	fcr->pending++;
+	mutex_exit(&fcr->lock);
+}
+
+/* The result of a request is in its queue. */
+static void
+cryptodev_done(struct fcrypt *fcr)
+{
+
+	KASSERT(mutex_owned(&fcr->lock));
+	KASSERT(fcr->pending > 0);
+	selnotify(&fcr->sinfo, 0, 0);
+	if (--fcr->pending == 0)
+		cv_broadcast(&fcr->cv);
+}
+
 static void
 cryptodev_mcb(struct cryptop *crp)
 {
-	struct cryptop_data *cod = crp->crp_opaque;
+	struct fcrypt *fcr = crp->fcrp;
 
-	mutex_enter(&cod->cse->lock);
-	TAILQ_INSERT_TAIL(&crp->fcrp->crp_ret_mq, crp, crp_next);
-	selnotify(&crp->fcrp->sinfo, 0, 0);
-	mutex_exit(&cod->cse->lock);
+	mutex_enter(&fcr->lock);
+	TAILQ_INSERT_TAIL(&fcr->crp_ret_mq, crp, crp_next);
+	cryptodev_done(fcr);
+	mutex_exit(&fcr->lock);
 }
 
 static void
@@ -800,12 +880,12 @@ cryptodevkey_cb(struct cryptkop *krp)
 static void
 cryptodevkey_mcb(struct cryptkop *krp)
 {
+	struct fcrypt *fcr = krp->fcrp;
 
-	mutex_enter(&krp->krp_lock);
-	cv_signal(&krp->krp_cv);
-	TAILQ_INSERT_TAIL(&krp->fcrp->crp_ret_mkq, krp, krp_next);
-	selnotify(&krp->fcrp->sinfo, 0, 0);
-	mutex_exit(&krp->krp_lock);
+	mutex_enter(&fcr->lock);
+	TAILQ_INSERT_TAIL(&fcr->crp_ret_mkq, krp, krp_next);
+	cryptodev_done(fcr);
+	mutex_exit(&fcr->lock);
 }
 
 static int
@@ -887,6 +967,10 @@ cryptodev_key(struct crypt_kop *kop)
 	for (i = 0; i < CRK_MAXPARAM; i++)
 		krp->krp_param[i].crp_nbits = kop->crk_param[i].crp_nbits;
 	for (i = 0; i < krp->krp_iparams + krp->krp_oparams; i++) {
+		if (krp->krp_param[i].crp_nbits > CRYPTKOP_NBITS_MAX) {
+			error = SET_ERROR(E2BIG);
+			goto fail;
+		}
 		size = (krp->krp_param[i].crp_nbits + 7) / 8;
 		if (size == 0)
 			continue;
@@ -929,17 +1013,8 @@ cryptodev_key(struct crypt_kop *kop)
 
 fail:
 	kop->crk_status = krp->krp_status;
-	for (i = 0; i < CRK_MAXPARAM; i++) {
-		struct crparam *kp = &(krp->krp_param[i]);
-		if (krp->krp_param[i].crp_p) {
-			size = (kp->crp_nbits + 7)  / 8;
-			KASSERT(size > 0);
-			(void)memset(kp->crp_p, 0, size);
-			kmem_free(kp->crp_p, size);
-		}
-	}
-	cv_destroy(&krp->krp_cv);
-	crypto_kfreereq(krp);
+	mutex_destroy(&krp->krp_lock);
+	cryptodev_key_free(krp);
 	DPRINTF("error=0x%08x\n", error);
 	return error;
 }
@@ -1149,6 +1224,10 @@ cryptodev_mop(struct fcrypt *fcr,
 
 
 	for (req = 0; req < count; req++) {
+		/* The previous request belongs to its callback now. */
+		crp = NULL;
+		cod = NULL;
+		crde = crda = crdc = NULL;
 		cse = cse_find(fcr, cnop[req].ses);
 		if (cse == NULL) {
 			DPRINTF("cse_find failed %#x\n", cnop[req].ses);
@@ -1345,19 +1424,18 @@ cryptodev_mop(struct fcrypt *fcr,
 		cnop[req].reqid = atomic_inc_32_nv(&(fcr->requestid));
 		crp->crp_reqid = cnop[req].reqid;
 		crp->crp_usropaque = cnop[req].opaque;
-		cv_init(&crp->crp_cv, "crydev");
+		cryptodev_start(fcr);
 		crypto_dispatch(crp);
 		cnop[req].status = 0;
-		cv_destroy(&crp->crp_cv);
 bail:
 		if (cnop[req].status) {
 			DPRINTF("%zu status %d\n", req, cnop[req].status);
-			if (cse)
-				cse_free(cse);
 			if (cod)
 				cod_dtor(cod);
 			if (crp)
 				crypto_freereq(crp);
+			if (cse)
+				cse_free(cse);
 			error = 0;
 		}
 	}
@@ -1441,6 +1519,7 @@ cryptodev_mkey(struct fcrypt *fcr, struct crypt_n_kop *kop, size_t count)
 		krp = crypto_kgetreq(1, PR_WAITOK);
 		if (krp == NULL) {
 			/* limited by opencrypto.crypto_ret_kq.maxlen */
+			kop[req].crk_status = SET_ERROR(ENOMEM);
 			continue;
 		}
 		(void)memset(krp, 0, sizeof *krp);
@@ -1460,6 +1539,10 @@ cryptodev_mkey(struct fcrypt *fcr, struct crypt_n_kop *kop, size_t count)
 			krp->krp_param[i].crp_nbits =
 			    kop[req].crk_param[i].crp_nbits;
 		for (i = 0; i < krp->krp_iparams + krp->krp_oparams; i++) {
+			if (krp->krp_param[i].crp_nbits > CRYPTKOP_NBITS_MAX) {
+				kop[req].crk_status = SET_ERROR(E2BIG);
+				goto fail;
+			}
 			size = (krp->krp_param[i].crp_nbits + 7) / 8;
 			if (size == 0)
 				continue;
@@ -1479,26 +1562,12 @@ cryptodev_mkey(struct fcrypt *fcr, struct crypt_n_kop *kop, size_t count)
 		krp->krp_reqid = kop[req].crk_reqid;
 		krp->krp_usropaque = kop[req].crk_opaque;
 
+		cryptodev_start(fcr);
 		crypto_kdispatch(krp);
 		kop[req].crk_status = 0;
 fail:
-		if (kop[req].crk_status) {
-			if (krp) {
-				kop[req].crk_status = krp->krp_status;
-				for (i = 0; i < CRK_MAXPARAM; i++) {
-					struct crparam *kp =
-						&(krp->krp_param[i]);
-					if (kp->crp_p) {
-						size = (kp->crp_nbits + 7) / 8;
-						KASSERT(size > 0);
-						memset(kp->crp_p, 0, size);
-						kmem_free(kp->crp_p, size);
-					}
-				}
-				cv_destroy(&krp->krp_cv);
-				crypto_kfreereq(krp);
-			}
-		}
+		if (kop[req].crk_status)
+			cryptodev_key_free(krp);
 		error = 0;
 	}
 	DPRINTF("error=0x%08x\n", error);
@@ -1803,6 +1872,7 @@ cryptodev_getmstatus(struct fcrypt *fcr, struct crypt_result *crypt_res,
 	/* pull off a list of requests while protected from changes */
 	mutex_enter(&fcr->lock);
 	while (req < count) {
+		krp = NULL;
 		crp = TAILQ_FIRST(&fcr->crp_ret_mq);
 		if (crp) {
 			TAILQ_REMOVE(&fcr->crp_ret_mq, crp, crp_next);
@@ -1819,8 +1889,11 @@ cryptodev_getmstatus(struct fcrypt *fcr, struct crypt_result *crypt_res,
 			req++;
 			}
 		}
+		if (crp == NULL && krp == NULL)
+			break;
 	}
 	mutex_exit(&fcr->lock);
+	count = req;
 
 	/* now do all the work outside the mutex */
 	for(req=0; req < count ;) {
@@ -1852,9 +1925,7 @@ cryptodev_getmstatus(struct fcrypt *fcr, struct crypt_result *crypt_res,
 
 bail:
 			TAILQ_REMOVE(&crp_delfree_q, crp, crp_next);
-			cse_free(cod->cse);
-			cod_dtor(cod);
-			crypto_freereq(crp);
+			cryptodev_mop_free(crp);
 			req++;
 		}
 
@@ -1892,17 +1963,7 @@ fail:
 				TAILQ_REMOVE(&krp_delfree_q, krp, krp_next);
 				/* not sure what to do for this */
 				/* kop[req].crk_status = krp->krp_status; */
-				for (i = 0; i < CRK_MAXPARAM; i++) {
-					struct crparam *kp = &(krp->krp_param[i]);
-					if (kp->crp_p) {
-						size = (kp->crp_nbits + 7) / 8;
-						KASSERT(size > 0);
-						(void)memset(kp->crp_p, 0, size);
-						kmem_free(kp->crp_p, size);
-					}
-				}
-				cv_destroy(&krp->krp_cv);
-				crypto_kfreereq(krp);
+				cryptodev_key_free(krp);
 				req++;
 			}
 		}
@@ -1912,89 +1973,62 @@ fail:
 }
 
 static int
-cryptodev_getstatus (struct fcrypt *fcr, struct crypt_result *crypt_res)
+cryptodev_getstatus(struct fcrypt *fcr, struct crypt_result *crypt_res)
 {
-        struct cryptop *crp = NULL, *cnext;
-        struct cryptkop *krp = NULL, *knext;
-        int i, size, req = 0;
+	struct cryptop *crp;
+	struct cryptkop *krp = NULL;
+	int i, size;
 
+	/*
+	 * Here we don't know for which request the user is requesting the
+	 * response, so check both the queues.  Take the request off its queue:
+	 * the callbacks need the lock, so don't copy out with it.
+	 */
 	mutex_enter(&fcr->lock);
-	/* Here we dont know for which request the user is requesting the
-	 * response so checking in both the queues */
-	TAILQ_FOREACH_SAFE(crp, &fcr->crp_ret_mq, crp_next, cnext) {
-		if(crp && (crp->crp_reqid == crypt_res->reqid)) {
-			struct cryptop_data *cod = crp->crp_opaque;
-		        crypt_res->opaque = crp->crp_usropaque;
-			if (crp->crp_etype != 0) {
-				crypt_res->status = crp->crp_etype;
-				goto bail;
-			}
-
-			if (crp->dst && (crypt_res->status =
-			    copyout(cod->uio.uio_iov[0].iov_base,
-			    crp->dst, crp->len)))
-				goto bail;
-
-			if (crp->mac && (crypt_res->status =
-			    copyout(crp->crp_mac, crp->mac,
-			    cod->cse->thash->authsize)))
-				goto bail;
-bail:
+	TAILQ_FOREACH(crp, &fcr->crp_ret_mq, crp_next) {
+		if (crp->crp_reqid == crypt_res->reqid) {
 			TAILQ_REMOVE(&fcr->crp_ret_mq, crp, crp_next);
-			mutex_exit(&fcr->lock);
-			cse_free(cod->cse);
-			cod_dtor(cod);
-			crypto_freereq(crp);
-			return 0;
+			break;
 		}
 	}
-
-	TAILQ_FOREACH_SAFE(krp, &fcr->crp_ret_mkq, krp_next, knext) {
-		if(krp && (krp->krp_reqid == crypt_res->reqid)) {
-			crypt_res[req].opaque = krp->krp_usropaque;
-			if (krp->krp_status != 0) {
-				DPRINTF("krp->krp_status 0x%08x\n",
-				    krp->krp_status);
-				crypt_res[req].status = krp->krp_status;
-				goto fail;
+	if (crp == NULL) {
+		TAILQ_FOREACH(krp, &fcr->crp_ret_mkq, krp_next) {
+			if (krp->krp_reqid == crypt_res->reqid) {
+				TAILQ_REMOVE(&fcr->crp_ret_mkq, krp, krp_next);
+				break;
 			}
-
-			for (i = krp->krp_iparams; i < krp->krp_iparams +
-			    krp->krp_oparams; i++) {
-				size = (krp->krp_param[i].crp_nbits + 7) / 8;
-				if (size == 0)
-					continue;
-				crypt_res[req].status = copyout(
-				    krp->krp_param[i].crp_p,
-				    krp->crk_param[i].crp_p, size);
-				if (crypt_res[req].status) {
-					DPRINTF("copyout oparam "
-					    "%d failed, error=%d\n",
-					    i - krp->krp_iparams,
-					    crypt_res[req].status);
-					goto fail;
-				}
-			}
-fail:
-			TAILQ_REMOVE(&fcr->crp_ret_mkq, krp, krp_next);
-			mutex_exit(&fcr->lock);
-			/* not sure what to do for this */
-			/* kop[req].crk_status = krp->krp_status; */
-			for (i = 0; i < CRK_MAXPARAM; i++) {
-				struct crparam *kp = &(krp->krp_param[i]);
-				if (kp->crp_p) {
-					size = (kp->crp_nbits + 7) / 8;
-					KASSERT(size > 0);
-					memset(kp->crp_p, 0, size);
-					kmem_free(kp->crp_p, size);
-				}
-			}
-			cv_destroy(&krp->krp_cv);
-			crypto_kfreereq(krp);
-			return 0;
 		}
 	}
 	mutex_exit(&fcr->lock);
+
+	if (crp != NULL) {
+		struct cryptop_data *cod = crp->crp_opaque;
+
+		crypt_res->opaque = crp->crp_usropaque;
+		crypt_res->status = crp->crp_etype;
+		if (crypt_res->status == 0 && crp->dst)
+			crypt_res->status = copyout(
+			    cod->uio.uio_iov[0].iov_base, crp->dst, crp->len);
+		if (crypt_res->status == 0 && crp->mac)
+			crypt_res->status = copyout(crp->crp_mac, crp->mac,
+			    cod->cse->thash->authsize);
+		cryptodev_mop_free(crp);
+		return 0;
+	}
+	if (krp != NULL) {
+		crypt_res->opaque = krp->krp_usropaque;
+		crypt_res->status = krp->krp_status;
+		for (i = krp->krp_iparams; crypt_res->status == 0 &&
+		    i < krp->krp_iparams + krp->krp_oparams; i++) {
+			size = (krp->krp_param[i].crp_nbits + 7) / 8;
+			if (size == 0)
+				continue;
+			crypt_res->status = copyout(krp->krp_param[i].crp_p,
+			    krp->crk_param[i].crp_p, size);
+		}
+		cryptodev_key_free(krp);
+		return 0;
+	}
 	return SET_ERROR(EINPROGRESS);
 }
 

@@ -1471,6 +1471,8 @@ crypto_kinvoke(struct cryptkop *krp, int hint)
 		}
 		break;
 	}
+	if (hid == crypto_drivers_num)
+		cap = NULL;	/* not the last driver that did not match */
 	mutex_exit(&crypto_drv_mtx);
 	if (cap != NULL) {
 		int (*process)(void *, struct cryptkop *, int);
@@ -1968,7 +1970,7 @@ cryptoret_softint(void *arg __unused)
 		krp = TAILQ_FIRST(crp_ret_kq);
 		if (krp != NULL) {
 			TAILQ_REMOVE(crp_ret_kq, krp, krp_next);
-			qs->crp_ret_q_len--;
+			qs->crp_ret_kq_len--;
 			krp->krp_flags &= ~CRYPTO_F_ONRETQ;
 		}
 

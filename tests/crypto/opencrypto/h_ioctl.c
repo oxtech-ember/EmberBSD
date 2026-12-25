@@ -31,6 +31,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -422,10 +423,159 @@ test_asymfeat(int fd)
 	return ret;
 }
 
+/*
+ * Requests that have failed, or whose results nobody reads.  The kernel
+ * once looped, used a request twice, or kept it after the close.
+ */
+#define CTR_KEY_LEN	(AES_KEY_LEN + 4)	/* with the nonce */
+
+static int
+open_ctr(uint32_t *ses)
+{
+	static unsigned char key[CTR_KEY_LEN];
+	struct session_op cs;
+	int fd;
+
+	fd = open("/dev/crypto", O_RDWR);
+	if (fd < 0)
+		err(1, "open");
+	memset(&cs, 0, sizeof(cs));
+	cs.cipher = CRYPTO_AES_CTR;
+	cs.keylen = sizeof(key);
+	cs.key = key;
+	if (ioctl(fd, CIOCGSESSION, &cs) < 0)
+		err(1, "failed: CIOCGSESSION for AES-CTR");
+	*ses = cs.ses;
+	return fd;
+}
+
+static void
+fill_ctr(struct crypt_n_op *cno, uint32_t ses)
+{
+	static unsigned char iv[8];
+
+	memset(cno, 0, sizeof(*cno));
+	cno->ses = ses;
+	cno->op = COP_ENCRYPT;
+	cno->len = AES_PLAINTX_LEN;
+	cno->src = aes_plaintx;
+	cno->iv = iv;
+}
+
+static void
+collect(int fd, size_t want)
+{
+	struct crypt_result crs[COUNT + 1];
+	struct cryptret cret;
+
+	memset(crs, 0, sizeof(crs));
+	cret.count = COUNT + 1;
+	cret.results = crs;
+	if (want != 0 && wait_for_read(fd) < 0)
+		exit(1);
+	if (ioctl(fd, CIOCNCRYPTRETM, &cret) < 0)
+		err(1, "failed: CIOCNCRYPTRETM");
+	if (cret.count != want)
+		errx(1, "%zu results and not %zu", cret.count, want);
+	for (size_t i = 0; i < want; i++)
+		if (crs[i].status != 0)
+			errx(1, "result %zu: status %d", i, crs[i].status);
+}
+
+static void
+test_failed_requests(void)
+{
+	struct crypt_n_op cnos[COUNT];
+	struct crypt_mop mop = { .count = COUNT, .reqs = cnos };
+	struct crypt_result cr;
+	uint32_t ses;
+	int fd;
+
+	fd = open_ctr(&ses);
+	/* No request at all. */
+	collect(fd, 0);
+	/* A good request, then a session that does not exist. */
+	fill_ctr(&cnos[0], ses);
+	fill_ctr(&cnos[1], ses + 100);
+	if (ioctl(fd, CIOCNCRYPTM, &mop) < 0)
+		err(1, "failed: CIOCNCRYPTM");
+	if (cnos[0].status != 0 || cnos[1].status != EINVAL)
+		errx(1, "status %d and %d", cnos[0].status, cnos[1].status);
+	collect(fd, 1);
+	collect(fd, 0);
+	/* One result by its number. */
+	mop.count = 1;
+	if (ioctl(fd, CIOCNCRYPTM, &mop) < 0)
+		err(1, "failed: CIOCNCRYPTM");
+	memset(&cr, 0, sizeof(cr));
+	cr.reqid = cnos[0].reqid;
+	if (wait_for_read(fd) < 0)
+		exit(1);
+	if (ioctl(fd, CIOCNCRYPTRET, &cr) < 0)
+		err(1, "failed: CIOCNCRYPTRET");
+	if (cr.status != 0)
+		errx(1, "CIOCNCRYPTRET: status %d", cr.status);
+	mop.count = COUNT;
+	/* Results that nobody reads. */
+	fill_ctr(&cnos[1], ses);
+	if (ioctl(fd, CIOCNCRYPTM, &mop) < 0)
+		err(1, "failed: CIOCNCRYPTM");
+	close(fd);
+}
+
+static void
+test_key_requests(void)
+{
+	unsigned char buf[16] = { 1 };
+	struct crypt_kop kop;
+	struct crypt_n_kop nkop;
+	struct crypt_mkop mkop = { .count = 1, .reqs = &nkop };
+	int fd;
+
+	fd = open("/dev/crypto", O_RDWR);
+	if (fd < 0)
+		err(1, "open");
+	memset(&kop, 0, sizeof(kop));
+	kop.crk_op = CRK_MOD_EXP;
+	kop.crk_iparams = 3;
+	kop.crk_oparams = 1;
+	for (size_t i = 0; i < 4; i++) {
+		kop.crk_param[i].crp_p = buf;
+		kop.crk_param[i].crp_nbits = 8 * sizeof(buf);
+	}
+	/* A driver for this operation is not necessary. */
+	if (ioctl(fd, CIOCKEY, &kop) < 0 && errno != ENODEV)
+		err(1, "failed: CIOCKEY");
+
+	/* Results that nobody reads. */
+	memset(&nkop, 0, sizeof(nkop));
+	nkop.crk_op = kop.crk_op;
+	nkop.crk_iparams = kop.crk_iparams;
+	nkop.crk_oparams = kop.crk_oparams;
+	memcpy(nkop.crk_param, kop.crk_param, sizeof(nkop.crk_param));
+	if (ioctl(fd, CIOCNFKEYM, &mkop) < 0)
+		err(1, "failed: CIOCNFKEYM");
+	if (nkop.crk_status != 0)
+		errx(1, "CIOCNFKEYM: status %u", nkop.crk_status);
+
+	/* A size that no driver can use. */
+	kop.crk_param[0].crp_nbits = nkop.crk_param[0].crp_nbits = 0x7ffffff8;
+	if (ioctl(fd, CIOCKEY, &kop) == 0 || errno != E2BIG)
+		errx(1, "CIOCKEY accepts a very large parameter");
+	if (ioctl(fd, CIOCNFKEYM, &mkop) < 0)
+		err(1, "failed: CIOCNFKEYM");
+	if (nkop.crk_status != E2BIG)
+		errx(1, "CIOCNFKEYM accepts a very large parameter");
+	close(fd);
+}
+
 int
 main(void)
 {
 	int fd, ret;
+
+	test_failed_requests();
+	test_key_requests();
 
 	fd = open("/dev/crypto", O_RDWR, 0);
 	if (fd < 0)
