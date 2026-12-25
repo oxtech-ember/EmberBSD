@@ -424,6 +424,22 @@ vma_remap_fault(struct vm_area_struct *vma, const struct vm_fault *vmf)
 
 /* ---- the fault ----------------------------------------------------------- */
 
+/*
+ * Only the end of the process makes a fault give up.  uvm restarts a fault
+ * (ERESTART) in the kernel and does not return to user space in between: a
+ * wait that any pending signal ends would fail, or come back at once again and
+ * again.  An ordinary signal is delivered after the fault.
+ */
+bool
+drm618_vma_dying(void)
+{
+	struct lwp *l = curlwp;
+
+	return (l->l_flag & (LW_WEXIT | LW_WCORE | LW_WREBOOT)) != 0 ||
+	    (l->l_proc->p_sflag & PS_WEXIT) != 0 ||
+	    sigispending(l, SIGKILL) != 0;
+}
+
 struct vma_fault_work {
 	struct vm_fault		fault;
 	vm_fault_t		(*prepare)(void *);
@@ -448,7 +464,7 @@ drm618_vma_defer_fault(struct vm_fault *vmf, vm_fault_t (*prepare)(void *), void
  * uvm calls with the lock of the object held and the map read-locked, and
  * wants every lock gone when it returns.  A page that is entered makes the
  * access retry (0); a refusal is SIGBUS (EINVAL, the convention of the TTM
- * pager); no memory waits and tries again.
+ * pager); no memory waits and tries again, until the process is dying.
  */
 static int
 vma_fault(struct uvm_faultinfo *ufi, vaddr_t vaddr, struct vm_page **pps __unused,
@@ -515,7 +531,7 @@ vma_fault(struct uvm_faultinfo *ufi, vaddr_t vaddr, struct vm_page **pps __unuse
 		res = (*work.prepare)(work.arg);
 		drm_dev_exit(index);
 		fput(file);
-		if (sigispending(curlwp, 0))
+		if (drm618_vma_dying())
 			return EINVAL;
 		if (res == VM_FAULT_OOM)
 			uvm_wait("drm618vma", ticket);
@@ -530,14 +546,12 @@ vma_fault(struct uvm_faultinfo *ufi, vaddr_t vaddr, struct vm_page **pps __unuse
 		error = 0;
 	else if (res & (VM_FAULT_RETRY | VM_FAULT_OOM)) {
 		/*
-		 * Try again, but not for ever: a signal that is pending ends
-		 * the wait with SIGBUS (the signal of a refusal), so that a
-		 * process in a shortage of memory can still be killed.  A
-		 * retry that nothing waits for sleeps a tick instead of
-		 * spinning.
+		 * Try again.  A process in a shortage of memory can still be
+		 * killed.  A retry that nothing waits for sleeps a tick
+		 * instead of spinning.
 		 */
 		uvmfault_unlockall(ufi, ufi->entry->aref.ar_amap, NULL);
-		if (sigispending(curlwp, 0))
+		if (drm618_vma_dying())
 			return EINVAL;
 		if (res & VM_FAULT_OOM)
 			uvm_wait("drm618vma", ticket);

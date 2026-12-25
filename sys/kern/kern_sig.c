@@ -913,6 +913,19 @@ repeat:
 	}
 
 	/*
+	 * SIGKILL is pending: the process dies of it.  The signal of the trap
+	 * is directed to this LWP, so it would be taken first and end the
+	 * process in its place.  A fault that a driver gives up for a dying
+	 * process comes here.
+	 */
+	if (__predict_false(sigismember(&p->p_sigpend.sp_set, SIGKILL) ||
+	    sigismember(&l->l_sigpend.sp_set, SIGKILL))) {
+		mutex_exit(p->p_lock);
+		mutex_exit(&proc_lock);
+		return;
+	}
+
+	/*
 	 * The process is already stopping.
 	 */
 	if ((p->p_sflag & PS_STOPPING) != 0) {

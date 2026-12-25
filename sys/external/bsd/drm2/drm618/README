@@ -163,6 +163,21 @@ the three screendumps from -m shot against patterns 0, 1 and 0 with
 ember/tests/kms-shot-compare.py.  This checks SETCRTC, PAGE_FLIP and an
 atomic commit.  It does not exercise a physical GPU or a desktop session.
 
+Signals during a page fault
+---------------------------
+
+A fault on a mapping of the 6.18 core can wait: for the reservation of the
+object, for a pipelined move, for memory.  Only the end of the process
+(SIGKILL, exit, core dump) ends such a wait.  An ordinary signal is delivered
+after the fault.  uvm restarts a fault in the kernel and does not return to
+user space in between, so a wait that any signal ends would turn a SIGALRM
+into SIGBUS or spin.  Xorg and Xwayland take SIGALRM all the time under load.
+
+Test: sys/modules/ttmfault618 (ember/tests/drm2-ttm-fault.c), a TTM driver
+without hardware, and its client ember/tests/drm2-ttm-fault-client.c.  Load
+drmkms618, drmkms618_sched, drmkms618_ttm and ttmfault618 in an amd64 guest
+and run the client; it needs /dev/dri.
+
 The Nouveau driver (sys/modules/nouveau618)
 -------------------------------------------
 
@@ -346,8 +361,8 @@ This is in the GEM shmem objects of the 6.18 core (drm618_shmem.c), so
 vgem618, efidrm618 and virtio-gpu have it.  It does NOT cover the TTM page
 pool (ttm_pool_bsd.c): uvm_pglistalloc there still waits without a reserve,
 so the first driver on the 6.18 TTM needs the same check.  A user mapping
-fault that finds no memory waits and tries again, but a pending signal ends
-it with SIGBUS.  The reserve and the half are a choice, not a measurement:
+fault that finds no memory waits and tries again until the process is dying
+(see "Signals during a page fault").  The reserve and the half are a choice, not a measurement:
 the machine must stay usable for its own processes, and one object of more
 than half of the memory cannot be mapped and used besides.  There is no
 limit per user or process and no RLIMIT_MEMLOCK accounting: whoever may open

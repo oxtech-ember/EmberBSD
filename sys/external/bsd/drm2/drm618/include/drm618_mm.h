@@ -273,6 +273,8 @@ int	drm618_aperture_register(paddr_t, psize_t);
 int	drm618_aperture_track(paddr_t, psize_t);
 bool	drm618_aperture_tracked(paddr_t);	/* a page address */
 void	drm618_vma_defer_fault(struct vm_fault *, vm_fault_t (*)(void *), void *);
+/* True when the current process is dying: the only reason to leave a fault. */
+bool	drm618_vma_dying(void);
 /* From the mmap handler: the whole range is entered lazily by the faults. */
 int	remap_pfn_range(struct vm_area_struct *, unsigned long, unsigned long, unsigned long, pgprot_t);
 #define	io_remap_pfn_range	remap_pfn_range

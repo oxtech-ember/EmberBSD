@@ -160,27 +160,61 @@ ttm_bo_vm_prepare_io(struct ttm_buffer_object *bo)
 	return 0;
 }
 
+/*
+ * The waits of a fault.  An ordinary signal does not end them (see
+ * drm618_vma_dying); the end of the process does, with -EINTR.
+ */
+static int
+ttm_bo_vm_lock(struct dma_resv *resv)
+{
+
+	/* Without a pending signal this sleeps until the holder wakes it. */
+	if (dma_resv_lock_interruptible(resv, NULL) == 0)
+		return 0;
+	/* A signal is pending: poll, so that SIGKILL still ends the wait. */
+	while (!dma_resv_trylock(resv)) {
+		if (drm618_vma_dying())
+			return -EINTR;
+		kpause("ttmvmlk", false, 1, NULL);
+	}
+	return 0;
+}
+
+/* The pipelined move of an object, 15 s at most. */
+static int
+ttm_bo_vm_wait(struct dma_resv *resv)
+{
+	long waited;
+	unsigned int tenth;
+
+	for (tenth = 0; tenth < 150; tenth++) {
+		waited = dma_resv_wait_timeout(resv, DMA_RESV_USAGE_KERNEL,
+		    false, HZ / 10);
+		if (waited != 0)
+			return waited > 0 ? 0 : -EIO;
+		if (drm618_vma_dying())
+			return -EINTR;
+	}
+	return -EIO;
+}
+
 /* The VMA pager invokes this after it drops the UVM map locks. */
 static vm_fault_t
 ttm_bo_vm_prepare(void *arg)
 {
 	struct ttm_buffer_object *bo = arg;
-	struct ttm_operation_ctx ctx = { .interruptible = true };
-	long waited;
+	struct ttm_operation_ctx ctx = { .interruptible = false };
 	int error;
 
-	error = dma_resv_lock_interruptible(bo->base.resv, NULL);
+	error = ttm_bo_vm_lock(bo->base.resv);
 	if (error == 0) {
 		if (!ttm_bo_vm_sysmem(bo) && !ttm_bo_vm_vram(bo))
 			error = -EINVAL;
 		else {
-			waited = dma_resv_wait_timeout(bo->base.resv,
-			    DMA_RESV_USAGE_KERNEL, true, 15 * HZ);
-			if (waited <= 0)
-				error = -EIO;
-			else if (ttm_bo_vm_vram(bo))
+			error = ttm_bo_vm_wait(bo->base.resv);
+			if (error == 0 && ttm_bo_vm_vram(bo))
 				error = ttm_bo_vm_prepare_io(bo);
-			else
+			else if (error == 0)
 				error = ttm_tt_populate(bo->bdev, bo->ttm,
 				    &ctx);
 		}
