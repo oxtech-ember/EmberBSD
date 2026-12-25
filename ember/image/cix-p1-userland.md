@@ -385,7 +385,11 @@ WolfSSL backend, and a static `libcurl.a` with WolfSSL in
 `PKG_OPTIONS.wolfssl="appliance cryptodev -shared -tests"` and `www/curl` with
 `PKG_OPTIONS.curl="appliance wolfssl inet6 -openssl -idn -http2"` have the
 correct settings. `wpa_supplicant` and `agent-lua` then share one copy of
-WolfSSL.
+WolfSSL. For RV32, build them with the
+[cross profile](https://github.com/oxtech-ember/EmberBSD-Ports/blob/main/profiles/common-build-tools/cross/docs/profile.md)
+and set `EMBER_WOLFSSL_PREFIX` to `SYSROOT/usr/pkg`. The sysroot is the `dest`
+directory of an earlier static root. Build that first root without the `spark`
+toolset and with the OpenSSL backend.
 `time` adds `rdate`. A dhcpcd hook sets the clock from the SNTP server
 `rdate_host` of `/etc/rc.conf` when the network gives an address, and again at
 each renewal of the lease. This works for DHCP on IPv4. The answer has no authentication. Use this on a
