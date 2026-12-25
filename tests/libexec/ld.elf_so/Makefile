@@ -28,6 +28,7 @@ SUBDIR+=	.WAIT
 SUBDIR+=	helper_symver_dso2
 SUBDIR+=	.WAIT
 SUBDIR+=	data
+SUBDIR+=	helper_args
 
 SUBDIR+=	helper_def_dynamic
 SUBDIR+=	helper_def_static
@@ -58,6 +59,7 @@ TESTS_C+=	t_ifunc_exec
 TESTS_C+=	t_ifunc_norelro
 TESTS_C+=	t_ifunc_norelro_now
 TESTS_C+=	t_ifunc_now
+TESTS_C+=	t_lazy_args
 TESTS_C+=	t_rtld_r_debug
 TESTS_C+=	t_rtld_r_debug_nopie
 TESTS_C+=	t_tls_extern
@@ -103,6 +105,10 @@ NEXTSDIR!=		cd ${.CURDIR}/helper_next_strong && ${PRINTOBJDIR}
 LDADD.t_dlsym_next=	-Wl,-rpath,${TESTSDIR} \
 			-L${NEXTWDIR} -lh_helper_next_weak \
 			-L${NEXTSDIR} -lh_helper_next_strong
+ARGSDIR!=		cd ${.CURDIR}/helper_args && ${PRINTOBJDIR}
+LDADD.t_lazy_args=	-Wl,-z,lazy -Wl,-rpath,${TESTSDIR} \
+			-L${ARGSDIR} -lh_helper_args
+DPADD.t_lazy_args+=	${ARGSDIR}/libh_helper_args.so
 LDADD.t_dlvsym=		-Wl,-rpath,${TESTSDIR}/h_helper_symver_dso2
 .for t in t_ifunc t_ifunc_exec t_ifunc_now t_ifunc_norelro t_ifunc_norelro_now
 LDADD.${t}+=		-Wl,-rpath,${TESTSDIR} -lutil

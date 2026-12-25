@@ -3555,6 +3555,7 @@
 ./usr/tests/lib/libc/string/t_string			tests-obsolete		obsolete
 ./usr/tests/lib/libc/string/t_string_arm_bounds			tests-lib-tests		compattestfile,atf
 ./usr/tests/lib/libc/string/t_strlen			tests-lib-tests		compattestfile,atf
+./usr/tests/lib/libc/string/t_string_random			tests-lib-tests		compattestfile,atf
 ./usr/tests/lib/libc/string/t_strpbrk			tests-lib-tests		compattestfile,atf
 ./usr/tests/lib/libc/string/t_strrchr			tests-lib-tests		compattestfile,atf
 ./usr/tests/lib/libc/string/t_strspn			tests-lib-tests		compattestfile,atf
@@ -4541,6 +4542,7 @@
 ./usr/tests/libexec/ld.elf_so/t_ifunc_norelro		tests-libexec-tests	compattestfile,atf,pic
 ./usr/tests/libexec/ld.elf_so/t_ifunc_norelro_now	tests-libexec-tests	compattestfile,atf,pic
 ./usr/tests/libexec/ld.elf_so/t_ifunc_now		tests-libexec-tests	compattestfile,atf,pic
+./usr/tests/libexec/ld.elf_so/t_lazy_args		tests-libexec-tests	compattestfile,atf,pic
 ./usr/tests/libexec/ld.elf_so/t_r_rel			tests-libexec-tests	compattestfile,atf,pic
 ./usr/tests/libexec/ld.elf_so/t_rtld_r_debug		tests-libexec-tests	compattestfile,atf,pic
 ./usr/tests/libexec/ld.elf_so/t_rtld_r_debug_nopie	tests-libexec-tests	compattestfile,atf,pic
