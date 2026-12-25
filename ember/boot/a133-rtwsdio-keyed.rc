@@ -1,0 +1,33 @@
+#!/bin/sh
+# Origin: EmberBSD - wait for the WPA keys before DHCP, AI-assisted.
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# A DHCP request before the WPA keys is lost, and the next one comes seconds
+# later. Wait for the keys, at most 10 s, before dhcpcd starts.
+#
+# PROVIDE: rtwsdio_keyed
+# REQUIRE: wpa_supplicant
+# BEFORE: dhcpcd
+
+. /etc/rc.subr
+
+name=rtwsdio_keyed
+rcvar=$name
+start_cmd=rtwsdio_keyed_start
+stop_cmd=:
+
+rtwsdio_keyed_start()
+{
+	n=0
+	until /usr/sbin/wpa_cli -i rtwsdio0 status 2>/dev/null |
+	    grep -q '^wpa_state=COMPLETED'; do
+		[ "$n" -ge 100 ] && return 0
+		sleep 0.1
+		n=$((n + 1))
+	done
+	# The access point repeats message 3 after one second on this radio.
+	sleep 1.2
+}
+
+load_rc_config "$name"
+run_rc_command "$1"

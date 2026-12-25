@@ -1,0 +1,40 @@
+#!/bin/sh
+# Origin: EmberBSD - start the GPU of the YS-M33 A133 tablet, AI-assisted.
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Start the GE8300 GPU of the YS-M33 tablet.  The firmware comes from the
+# powervr-firmware package.
+# PROVIDE: a133_gpu
+# REQUIRE: mountcritlocal
+# BEFORE: LOGIN
+
+. /etc/rc.subr
+
+name="a133_gpu"
+rcvar="$name"
+start_cmd="a133_gpu_start"
+stop_cmd=":"
+
+a133_gpu_start()
+{
+	node=hw.sun50ia133gpu0
+	/sbin/sysctl -n $node.stage >/dev/null 2>&1 || return 0
+	if [ ! -d /libdata/firmware/powervr ] && [ ! -d /usr/pkg/libdata/firmware/powervr ]; then
+		echo "a133_gpu: no PowerVR firmware"
+		return 0
+	fi
+	/sbin/sysctl -w $node.firmware_boot=1 >/dev/null || return 1
+	n=0
+	while [ "$(/sbin/sysctl -n $node.stage)" != 35 ]; do
+		n=$((n + 1))
+		if [ $n -gt 100 ]; then
+			echo "a133_gpu: firmware stage $(/sbin/sysctl -n $node.stage)"
+			return 1
+		fi
+		/bin/sleep 0.1
+	done
+	/sbin/sysctl -w $node.drm_attach=1 >/dev/null
+}
+
+load_rc_config $name
+run_rc_command "$1"

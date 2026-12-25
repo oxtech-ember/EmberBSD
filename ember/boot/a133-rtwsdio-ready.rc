@@ -1,0 +1,34 @@
+#!/bin/sh
+# Origin: EmberBSD - wait for the SDIO Wi-Fi interface, AI-assisted.
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The SDIO Wi-Fi interface appears late. Wait for it before wpa_supplicant.
+#
+# PROVIDE: rtwsdio_ready
+# REQUIRE: network
+# BEFORE: wpa_supplicant dhcpcd
+
+. /etc/rc.subr
+
+name=rtwsdio_ready
+rcvar=$name
+start_cmd=rtwsdio_ready_start
+stop_cmd=:
+
+rtwsdio_ready_start()
+{
+	n=0
+	while [ "$n" -lt 60 ]; do
+		if /sbin/ifconfig rtwsdio0 >/dev/null 2>&1; then
+			/sbin/ifconfig rtwsdio0 up
+			return $?
+		fi
+		sleep 1
+		n=$((n + 1))
+	done
+	warn "rtwsdio0 did not appear within 60 seconds"
+	return 1
+}
+
+load_rc_config "$name"
+run_rc_command "$1"

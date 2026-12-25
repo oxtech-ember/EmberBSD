@@ -34,7 +34,11 @@
     "esp": "EFI"
   },
   "rc_scripts": {
-    "a133_private_video": "ember/boot/a133-private-video.rc"
+    "a133_boot_health": "ember/boot/a133-boot-health.rc",
+    "a133_gpu": "ember/boot/a133-gpu.rc",
+    "a133_private_video": "ember/boot/a133-private-video.rc",
+    "rtwsdio_keyed": "ember/boot/a133-rtwsdio-keyed.rc",
+    "rtwsdio_ready": "ember/boot/a133-rtwsdio-ready.rc"
   },
   "uboot_arch": "arm64",
   "marker_address": "0x43300000",
