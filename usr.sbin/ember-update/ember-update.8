@@ -188,9 +188,24 @@ The previous system runs its own
 and a version from before this command cannot return.
 The rollback turns off the update service of such a version, because it
 would overwrite the system that you left.
+.Pp
 The previous system rejects the OS generation that it was rolled back from.
-Its update service waits until a user runs
-.Cm apply .
+Its update service also waits until a user prepares a slot.
+.Cm apply
+ends that wait only when it prepares a slot.
+It does not install the rejected generation again.
+To return to the system that you left, run
+.Cm rollback
+a second time.
+Do this before
+.Cm apply
+or
+.Cm install :
+they write the slot that holds that system.
+.Cm apply
+writes it when package upgrades are pending.
+A newer OS generation installs as usual.
+A generation whose trial failed is rejected in the same way.
 .It Cm apply-kernel
 Stage the local kernel from the specified directory in the inactive slot.
 The OS installer verifies the kernel files.

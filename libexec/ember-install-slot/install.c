@@ -565,6 +565,48 @@ debug_files(const struct input *in, const char *src, const char *root,
 	record_revision(work, root, DEBUG_MODULES, in->commit);
 }
 
+/*
+ * The rc.d scripts of the board come with its boot set, because no OS set holds
+ * them.  They belong to the device profile: an update replaces them.
+ */
+static void
+board_scripts(const char *src, const char *root)
+{
+	char dir[MAXPATHLEN], to[MAXPATHLEN];
+	struct dirent *entry;
+	struct stat st;
+	DIR *dp;
+
+	slot_path(dir, sizeof(dir), src, "rc.d");
+	if (lstat(dir, &st) < 0) {
+		if (errno == ENOENT)
+			return;
+		err(1, "%s", dir);
+	}
+	if (!S_ISDIR(st.st_mode) || (dp = opendir(dir)) == NULL)
+		errx(1, "invalid boot script directory: %s", dir);
+	for (;;) {
+		errno = 0;
+		if ((entry = readdir(dp)) == NULL) {
+			if (errno)
+				err(1, "%s", dir);
+			break;
+		}
+		const char *file = entry->d_name;
+		if (!strcmp(file, ".") || !strcmp(file, ".."))
+			continue;
+		if (strspn(file, "abcdefghijklmnopqrstuvwxyz0123456789_") !=
+		    strlen(file) || *file < 'a' || *file > 'z' ||
+		    fstatat(dirfd(dp), file, &st, AT_SYMLINK_NOFOLLOW) ||
+		    !S_ISREG(st.st_mode))
+			errx(1, "invalid boot script: %s", file);
+		(void)snprintf(to, sizeof(to), "etc/rc.d/%s", file);
+		install_copy(dir, file, root, to, 0555, INSTALL_ATOMIC);
+	}
+	if (closedir(dp))
+		err(1, "%s", dir);
+}
+
 /* Install the shared ELF kernel and modules before the adapter prepares its boot files. */
 static void
 boot_files(
@@ -594,6 +636,8 @@ boot_files(
 		kernel_tag(ident, sizeof(ident), tag, moddir, in->switching, 0);
 		install_check_kernel(src, "netbsd", in->commit, ident, 0);
 		install_copy(src, "netbsd", root, "netbsd", 0555, INSTALL_ATOMIC);
+		if (in->os)
+			board_scripts(src, root);
 		if (in->switching) {
 			/* The DRM 5.6 and 6.18 panel drivers have different names. */
 			static const char *const panel[][2] = {

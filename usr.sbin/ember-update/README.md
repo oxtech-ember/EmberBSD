@@ -160,6 +160,12 @@ returns to it. The previous system runs its own client. A client from before
 this command cannot return; the rolled-back system then stays in its slot. `/home` and `/usr/pkg` on shared data do not move back unless
 the update also changed the package directory.
 
+`apply` in the previous system removes `hold.json` when it prepares a slot. It
+does not install the rejected generation again, because `os-bad.json` stays.
+With pending package upgrades, `apply` prepares the other slot with the
+installed OS and the new packages. The system that you left is then gone. Run
+the second `rollback` first. A newer OS generation installs as usual.
+
 `install` does not install an OS. Packages do not declare a minimum OS release.
 If the signed catalog cannot satisfy the request and the channel has a newer
 OS, the command tells you to run `ember-update apply` first.
@@ -245,6 +251,13 @@ listed in the profile is still required. A new driver can therefore be
 available on an existing machine without a profile edit. Installing it
 does not add it to `/etc/modules.conf`. A local kernel update uses only
 the modules listed in the profile.
+
+A profile can also name its own `rc.d` scripts in `rc_scripts`. The image
+installs them, and no OS set holds them. The boot set carries the same scripts
+in `rc.d/`. A signed OS update writes them into `/etc/rc.d` of the new root and
+replaces the copies there. Keep a site change in `/etc/rc.conf` or in a script
+with another name. The client that runs the update installs the scripts. An
+older client ignores them.
 
 Kernel installation tools can run `ember-update kernel-mode` as an ordinary
 user to read its installation mode, `single` or `slots`. A missing or unknown

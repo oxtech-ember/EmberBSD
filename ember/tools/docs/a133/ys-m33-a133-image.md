@@ -31,6 +31,9 @@ runs none, copy `usr/pkg/share/examples/fontconfig` to
 | `rtwsdio_ready` | Waits for the SDIO Wi-Fi interface. |
 | `rtwsdio_keyed` | Waits for the WPA keys before DHCP. |
 
+The update boot set carries the same scripts. An update replaces them in the
+new root, so a fix reaches an installed tablet. `rc.conf` stays as it is.
+
 `SETS` holds the set archives of the release build. `DESTDIR` is its installed
 tree. `COMMIT` is the full commit of that build. `OVERLAY` holds the packages.
 Run these commands on EmberBSD from a full source tree. Set `TOOL_GPT` and

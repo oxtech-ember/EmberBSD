@@ -32,7 +32,11 @@ def profile(name):
     root = Path(__file__).resolve().parents[1]
     source = root.parent
     with (root / "image" / "os-profiles" / f"{name}.json").open() as stream:
-        slots = json.load(stream)["slots"]
+        description = json.load(stream)
+    slots = description["slots"]
+    scripts = description.get("rc_scripts", {})
+    if not all(re.fullmatch(r"[a-z][a-z0-9_]*", script) for script in scripts):
+        raise ValueError("invalid rc script name in the boot set profile")
     modules = slots["modules"]
     adapter = slots["adapter"]
     if (
@@ -51,6 +55,9 @@ def profile(name):
     debug = f"{slots['kernel'][1:-1]}_DEBUG"
     if (source / "sys" / "arch" / "amd64" / "conf" / debug).is_file():
         slots["debug_kernel"] = f"({debug})"
+    # The image installs these rc.d scripts of the board. No OS set holds
+    # them, so the boot set brings them to an installed device.
+    slots["rc_scripts"] = {script: source / scripts[script] for script in sorted(scripts)}
     return slots
 
 
@@ -66,13 +73,18 @@ def measure(path):
         return {"size": os.fstat(stream.fileno()).st_size, "sha256": digest}
 
 
-def archive_names(slots):
+def built_names(slots):
+    """The members that the kernel build writes into its stage."""
     if slots["adapter"] == "uboot-ffs":
         return ["netbsd", "netbsd.img"]
     names = ["netbsd", *(f"modules/{name}.kmod" for name in slots["modules"])]
     if "debug_kernel" in slots:
         names += [f"{DEBUG}/kernel", *(f"{DEBUG}/modules/{name}.kmod" for name in slots["modules"])]
     return names
+
+
+def archive_names(slots):
+    return built_names(slots) + [f"rc.d/{name}" for name in slots["rc_scripts"]]
 
 
 def check_output(path, kind, machine, markers):
@@ -105,7 +117,7 @@ def publish(stage, output, commit, timestamp, name):
         kernels["netbsd.img"] = tag
     if "debug_kernel" in slots:
         kernels[f"{DEBUG}/kernel"] = slots["debug_kernel"]
-    files = {name: stage / name for name in archive_names(slots)}
+    files = {name: stage / name for name in built_names(slots)}
     files["netbsd"] = stage / f"netbsd-{tag[1:-1]}"
     for name in slots["modules"]:
         files[f"modules/{name}.kmod"] = stage / f"{name}.kmod"
@@ -125,13 +137,19 @@ def publish(stage, output, commit, timestamp, name):
         check_output(path, None if name == "netbsd.img" else 2 if kernel else 1,
                      ADAPTERS[slots["adapter"]][1], (kernel.encode("ascii"), build_id) if kernel else None)
         records[name] = measure(path)
+    scripts = {f"rc.d/{script}": path for script, path in slots["rc_scripts"].items()}
+    for member_name, path in scripts.items():
+        if path.is_symlink() or not path.is_file() or not path.read_bytes().startswith(b"#!"):
+            raise ValueError(f"missing or unsafe rc script: {path.name}")
+        files[member_name] = path
+        records[member_name] = measure(path)
 
     staged = stage / "boot-set"
     staged.mkdir()
     with tarfile.open(staged / ARCHIVE, "w:xz", format=tarfile.USTAR_FORMAT, preset=3) as archive:
         for name, path in files.items():
             member = tarfile.TarInfo(name)
-            member.mode = 0o555 if name in kernels else 0o444
+            member.mode = 0o555 if name in kernels or name in scripts else 0o444
             member.mtime = int(timestamp)
             member.size = records[name]["size"]
             with path.open("rb") as stream:

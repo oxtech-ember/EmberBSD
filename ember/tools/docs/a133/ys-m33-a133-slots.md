@@ -75,6 +75,11 @@ good slot once more, with the watchdog armed. Three power losses before the
 count is cleared also count. An installation without the file has no limit and
 no watchdog.
 
+A confirmation writes the same slot to `osgood.dat` and `osback.dat`. A
+confirmed slot that does not come up therefore leads to the factory boot. The
+other slot does not start by itself. Only a failed trial returns to the other
+slot, after one attempt.
+
 ## System watchdog
 
 The watchdog stays armed while the tablet runs. The script feeds it every four
@@ -136,8 +141,10 @@ A release builds the boot set of the tablet from a clean checkout:
 EMBER_KERNEL_BOOT_SET=a133-ys-m33 ember/build-kernel.sh OUTPUT EMBER64_A133
 ```
 
-`OUTPUT/boot-set/boot.tar.xz` holds `netbsd` and `netbsd.img`. The installer
-puts `netbsd` into the new root and `netbsd.img` on the FAT partition.
+`OUTPUT/boot-set/boot.tar.xz` holds `netbsd`, `netbsd.img` and the `rc.d`
+scripts of the profile. The installer puts `netbsd` into the new root and
+`netbsd.img` on the FAT partition. It writes the scripts into `/etc/rc.d` of
+the new root. An `ember-update` without this function ignores them.
 
 The set does not carry the debug kernel, because the selector has no menu.
 To try it, copy its `netbsd.img` over the image of the inactive slot and start

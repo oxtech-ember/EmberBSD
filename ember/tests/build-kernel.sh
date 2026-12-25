@@ -68,6 +68,9 @@ mkdir -p "$work/src/ember/image/os-profiles"
 cp "$repo/ember/image/os-profiles/msi-vector-17hx-amd64.json" \
     "$repo/ember/image/os-profiles/msi-vector-17hx-amd64-drm618.json" \
     "$repo/ember/image/os-profiles/a133-ys-m33.json" "$work/src/ember/image/os-profiles/"
+# The tablet profile names rc.d scripts, which its boot set carries.
+mkdir -p "$work/src/ember/boot"
+cp "$repo/ember/boot"/a133-*.rc "$work/src/ember/boot/"
 cp "$repo/ember/tools/boot-set.py" "$work/src/ember/tools/"
 cp "$repo/ember/shared-sources.json" "$work/src/ember/"
 cp "$repo/ember/tools/shared-sources.py" "$work/src/ember/tools/"
@@ -1298,11 +1301,18 @@ fi
 bundle="$work/a133-release/boot-set"
 tar -tJf "$bundle/boot.tar.xz" > "$work/members"
 test "$(cat "$work/members")" = 'netbsd
-netbsd.img'
+netbsd.img
+rc.d/a133_boot_health
+rc.d/a133_gpu
+rc.d/a133_private_video
+rc.d/rtwsdio_keyed
+rc.d/rtwsdio_ready'
 mkdir "$work/a133-extract"
 tar -xpf "$bundle/boot.tar.xz" -C "$work/a133-extract"
 cmp "$work/a133-extract/netbsd" "$work/a133-release/netbsd-EMBER64_A133"
 cmp "$work/a133-extract/netbsd.img" "$work/a133-release/netbsd-EMBER64_A133.img"
+cmp "$work/a133-extract/rc.d/a133_boot_health" "$repo/ember/boot/a133-boot-health.rc"
+test -x "$work/a133-extract/rc.d/a133_boot_health"
 "$TEST_PYTHON" "$repo/ember/tools/boot-set.py" "$bundle" "$commit"
 if build_tablet_set "$work/a133-config" EMBER64; then
     echo 'accepted a kernel configuration of another profile' >&2; exit 1
