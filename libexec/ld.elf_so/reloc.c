@@ -383,6 +383,8 @@ _rtld_call_ifunc(Obj_Entry *obj, sigset_t *mask, u_int cur_objgen)
 void
 _rtld_call_ifunc(Obj_Entry *obj, sigset_t *mask, u_int cur_objgen)
 {
+	/* The relocation base of an ET_EXEC object can be zero. */
+	const Elf_Addr base = (Elf_Addr)obj->relocbase;
 	const Elf_Rela *rela;
 	Elf_Addr *where;
 #ifdef __sparc__
@@ -400,11 +402,11 @@ _rtld_call_ifunc(Obj_Entry *obj, sigset_t *mask, u_int cur_objgen)
 		if (ELF_R_TYPE(rela->r_info) != PLT_IRELATIVE)
 			continue;
 #ifdef __sparc__
-		where2 = (Elf_Word *)(obj->relocbase + rela->r_offset);
+		where2 = (Elf_Word *)(base + rela->r_offset);
 #else
-		where = (Elf_Addr *)(obj->relocbase + rela->r_offset);
+		where = (Elf_Addr *)(base + rela->r_offset);
 #endif
-		target = (Elf_Addr)(obj->relocbase + rela->r_addend);
+		target = base + rela->r_addend;
 		_rtld_exclusive_exit(mask);
 		target = _rtld_resolve_ifunc2(obj, target);
 		_rtld_exclusive_enter(mask);
@@ -420,8 +422,8 @@ _rtld_call_ifunc(Obj_Entry *obj, sigset_t *mask, u_int cur_objgen)
 		rela = obj->relalim - obj->ifunc_remaining_nonplt--;
 		if (ELF_R_TYPE(rela->r_info) != R_TYPE(IRELATIVE))
 			continue;
-		where = (Elf_Addr *)(obj->relocbase + rela->r_offset);
-		target = (Elf_Addr)(obj->relocbase + rela->r_addend);
+		where = (Elf_Addr *)(base + rela->r_offset);
+		target = base + rela->r_addend;
 		_rtld_exclusive_exit(mask);
 		target = _rtld_resolve_ifunc2(obj, target);
 		_rtld_exclusive_enter(mask);

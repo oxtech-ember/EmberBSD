@@ -232,7 +232,8 @@ _rtld_relocate_nonplt_objects(Obj_Entry *obj)
 		Elf_Addr	tmp;
 		unsigned long	symnum = ULONG_MAX;
 
-		where = (Elf_Addr *)(obj->relocbase + rela->r_offset);
+		where = (Elf_Addr *)((Elf_Addr)obj->relocbase +
+		    rela->r_offset);
 
 		switch (ELF_R_TYPE(rela->r_info)) {
 		case R_TYPE(ABS64):	/* word S + A */
@@ -277,7 +278,7 @@ _rtld_relocate_nonplt_objects(Obj_Entry *obj)
 			/* FALLTHROUGH */
 
 		case R_TYPE(RELATIVE):	/* word B + A */
-			*where = (Elf_Addr)(obj->relocbase + rela->r_addend);
+			*where = (Elf_Addr)obj->relocbase + rela->r_addend;
 			rdbg(("RELATIVE in %s --> %p", obj->path,
 			    (void *)*where));
 			break;
@@ -352,7 +353,8 @@ _rtld_relocate_plt_lazy(Obj_Entry *obj)
 {
 
 	for (const Elf_Rela *rela = obj->pltrela; rela < obj->pltrelalim; rela++) {
-		Elf_Addr *where = (Elf_Addr *)(obj->relocbase + rela->r_offset);
+		Elf_Addr *where = (Elf_Addr *)((Elf_Addr)obj->relocbase +
+		    rela->r_offset);
 
 		assert(ELF_R_TYPE(rela->r_info) == R_TYPE(JUMP_SLOT) ||
 		       ELF_R_TYPE(rela->r_info) == R_TYPE(TLSDESC) ||
@@ -383,7 +385,8 @@ static int
 _rtld_relocate_plt_object(const Obj_Entry *obj, const Elf_Rela *rela,
 	Elf_Addr *tp)
 {
-	Elf_Addr *where = (Elf_Addr *)(obj->relocbase + rela->r_offset);
+	Elf_Addr *where = (Elf_Addr *)((Elf_Addr)obj->relocbase +
+	    rela->r_offset);
 	Elf_Addr new_value;
 	const Elf_Sym  *def;
 	const Obj_Entry *defobj;
