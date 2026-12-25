@@ -39,6 +39,7 @@ __KERNEL_RCSID(0, "$NetBSD: tmpfs_mem.c,v 1.15 2026/10/07 04:25:08 kre Exp $");
 
 #include <sys/param.h>
 #include <sys/atomic.h>
+#include <sys/cpu.h>
 #include <sys/kmem.h>
 #include <sys/namei.h>
 #include <sys/pool.h>
@@ -93,6 +94,7 @@ tmpfs_mntmem_set(struct tmpfs_mount *mp, uint64_t memlimit)
 size_t
 tmpfs_mem_info(bool total)
 {
+	int64_t file, text, reserve;
 	size_t size = 0;
 
 	size += uvmexp.swpgavail;
@@ -100,7 +102,21 @@ tmpfs_mem_info(bool total)
 		size -= uvmexp.swpgonly;
 	}
 	size += uvm_availmem(true);
-	size += uvmexp.filepages;
+	/* uvm_availmem() has updated these counters. */
+	text = cpu_count_get(CPU_COUNT_EXECPAGES);
+	file = cpu_count_get(CPU_COUNT_FILECLEAN) +
+	    cpu_count_get(CPU_COUNT_FILEDIRTY) +
+	    cpu_count_get(CPU_COUNT_FILEUNKNOWN) - text;
+	size += MAX(file, 0);
+	/*
+	 * The page daemon can also free cached program text.  Do not count a
+	 * reserve: the pages that the daemon keeps free, and the cache that
+	 * uvm_reclaimable() needs.  Above this reserve, a page that changes
+	 * from text to free does not change the result.
+	 */
+	reserve = 4 * (int64_t)uvmexp.freetarg +
+	    MIN(uvmexp.npages / 16, 5 * 1024 * 1024 >> PAGE_SHIFT);
+	size += MAX(text - reserve, 0);
 	if (size > uvmexp.wired) {
 		size -= uvmexp.wired;
 	} else {
