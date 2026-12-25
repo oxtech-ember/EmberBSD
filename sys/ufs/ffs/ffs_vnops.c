@@ -337,9 +337,13 @@ ffs_fsync(void *v)
 		 * Don't bother writing out metadata if the syncer is
 		 * making the request.  We will let the sync vnode
 		 * write it out in a single burst through a call to
-		 * VFS_SYNC().
+		 * VFS_SYNC().  A data-only request that waits must
+		 * commit the log: the size and the new blocks of the
+		 * file are metadata.
 		 */
-		if ((ap->a_flags & (FSYNC_DATAONLY | FSYNC_LAZY)) != 0) {
+		if ((ap->a_flags & FSYNC_LAZY) != 0 ||
+		    (ap->a_flags & (FSYNC_DATAONLY | FSYNC_WAIT)) ==
+		    FSYNC_DATAONLY) {
 			return 0;
 		}
 		error = 0;
@@ -356,6 +360,17 @@ ffs_fsync(void *v)
 		}
 		if (error || (ap->a_flags & FSYNC_NOLOG) != 0) {
 			return error;
+		}
+		/*
+		 * The data must be on the disk before the commit flushes
+		 * the disk cache.  VOP_PUTPAGES() does not wait for pages
+		 * that are under writeback already.
+		 */
+		if ((ap->a_flags & FSYNC_WAIT) != 0) {
+			mutex_enter(vp->v_interlock);
+			while (vp->v_numoutput != 0)
+				cv_wait(&vp->v_cv, vp->v_interlock);
+			mutex_exit(vp->v_interlock);
 		}
 		error = wapbl_flush(mp->mnt_wapbl, 0);
 		return error;
@@ -447,9 +462,15 @@ ffs_full_fsync(struct vnode *vp, int flags)
 		 * Don't bother writing out metadata if the syncer is
 		 * making the request.  We will let the sync vnode
 		 * write it out in a single burst through a call to
-		 * VFS_SYNC().
+		 * VFS_SYNC().  A data-only request that waits must
+		 * commit the log: the size and the new blocks of the
+		 * file are metadata.  A caller that asks for data only
+		 * and no log, as vnd(4) does, gets the data only.
 		 */
-		if ((flags & (FSYNC_DATAONLY | FSYNC_LAZY)) != 0)
+		if ((flags & FSYNC_LAZY) != 0 ||
+		    (flags & (FSYNC_DATAONLY | FSYNC_WAIT)) == FSYNC_DATAONLY ||
+		    (flags & (FSYNC_DATAONLY | FSYNC_NOLOG)) ==
+		    (FSYNC_DATAONLY | FSYNC_NOLOG))
 			return 0;
 
 		if ((VTOI(vp)->i_flag & (IN_ACCESS | IN_CHANGE | IN_UPDATE
@@ -466,10 +487,25 @@ ffs_full_fsync(struct vnode *vp, int flags)
 			return error;
 
 		/*
-		 * Don't flush the log if the vnode being flushed
-		 * contains no dirty buffers that could be in the log.
+		 * Commit the log.  The inode, the new blocks and the
+		 * directory entry of a file can be in the log only, so
+		 * the dirty buffers of the vnode do not show whether a
+		 * commit is necessary.  wapbl_flush() returns at once
+		 * when the log is empty.  A reclaim makes no promise to
+		 * a user, so it commits only for dirty buffers.
+		 *
+		 * The data must be on the disk before the commit flushes
+		 * the disk cache.  VOP_PUTPAGES() does not wait for pages
+		 * that are under writeback already.
 		 */
-		if (!LIST_EMPTY(&vp->v_dirtyblkhd)) {
+		if ((flags & FSYNC_WAIT) != 0) {
+			mutex_enter(vp->v_interlock);
+			while (vp->v_numoutput != 0)
+				cv_wait(&vp->v_cv, vp->v_interlock);
+			mutex_exit(vp->v_interlock);
+		}
+		if (!LIST_EMPTY(&vp->v_dirtyblkhd) ||
+		    (flags & (FSYNC_WAIT | FSYNC_RECLAIM)) == FSYNC_WAIT) {
 			error = wapbl_flush(mp->mnt_wapbl, 0);
 			if (error)
 				return error;

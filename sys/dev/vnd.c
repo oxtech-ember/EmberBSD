@@ -1695,8 +1695,13 @@ unlock_and_exit:
 	    }
 	case DIOCCACHESYNC:
 		vn_lock(vnd->sc_vp, LK_EXCLUSIVE | LK_RETRY);
+		/*
+		 * FSYNC_NOLOG: do not commit the journal of the file
+		 * system that holds the image.
+		 */
 		error = VOP_FSYNC(vnd->sc_vp, vnd->sc_cred,
-		    FSYNC_WAIT | FSYNC_DATAONLY | FSYNC_CACHE, 0, 0);
+		    FSYNC_WAIT | FSYNC_DATAONLY | FSYNC_CACHE | FSYNC_NOLOG,
+		    0, 0);
 		VOP_UNLOCK(vnd->sc_vp);
 		return error;
 

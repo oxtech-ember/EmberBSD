@@ -23,6 +23,7 @@ TESTS_SH_SRC_${name}=	ffs_common.sh quotas_common.sh ${name}.sh
 
 TESTS_C+=	t_extattr
 TESTS_C+=	t_fifos
+TESTS_C+=	t_log_fsync
 TESTS_C+=	t_snapshot
 TESTS_C+=	t_snapshot_log
 TESTS_C+=	t_snapshot_v2

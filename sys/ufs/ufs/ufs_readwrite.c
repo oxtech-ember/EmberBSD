@@ -457,6 +457,22 @@ out:
 	    error);
 	UFS_WAPBL_END(vp->v_mount);
 
+#ifdef WAPBL
+	/*
+	 * A synchronous write is complete only when the size and the new
+	 * blocks of the file are in the log on the disk.  The data must be
+	 * on the disk first: VOP_PUTPAGES() above does not wait for pages
+	 * that are under writeback already.
+	 */
+	if (error == 0 && (ioflag & IO_DSYNC) != 0 && vp->v_mount->mnt_wapbl) {
+		mutex_enter(vp->v_interlock);
+		while (vp->v_numoutput != 0)
+			cv_wait(&vp->v_cv, vp->v_interlock);
+		mutex_exit(vp->v_interlock);
+		error = wapbl_flush(vp->v_mount->mnt_wapbl, 0);
+	}
+#endif
+
 	return error;
 }
 

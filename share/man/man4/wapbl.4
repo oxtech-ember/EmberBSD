@@ -24,7 +24,7 @@
 .\" ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 .\" POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd December 3, 2012
+.Dd December 25, 2026
 .Dt WAPBL 4
 .Os
 .Sh NAME
@@ -189,13 +189,16 @@ super block layout with the
 option to
 .Xr fsck_ffs 8 .
 .Pp
-.Xr fsync 2
-causes all outstanding metadata transactions to be committed to disk,
+.Xr fsync 2 ,
+.Xr fdatasync 2
+and a write to a file that is open with
+.Dv O_SYNC
+or
+.Dv O_DSYNC
+commit all outstanding metadata transactions to disk,
 introducing additional latency.
 This can have an impact on database software and other software
-that calls
-.Xr fsync 2
-often.
+that does these operations often.
 .Pp
 In-file system log allocation should be done on a relatively quiet
 file system.
