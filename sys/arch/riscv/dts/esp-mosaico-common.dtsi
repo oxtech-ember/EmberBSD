@@ -101,7 +101,7 @@
 /* The sensors, the touch panel and the audio codec. */
 &i2c0 {
 	status = "okay";
-	clock-frequency = <100000>;
+	clock-frequency = <400000>;
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c0_pins>;
 
@@ -143,7 +143,7 @@
 /* Shared expansion-slot bus; does not claim slot-control pins. */
 &i2c1 {
 	status = "okay";
-	clock-frequency = <100000>;
+	clock-frequency = <400000>;
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c1_pins>;
 
