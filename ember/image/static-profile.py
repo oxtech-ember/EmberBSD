@@ -560,9 +560,9 @@ def network(target, toolsets=(), spi_units=(), root_filesystem='ffs',
 
     allowed_toolsets = {'system', 'audio', 'video', 'envsys', 'spi', 'transfer',
                         'mdns', 'ssh', 'sftp', 'logging', 'display', 'usb', 'spark',
-                        'time'}
+                        'time', 'input', 'i2c'}
     if (len(set(toolsets)) != len(toolsets) or
-            any(not re.fullmatch(r'[a-z]+', item) or item not in allowed_toolsets
+            any(not re.fullmatch(r'[a-z][a-z0-9]*', item) or item not in allowed_toolsets
                 for item in toolsets)):
         raise ValueError('unsupported or repeated network toolset')
     if (len(set(spi_units)) != len(spi_units) or
@@ -659,6 +659,12 @@ def network(target, toolsets=(), spi_units=(), root_filesystem='ffs',
         selected['crunch_programs'] += ('usr.sbin/spinandctl/spinandctl',)
         selected['device_nodes'] += tuple('spi' + unit for unit in spi_units)
         selected['device_make_groups'] += tuple('spi' + unit for unit in spi_units)
+    if 'input' in toolsets:
+        selected['device_nodes'] += ('wsmouse0', 'wskbd0')
+        selected['device_make_groups'] += ('wscons',)
+    if 'i2c' in toolsets:
+        selected['device_nodes'] += ('iic0', 'iic1')
+        selected['device_make_groups'] += ('iic',)
     if 'transfer' in toolsets:
         selected['crunch_programs'] += (
             'usr.bin/cksum/cksum', 'usr.bin/uuencode/uuencode',

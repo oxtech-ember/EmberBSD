@@ -492,6 +492,12 @@ check('usr.sbin/rdate' in time_toolset['crunch_programs'] and
       'usr.sbin/rdate' not in selected['crunch_programs'] and
       'until /usr/sbin/rdate -ns' in Path(__file__).with_name('dhcpcd-rdate-hook').read_text(),
       'the time toolset sets the clock with rdate after DHCP gives an address')
+devices = profile.network_device_selection(
+    profile.network('riscv32', ('input', 'i2c')), 'md0')
+check({'wsmouse0', 'wskbd0', 'iic0', 'iic1'} <= set(devices[0]) and
+      {'wscons', 'iic'} <= set(devices[2]) and
+      not {'wsmouse0', 'wskbd0', 'iic0', 'iic1'} & set(selected['device_nodes']),
+      'the input and i2c toolsets add their device nodes')
 spark = profile.network('riscv32', ('spark',), wpa_backend='wolfssl')
 spark_conf = profile.network_crunch_configuration(
     ' '.join(spark['crunch_programs']), 'wolfssl').splitlines()

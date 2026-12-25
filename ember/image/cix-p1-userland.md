@@ -355,7 +355,7 @@ the selected WPA/DHCP paths; the staged resolver, DHCP state and runtime
 directories remain writable on the root filesystem or under `/var/run`.
 Optional `EMBER_NETWORK_TOOLSETS` is a comma-separated selection of `system`,
 `audio`, `video`, `envsys`, `spi`, `transfer`, `mdns`, `ssh`, `sftp`,
-`logging`, `display`, `usb`, `spark`, and `time`. Select `sftp` together with `ssh`. These choices add the corresponding standard
+`logging`, `display`, `usb`, `spark`, `time`, `input`, and `i2c`. Select `sftp` together with `ssh`. These choices add the corresponding standard
 tools to the shared `console-tools` executable and ask target `MAKEDEV` for
 their device nodes. `system` includes `env`, `uname`, and `df`; `audio` includes `audioctl`, `audioplay`, `audiorecord`,
 `mixerctl`, `timeout`, and `wc`; `video` includes `videoctl`; `envsys` includes
@@ -375,6 +375,9 @@ from the target `MAKEDEV usbs` group. Run `usbdevs -v` to inspect the attached d
 messages stay on the standard console and UART. To show the names and results of
 the rc scripts on the screen also, set `rc_status_display=/dev/ttyE0` in
 `etc/rc.conf` of the staged root. This text makes the startup longer.
+`input` adds `/dev/wsmouse0` for the touch panel or the mouse and `/dev/wskbd0`
+for the keys. `i2c` adds `/dev/iic0` and `/dev/iic1`. Only `root` can open these
+I²C buses: a wrong command can change or stop a device on the board.
 `spark` adds the Lua host of
 [EmberBSD-Spark](https://github.com/oxtech-ember/EmberBSD-Spark) as
 `/usr/bin/agent-lua`, and `/dev/crypto` for the AES hardware.
