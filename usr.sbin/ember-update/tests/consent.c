@@ -187,6 +187,26 @@ main(void)
 	assert(unlink(HOLD) == 0);
 	assert(ask("", false, false, true));
 
+	/* A release without an OS for the profile writes no slot. */
+	static const char machine[] = "{\"arch\":\"aarch64\","
+	    "\"triplet\":\"aarch64--netbsd\",\"abi\":\"netbsd-11\","
+	    "\"runtime\":\"libc++\"}";
+	struct eu_json *target = eu_json_parse(machine, strlen(machine));
+	struct artifact set = {.id = "os-update-board", .kind = "os-set",
+	    .target = target};
+	struct release release = {.items = &set, .count = 1};
+
+	consent = (struct consent){.yes = true, .foreign = true,
+	    .automatic = true};
+	assert(target != NULL && profile_consent(&release, "board", target));
+	assert(!profile_consent(&release, "board-trial", target));
+	assert(strstr(consent.reason, "no OS for profile board-trial;"));
+	set.kind = "package";
+	assert(!profile_consent(&release, "board", target));
+	release.count = 0;
+	assert(!profile_consent(&release, "board", target));
+	eu_json_free(target);
+
 	/* No inspection means no consent. */
 	slot = NULL;
 	if (setjmp(on_error) == 0) {

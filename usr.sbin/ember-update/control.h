@@ -100,6 +100,8 @@ void handoff(void);
 void load_hardware(struct hardware *);
 void slot_status(struct slots *);
 bool slot_consent(const struct slots *);
+bool profile_consent(const struct release *, const char *,
+    const struct eu_json *);
 void rollback(const struct slots *, const struct hardware *);
 bool rollback_consent(const struct eu_json *, const char *);
 bool reconcile(const struct slots *, const struct hardware *, bool);

@@ -666,8 +666,13 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	if (!apply)
 		goto done;
 	checkpoint();
-	/* Ask before the download.  Adoption has its own explicit command. */
-	if (!h->single && !h->adopt && !slot_consent(s)) {
+	/*
+	 * Refuse and ask before the download and the first write to the slot.
+	 * Adoption has its own explicit command.
+	 */
+	if (!h->single && !h->adopt &&
+	    (!profile_consent(&d.release, h->name, h->target) ||
+	     !slot_consent(s))) {
 		consent.refused = true;
 		report("available", consent.reason);
 		goto done;

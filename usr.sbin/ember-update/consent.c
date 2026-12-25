@@ -128,6 +128,33 @@ rollback_consent(const struct eu_json *slot, const char *running)
 	return allowed;
 }
 
+/*
+ * A slot update writes a whole system.  A release without an OS for the
+ * profile does not support the device, also for packages alone.
+ */
+bool
+profile_consent(const struct release *release, const char *profile,
+    const struct eu_json *target)
+{
+	static char why[256];
+	const struct artifact *a = NULL;
+	char id[256];
+
+	if (snprintf(id, sizeof(id), "os-update-%s", profile) < (int)sizeof(id))
+		a = eu_artifact(release, id);
+	if (a != NULL && eu_equal(a->kind, "os-set") &&
+	    eu_target_match(target, a->target))
+		return true;
+	(void)snprintf(why, sizeof(why), "the release has no OS for profile "
+	    "%s; the other slot is not changed", profile);
+	consent.reason = why;
+	if (consent.automatic)
+		syslog(LOG_WARNING, "%s", why);
+	else
+		fprintf(stderr, "Nothing is changed: %s.\n", why);
+	return false;
+}
+
 bool
 slot_consent(const struct slots *s)
 {

@@ -72,6 +72,12 @@ the running root over the other slot and change that copy. All data in the
 other slot is lost, also when the command installs one package. A single-root
 device has no other slot and is not concerned.
 
+Before `apply` or `install` writes the slot, the client checks the profile of
+the device. The signed release must have `os-update-PROFILE` for the same
+target. Without it the release does not support this device. The client then
+changes nothing in the other slot, also for packages alone, and exits 3. The
+automatic service does the same. No option overrides this check.
+
 Before the download the client runs `ember-install-slot inspect SLOT`. The
 installer mounts the partition read-only and returns one JSON object. It gives
 the device, label and size, the release, OS generation and commit, the space in

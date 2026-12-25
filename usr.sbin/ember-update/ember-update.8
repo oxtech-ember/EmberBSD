@@ -90,6 +90,14 @@ A slot belongs to this installation when
 wrote it, or when it holds the update records and the same disk layout.
 .El
 .Pp
+.Cm apply
+and
+.Cm install
+write the other slot only when the signed release has an OS for the installed
+profile and target.
+This applies also to packages alone.
+No option overrides it.
+.Pp
 The automatic service acts for the owner who enabled it.
 It writes only a slot that
 .Nm
@@ -316,7 +324,7 @@ The
 .Nm
 utility exits 0 on success and exits greater than 0 on failure.
 It exits 3 when it leaves the other slot unchanged because it has no consent
-to overwrite it.
+to overwrite it, or because the release has no OS for the installed profile.
 .Sh SEE ALSO
 .Xr pkg_add 1 ,
 .Xr rc.conf 5 ,
