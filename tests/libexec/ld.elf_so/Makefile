@@ -66,7 +66,7 @@ LDFLAGS.t_dladdr+=		-Wl,-export-dynamic
 
 # Only a non-PIE program has its library function address in the PLT.
 COPTS.t_dlsym_canonical_nopie.c+=	-fno-pie
-LDADD.t_dlsym_canonical_nopie+=	-no-pie
+LDADD.t_dlsym_canonical_nopie+=	-Wl,-no-pie
 
 SRCS.t_ifunc_now=		t_ifunc.c
 SRCS.t_ifunc_norelro=		t_ifunc.c
