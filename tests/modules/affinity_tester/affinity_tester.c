@@ -26,6 +26,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <sys/systm.h>
 #include <sys/atomic.h>
 #include <sys/cpu.h>
+#include <sys/kcpuset.h>
 #include <sys/kthread.h>
 #include <sys/lwp.h>
 #include <sys/module.h>
@@ -68,6 +69,7 @@ static void
 mover_thread(void *arg)
 {
 	struct test_state *test = arg;
+	kcpuset_t *mask, *old;
 	struct cpu_info *ci;
 	unsigned int i;
 
@@ -77,8 +79,20 @@ mover_thread(void *arg)
 			test->error = "no other online CPU in this processor set";
 			break;
 		}
+		/*
+		 * A migration request alone lets an idle CPU steal the
+		 * thread back.  Restrict this private thread to the chosen
+		 * CPU, as in _sched_setaffinity.  The LWP takes the new
+		 * reference and drops its final mask at exit.
+		 */
+		kcpuset_create(&mask, true);
+		kcpuset_set(mask, cpu_index(ci));
 		lwp_lock(curlwp);
+		old = curlwp->l_affinity;
+		curlwp->l_affinity = mask;
 		lwp_migrate(curlwp, ci);
+		if (old != NULL)
+			kcpuset_unuse(old, NULL);
 		yield();
 		if (curcpu() != ci) {
 			test->error = "priority change interrupted migration";
