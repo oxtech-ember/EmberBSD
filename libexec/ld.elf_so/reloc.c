@@ -368,8 +368,7 @@ _rtld_resolve_ifunc2(const Obj_Entry *obj, Elf_Addr addr)
 
 #if \
     !defined(RTLD_COMMON_CALL_IFUNC_RELA) && \
-    !defined(RTLD_COMMON_CALL_IFUNC_REL) && \
-    !defined(RTLD_ARCH_CALL_IFUNC)
+    !defined(RTLD_COMMON_CALL_IFUNC_REL)
 void
 _rtld_call_ifunc(Obj_Entry *obj, sigset_t *mask, u_int cur_objgen)
 {
