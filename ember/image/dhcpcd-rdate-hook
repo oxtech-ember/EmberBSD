@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Set the clock when the network gives an address, and correct it when the
+# lease is renewed.  To stop this, clear rdate_host in /etc/rc.conf.
+
+ember_rdate_pid=/var/run/rdate-hook.pid
+
+# Ask until the server answers: the router can be ready before its internet
+# connection.
+ember_rdate()
+{
+	rdate_pause=5
+	until /usr/sbin/rdate -ns "$1"; do
+		sleep $rdate_pause
+		[ $rdate_pause -ge 640 ] || rdate_pause=$((rdate_pause * 2))
+	done
+	rm -f $ember_rdate_pid
+}
+
+case "$reason" in
+BOUND|RENEW|REBIND|REBOOT)
+	ember_rdate_host=$(. /etc/rc.conf; echo "$rdate_host")
+	# Only one loop, also if the connection is lost many times.
+	if [ -f $ember_rdate_pid ]; then
+		kill "$(cat $ember_rdate_pid)" 2>/dev/null
+		rm -f $ember_rdate_pid
+	fi
+	# dhcpcd waits for its hooks, so do not make it wait for the server.
+	if [ -n "$ember_rdate_host" ]; then
+		ember_rdate "$ember_rdate_host" </dev/null >/dev/null 2>&1 &
+		echo $! >$ember_rdate_pid
+	fi
+	;;
+esac

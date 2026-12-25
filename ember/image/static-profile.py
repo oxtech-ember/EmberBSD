@@ -559,7 +559,8 @@ def network(target, toolsets=(), spi_units=(), root_filesystem='ffs',
     import re
 
     allowed_toolsets = {'system', 'audio', 'video', 'envsys', 'spi', 'transfer',
-                        'mdns', 'ssh', 'sftp', 'logging', 'display', 'usb', 'spark'}
+                        'mdns', 'ssh', 'sftp', 'logging', 'display', 'usb', 'spark',
+                        'time'}
     if (len(set(toolsets)) != len(toolsets) or
             any(not re.fullmatch(r'[a-z]+', item) or item not in allowed_toolsets
                 for item in toolsets)):
@@ -665,6 +666,8 @@ def network(target, toolsets=(), spi_units=(), root_filesystem='ffs',
     if 'mdns' in toolsets:
         selected['crunch_programs'] += (
             'external/apache2/mDNSResponder/usr.sbin/mdnsd',)
+    if 'time' in toolsets:
+        selected['crunch_programs'] += ('usr.sbin/rdate',)
     if 'spark' in toolsets:
         selected['libraries'] += ('external/mit/lua/lib/liblua',)
         selected['crunch_programs'] += ('external/bsd/spark/bin/agent-lua',)
@@ -876,6 +879,7 @@ def stage_network(root, source, overlay, interface, pwd_mkdb, dhcpcd_dest,
     if openssh_crypto not in ('openssl', 'builtin'):
         raise ValueError('OpenSSH crypto mode must be openssl or builtin')
     openssh_enabled = ssh_enabled and not dropbear_prefix
+    time_enabled = (root / 'usr/sbin/rdate').is_symlink()
     if dropbear_prefix and not ssh_enabled:
         raise ValueError('Dropbear requires the ssh toolset')
     if sftp_enabled and not openssh_enabled:
@@ -942,7 +946,8 @@ def stage_network(root, source, overlay, interface, pwd_mkdb, dhcpcd_dest,
         + 'newsyslog=' + ('YES' if logging_enabled else 'NO') + '\n'
         + 'network_logfs=' + ('YES' if logging_enabled else 'NO') + '\n'
         + ('network_logfs_size=1m\n' if logging_enabled else '')
-        + ('sysdb=NO\nwscons=NO\n' if logging_enabled else ''))
+        + ('sysdb=NO\nwscons=NO\n' if logging_enabled else '')
+        + ('rdate_host=netbsd.pool.ntp.org\n' if time_enabled else ''))
     write_if_different(root / 'etc/rc.conf', network_rc_conf)
     scripts = ('fsck_root', 'resize_root', 'root', 'devpubd', 'DISKS', 'swap1', 'fsck',
                'mountcritlocal', 'CRITLOCALMOUNTED', 'bootconf.sh', 'ttys', 'sysctl',
@@ -1156,6 +1161,9 @@ def stage_network(root, source, overlay, interface, pwd_mkdb, dhcpcd_dest,
         if generated.is_symlink() or not generated.is_file():
             raise ValueError('native dhcpcd install is missing hook ' + hook)
         copy_if_different(generated, root / 'libexec/dhcpcd-hooks' / hook)
+    if time_enabled:
+        copy_if_different(Path(__file__).with_name('dhcpcd-rdate-hook'),
+                          root / 'libexec/dhcpcd-hooks/60-rdate')
 
 
 def check_foundation(record, target, runtime):

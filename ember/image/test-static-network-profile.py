@@ -487,6 +487,11 @@ check('-ledit -lterminfo -lutil -lkvm -lprop -lcrypt -lpcap -lipsec -lm' in peri
       '-laudio' in peripheral_libs and '-lmj' in peripheral_libs and
       '-V EMBER_GREP_UNCOMPRESSED_ONLY=yes' in crunch_source,
       'network crunch includes service dependencies and compact grep option')
+time_toolset = profile.network('riscv32', ('time',))
+check('usr.sbin/rdate' in time_toolset['crunch_programs'] and
+      'usr.sbin/rdate' not in selected['crunch_programs'] and
+      'until /usr/sbin/rdate -ns' in Path(__file__).with_name('dhcpcd-rdate-hook').read_text(),
+      'the time toolset sets the clock with rdate after DHCP gives an address')
 spark = profile.network('riscv32', ('spark',), wpa_backend='wolfssl')
 spark_conf = profile.network_crunch_configuration(
     ' '.join(spark['crunch_programs']), 'wolfssl').splitlines()
@@ -1102,6 +1107,17 @@ with tempfile.TemporaryDirectory(prefix='static-network-') as temporary:
     check((services / 'dev/log').is_symlink() and
           __import__('os').readlink(services / 'dev/log') == '/var/run/log',
           'repeating network staging accepts the same syslog socket link')
+    hook = services / 'libexec/dhcpcd-hooks/60-rdate'
+    check(not hook.exists() and 'rdate_host' not in (services / 'etc/rc.conf').read_text(),
+          'without rdate the root has no time hook')
+    (services / 'usr/sbin/rdate').symlink_to('../../bin/console-tools')
+    profile.stage_network(services, source, overlay, 'wifi0', pwd_mkdb,
+                          dhcp_dest, 'md0', 'a', mdns_enabled=True,
+                          ssh_enabled=True, logging_enabled=True,
+                          openssh_crypto='builtin')
+    check(hook.is_file() and
+          'rdate_host=netbsd.pool.ntp.org\n' in (services / 'etc/rc.conf').read_text(),
+          'the time toolset stages its dhcpcd hook and the name of the server')
     package = temporary / 'dropbear-prefix'
     for name, body in (('sbin/dropbear', 'test server'),
                        ('share/examples/rc.d/dropbear', '#!/bin/sh\n# PROVIDE: dropbear\n# REQUIRE: DAEMON\n')):

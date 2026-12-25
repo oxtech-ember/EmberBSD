@@ -355,7 +355,7 @@ the selected WPA/DHCP paths; the staged resolver, DHCP state and runtime
 directories remain writable on the root filesystem or under `/var/run`.
 Optional `EMBER_NETWORK_TOOLSETS` is a comma-separated selection of `system`,
 `audio`, `video`, `envsys`, `spi`, `transfer`, `mdns`, `ssh`, `sftp`,
-`logging`, `display`, `usb`, and `spark`. Select `sftp` together with `ssh`. These choices add the corresponding standard
+`logging`, `display`, `usb`, `spark`, and `time`. Select `sftp` together with `ssh`. These choices add the corresponding standard
 tools to the shared `console-tools` executable and ask target `MAKEDEV` for
 their device nodes. `system` includes `env`, `uname`, and `df`; `audio` includes `audioctl`, `audioplay`, `audiorecord`,
 `mixerctl`, `timeout`, and `wc`; `video` includes `videoctl`; `envsys` includes
@@ -386,6 +386,10 @@ WolfSSL backend, and a static `libcurl.a` with WolfSSL in
 `PKG_OPTIONS.curl="appliance wolfssl inet6 -openssl -idn -http2"` have the
 correct settings. `wpa_supplicant` and `agent-lua` then share one copy of
 WolfSSL.
+`time` adds `rdate`. A dhcpcd hook sets the clock from the SNTP server
+`rdate_host` of `/etc/rc.conf` when the network gives an address, and again at
+each renewal of the lease. This works for DHCP on IPv4. The answer has no authentication. Use this on a
+board that has no clock with a battery.
 `mdns` adds `mdnsd` to `console-tools` and stages its standard service script,
 service account, and enabled rc configuration. Without `mdns`, the service
 program and its staged service configuration are omitted.
