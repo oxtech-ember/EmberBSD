@@ -87,7 +87,7 @@ int main(void) {
     op=copy; op.dst_pitch=WSCOMPOSE_MAX_PITCH+1; assert(check(op)==EINVAL);
     op=copy; op.reserved=1; assert(check(op)==EINVAL);
     op=copy; op.op=0; assert(check(op)==EINVAL);
-    op=copy; op.op=4; assert(check(op)==EINVAL);
+    op=copy; op.op=6; assert(check(op)==EINVAL);
     /* A blend reads four bytes for each pixel. */
     op=copy; op.op=WSCOMPOSE_BLEND; assert(check(op)==EFAULT);
     op.width=op.src_pitch=256; op.height=256; op.opacity=255;
@@ -96,6 +96,13 @@ int main(void) {
     op.src=one+524288-262144; assert(check(op)==0);
     op.src+=4; assert(check(op)==EFAULT);
     op.src=one; op.opacity=256; assert(check(op)==EINVAL);
+    /* A RGB565 picture has two bytes for each pixel, and a mask has one. */
+    op=copy; op.op=WSCOMPOSE_BLEND_RGB565; assert(check(op)==0);
+    op.src=one+1; assert(check(op)==EINVAL);
+    op=copy; op.op=WSCOMPOSE_MASK; op.color=0x1234;
+    op.src=one+524288-230400; assert(check(op)==0 && out.color==0x1234);
+    op.src++; assert(check(op)==EFAULT);
+    op.src=one+1; assert(check(op)==0 && out.src==ONE_PA+1);
     /* A fill has no source. */
     op=copy; op.op=WSCOMPOSE_FILL; op.src=UINT64_MAX; op.src_pitch=0;
     op.color=0xffff;
@@ -112,6 +119,7 @@ cfile.write_text(prefix +
     cut(header, '#define WSCOMPOSE_FILL', '#define WSCOMPOSE_MAX_OPS\t64') +
     cut(var, 'struct wscompositor_op {', '};') +
     cut(var, 'struct wscompositor_area {', '};') +
+    cut(var, 'static inline unsigned int\nwscompositor_source_bytes(', '\n}') +
     cut(code, 'static int\nwscompositor_find(', '\n}') +
     cut(code, 'int\nwscompositor_translate(', '\n}') + suffix)
 subprocess.run([str(cc), '-fuse-ld=lld', '-std=c11', '-Wall', '-Wextra', '-Werror',

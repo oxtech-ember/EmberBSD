@@ -87,19 +87,15 @@ wscompositor_translate(const struct wsdisplayio_compose_op *in,
 		.src_pitch = in->src_pitch, .dst_pitch = in->dst_pitch,
 		.opacity = in->opacity, .color = in->color,
 	};
-	switch (in->op) {
-	case WSCOMPOSE_FILL:
-		break;
-	case WSCOMPOSE_COPY:
-	case WSCOMPOSE_BLEND:
+	if (in->op != WSCOMPOSE_FILL) {
+		const unsigned int bytes = wscompositor_source_bytes(in->op);
+
+		if (bytes == 0)
+			return EINVAL;
 		error = wscompositor_find(areas, nareas, in->src, in->src_pitch,
-		    in->width, in->height, in->op == WSCOMPOSE_BLEND ? 4 : 2,
-		    &out->src);
+		    in->width, in->height, bytes, &out->src);
 		if (error)
 			return error;
-		break;
-	default:
-		return EINVAL;
 	}
 	return wscompositor_find(areas, nareas, in->dst, in->dst_pitch,
 	    in->width, in->height, 2, &out->dst);

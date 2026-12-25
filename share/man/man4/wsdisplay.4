@@ -659,9 +659,11 @@ struct wsdisplayio_compose_op {
 .Pp
 The operation is
 .Dv WSCOMPOSE_FILL ,
-.Dv WSCOMPOSE_COPY
+.Dv WSCOMPOSE_COPY ,
+.Dv WSCOMPOSE_BLEND ,
+.Dv WSCOMPOSE_BLEND_RGB565
 or
-.Dv WSCOMPOSE_BLEND .
+.Dv WSCOMPOSE_MASK .
 .Va src
 and
 .Va dst
@@ -671,11 +673,23 @@ in the framebuffer or in the memory from
 .Dv WSDISPLAYIO_GET_SURFACE .
 A pitch is the distance between two rows in pixels.
 The destination and the source of a copy have the RGB565 format.
-The source of a blend has the ARGB8888 format, and
+The source of
+.Dv WSCOMPOSE_BLEND
+has the ARGB8888 format, and
 .Va opacity
 from 0 to 255 multiplies its alpha.
+The source of
+.Dv WSCOMPOSE_BLEND_RGB565
+has no alpha, only the
+.Va opacity .
+.Dv WSCOMPOSE_MASK
+paints
+.Va color .
+Its source has one byte of alpha for each pixel, which
+.Va opacity
+multiplies.
 .Va color
-is the RGB565 color of a fill.
+is the RGB565 color of a fill or a mask.
 A source must not overlap its destination.
 The reserved fields must be 0.
 .Pp

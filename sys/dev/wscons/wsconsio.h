@@ -834,6 +834,8 @@ struct wsdisplayio_compose_op {
 #define WSCOMPOSE_FILL	1	/* fill with a RGB565 color */
 #define WSCOMPOSE_COPY	2	/* copy a RGB565 picture */
 #define WSCOMPOSE_BLEND	3	/* blend an ARGB8888 picture, straight alpha */
+#define WSCOMPOSE_BLEND_RGB565 4 /* blend a RGB565 picture, opacity only */
+#define WSCOMPOSE_MASK	5	/* paint a color through an 8-bit alpha mask */
 
 #define WSCOMPOSE_MAX_EXTENT	4096
 #define WSCOMPOSE_MAX_PITCH	8192

@@ -92,6 +92,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #define	PPA_BLEND_COLOR_MODE	0x24
 #define	 COLOR_MODE_ARGB8888	0
 #define	 COLOR_MODE_RGB565	2
+#define	 COLOR_MODE_A8		6
 #define	 BLEND_BG_MODE(m)	__SHIFTIN(m, __BITS(3,0))
 #define	 BLEND_FG_MODE(m)	__SHIFTIN(m, __BITS(7,4))
 #define	 BLEND_TX_MODE(m)	__SHIFTIN(m, __BITS(11,8))
@@ -105,8 +106,11 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #define	 TX_SIZE(w, h)		((w) | (h) << 14)
 #define	PPA_BLEND_FIX_ALPHA	0x40
 #define	 ALPHA_BG_OPAQUE	(255 | __SHIFTIN(1, __BITS(17,16)))
+#define	 ALPHA_FG_FIXED(a)	(__SHIFTIN(a, __BITS(15,8)) | \
+				 __SHIFTIN(1, __BITS(19,18)))
 #define	 ALPHA_FG_SCALE(a)	(__SHIFTIN(a, __BITS(15,8)) | \
 				 __SHIFTIN(2, __BITS(19,18)))
+#define	PPA_BLEND_FG_RGB	0x48	/* for a mask; blue is the low byte */
 #define	PPA_BLEND_FIX_PIXEL	0x4c
 /* A color key range with its limits exchanged matches no pixel. */
 #define	PPA_CK_FG_LOW		0x50
@@ -128,6 +132,7 @@ struct esp_ppa_desc {
 #define	DESC_2D			__BIT(29)
 #define	DESC_EOF		__BIT(30)
 #define	DESC_OWNER_DMA		__BIT(31)
+#define	DESC_BYTES_1		__SHIFTIN(1, __BITS(31,28))
 #define	DESC_BYTES_2		__SHIFTIN(3, __BITS(31,28))
 #define	DESC_BYTES_4		__SHIFTIN(5, __BITS(31,28))
 
@@ -310,11 +315,23 @@ esp_ppa_argb8888(uint32_t color)
 	    __SHIFTOUT(color, __BITS(4,0)) << 3;
 }
 
+/* The same color with 8 bits for each channel, as the engine makes it. */
+static uint32_t
+esp_ppa_rgb888(uint32_t color)
+{
+	const uint32_t r = __SHIFTOUT(color, __BITS(15,11));
+	const uint32_t g = __SHIFTOUT(color, __BITS(10,5));
+	const uint32_t b = __SHIFTOUT(color, __BITS(4,0));
+
+	return (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 |
+	    (b << 3 | b >> 2);
+}
+
 static int
 esp_ppa_do(struct esp_ppa_softc *sc, const struct wscompositor_op *op)
 {
-	const bool blend = op->op == WSCOMPOSE_BLEND;
 	const bool copy = op->op == WSCOMPOSE_COPY;
+	const bool blend = !copy && op->op != WSCOMPOSE_FILL;
 	const bool poll = op->width * op->height <= PPA_POLL_PIXELS;
 	const uint32_t mode = TRANS_MODE_EN | (blend ? 0 : TRANS_MODE_FILL);
 	int error;
@@ -326,7 +343,8 @@ esp_ppa_do(struct esp_ppa_softc *sc, const struct wscompositor_op *op)
 		esp_ppa_describe(sc, DESC_OUT0, op, op->dst, op->dst_pitch,
 		    DESC_BYTES_2);
 		esp_ppa_describe(sc, DESC_OUT1, op, op->src, op->src_pitch,
-		    DESC_BYTES_4);
+		    op->op == WSCOMPOSE_BLEND ? DESC_BYTES_4 :
+		    op->op == WSCOMPOSE_MASK ? DESC_BYTES_1 : DESC_BYTES_2);
 	} else if (copy)
 		esp_ppa_describe(sc, DESC_OUT0, op, op->src, op->src_pitch,
 		    DESC_BYTES_2);
@@ -353,16 +371,25 @@ esp_ppa_do(struct esp_ppa_softc *sc, const struct wscompositor_op *op)
 	 */
 	if (!copy) {
 		uint32_t alpha = ALPHA_BG_OPAQUE;
+		uint32_t source = COLOR_MODE_ARGB8888;
 
 		PPA_WRITE(sc, PPA_BLEND_TRANS_MODE, TRANS_MODE_RST);
 		PPA_WRITE(sc, PPA_BLEND_TRANS_MODE, 0);
+		if (op->op == WSCOMPOSE_MASK) {
+			source = COLOR_MODE_A8;
+			PPA_WRITE(sc, PPA_BLEND_FG_RGB,
+			    esp_ppa_rgb888(op->color));
+		}
 		/* The scale is in 1/256.  Without it, 255 is fully opaque. */
-		if (op->opacity != 255)
+		if (op->op == WSCOMPOSE_BLEND_RGB565) {
+			source = COLOR_MODE_RGB565;
+			alpha |= ALPHA_FG_FIXED(op->opacity);
+		} else if (op->opacity != 255)
 			alpha |= ALPHA_FG_SCALE(op->opacity +
 			    (op->opacity >> 7));
 		PPA_WRITE(sc, PPA_BLEND_COLOR_MODE,
 		    BLEND_BG_MODE(COLOR_MODE_RGB565) |
-		    BLEND_FG_MODE(COLOR_MODE_ARGB8888) |
+		    BLEND_FG_MODE(source) |
 		    BLEND_TX_MODE(COLOR_MODE_RGB565));
 		PPA_WRITE(sc, PPA_BLEND_FIX_ALPHA, alpha);
 		PPA_WRITE(sc, PPA_BLEND_FIX_PIXEL,
@@ -419,9 +446,11 @@ esp_ppa_run(void *cookie, const struct wscompositor_op *ops, size_t count)
 
 	mutex_enter(&sc->sc_lock);
 	for (i = 0; i < count; i++) {
-		if (ops[i].op != WSCOMPOSE_FILL)
+		const unsigned int bytes = wscompositor_source_bytes(ops[i].op);
+
+		if (bytes != 0)
 			esp_ppa_sync(ops[i].src, ops[i].src_pitch, &ops[i],
-			    ops[i].op == WSCOMPOSE_BLEND ? 4 : 2);
+			    bytes);
 		esp_ppa_sync(ops[i].dst, ops[i].dst_pitch, &ops[i], 2);
 	}
 	for (i = 0; i < count && error == 0; i++)
