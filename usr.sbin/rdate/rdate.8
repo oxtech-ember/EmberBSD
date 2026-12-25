@@ -23,7 +23,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd November 17, 2026
+.Dd December 25, 2026
 .Dt RDATE 8
 .Os
 .Sh NAME
@@ -31,7 +31,7 @@
 .Nd set the system's date from a remote host
 .Sh SYNOPSIS
 .Nm
-.Op Fl 46aps
+.Op Fl 46anps
 .Ar host
 .Sh DESCRIPTION
 .Nm
@@ -40,7 +40,11 @@ host name or address given as the argument.
 It uses the RFC 868 protocol which is usually implemented as a
 built-in service of
 .Xr inetd 8 .
-Note this protocol is obsolescent as it is not capable of representing
+With
+.Fl n
+it uses SNTP, the simple form of the Network Time Protocol, and most public
+time servers answer only to this one.
+Note that the RFC 868 protocol is obsolescent as it is not capable of representing
 dates past February 7, 2036 06:28:15 UTC.
 .Pp
 Available options:
@@ -58,6 +62,13 @@ Use the
 .Xr adjtime 2
 call to gradually skew the local time to the
 remote time rather than just hopping.
+.It Fl n
+Use SNTP (RFC 4330) instead of the RFC 868 protocol.
+.Nm
+asks each address of the
+.Ar host
+until one answers.
+The answer has no authentication.
 .It Fl p
 Do not set, just print the remote time
 .It Fl s
@@ -72,4 +83,5 @@ A record of date resets and time changes.
 .Xr adjtime 2 ,
 .Xr gettimeofday 2 ,
 .Xr utmp 5 ,
-.Xr inetd 8
+.Xr inetd 8 ,
+.Xr ntpdate 8
