@@ -32,6 +32,9 @@ ATF_TC_BODY(default_subnormals, tc)
 	volatile double min = DBL_MIN;
 	volatile double half;
 
+#if defined(__arm__) && __ARM_ARCH < 7
+	atf_tc_skip("The default environment can flush subnormals before ARMv7");
+#endif
 	half = min / 2;
 	ATF_CHECK_MSG(half > 0, "startup environment flushed %a", half);
 	ATF_REQUIRE_EQ(fesetenv(FE_DFL_ENV), 0);
