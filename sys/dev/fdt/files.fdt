@@ -110,6 +110,7 @@ file	dev/fdt/fixedfactorclock.c		ffclock
 
 device	gpiokeys: fdt_gpio, sysmon_envsys, sysmon_power, wskbddev, linux_keymap
 attach	gpiokeys at fdt
+defparam opt_gpiokeys.h		GPIOKEYS_POLL_MS
 file	dev/fdt/gpiokeys.c			gpiokeys
 
 device	gpioleds: fdt_gpio, leds

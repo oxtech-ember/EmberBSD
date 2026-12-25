@@ -2,6 +2,7 @@
 
 #include "esp32s31.dtsi"
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/linux-event-codes.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include "include/dt-bindings/pinctrl/esp32s31-pinctrl.h"
 
@@ -68,6 +69,16 @@
 		};
 		simple-audio-card,codec {
 			sound-dai = <&es8311>;
+		};
+	};
+
+	/* The orange button on the top edge: "AI" or "Function" in the guide. */
+	gpio-keys {
+		compatible = "gpio-keys";
+		button-function {
+			label = "function";
+			linux,code = <KEY_F12>;
+			gpios = <&gpio 7 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
 		};
 	};
 
@@ -140,12 +151,14 @@
 	};
 };
 
-/* Shared expansion-slot bus; does not claim slot-control pins. */
+/* Shared bus of the expansion slots. Pin 10 of the right slot selects the
+ * address 0x51 for the EEPROM of its module. The same pin of the left slot is a
+ * data line of the camera, thus this bus does not claim it. */
 &i2c1 {
 	status = "okay";
 	clock-frequency = <400000>;
 	pinctrl-names = "default";
-	pinctrl-0 = <&i2c1_pins>;
+	pinctrl-0 = <&i2c1_pins>, <&right_slot_pins>;
 
 	camera: camera@3c {
 		compatible = "ovti,ov3640";
@@ -211,6 +224,14 @@
 			output-enable;
 			drive-open-drain;
 			bias-pull-up;
+		};
+	};
+
+	right_slot_pins: right-slot-pins {
+		eeprom-address {
+			pinmux = <ESP32S31_PINMUX(39, ESP32S31_SIG_NONE,
+			    ESP32S31_GPIO_OUT)>;
+			output-high;
 		};
 	};
 

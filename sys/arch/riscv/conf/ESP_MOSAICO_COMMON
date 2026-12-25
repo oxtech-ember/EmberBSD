@@ -23,6 +23,10 @@ esp32s31_gpio* at fdt? pass 2
 fregulator* at fdt? pass 3
 espi2c* at fdt? pass 4
 iic* at espi2c?
+gpiokeys* at fdt?             # the orange button
+options 	GPIOKEYS_POLL_MS=20
+wskbd* at gpiokeys? console ? mux 1
+pseudo-device wsmux           # wsdisplay with wskbd needs it
 cst92xx* at iic? addr 0x5a
 wsmouse* at cst92xx?
 bq27220g* at iic?

@@ -100,6 +100,8 @@ struct esp_pinconf {
 #define PC_OD __BIT(4)
 #define PC_HIGH __BIT(5)
 #define PC_LOW __BIT(6)
+#define DTFLAG_PULL_UP 0x10U
+#define DTFLAG_PULL_DOWN 0x20U
 
 static void *esp_gpio_acquire(device_t, const void *, size_t, int);
 static void esp_gpio_release(device_t, void *);
@@ -285,6 +287,20 @@ esp_gpio_route_input(struct esp_gpio_softc *sc, unsigned int signal,
 	v |= GPIO_IN_MATRIX | pin;
 	bus_space_write_4(sc->bst, sc->gpio, GPIO_INSEL(signal), v);
 }
+/* Take the pull flags of dt-bindings/gpio/gpio.h from a specifier. */
+static int
+esp_gpio_pulls(unsigned int *dtflags)
+{
+	int flags = 0;
+
+	if (*dtflags & DTFLAG_PULL_UP)
+		flags |= GPIO_PIN_PULLUP;
+	if (*dtflags & DTFLAG_PULL_DOWN)
+		flags |= GPIO_PIN_PULLDOWN;
+	*dtflags &= ~(DTFLAG_PULL_UP | DTFLAG_PULL_DOWN);
+	return flags;
+}
+
 static void *
 esp_gpio_acquire(device_t dev, const void *data, size_t len, int flags)
 {
@@ -297,6 +313,7 @@ esp_gpio_acquire(device_t dev, const void *data, size_t len, int flags)
 		return NULL;
 	pin = be32toh(cells[1]);
 	dtflags = be32toh(cells[2]);
+	flags |= esp_gpio_pulls(&dtflags);
 	if (!esp32s31_pin_valid(pin) || (dtflags & ~7U) ||
 	    ((dtflags & 6U) != 0 && (dtflags & 6U) != 6U) ||
 	    !(flags & (GPIO_PIN_INPUT | GPIO_PIN_OUTPUT)))

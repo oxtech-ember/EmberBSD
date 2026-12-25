@@ -29,6 +29,8 @@
 #include <sys/cdefs.h>
 __KERNEL_RCSID(0, "$NetBSD: gpiokeys.c,v 1.11 2021/08/07 16:19:10 thorpej Exp $");
 
+#include "opt_gpiokeys.h"
+
 #include <sys/param.h>
 #include <sys/kernel.h>
 #include <sys/systm.h>
@@ -48,7 +50,11 @@ __KERNEL_RCSID(0, "$NetBSD: gpiokeys.c,v 1.11 2021/08/07 16:19:10 thorpej Exp $"
 
 #include <dev/fdt/fdtvar.h>
 
-#define GPIOKEYS_POLL_INTERVAL	mstohz(200)
+/* A press that is shorter than this can be lost. */
+#ifndef GPIOKEYS_POLL_MS
+#define GPIOKEYS_POLL_MS	200
+#endif
+#define GPIOKEYS_POLL_INTERVAL	mstohz(GPIOKEYS_POLL_MS)
 
 /* Event types */
 #define	EV_KEY		1
