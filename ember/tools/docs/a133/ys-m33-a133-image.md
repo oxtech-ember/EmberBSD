@@ -31,12 +31,12 @@ runs none, copy `usr/pkg/share/examples/fontconfig` to
 | `rtwsdio_ready` | Waits for the SDIO Wi-Fi interface. |
 | `rtwsdio_keyed` | Waits for the WPA keys before DHCP. |
 
-The image mounts the root with `log`. After a power cut, the boot replays the
-journal and does not check the full root. Check the `fstab` of a tablet that has
-an older image.
-
 The update boot set carries the same scripts. An update replaces them in the
 new root, so a fix reaches an installed tablet. `rc.conf` stays as it is.
+
+The image mounts the root without `log`. With `log`, a power cut can lose a
+file after a successful `fsync(2)`. If a tablet has `log` on the root line of
+`fstab`, remove it.
 
 `SETS` holds the set archives of the release build. `DESTDIR` is its installed
 tree. `COMMIT` is the full commit of that build. `OVERLAY` holds the packages.
