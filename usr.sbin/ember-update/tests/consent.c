@@ -79,8 +79,8 @@ ask(const char *answer, bool yes, bool foreign, bool automatic)
 	    (ssize_t)strlen(answer) && lseek(fileno(in), 0, SEEK_SET) == 0);
 	assert(dup2(fileno(in), STDIN_FILENO) >= 0 &&
 	    dup2(fileno(out), STDERR_FILENO) >= 0);
+	/* stdin is unbuffered.  Forget the end of the previous answer. */
 	clearerr(stdin);
-	assert(fflush(stdin) == 0);
 	consent = (struct consent){.yes = yes, .foreign = foreign,
 	    .automatic = automatic, .command = "ember-update apply -y"};
 	allowed = slot_consent(&s);
