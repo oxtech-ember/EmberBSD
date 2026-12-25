@@ -31,6 +31,10 @@ runs none, copy `usr/pkg/share/examples/fontconfig` to
 | `rtwsdio_ready` | Waits for the SDIO Wi-Fi interface. |
 | `rtwsdio_keyed` | Waits for the WPA keys before DHCP. |
 
+The image mounts the root with `log`. After a power cut, the boot replays the
+journal and does not check the full root. Check the `fstab` of a tablet that has
+an older image.
+
 The update boot set carries the same scripts. An update replaces them in the
 new root, so a fix reaches an installed tablet. `rc.conf` stays as it is.
 
