@@ -330,7 +330,13 @@ nouveau_job_submit(struct nouveau_job *job)
 	mutex_unlock(&sched->mutex);
 
 	if (done_fence) {
-		dma_fence_wait(done_fence, true);
+		/*
+		 * A synchronous VM_BIND must not return before its job has
+		 * run: userland uses the new mappings at once.  The job is
+		 * queued, so the call can neither restart nor report a
+		 * failure on a signal.  Linux commit b1939b201353.
+		 */
+		dma_fence_wait(done_fence, false);
 		dma_fence_put(done_fence);
 	}
 
