@@ -248,6 +248,9 @@ nouveaukms_offer_genfb(void)
 
 extern int nouveau_modeset;
 
+void	drm618_static_init_nv_devices_mutex(void);
+void	drm618_static_fini_nv_devices_mutex(void);
+
 static int
 nouveau618_modcmd(modcmd_t command, void *arg)
 {
@@ -256,6 +259,7 @@ nouveau618_modcmd(modcmd_t command, void *arg)
 
 	switch (command) {
 	case MODULE_CMD_INIT:
+		drm618_static_init_nv_devices_mutex();
 		drm618_nouveau_shm_init();
 		nouveau_drm_pci_module_init();
 		/* The default stays headless: compute only, no display. */
@@ -269,6 +273,7 @@ nouveau618_modcmd(modcmd_t command, void *arg)
 		if (error != 0) {
 			nouveau_drm_pci_module_fini();
 			drm618_nouveau_shm_fini();
+			drm618_static_fini_nv_devices_mutex();
 			return error;
 		}
 		KERNEL_LOCK(1, NULL);
@@ -282,6 +287,7 @@ nouveau618_modcmd(modcmd_t command, void *arg)
 			return error;
 		nouveau_drm_pci_module_fini();
 		drm618_nouveau_shm_fini();
+		drm618_static_fini_nv_devices_mutex();
 		return 0;
 	default:
 		return ENOTTY;
