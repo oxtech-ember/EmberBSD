@@ -741,6 +741,33 @@ load_modules(const char *kernel_name)
 }
 
 
+/* Select the tree before we load the random seed or exit boot services. */
+static int
+efi_fdt_select(void)
+{
+#ifdef EFIBOOT_ACPI
+	/* ACPI support only works for little endian kernels */
+	if (efi_acpi_available() && netbsd_elf_data == ELFDATA2LSB) {
+		int error = efi_fdt_create_acpifdt();
+		if (error != 0) {
+			return error;
+		}
+	} else
+#endif
+	if (dtb_addr != 0) {
+		int error = efi_fdt_set_data((void *)(uintptr_t)dtb_addr);
+		if (error != 0)
+			return error;
+	}
+
+	if (efi_fdt_size() == 0) {
+		printf("boot: no device tree available. "
+		    "Use the dtb command to load one.\n");
+		return ENOENT;
+	}
+	return 0;
+}
+
 /*
  * Prepare kernel arguments and shutdown boot services.
  */
@@ -764,54 +791,40 @@ efi_fdt_prepare_boot(const char *fname, const char *args, u_long *marks)
 	if (error) {
 		return error;
 	}
-#ifdef EFIBOOT_ACPI
-	/* ACPI support only works for little endian kernels */
-	if (efi_acpi_available() && netbsd_elf_data == ELFDATA2LSB) {
-		error = efi_fdt_create_acpifdt();
-		if (error != 0) {
-			return error;
-		}
-	} else
-#endif
-	if (dtb_addr && efi_fdt_set_data((void *)(uintptr_t)dtb_addr) != 0) {
-		return EINVAL;
-	}
 
+	error = efi_fdt_select();
+	if (error != 0)
+		return error;
+
+	/*
+	 * Load the rndseed as late as possible -- after we
+	 * have committed to using fdt and executing this
+	 * kernel -- so that it doesn't hang around in memory
+	 * if we have to bail or the kernel won't use it.
+	 */
+	load_file(get_rndseed_path(), 0, false,
+	    &rndseed_addr, &rndseed_size);
+
+	efi_fdt_init((marks[MARK_END] + FDT_ALIGN - 1) & -FDT_ALIGN,
+	    FDT_ALIGN);
+	load_modules(fname);
+	load_fdt_overlays();
+	efi_fdt_initrd(initrd_addr, initrd_size);
+	efi_fdt_rndseed(rndseed_addr, rndseed_size);
+	efi_fdt_efirng(efirng_addr, efirng_size);
 #ifdef EFIBOOT_TRIAL_RESET
-	if (efi_slot_watchdog_trial() && efi_fdt_size() == 0)
-		return EINVAL;
-#endif
-
-	if (efi_fdt_size() > 0) {
-		/*
-		 * Load the rndseed as late as possible -- after we
-		 * have committed to using fdt and executing this
-		 * kernel -- so that it doesn't hang around in memory
-		 * if we have to bail or the kernel won't use it.
-		 */
-		load_file(get_rndseed_path(), 0, false,
-		    &rndseed_addr, &rndseed_size);
-
-		efi_fdt_init((marks[MARK_END] + FDT_ALIGN - 1) & -FDT_ALIGN, FDT_ALIGN);
-		load_modules(fname);
-		load_fdt_overlays();
-		efi_fdt_initrd(initrd_addr, initrd_size);
-		efi_fdt_rndseed(rndseed_addr, rndseed_size);
-		efi_fdt_efirng(efirng_addr, efirng_size);
-#ifdef EFIBOOT_TRIAL_RESET
-		if (efi_slot_watchdog_trial()) {
-			int chosen = fdt_path_offset(fdt_data, "/chosen");
-			if (chosen < 0 || fdt_setprop(fdt_data, chosen,
-			    "emberbsd,trial-watchdog", NULL, 0) != 0)
-				return EINVAL;
-		}
-#endif
-		efi_fdt_bootargs(args);
-		efi_fdt_userconf();
-		efi_fdt_system_table();
-		efi_fdt_gop();
-		efi_fdt_memory_map();
+	if (efi_slot_watchdog_trial()) {
+		int chosen = fdt_path_offset(fdt_data, "/chosen");
+		if (chosen < 0 || fdt_setprop(fdt_data, chosen,
+		    "emberbsd,trial-watchdog", NULL, 0) != 0)
+			return EINVAL;
 	}
+#endif
+	efi_fdt_bootargs(args);
+	efi_fdt_userconf();
+	efi_fdt_system_table();
+	efi_fdt_gop();
+	efi_fdt_memory_map();
 
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
 	efi_cleanup_checked(&cleanup);
@@ -820,16 +833,14 @@ efi_fdt_prepare_boot(const char *fname, const char *args, u_long *marks)
 #endif
 	efi_cm5_trace("[CM5 EFI] cleanup done\r\n");
 
-	if (efi_fdt_size() > 0) {
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
-		efi_fdt_source_finish(&cleanup);
+	efi_fdt_source_finish(&cleanup);
 #endif
-		efi_fdt_fini();
+	efi_fdt_fini();
 #ifdef WSDISPLAY_BOOTFB_HANDOFF
-		efi_fdt_source_packed();
+	efi_fdt_source_packed();
 #endif
-		efi_cm5_trace("[CM5 EFI] FDT ready\r\n");
-	}
+	efi_cm5_trace("[CM5 EFI] FDT ready\r\n");
 
 	return 0;
 }
