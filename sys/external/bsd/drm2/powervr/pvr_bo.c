@@ -468,7 +468,7 @@ pvr_bo_alloc(struct drm_device *dev, size_t size, uint64_t flags)
 	struct pvr_bo *bo;
 	struct drm_gem_cma_object *cma;
 	const char *stage = "dmamem_alloc";
-	static volatile unsigned int sg_events, reclaim_events;
+	static volatile unsigned int reclaim_events;
 	unsigned int waits = 0;
 	int error, nsegs = 0;
 
@@ -479,14 +479,20 @@ pvr_bo_alloc(struct drm_device *dev, size_t size, uint64_t flags)
 	bo->flags = flags;
 	bo->segments = cma->dmasegs;
 	bo->segment_capacity = 1;
-	error = bus_dmamem_alloc(cma->dmat, size, PAGE_SIZE, 0,
-	    cma->dmasegs, 1, &nsegs, BUS_DMA_NOWAIT);
-	/* GPU-only images also use page-table mappings. Keep protected firmware
-	 * allocations contiguous; CPU access permission is not a DMA constraint. */
-	if (error == ENOMEM && size > PAGE_SIZE &&
-	    (flags & DRM_PVR_BO_PM_FW_PROTECT) == 0) {
+	/*
+	 * The GPU maps a BO through its page tables, and the CPU through UVM,
+	 * so scattered pages serve both.  A search for one span costs a walk
+	 * of all memory when memory is fragmented.  Keep one span only for
+	 * protected firmware memory: pvr_bo_mapping() gives its address to
+	 * the firmware.  CPU access permission is not a DMA constraint.
+	 */
+	if (size <= PAGE_SIZE || (flags & DRM_PVR_BO_PM_FW_PROTECT) != 0) {
+		error = bus_dmamem_alloc(cma->dmat, size, PAGE_SIZE, 0,
+		    cma->dmasegs, 1, &nsegs, BUS_DMA_NOWAIT);
+	} else {
 		size_t pages = size / PAGE_SIZE;
 
+		error = ENOMEM;
 		/* Wired memory and the free target cannot be reclaimed for it. */
 		if (pages > (size_t)uvmexp.npages ||
 		    (uint64_t)pages + (uint64_t)uvmexp.wired +
@@ -510,10 +516,9 @@ pvr_bo_alloc(struct drm_device *dev, size_t size, uint64_t flags)
 				bo->segment_ends[n] = end;
 			}
 		}
-		/* Bounded diagnostics: first plain fallbacks, first reclaims. */
-		if (waits != 0 ? atomic_inc_uint_nv(&reclaim_events) <= 16 :
-		    error == 0 && atomic_inc_uint_nv(&sg_events) <= 4)
-			printf("PVR_BO_SG_FALLBACK size=%zu segments=%d waits=%u "
+		/* Bounded diagnostics: the first allocations that waited. */
+		if (waits != 0 && atomic_inc_uint_nv(&reclaim_events) <= 16)
+			printf("PVR_BO_RECLAIM size=%zu segments=%d waits=%u "
 			    "error=%d free=%d\n", size, nsegs, waits, error,
 			    uvm_availmem(false));
 	}

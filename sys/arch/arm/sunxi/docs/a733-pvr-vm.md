@@ -57,10 +57,17 @@ Existing CPU mappings can survive both file closure and VM destruction.
 
 `BYPASS_DEVICE_CACHE` and `PM_FW_PROTECT` select their corresponding PTE bits.
 They do not prove GPU cache coherency or firmware access control in execution.
-CPU-access BOs first try one contiguous DMA allocation with `NOWAIT`.
-After `ENOMEM`, they can use physically separate segments. Firmware-protected
-BOs retain contiguous placement. The retry checks physical and available pages,
-including native reserves and segment metadata. It does not trigger compaction.
+A BO larger than one page takes its pages without a search for one span.
+The GPU and the CPU map it page by page. On fragmented memory, the span search
+walks all of memory and then fails. Firmware-protected BOs retain contiguous
+placement, because the firmware receives their physical address. The page
+allocation checks physical and available pages, including native reserves and
+segment metadata. It does not trigger compaction.
+
+A BO can therefore have several segments. The PowerVR driver imports its own
+export as the same object. A display driver that imports one DMA segment returns
+an error for such a BO. The A133 display driver does not import PowerVR buffers.
+The A133 camera does not use DMA-BUF.
 
 The DMA map and PRIME exporter retain every allocation segment. The CPU pager
 uses a binary segment index and the existing native mapping attributes.
@@ -71,10 +78,12 @@ Temporary page-address vectors use nonblocking kernel allocation.
 
 Actual-source contracts cover fragmented allocation, segment boundaries, CPU
 faults, direct-DMA mismatches, allocation failures and complete resource release.
+`ember/tools/pvr-bo-contract.sh` also runs the page allocator on fragmented
+memory. It bounds the pages that one BO allocation looks at.
 The segmented VM check crosses a page-table boundary and rejects invalid later
 pages without modifying existing bytes. Host ASan/UBSan checks pass. A bounded
 A133 kernel start does not alone establish that an SG BO reached GPU execution;
-pair a multi-segment fallback with a later successful application frame.
+check a later successful application frame.
 
 ## Native cached CPU mappings
 

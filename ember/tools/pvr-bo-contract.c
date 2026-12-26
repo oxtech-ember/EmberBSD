@@ -13,6 +13,8 @@
 #include <time.h>
 #include <sys/types.h>
 
+#include "pvr-bo-walk.h"
+
 #ifndef PAGE_SHIFT
 #define PAGE_SHIFT 12
 #endif
@@ -163,6 +165,8 @@ static unsigned int objects, structures, syncs;
 static bool scatter_mode;
 static unsigned int scatter_allocations;
 static bool segment_metadata_fail;
+/* Requests for one span of several pages: the search that walks memory. */
+static unsigned int span_attempts;
 static struct { int npages, reserve_kernel, reserve_pagedaemon, freemin;
 	int wired, freetarg; } uvmexp = { 1048576, 8, 8, 0, 0, 0 };
 static int available_pages = 1048576;
@@ -205,6 +209,9 @@ static bool chunk_mode;
 static unsigned int chunk_calls;
 static unsigned char chunk_arena[130 * ((size_t)1 << PAGE_SHIFT)];
 static size_t chunk_used;
+/* Walk model: the kernel page allocator on fragmented memory. */
+static bool walk_mode;
+static unsigned char walk_arena[32 * ((size_t)1 << PAGE_SHIFT)];
 
 static void *kmem_zalloc(size_t n, int flags)
 { if (flags == KM_NOSLEEP && segment_metadata_fail) return NULL;
@@ -219,12 +226,29 @@ bus_dmamem_alloc(bus_dma_tag_t tag, size_t size, size_t align, size_t boundary,
 	CHECK(flags == BUS_DMA_NOWAIT && align == PAGE_SIZE && max >= 1);
 	CHECK(size != 0 && (size & (PAGE_SIZE - 1)) == 0);
 	attempts++;
+	if (max == 1 && size > PAGE_SIZE)
+		span_attempts++;
+	if (walk_mode) {
+		struct walk_segment found[32];
+		int n = 0, error;
+
+		CHECK(size <= sizeof(walk_arena) && max >= 1);
+		error = walk_alloc(size, max < 32 ? max : 32, found, &n);
+		if (error != 0)
+			return error;
+		for (int i = 0; i < n; i++)
+			segs[i] = (bus_dma_segment_t){ .memory = walk_arena,
+			    .ds_len = found[i].length,
+			    .ds_addr = found[i].address };
+		*nsegs = n;
+		allocated += (unsigned int)n;
+		available_pages = walk_free_pages();
+		return 0;
+	}
 	if (fail == 1 || (scatter_mode && max == 1))
 		return ENOMEM;
 	if (chunk_mode) {
-		/* Only chunks succeed, and each chunk takes its free pages. */
-		if (max == 1 && size > 64 * PAGE_SIZE)
-			return ENOMEM;
+		/* Each chunk takes its free pages. */
 		CHECK(max >= (int)(size / PAGE_SIZE) && size <= 2048 * PAGE_SIZE);
 		chunk_calls++;
 		CHECK(available_pages >= (int)(size / PAGE_SIZE));
@@ -259,6 +283,14 @@ bus_dmamem_alloc(bus_dma_tag_t tag, size_t size, size_t align, size_t boundary,
 }
 static void bus_dmamem_free(bus_dma_tag_t t, bus_dma_segment_t *s, int n)
 {
+	if (walk_mode) {
+		CHECK(n >= 1 && allocated >= (unsigned int)n);
+		for (int i = 0; i < n; i++)
+			walk_release(s[i].ds_addr, s[i].ds_len);
+		allocated -= (unsigned int)n;
+		available_pages = walk_free_pages();
+		return;
+	}
 	if (chunk_mode) {
 		CHECK(n >= 1 && allocated >= (unsigned int)n);
 		for (int i = 0; i < n; i++)
@@ -275,6 +307,15 @@ static int bus_dmamem_map(bus_dma_tag_t t, bus_dma_segment_t *s, int n,
 	CHECK(flags == BUS_DMA_NOWAIT ||
 	    flags == (BUS_DMA_NOWAIT | BUS_DMA_PREFETCHABLE));
 	last_map_flags = flags;
+	if (walk_mode) {
+		size_t total = 0;
+		for (int i = 0; i < n; i++)
+			total += s[i].ds_len;
+		CHECK(total == size && size <= sizeof(walk_arena));
+		*p = walk_arena;
+		mapped++;
+		return 0;
+	}
 	if (chunk_mode) {
 		size_t total = 0;
 		for (int i = 0; i < n; i++) {
@@ -293,7 +334,7 @@ static void bus_dmamem_unmap(bus_dma_tag_t t, void *p, size_t n)
 static int bus_dmamap_create(bus_dma_tag_t t, size_t n, int ns, size_t max,
     size_t boundary, int flags, bus_dmamap_t *map)
 {
-	CHECK(flags == BUS_DMA_NOWAIT && ns >= 1 && ns <= 16 && n == max);
+	CHECK(flags == BUS_DMA_NOWAIT && ns >= 1 && ns <= (walk_mode ? 32 : 16) && n == max);
 	if (fail == 3) return ENOMEM;
 	*map = calloc(1, sizeof(**map)); CHECK(*map != NULL); maps++; return 0;
 }
@@ -483,7 +524,7 @@ capture_bo_diagnostic(const char *format, ...)
 	length = vsnprintf(message, sizeof(message), format, ap);
 	va_end(ap);
 	CHECK(length > 0 && (size_t)length < sizeof(message));
-	if (strncmp(message, "PVR_BO_SG_FALLBACK ", 19) == 0)
+	if (strncmp(message, "PVR_BO_RECLAIM ", 15) == 0)
 		return length;
 	CHECK(sscanf(message,
 	    "PVR_BO_CREATE_FAILED stage=%31s error=%d size=%zu flags=%jx",
@@ -740,6 +781,65 @@ cached_contract(struct drm_device *dev, struct drm_file *file)
 	empty(dev);
 }
 
+/*
+ * Fragmented memory: the free pages come in runs that are too short for a
+ * 32-page span.  A plain BO looks at no more pages than it takes to collect
+ * its own at that share of free pages: neither the size of memory nor the
+ * length of the runs changes this.  The protected BO shows the cost of a
+ * span search in the same memory.
+ */
+static void
+walk_contract(struct drm_device *dev, struct drm_file *file)
+{
+	static const struct { unsigned int free_run, busy_run; } pattern[] = {
+		{ 1, 1 }, { 4, 4 }, { 16, 16 }, { 1, 3 }, { 8, 24 } };
+	static const unsigned long memory[] = { 16384, 262144 };
+	struct drm_pvr_ioctl_create_bo_args create;
+	struct drm_gem_close close_args;
+	unsigned long looked, most, bound;
+
+	walk_mode = true;
+	for (unsigned int m = 0; m < 2; m++) {
+		for (unsigned int p = 0; p < 5; p++) {
+			const unsigned int f = pattern[p].free_run;
+			const unsigned int period = f + pattern[p].busy_run;
+
+			walk_reset(memory[m], f, pattern[p].busy_run);
+			available_pages = walk_free_pages();
+			(void)walk_looked();
+			bound = (32 + f) / f * period;
+			most = 0;
+			for (unsigned int n = 0; n < 64; n++) {
+				create = (struct drm_pvr_ioctl_create_bo_args){
+				    .size = 32 * PAGE_SIZE, .flags = 0 };
+				CHECK(pvr_create_bo(dev, &create, file) == 0);
+				looked = walk_looked();
+				if (looked > most)
+					most = looked;
+				close_args = (struct drm_gem_close){
+				    create.handle, 0 };
+				CHECK(drm_gem_close_ioctl(dev, &close_args,
+				    file) == 0);
+				empty(dev);
+			}
+			printf("walk: memory=%lu free=%u/%u looked=%lu "
+			    "bound=%lu\n", memory[m], f, period, most, bound);
+			CHECK(most <= bound);
+		}
+	}
+	walk_reset(memory[1], 1, 1);
+	available_pages = walk_free_pages();
+	(void)walk_looked();
+	create = (struct drm_pvr_ioctl_create_bo_args){
+	    .size = 32 * PAGE_SIZE, .flags = DRM_PVR_BO_PM_FW_PROTECT };
+	CHECK(pvr_create_bo(dev, &create, file) == -ENOMEM);
+	looked = walk_looked();
+	printf("walk: protected span search looked=%lu\n", looked);
+	CHECK(looked >= memory[1] / 32);
+	empty(dev);
+	walk_mode = false;
+}
+
 int
 main(void)
 {
@@ -761,6 +861,10 @@ main(void)
 	(void)capture_bo_diagnostic;
 	dev.dmat = &dev;
 	manager.next = 0x100000;
+	walk_contract(&dev, &a);
+	/* The later checks count only their own reports and requests. */
+	diagnostic_count = 0;
+	span_attempts = 0;
 	for (unsigned int n = 0; n < sizeof(badsize) / sizeof(badsize[0]); n++) {
 		create = (struct drm_pvr_ioctl_create_bo_args){ badsize[n], 0xdead, 0, 4 };
 		saved = create; old_attempts = attempts;
@@ -786,14 +890,14 @@ main(void)
 	create = (struct drm_pvr_ioctl_create_bo_args){ 128U * 1024 * 1024, 0xdead, 0, 4 };
 	fail = 1; old_attempts = attempts; pauses = 0;
 	CHECK(pvr_create_bo(&dev, &create, &a) == -ENOMEM);
-	CHECK(attempts == old_attempts + 3 && pauses == 1 && structures == 0);
+	CHECK(attempts == old_attempts + 2 && pauses == 1 && structures == 0);
 	empty(&dev); fail = 0;
 	/* Wired memory and the free target bound a request before any wait. */
 	uvmexp.wired = uvmexp.npages - 8192; uvmexp.freetarg = 1; fail = 1;
 	create = (struct drm_pvr_ioctl_create_bo_args){ (uint64_t)8192 * PAGE_SIZE, 0xdead, 0, 4 };
 	old_attempts = attempts; pauses = 0;
 	CHECK(pvr_create_bo(&dev, &create, &a) == -ENOMEM);
-	CHECK(attempts == old_attempts + 1 && pauses == 0 && structures == 0);
+	CHECK(attempts == old_attempts && pauses == 0 && structures == 0);
 	CHECK(strcmp(diagnostic_stage, "dmamem_alloc") == 0);
 	diagnostic_count--;	/* Later checks count only their own reports. */
 	empty(&dev);
@@ -944,7 +1048,7 @@ main(void)
 	available_pages = uvmexp.reserve_kernel + uvmexp.reserve_pagedaemon + 1;
 	old_attempts = attempts; pauses = kicks = 0;
 	CHECK(pvr_create_bo(&dev, &create, &a) == -ENOMEM);
-	CHECK(attempts == old_attempts + 1 && scatter_allocations == 1);
+	CHECK(attempts == old_attempts && scatter_allocations == 1);
 	CHECK(pauses == 2000 && kicks == 2000 && structures == 0);
 	empty(&dev);
 	/* Nothing reclaimable fails at once; a signal ends the wait with EINTR. */
@@ -975,7 +1079,7 @@ main(void)
 	    .size = ((uint64_t)uvmexp.npages + 1) * PAGE_SIZE,
 	    .flags = DRM_PVR_BO_ALLOW_CPU_USERSPACE_ACCESS };
 	CHECK(pvr_create_bo(&dev, &create, &a) == -ENOMEM);
-	CHECK(attempts == old_attempts + 1);
+	CHECK(attempts == old_attempts);
 	empty(&dev);
 	fail = 0;
 	/* GPU-only render targets need virtual, not physical, contiguity too. */
@@ -1030,6 +1134,8 @@ main(void)
 	uvmexp.freemin = 0; reclaim_per_pause = 0;
 	chunk_mode = false;
 	available_pages = 1048576;
+	/* Of all BOs above, only the protected one asked for one span. */
+	CHECK(span_attempts == 1);
 	printf("PASS: %u PowerVR BO checks (page=%zu, syncs=%u)\n",
 	    checks, PAGE_SIZE, syncs);
 	return 0;
