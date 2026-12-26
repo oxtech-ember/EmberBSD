@@ -898,7 +898,7 @@ acpi_pci_link_route_irqs(struct acpi_pci_link_softc *sc, int *irq, int *pol,
 	ACPI_BUFFER srsbuf;
 	ACPI_STATUS status;
 	struct link *link;
-	int is_ext = 0;
+	bool is_ext;
 
 	status = acpi_pci_link_srs(sc, &srsbuf);
 	if (ACPI_FAILURE(status)) {
@@ -918,9 +918,8 @@ acpi_pci_link_route_irqs(struct acpi_pci_link_softc *sc, int *irq, int *pol,
 			break;
 		switch (resource->Type) {
 		case ACPI_RESOURCE_TYPE_EXTENDED_IRQ:
-			is_ext = 1;
-			/* FALLTHROUGH */
 		case ACPI_RESOURCE_TYPE_IRQ:
+			is_ext = resource->Type == ACPI_RESOURCE_TYPE_EXTENDED_IRQ;
 			/*
 			 * Only configure the interrupt and update the
 			 * weights if this link has a valid IRQ and was
