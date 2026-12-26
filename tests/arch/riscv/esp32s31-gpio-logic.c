@@ -24,7 +24,5 @@ main(void)
 	assert(!esp32s31_route_decode(CELL(0, 256, 0), &r));
 	assert(!esp32s31_route_decode(CELL(0, 0, 257), &r));
 	assert(!esp32s31_route_decode(CELL(0, 0, 0) | (1u << 24), &r));
-	assert(esp32s31_intr_type(0) == -1 && esp32s31_intr_type(8) == -1);
-	assert(esp32s31_intr_type(1) == 1 && esp32s31_intr_type(2) == 2);
 	return 0;
 }

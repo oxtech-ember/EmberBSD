@@ -30,7 +30,7 @@ def main():
     a = p.parse_args()
     source = (a.source / 'sys/arch/riscv/espressif/esp32s31_gpio.c').read_text()
     defs = source[source.index('#define GPIO_OUT_SET'):source.index('static void *esp_gpio_acquire')]
-    funcs = '\n'.join(function(source, n) for n in ('esp_gpio_usb_pad_available', 'esp_gpio_level', 'esp_gpio_enable', 'esp_gpio_pad', 'esp_gpio_route_output', 'esp_gpio_route_input', 'esp_gpio_set_config', 'esp_gpio_intr', 'esp_gpio_intr_establish', 'esp_gpio_intr_disestablish'))
+    funcs = '\n'.join(function(source, n) for n in ('esp_gpio_usb_pad_available', 'esp_gpio_busy', 'esp_gpio_publish', 'esp_gpio_level', 'esp_gpio_enable', 'esp_gpio_pad', 'esp_gpio_route_output', 'esp_gpio_route_input', 'esp_gpio_pulls', 'esp_gpio_acquire', 'esp_gpio_release', 'esp_gpio_set_config', 'esp_gpio_intr', 'esp_gpio_intr_establish', 'esp_gpio_intr_disestablish'))
     root = Path(__file__).parent
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)

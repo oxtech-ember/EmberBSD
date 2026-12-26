@@ -84,6 +84,6 @@ attach	espaes at fdt
 file	arch/riscv/espressif/esp_aes.c		espaes
 
 # ESP32-S31 GPIO matrix and IO_MUX
-device esp32s31_gpio: fdt_gpio, fdt_pinctrl, fdt_syscon
+device esp32s31_gpio: fdt_gpio, fdt_pinctrl, fdt_syscon, gpiobus
 attach esp32s31_gpio at fdt
 file arch/riscv/espressif/esp32s31_gpio.c esp32s31_gpio

@@ -48,11 +48,48 @@ test_interrupts(void)
 	memset(reg, 0, sizeof(reg));
 	writes = 0;
 }
+/* A driver does not get a pin that a program uses, and the other way. */
+static void
+test_programs(void)
+{
+	static struct esp_gpio_softc sc = {.gpio = 0, .iomux = 1};
+	static int id;
+	const uint32_t gpio[3] = {0, be32toh(38), 0};
+	const uint32_t ref = be32toh(100);
+	u_int intr[2] = {be32toh(38), be32toh(2)};
+	void *p;
+
+	memset(reg, 0, sizeof(reg));
+	sc.gpio_user = UINT64_C(1) << 38;
+	writes = 0;
+	ncells = 1;
+	props = INPUT;
+	cells[0] = be32toh(CELL(38, 55, 511));
+	assert(esp_gpio_acquire(&sc, gpio, sizeof(gpio), GPIO_PIN_INPUT) == NULL);
+	assert(esp_gpio_intr_establish(&sc, intr, IPL_VM, FDT_INTR_MPSAFE,
+	    handler, &id, NULL) == NULL);
+	assert(esp_gpio_set_config(&sc, &ref, 4) == EBUSY && writes == 0);
+	sc.gpio_user = 0;
+	p = esp_gpio_acquire(&sc, gpio, sizeof(gpio), GPIO_PIN_INPUT);
+	assert(p != NULL && sc.pins[38].pin_mapped && sc.pins[38].pin_caps == 0);
+	esp_gpio_release(&sc, p);
+	assert(!sc.pins[38].pin_mapped && sc.pins[38].pin_caps != 0);
+	p = esp_gpio_intr_establish(&sc, intr, IPL_VM, FDT_INTR_MPSAFE, handler,
+	    &id, NULL);
+	assert(p != NULL && sc.pins[38].pin_mapped);
+	esp_gpio_intr_disestablish(&sc, p);
+	assert(!sc.pins[38].pin_mapped);
+	assert(esp_gpio_set_config(&sc, &ref, 4) == 0 && sc.pins[38].pin_mapped);
+	memset(reg, 0, sizeof(reg));
+	writes = 0;
+	parents = 0;
+}
 int
 main(void)
 {
 	struct esp_gpio_softc sc = {.gpio = 0, .iomux = 1};
 	uint32_t ref = __builtin_bswap32(100);
+	test_programs();
 	test_interrupts();
 	ncells = 1;
 	props = INPUT | OUTPUT;

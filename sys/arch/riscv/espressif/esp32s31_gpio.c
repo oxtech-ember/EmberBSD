@@ -18,6 +18,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <sys/xcall.h>
 #include <dev/fdt/fdtvar.h>
 #include <dev/fdt/syscon.h>
+#include <dev/gpio/gpiovar.h>
 #include "esp32s31_gpio_logic.h"
 
 #define GPIO_OUT 0x004
@@ -80,10 +81,14 @@ struct esp_gpio_softc {
 	bool sc_usb_serial_jtag_mapped;
 	struct syscon *lp_syscon;
 	kmutex_t lock;
-	uint64_t gpio_used;
+	uint64_t gpio_used;	/* the kernel */
+	uint64_t gpio_user;	/* programs, through gpio(4) */
+	uint64_t gpio_fixed;	/* never for programs */
 	int pin_owner[PIN_MAX];
 	int input_owner[256];
 	struct sysctllog *sysctllog;
+	struct gpio_chipset_tag gc;
+	gpio_pin_t pins[PIN_MAX];
 };
 struct esp_gpio_pin {
 	unsigned int pin;
@@ -100,6 +105,9 @@ struct esp_pinconf {
 #define PC_OD __BIT(4)
 #define PC_HIGH __BIT(5)
 #define PC_LOW __BIT(6)
+#define GPIO_USER_CAPS (GPIO_PIN_INPUT | GPIO_PIN_OUTPUT | GPIO_PIN_INOUT | \
+	GPIO_PIN_OPENDRAIN | GPIO_PIN_PUSHPULL | GPIO_PIN_TRISTATE | \
+	GPIO_PIN_PULLUP | GPIO_PIN_PULLDOWN)
 #define DTFLAG_PULL_UP 0x10U
 #define DTFLAG_PULL_DOWN 0x20U
 
@@ -301,6 +309,27 @@ esp_gpio_pulls(unsigned int *dtflags)
 	return flags;
 }
 
+/* Report whether the kernel or a program has the pin. */
+static bool
+esp_gpio_busy(const struct esp_gpio_softc *sc, unsigned int pin)
+{
+	return ((sc->gpio_used | sc->gpio_user) & (UINT64_C(1) << pin)) != 0 ||
+	    sc->pin_owner[pin] != 0;
+}
+
+/* gpio(4) asks for the capabilities before a change of the configuration, and
+ * for pin_mapped before a change of the level. */
+static void
+esp_gpio_publish(struct esp_gpio_softc *sc, unsigned int pin)
+{
+	gpio_pin_t *p = &sc->pins[pin];
+
+	KASSERT(mutex_owned(&sc->lock));
+	p->pin_mapped = ((sc->gpio_used | sc->gpio_fixed) &
+	    (UINT64_C(1) << pin)) != 0 || sc->pin_owner[pin] != 0;
+	p->pin_caps = p->pin_mapped ? 0 : GPIO_USER_CAPS;
+}
+
 static void *
 esp_gpio_acquire(device_t dev, const void *data, size_t len, int flags)
 {
@@ -338,7 +367,7 @@ esp_gpio_acquire(device_t dev, const void *data, size_t len, int flags)
 		return NULL;
 	}
 	mutex_enter(&sc->lock);
-	if ((sc->gpio_used & (UINT64_C(1) << pin)) || sc->pin_owner[pin]) {
+	if (esp_gpio_busy(sc, pin)) {
 		mutex_exit(&sc->lock);
 		kmem_free(p, sizeof(*p));
 		return NULL;
@@ -356,6 +385,7 @@ esp_gpio_acquire(device_t dev, const void *data, size_t len, int flags)
 		esp_gpio_level(sc, pin, (conf & PC_OD) != 0 || p->active_low);
 		esp_gpio_enable(sc, pin, true);
 	}
+	esp_gpio_publish(sc, pin);
 	mutex_exit(&sc->lock);
 	return p;
 }
@@ -367,6 +397,7 @@ esp_gpio_release(device_t dev, void *priv)
 	mutex_enter(&sc->lock);
 	esp_gpio_enable(sc, p->pin, false);
 	sc->gpio_used &= ~(UINT64_C(1) << p->pin);
+	esp_gpio_publish(sc, p->pin);
 	mutex_exit(&sc->lock);
 	kmem_free(p, sizeof(*p));
 }
@@ -440,7 +471,7 @@ esp_gpio_intr_establish(device_t dev, u_int *specifier, int ipl, int flags,
 		return NULL;
 	ih = &sc->intr[pin];
 	mutex_enter(&sc->lock);
-	if ((sc->gpio_used & (UINT64_C(1) << pin)) || sc->pin_owner[pin]) {
+	if (esp_gpio_busy(sc, pin)) {
 		mutex_exit(&sc->lock);
 		return NULL;
 	}
@@ -451,6 +482,7 @@ esp_gpio_intr_establish(device_t dev, u_int *specifier, int ipl, int flags,
 		return NULL;
 	}
 	sc->gpio_used |= UINT64_C(1) << pin;
+	esp_gpio_publish(sc, pin);
 	*ih = (struct esp_gpio_intr){ .func = func, .arg = arg, .pin = pin };
 	v = bus_space_read_4(sc->bst, sc->gpio, GPIO_PIN(pin));
 	v &= ~(GPIO_INT_TYPE | GPIO_INT_ENA);
@@ -480,6 +512,7 @@ esp_gpio_intr_disestablish(device_t dev, void *cookie)
 	mutex_enter(&sc->lock);
 	ih->func = NULL;
 	sc->gpio_used &= ~(UINT64_C(1) << ih->pin);
+	esp_gpio_publish(sc, ih->pin);
 	mutex_exit(&sc->lock);
 }
 
@@ -579,7 +612,8 @@ esp_gpio_set_config(device_t dev, const void *data, size_t len)
 	mutex_enter(&sc->lock);
 	for (unsigned int i = 0; i < n; i++) {
 		unsigned int pin = entries[i].route.pin;
-		if ((sc->gpio_used & (UINT64_C(1) << pin)) ||
+		if (((sc->gpio_used | sc->gpio_user) &
+		    (UINT64_C(1) << pin)) != 0 ||
 		    (sc->pin_owner[pin] && sc->pin_owner[pin] != phandle) ||
 		    (entries[i].route.input != ROUTE_NONE &&
 		     sc->input_owner[entries[i].route.input] &&
@@ -610,9 +644,118 @@ esp_gpio_set_config(device_t dev, const void *data, size_t len)
 		if (p->conf & PC_OUTPUT)
 			esp_gpio_enable(sc, pin, true);
 		sc->pin_owner[pin] = phandle;
+		esp_gpio_publish(sc, pin);
 	}
 	mutex_exit(&sc->lock);
 	return 0;
+}
+
+/* The pins for programs: gpio(4). The kernel keeps its own pins. */
+static int
+esp_gpio_user_read(void *cookie, int pin)
+{
+	struct esp_gpio_softc *sc = cookie;
+
+	return (bus_space_read_4(sc->bst, sc->gpio, pin < 32 ? GPIO_IN :
+	    GPIO_IN1) & __BIT(pin % 32)) != 0 ? GPIO_PIN_HIGH : GPIO_PIN_LOW;
+}
+
+static void
+esp_gpio_user_write(void *cookie, int pin, int value)
+{
+	struct esp_gpio_softc *sc = cookie;
+
+	mutex_enter(&sc->lock);
+	if (sc->pins[pin].pin_caps != 0)
+		esp_gpio_level(sc, pin, value != GPIO_PIN_LOW);
+	mutex_exit(&sc->lock);
+}
+
+static void
+esp_gpio_user_ctl(void *cookie, int pin, int flags)
+{
+	struct esp_gpio_softc *sc = cookie;
+	const bool off = (flags & GPIO_PIN_TRISTATE) != 0 ||
+	    (flags & (GPIO_PIN_INPUT | GPIO_PIN_OUTPUT | GPIO_PIN_INOUT)) == 0;
+	const bool output = !off &&
+	    (flags & (GPIO_PIN_OUTPUT | GPIO_PIN_INOUT)) != 0;
+	unsigned int conf = 0;
+
+	/* The input of an output shows the level at the pad. */
+	if (!off)
+		conf |= PC_INPUT;
+	if (flags & GPIO_PIN_OPENDRAIN)
+		conf |= PC_OD;
+	if (flags & GPIO_PIN_PULLUP)
+		conf |= PC_PULLUP;
+	else if (flags & GPIO_PIN_PULLDOWN)
+		conf |= PC_PULLDOWN;
+	mutex_enter(&sc->lock);
+	/* A driver can have taken the pin after the check in gpio(4). */
+	if (sc->pins[pin].pin_caps == 0) {
+		mutex_exit(&sc->lock);
+		return;
+	}
+	if (!output)
+		esp_gpio_enable(sc, pin, false);
+	if (esp_gpio_pad(sc, pin, conf) == 0) {
+		esp_gpio_route_output(sc, pin, GPIO_OUT_GPIO);
+		if (output)
+			esp_gpio_enable(sc, pin, true);
+	}
+	if (off)
+		sc->gpio_user &= ~(UINT64_C(1) << pin);
+	else
+		sc->gpio_user |= UINT64_C(1) << pin;
+	mutex_exit(&sc->lock);
+}
+
+/* Pins of gpio-reserved-ranges have a fixed use on the board. */
+static bool
+esp_gpio_reserved(int phandle, unsigned int pin)
+{
+	const uint32_t *cells;
+	int bytes;
+
+	cells = fdtbus_get_prop(phandle, "gpio-reserved-ranges", &bytes);
+	for (int i = 0; cells != NULL && i + 1 < bytes / 4; i += 2) {
+		const uint32_t first = be32toh(cells[i]);
+
+		if (pin >= first && pin - first < be32toh(cells[i + 1]))
+			return true;
+	}
+	return false;
+}
+
+/* The numbers of the pins are those of the chip and of the case. */
+static void
+esp_gpio_init_pins(struct esp_gpio_softc *sc)
+{
+	mutex_enter(&sc->lock);
+	for (unsigned int pin = 0; pin < PIN_MAX; pin++) {
+		sc->pins[pin].pin_num = (int)pin;
+		if (!esp32s31_pin_valid(pin) ||
+		    !esp_gpio_usb_pad_available(sc, pin) ||
+		    esp_gpio_reserved(sc->phandle, pin))
+			sc->gpio_fixed |= UINT64_C(1) << pin;
+		esp_gpio_publish(sc, pin);
+	}
+	mutex_exit(&sc->lock);
+}
+
+static void
+esp_gpio_attach_bus(struct esp_gpio_softc *sc)
+{
+	struct gpiobus_attach_args gba = {
+		.gba_gc = &sc->gc, .gba_pins = sc->pins, .gba_npins = PIN_MAX
+	};
+
+	sc->gc.gp_cookie = sc;
+	sc->gc.gp_pin_read = esp_gpio_user_read;
+	sc->gc.gp_pin_write = esp_gpio_user_write;
+	sc->gc.gp_pin_ctl = esp_gpio_user_ctl;
+	config_found(sc->dev, &gba, gpiobus_print,
+	    CFARGS(.devhandle = device_handle(sc->dev)));
 }
 
 static int
@@ -665,6 +808,7 @@ esp_gpio_attach(device_t parent, device_t self, void *aux)
 	syscon_write_4(syscon, IOMUX_APB_CLK, v | IOMUX_APB_EN);
 	syscon_unlock(syscon);
 	mutex_init(&sc->lock, MUTEX_DEFAULT, IPL_VM);
+	esp_gpio_init_pins(sc);
 	esp_gpio_sysctl_init(sc);
 	aprint_naive("\n");
 	aprint_normal(": GPIO and pin controller\n");
@@ -674,6 +818,7 @@ esp_gpio_attach(device_t parent, device_t self, void *aux)
 		    &intr_funcs);
 	for (int child = OF_child(phandle); child; child = OF_peer(child))
 		fdtbus_register_pinctrl_config(self, child, &pinctrl_funcs);
+	esp_gpio_attach_bus(sc);
 }
 CFATTACH_DECL_NEW(esp32s31_gpio, sizeof(struct esp_gpio_softc), esp_gpio_match,
                   esp_gpio_attach, NULL, NULL);

@@ -200,6 +200,14 @@
 
 &gpio {
 	status = "okay";
+	/*
+	 * All pins except the signals of the two slots: 4, 12-19, 33, 34, 48,
+	 * 53 and 55 at the left, 5, 10, 11, 38, 46 and 47 at the right. Both
+	 * sides also have the bus I2C1 (0, 1), and 39 selects the address of the
+	 * EEPROM at the right.
+	 */
+	gpio-reserved-ranges = <0 4>, <6 4>, <20 13>, <35 3>, <39 7>, <49 4>,
+	    <54 1>, <56 6>;
 
 	i2c0_pins: i2c0-pins {
 		bus {
