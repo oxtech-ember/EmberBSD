@@ -927,6 +927,44 @@ uvm_pglistalloc(psize_t size, paddr_t low, paddr_t high, paddr_t alignment,
 }
 
 /*
+ * Allocate a multi-page run for a caller that can take sleep locks.
+ * Do not wait for memory. Transfer the pages to the kmem mapping so
+ * uvm_km_kmem_free can release them even in interrupt context.
+ */
+int
+uvm_km_kmem_alloc_contig(vmem_t *vm, vmem_size_t size, vmem_addr_t *addr)
+{
+	struct pglist pages;
+	struct vm_page *pg;
+	vmem_addr_t va;
+	int error;
+
+	if (size <= PAGE_SIZE || (size & PAGE_MASK) || atop(size) > INT_MAX)
+		return EINVAL;
+	error = vmem_alloc(vm, size, VM_NOSLEEP | VM_INSTANTFIT, &va);
+	if (error)
+		return error;
+	error = uvm_pglistalloc(size, 0, (paddr_t)-1, PAGE_SIZE, 0,
+	    &pages, 1, 0);
+	if (error) {
+		vmem_free(vm, va, size);
+		return error;
+	}
+
+	*addr = va;
+	while ((pg = TAILQ_FIRST(&pages)) != NULL) {
+		TAILQ_REMOVE(&pages, pg, pageq.queue);
+		STAT_DECR(uvm_pglistalloc_npages);
+		pmap_kenter_pa(va, VM_PAGE_TO_PHYS(pg),
+		    VM_PROT_READ | VM_PROT_WRITE, PMAP_KMPAGE);
+		va += PAGE_SIZE;
+	}
+	KASSERT(va == *addr + size);
+	pmap_update(pmap_kernel());
+	return 0;
+}
+
+/*
  * uvm_pglistfree: free a list of pages
  *
  * => pages should already be unmapped

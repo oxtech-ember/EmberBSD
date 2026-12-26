@@ -46,6 +46,7 @@
 
 struct linux_malloc {
 	size_t	lm_size;
+	bool	lm_run;
 } __aligned(ALIGNBYTES + 1);
 
 static inline int
@@ -85,28 +86,74 @@ linux_gfp_to_kmem(gfp_t gfp)
 	return flags;
 }
 
+static inline size_t
+ksize(const void *ptr)
+{
+	const struct linux_malloc *lm = ptr;
+
+	return ptr == NULL ? 0 : lm[-1].lm_size;
+}
+
 /*
- * XXX vmalloc and kmalloc both use this.  If you change that, be sure
- * to update vmalloc in <linux/vmalloc.h> and kvfree in <linux/mm.h>.
+ * Only kmalloc promises adjacent physical pages. Use the native heap
+ * for virtual buffers and small requests. A pool object can straddle
+ * a page even when the requested payload fits in one page.
  */
+static inline void *
+linux_malloc_block(size_t size, gfp_t gfp, bool contiguous)
+{
+	struct linux_malloc *lm;
+	const int flags = linux_gfp_to_kmem(gfp);
+	size_t len;
+
+	if (size > SIZE_MAX - sizeof(*lm) - PAGE_SIZE)
+		return NULL;
+	len = sizeof(*lm) + size;
+	if (contiguous && len > PAGE_SIZE && flags == KM_SLEEP) {
+		vmem_addr_t va;
+
+		if (uvm_km_kmem_alloc_contig(kmem_va_arena, round_page(len),
+		    &va) != 0)
+			return NULL;
+		lm = (struct linux_malloc *)va;
+		lm->lm_run = true;
+	} else {
+		lm = kmem_intr_alloc(len, flags);
+		if (lm == NULL)
+			return NULL;
+		lm->lm_run = false;
+		if (contiguous && size > PAGE_SIZE -
+		    ((vaddr_t)(lm + 1) & (PAGE_SIZE - 1))) {
+			vaddr_t va = trunc_page((vaddr_t)(lm + 1));
+			const vaddr_t last = (vaddr_t)(lm + 1) + size - 1;
+			paddr_t prev, pa;
+
+			if (!pmap_extract(pmap_kernel(), va, &prev))
+				goto fail;
+			while (va < trunc_page(last)) {
+				va += PAGE_SIZE;
+				if (!pmap_extract(pmap_kernel(), va, &pa) ||
+				    pa != prev + PAGE_SIZE)
+					goto fail;
+				prev = pa;
+			}
+		}
+	}
+	lm->lm_size = size;
+	if (gfp & __GFP_ZERO)
+		memset(lm + 1, 0, size);
+	return lm + 1;
+
+fail:
+	kmem_intr_free(lm, len);
+	return NULL;
+}
 
 static inline void *
 kmalloc(size_t size, gfp_t gfp)
 {
-	struct linux_malloc *lm;
-	int kmflags = linux_gfp_to_kmem(gfp);
 
-	KASSERTMSG(size < SIZE_MAX - sizeof(*lm), "size=%zu", size);
-
-	if (gfp & __GFP_ZERO)
-		lm = kmem_intr_zalloc(sizeof(*lm) + size, kmflags);
-	else
-		lm = kmem_intr_alloc(sizeof(*lm) + size, kmflags);
-	if (lm == NULL)
-		return NULL;
-
-	lm->lm_size = size;
-	return lm + 1;
+	return linux_malloc_block(size, gfp, true);
 }
 
 static inline void *
@@ -129,38 +176,42 @@ kcalloc(size_t n, size_t size, gfp_t gfp)
 	return kmalloc_array(n, size, (gfp | __GFP_ZERO));
 }
 
-static inline void *
-krealloc(void *ptr, size_t size, gfp_t gfp)
-{
-	struct linux_malloc *olm, *nlm;
-	int kmflags = linux_gfp_to_kmem(gfp);
-
-	if (gfp & __GFP_ZERO)
-		nlm = kmem_intr_zalloc(sizeof(*nlm) + size, kmflags);
-	else
-		nlm = kmem_intr_alloc(sizeof(*nlm) + size, kmflags);
-	if (nlm == NULL)
-		return NULL;
-
-	nlm->lm_size = size;
-	if (ptr) {
-		olm = (struct linux_malloc *)ptr - 1;
-		memcpy(nlm + 1, olm + 1, MIN(nlm->lm_size, olm->lm_size));
-		kmem_intr_free(olm, sizeof(*olm) + olm->lm_size);
-	}
-	return nlm + 1;
-}
-
 static inline void
-kfree(void *ptr)
+kfree(const void *ptr)
 {
 	struct linux_malloc *lm;
+	size_t len;
 
 	if (ptr == NULL)
 		return;
+	lm = (struct linux_malloc *)__UNCONST(ptr) - 1;
+	len = sizeof(*lm) + lm->lm_size;
+#ifdef LINUX_KFREE_FORGET
+	LINUX_KFREE_FORGET(lm, len);
+#endif
+	if (lm->lm_run)
+		uvm_km_kmem_free(kmem_va_arena, (vmem_addr_t)lm, len);
+	else
+		kmem_intr_free(lm, len);
+}
 
-	lm = (struct linux_malloc *)ptr - 1;
-	kmem_intr_free(lm, sizeof(*lm) + lm->lm_size);
+static inline void *
+linux_realloc_block(void *ptr, size_t size, gfp_t gfp, bool contiguous)
+{
+	void *p = linux_malloc_block(size, gfp, contiguous);
+
+	if (p != NULL && ptr != NULL) {
+		memcpy(p, ptr, MIN(ksize(ptr), size));
+		kfree(ptr);
+	}
+	return p;
+}
+
+static inline void *
+krealloc(void *ptr, size_t size, gfp_t gfp)
+{
+
+	return linux_realloc_block(ptr, size, gfp, true);
 }
 
 #define	SLAB_HWCACHE_ALIGN	__BIT(0)

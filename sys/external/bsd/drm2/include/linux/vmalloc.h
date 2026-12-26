@@ -43,12 +43,6 @@
 
 struct notifier_block;
 
-/*
- * XXX vmalloc and kvmalloc both use kmalloc.  If you change that, be
- * sure to update this so kvfree in <linux/mm.h> still works on vmalloc
- * addresses.
- */
-
 static inline bool
 is_vmalloc_addr(void *addr)
 {
@@ -58,19 +52,19 @@ is_vmalloc_addr(void *addr)
 static inline void *
 vmalloc(unsigned long size)
 {
-	return kmalloc(size, GFP_KERNEL);
+	return kvmalloc(size, GFP_KERNEL);
 }
 
 static inline void *
 vmalloc_user(unsigned long size)
 {
-	return kzalloc(size, GFP_KERNEL);
+	return kvzalloc(size, GFP_KERNEL);
 }
 
 static inline void *
 vzalloc(unsigned long size)
 {
-	return kzalloc(size, GFP_KERNEL);
+	return kvzalloc(size, GFP_KERNEL);
 }
 
 static inline void

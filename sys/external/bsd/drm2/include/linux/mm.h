@@ -104,44 +104,34 @@ static inline void *
 kvmalloc(size_t size, gfp_t gfp)
 {
 
-	return kmalloc(size, gfp);
+	return linux_malloc_block(size, gfp, false);
 }
 
 static inline void *
 kvzalloc(size_t size, gfp_t gfp)
 {
 
-	return kmalloc(size, gfp | __GFP_ZERO);
-}
-
-static inline void *
-kvcalloc(size_t nelem, size_t elemsize, gfp_t gfp)
-{
-
-	KASSERT(elemsize > 0);
-	if (SIZE_MAX/elemsize < nelem)
-		return NULL;
-	return kvzalloc(nelem * elemsize, gfp);
+	return kvmalloc(size, gfp | __GFP_ZERO);
 }
 
 static inline void *
 kvmalloc_array(size_t nelem, size_t elemsize, gfp_t gfp)
 {
 
-	KASSERT(elemsize != 0);
-	if (nelem > SIZE_MAX/elemsize)
+	if (elemsize != 0 && nelem > SIZE_MAX / elemsize)
 		return NULL;
-	return kmalloc(nelem * elemsize, gfp);
+	return kvmalloc(nelem * elemsize, gfp);
 }
 
-/*
- * XXX kvfree must additionally work on kmalloc (linux/slab.h) and
- * vmalloc (linux/vmalloc.h).  If you change either of those, be sure
- * to change this too.
- */
+static inline void *
+kvcalloc(size_t nelem, size_t elemsize, gfp_t gfp)
+{
+
+	return kvmalloc_array(nelem, elemsize, gfp | __GFP_ZERO);
+}
 
 static inline void
-kvfree(void *ptr)
+kvfree(const void *ptr)
 {
 	kfree(ptr);
 }

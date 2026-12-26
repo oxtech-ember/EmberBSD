@@ -934,6 +934,14 @@ uvm_km_kmem_alloc(vmem_t *vm, vmem_size_t size, vm_flag_t flags,
 	}
 }
 
+int
+uvm_km_kmem_alloc_contig(vmem_t *vm, vmem_size_t size, vmem_addr_t *addr)
+{
+
+	/* Rump cannot promise physical adjacency of host pages. */
+	return ENOMEM;
+}
+
 void
 uvm_km_kmem_free(vmem_t *vm, vmem_addr_t addr, vmem_size_t size)
 {

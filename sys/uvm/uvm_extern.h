@@ -742,6 +742,8 @@ struct vm_map		*uvm_km_suballoc(struct vm_map *, vaddr_t *,
 			    struct vm_map *);
 int			uvm_km_kmem_alloc(vmem_t *, vmem_size_t, vm_flag_t,
 			    vmem_addr_t *);
+int			uvm_km_kmem_alloc_contig(vmem_t *, vmem_size_t,
+			    vmem_addr_t *);
 void			uvm_km_kmem_free(vmem_t *, vmem_addr_t, vmem_size_t);
 bool			uvm_km_va_starved_p(void);
 

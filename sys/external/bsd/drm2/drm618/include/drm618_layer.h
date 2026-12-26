@@ -71,12 +71,12 @@ krealloc_array(void *p, size_t n, size_t size, gfp_t gfp)
 	return krealloc(p, n * size, gfp);
 }
 
-/* The layer's kvmalloc is kmalloc, so is the reallocation. */
+/* A virtual buffer can grow without a contiguous physical run. */
 static inline void *
 kvrealloc(void *p, size_t size, gfp_t gfp)
 {
 
-	return krealloc(p, size, gfp);
+	return linux_realloc_block(p, size, gfp, false);
 }
 
 /* True if all n bytes at s are zero. */
@@ -104,48 +104,44 @@ strnchr(const char *s, size_t count, int c)
 	return NULL;
 }
 
-/*
- * A copy of len bytes from user space with a NUL byte added: a kmalloc'ed
- * buffer, or ERR_PTR(-ENOMEM) and ERR_PTR(-EFAULT).
- */
 static inline void *
-memdup_user_nul(const void *src, size_t len)
+drm618_memdup_user(const void *src, size_t len, bool nul, bool contiguous)
 {
 	char *p;
 
-	p = kmalloc(len + 1, GFP_KERNEL);
+	if (nul && len == SIZE_MAX)
+		return ERR_PTR(-ENOMEM);
+	p = linux_malloc_block(len + nul, GFP_KERNEL, contiguous);
 	if (p == NULL)
 		return ERR_PTR(-ENOMEM);
 	if (copy_from_user(p, src, len) != 0) {
 		kfree(p);
 		return ERR_PTR(-EFAULT);
 	}
-	p[len] = '\0';
+	if (nul)
+		p[len] = '\0';
 	return p;
 }
 
-/* A copy of len bytes from user space: a kmalloc'ed buffer, or ERR_PTR(-ENOMEM) and ERR_PTR(-EFAULT). */
+static inline void *
+memdup_user_nul(const void *src, size_t len)
+{
+
+	return drm618_memdup_user(src, len, true, true);
+}
+
 static inline void *
 memdup_user(const void *src, size_t len)
 {
-	void *p;
 
-	p = kmalloc(len, GFP_KERNEL);
-	if (p == NULL)
-		return ERR_PTR(-ENOMEM);
-	if (copy_from_user(p, src, len) != 0) {
-		kfree(p);
-		return ERR_PTR(-EFAULT);
-	}
-	return p;
+	return drm618_memdup_user(src, len, false, true);
 }
 
-/* The same for a copy that may be large: the heap here is one (kvmalloc is kmalloc). */
 static inline void *
 vmemdup_user(const void *src, size_t len)
 {
 
-	return memdup_user(src, len);
+	return drm618_memdup_user(src, len, false, false);
 }
 
 /*

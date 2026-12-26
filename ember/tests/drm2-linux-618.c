@@ -224,8 +224,14 @@ test_helpers(void)
 		CHECK(q != NULL && q[0] == 7 && q[4 * sizeof(int) - 1] == 7);
 		p = q != NULL ? q : p;
 		CHECK(krealloc_array(p, SIZE_MAX / 2, 4, GFP_KERNEL) == NULL);
-		q = kvrealloc(p, 8, GFP_KERNEL);
+		q = kvrealloc(p, 65 * PAGE_SIZE, GFP_KERNEL | __GFP_ZERO);
 		CHECK(q != NULL && q[0] == 7);
+		if (q != NULL) {
+			CHECK(ksize(q) == 65 * PAGE_SIZE);
+			CHECK(q[65 * PAGE_SIZE / sizeof(*q) - 1] == 0);
+			CHECK(kvrealloc(q, SIZE_MAX, GFP_KERNEL) == NULL);
+			CHECK(q[0] == 7);
+		}
 		kfree(q != NULL ? q : p);
 	}
 
@@ -269,6 +275,8 @@ test_helpers(void)
 	CHECK(fall(1) == 11 && fall(2) == 10 && fall(3) == -1);
 
 	/* memdup_user_nul: a kernel address is not a user address */
+	v = memdup_user_nul(s, SIZE_MAX);
+	CHECK(IS_ERR(v) && PTR_ERR(v) == -ENOMEM);
 	v = memdup_user_nul(s, 3);
 	CHECK(IS_ERR(v) && PTR_ERR(v) == -EFAULT);
 	if (!IS_ERR(v))

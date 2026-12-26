@@ -74,7 +74,8 @@ hex_dump_to_buffer(const void *buf, size_t buf_size, int bytes_per_line,
     int bytes_per_group, char *output, size_t output_size, bool ascii __unused)
 {
 	const uint8_t *bytes = buf;
-	int i = 0, t = 0, n;
+	size_t i = 0;
+	int t = 0, n;
 
 	KASSERT(output_size >= 1);
 	KASSERT((bytes_per_line == 16) || (bytes_per_line == 32));
@@ -86,7 +87,7 @@ hex_dump_to_buffer(const void *buf, size_t buf_size, int bytes_per_line,
 	while (i < buf_size) {
 		n = snprintf(output, output_size, "%02x", bytes[i++]);
 		t += n;
-		if (n >= output_size)
+		if (n < 0 || (size_t)n >= output_size)
 			break;
 		output += n; output_size -= n;
 		if ((i == buf_size) || (0 == (i % bytes_per_line)))
@@ -96,7 +97,7 @@ hex_dump_to_buffer(const void *buf, size_t buf_size, int bytes_per_line,
 		else
 			n = 0;
 		t += n;
-		if (n >= output_size)
+		if (n < 0 || (size_t)n >= output_size)
 			break;
 		output += n; output_size -= n;
 	}

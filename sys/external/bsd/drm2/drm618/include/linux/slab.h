@@ -28,53 +28,15 @@
 
 #include <sys/lockdebug.h>
 
-#define	kfree	drm618_shared_kfree
-#define	krealloc	drm618_shared_krealloc
+#define	LINUX_KFREE_FORGET(p, n) lockdebug_mem_forget(__func__, __LINE__, p, n)
 #define	kmem_cache_free	drm618_shared_kmem_cache_free
 #define	kmem_cache_create_dtor	drm618_shared_kmem_cache_create_dtor
 #define	kmem_cache_create	drm618_shared_kmem_cache_create
 #include_next <linux/slab.h>
-#undef	kfree
-#undef	krealloc
+#undef	LINUX_KFREE_FORGET
 #undef	kmem_cache_free
 #undef	kmem_cache_create_dtor
 #undef	kmem_cache_create
-
-static inline void
-kfree(const void *ptr)
-{
-
-	if (ptr != NULL) {
-		struct linux_malloc *lm = (struct linux_malloc *)__UNCONST(ptr) - 1;
-
-		lockdebug_mem_forget(__func__, __LINE__, lm, sizeof(*lm) + lm->lm_size);
-	}
-	drm618_shared_kfree(__UNCONST(ptr));
-}
-
-/*
- * krealloc: a new block, the contents copied, the old block given back by the kfree above (the shared one frees it
- * inside, without the records of the locks that sit in it).  Zeroed beyond the old size when the flags ask for zero.
- */
-static inline void *
-krealloc(void *ptr, size_t size, gfp_t gfp)
-{
-	struct linux_malloc *olm;
-	void *p;
-
-	p = kmalloc(size, gfp);
-	if (p == NULL)
-		return NULL;
-	if (ptr != NULL) {
-		olm = (struct linux_malloc *)ptr - 1;
-		memcpy(p, ptr, MIN(size, olm->lm_size));
-		if ((gfp & __GFP_ZERO) != 0 && size > olm->lm_size)
-			memset((char *)p + olm->lm_size, 0, size - olm->lm_size);
-		kfree(ptr);
-	} else if ((gfp & __GFP_ZERO) != 0)
-		memset(p, 0, size);
-	return p;
-}
 
 /* the cache lets go of a constructed object: the destructor of the caller, then the records of the locks that are left */
 static void
