@@ -70,7 +70,7 @@ struct acpi_pci_prt {
 	u_int				prt_segment;
 	u_int				prt_bus;
 	u_int				prt_bridge_dev;
-	bool				prt_derived;
+	struct acpi_pci_prt		*prt_parent;
 	ACPI_HANDLE			prt_handle;
 	TAILQ_ENTRY(acpi_pci_prt)	prt_list;
 };
@@ -198,7 +198,26 @@ acpi_pci_md_pci_link(ACPI_HANDLE handle, pci_chipset_tag_t pc, int bus)
 		}
 	}
 
+	ACPI_FREE(buf.Pointer);
 	return AE_OK;
+}
+
+static struct acpi_pci_prt *
+acpi_pci_md_intr_find_prt(pci_chipset_tag_t pc, u_int bus)
+{
+	struct acpi_pci_prt *prt, *prtp;
+	u_int segment;
+
+	segment = pci_get_segment(pc);
+
+	prt = NULL;
+	TAILQ_FOREACH(prtp, &acpi_pci_irq_routes, prt_list)
+		if (prtp->prt_segment == segment && prtp->prt_bus == bus) {
+			prt = prtp;
+			break;
+		}
+
+	return prt;
 }
 
 static void
@@ -206,64 +225,41 @@ acpi_pci_md_attach_hook(device_t parent, device_t self,
     struct pcibus_attach_args *pba)
 {
 	struct acpi_pci_context *ap = pba->pba_pc->pc_conf_v;
-	struct acpi_pci_prt *prt, *prtp;
+	struct acpi_pci_prt *prt, *upstream = NULL;
 	struct acpi_devnode *ad;
-	ACPI_HANDLE handle;
-	int seg, bus, dev, func;
-	u_int bridge_dev = 0;
-	bool derived = false;
-
-	seg = ap->ap_seg;
-	handle = NULL;
-
-	if (pba->pba_bridgetag) {
-		/*
-		 * Find the PCI address of our parent bridge and look for the
-		 * corresponding ACPI device node. If there is no node for this
-		 * bus, use the parent bridge routing information.
-		 */
-		acpi_pci_md_decompose_tag(NULL, *pba->pba_bridgetag, &bus, &dev, &func);
-		ad = acpi_pcidev_find(seg, bus, dev, func);
-		if (ad != NULL) {
-			handle = ad->ad_handle;
-		} else {
-			/* No routes defined for this bus, derive from parent */
-			TAILQ_FOREACH(prtp, &acpi_pci_irq_routes, prt_list)
-				if (prtp->prt_bus == bus &&
-				    prtp->prt_segment == seg) {
-					handle = prtp->prt_handle;
-					bridge_dev = dev;
-					derived = true;
-					break;
-				}
-		}
-	} else {
-		/*
-		 * Lookup the ACPI device node for the root bus.
-		 */
-		ad = acpi_pciroot_find(seg, 0);
-		if (ad != NULL)
-			handle = ad->ad_handle;
-	}
-
-	if (handle != NULL) {
-		prt = kmem_alloc(sizeof(*prt), KM_SLEEP);
-		prt->prt_bus = pba->pba_bus;
-		prt->prt_segment = seg;
-		prt->prt_handle = handle;
-		prt->prt_bridge_dev = bridge_dev;
-		prt->prt_derived = derived;
-		TAILQ_INSERT_TAIL(&acpi_pci_irq_routes, prt, prt_list);
-	}
+	ACPI_HANDLE table;
+	const int seg = ap->ap_seg;
+	int bus, dev = 0, func;
 
 	acpimcfg_map_bus(self, pba->pba_pc, pba->pba_bus);
 
-	if (ad != NULL) {
-		/*
-		 * This is a new ACPI managed bus. Add PCI link references.
-		 */
+	if (pba->pba_bridgetag != NULL) {
+		acpi_pci_md_decompose_tag(NULL, *pba->pba_bridgetag,
+		    &bus, &dev, &func);
+		ad = acpi_pcidev_find(seg, bus, dev, func);
+	} else {
+		ad = acpi_pciroot_find(seg, pba->pba_bus);
+	}
+
+	/* An ACPI bridge node need not supply a routing table. */
+	if (ad == NULL || ACPI_FAILURE(AcpiGetHandle(ad->ad_handle,
+	    "_PRT", &table))) {
+		if (pba->pba_bridgetag == NULL)
+			return;
+		upstream = acpi_pci_md_intr_find_prt(pba->pba_pc, bus);
+		if (upstream == NULL)
+			return;
+	} else {
 		acpi_pci_md_pci_link(ad->ad_handle, pba->pba_pc, pba->pba_bus);
 	}
+
+	prt = kmem_alloc(sizeof(*prt), KM_SLEEP);
+	prt->prt_bus = pba->pba_bus;
+	prt->prt_segment = seg;
+	prt->prt_handle = upstream == NULL ? ad->ad_handle : NULL;
+	prt->prt_bridge_dev = dev;
+	prt->prt_parent = upstream;
+	TAILQ_INSERT_TAIL(&acpi_pci_irq_routes, prt, prt_list);
 }
 
 static int
@@ -355,21 +351,16 @@ acpi_pci_md_conf_interrupt(void *v, int bus, int dev, int ipin, int sqiz, int *i
 {
 }
 
+/* Translate the slot and pin up to the nearest bus with its own _PRT. */
 static struct acpi_pci_prt *
-acpi_pci_md_intr_find_prt(pci_chipset_tag_t pc, u_int bus)
+acpi_pci_md_intr_route(struct acpi_pci_prt *prt, u_int *dev, u_int *pin)
 {
-	struct acpi_pci_prt *prt, *prtp;
-	u_int segment;
 
-	segment = pci_get_segment(pc);
-
-	prt = NULL;
-	TAILQ_FOREACH(prtp, &acpi_pci_irq_routes, prt_list)
-		if (prtp->prt_segment == segment && prtp->prt_bus == bus) {
-			prt = prtp;
-			break;
-		}
-
+	while (prt->prt_parent != NULL) {
+		*pin = ((*pin - 1 + *dev) & 3) + 1;
+		*dev = prt->prt_bridge_dev;
+		prt = prt->prt_parent;
+	}
 	return prt;
 }
 
@@ -382,32 +373,22 @@ acpi_pci_md_intr_map(const struct pci_attach_args *pa, pci_intr_handle_t *ih)
 	ACPI_HANDLE linksrc;
 	ACPI_BUFFER buf;
 	void *linkdev;
-	u_int pin;
+	u_int dev = pa->pa_device, pin = pa->pa_rawintrpin;
 
-	if (pa->pa_intrpin == PCI_INTERRUPT_PIN_NONE)
+	if (pin == PCI_INTERRUPT_PIN_NONE)
 		return EINVAL;
 
 	prt = acpi_pci_md_intr_find_prt(pa->pa_pc, pa->pa_bus);
 	if (prt == NULL)
 		return ENXIO;
 
+	prt = acpi_pci_md_intr_route(prt, &dev, &pin);
 	if (ACPI_FAILURE(acpi_get(prt->prt_handle, &buf, AcpiGetIrqRoutingTable)))
 		return EIO;
 
-	/*
-	 * For busses with no direct _PRT entry, derive the pin from the
-	 * parent bridge.
-	 */
-	if (prt->prt_derived) {
-		pin = (((pa->pa_rawintrpin + prt->prt_bridge_dev) - 1) % 4) + 1;
-	} else {
-		pin = pa->pa_intrpin;
-	}
-
-	aprint_debug("%s: bus=%u pin=%u pa_rawintrpin=%u pa_intrpin=%u "
-		     "pa_intrswiz=%u prt_bridge_dev=%u\n",
-       		     __func__, pa->pa_bus, pin, pa->pa_rawintrpin,
-		     pa->pa_intrpin, pa->pa_intrswiz, prt->prt_bridge_dev);
+	aprint_debug("%s: bus=%u dev=%u pin=%u _PRT bus=%u dev=%u pin=%u\n",
+	    __func__, pa->pa_bus, pa->pa_device, pa->pa_rawintrpin,
+	    prt->prt_bus, dev, pin);
 
 	error = ENOENT;
 	for (char *p = buf.Pointer; ; p += tab->Length) {
@@ -415,7 +396,7 @@ acpi_pci_md_intr_map(const struct pci_attach_args *pa, pci_intr_handle_t *ih)
 		if (tab->Length == 0)
 			break;
 
-		if (pa->pa_device == ACPI_HIWORD(tab->Address) &&
+		if (dev == ACPI_HIWORD(tab->Address) &&
 		    (pin - 1) == (tab->Pin & 3)) {
 			if (tab->Source[0] != 0) {
 				if (ACPI_FAILURE(AcpiGetHandle(ACPI_ROOT_OBJECT, tab->Source, &linksrc)))

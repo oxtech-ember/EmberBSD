@@ -32,6 +32,7 @@
 #include <sys/cdefs.h>
 __KERNEL_RCSID(0, "$NetBSD: pci_msi_machdep.c,v 1.11 2026/09/20 11:00:32 skrll Exp $");
 
+#include <sys/device.h>
 #include <sys/kernel.h>
 #include <sys/kmem.h>
 
@@ -57,17 +58,73 @@ md_pci_msi_find_frame(pci_intr_handle_t ih)
 	return NULL;
 }
 
+/* Use the attached PCI buses. Do not probe unrelated configuration space. */
+static bool
+md_pci_msi_parent(pci_chipset_tag_t pc, int bus, pcitag_t *tagp)
+{
+	deviter_t di;
+	device_t dv;
+	bool found = false;
+
+	for (dv = deviter_first(&di, 0); dv != NULL; dv = deviter_next(&di)) {
+		if (!device_is_a(dv, "pci"))
+			continue;
+		const struct pci_softc *sc = device_private(dv);
+		if (sc->sc_pc != pc || sc->sc_bus != bus)
+			continue;
+		if (sc->sc_bridgetag != NULL) {
+			*tagp = *sc->sc_bridgetag;
+			found = true;
+		}
+		break;
+	}
+	deviter_release(&di);
+	return found;
+}
+
+/*
+ * Conventional PCI carries no requester ID. A PCIe-to-PCI bridge
+ * forwards an MSI with the ID of device 0, function 0 on its secondary
+ * bus. Use the same requester for the frame and the ITS device map.
+ */
+uint32_t
+md_pci_msi_requester_id(const struct pci_attach_args *pa)
+{
+	pci_chipset_tag_t pc = pa->pa_pc;
+	pcitag_t tag = pa->pa_tag;
+	int b, d, f, off;
+
+	pci_decompose_tag(pc, tag, &b, &d, &f);
+	while (tag != pa->pa_intrtag && md_pci_msi_parent(pc, b, &tag)) {
+		if (pci_get_capability(pc, tag, PCI_CAP_PCIEXPRESS, &off,
+		    NULL)) {
+			const pcireg_t cap = pci_conf_read(pc, tag,
+			    off + PCIE_XCAP);
+			switch (PCIE_XCAP_TYPE(cap)) {
+			case PCIE_XCAP_TYPE_PCIE2PCI:
+				return b << 8;
+			case PCIE_XCAP_TYPE_PCI2PCIE:
+				break;
+			default:
+				/* A switch or root port preserves the ID. */
+				return (b << 8) | (d << 3) | f;
+			}
+		}
+		/* Each parent bus must be closer to the root. */
+		const int secondary = b;
+		pci_decompose_tag(pc, tag, &b, &d, &f);
+		if (b >= secondary)
+			break;
+	}
+	return (b << 8) | (d << 3) | f;
+}
+
 static struct md_pci_msi *
 md_pci_msi_lookup(const struct pci_attach_args *pa)
 {
 	struct md_pci_msi *msip;
-	uint32_t rid, frameid;
-	int b, d, f;
-
-	pci_decompose_tag(pa->pa_pc, pa->pa_tag, &b, &d, &f);
-
-	rid = (b << 8) | (d << 3) | f;
-	frameid = pci_get_frameid(pa->pa_pc, rid);
+	const uint32_t frameid = pci_get_frameid(pa->pa_pc,
+	    md_pci_msi_requester_id(pa));
 
 	SIMPLEQ_FOREACH(msip, &md_pci_msi_list, msi_link)
 		if (frameid == msip->msi_id)

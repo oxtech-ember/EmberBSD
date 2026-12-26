@@ -262,6 +262,7 @@ struct md_pci_msi {
 	SIMPLEQ_ENTRY(md_pci_msi) msi_link;
 };
 
+uint32_t md_pci_msi_requester_id(const struct pci_attach_args *);
 int	md_pci_msi_add(struct md_pci_msi *);
 void *	md_pci_msi_intr_establish(pci_chipset_tag_t, pci_intr_handle_t,
 	    int, int (*)(void *), void *, const char *);

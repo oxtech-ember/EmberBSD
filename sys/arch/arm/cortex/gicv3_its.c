@@ -446,16 +446,11 @@ gicv3_its_free_eventid(struct gicv3_its_device *dev, uint32_t eventid)
 }
 
 static uint32_t
-gicv3_its_devid(pci_chipset_tag_t pc, pcitag_t tag)
+gicv3_its_devid(const struct pci_attach_args *pa)
 {
-	uint32_t devid;
-	int b, d, f;
+	const uint32_t rid = md_pci_msi_requester_id(pa);
 
-	pci_decompose_tag(pc, tag, &b, &d, &f);
-
-	devid = (b << 8) | (d << 3) | f;
-
-	return pci_get_devid(pc, devid);
+	return pci_get_devid(pa->pa_pc, rid);
 }
 
 static struct gicv3_its_device *
@@ -661,7 +656,7 @@ gicv3_its_msi_alloc(struct md_pci_msi *msi, int *count,
 	if (*count == 0 || *count > (1 << id_bits))
 		return NULL;
 
-	const uint32_t devid = gicv3_its_devid(pa->pa_pc, pa->pa_tag);
+	const uint32_t devid = gicv3_its_devid(pa);
 
 	dev = gicv3_its_device_map(its, devid, *count);
 	if (dev == NULL)
@@ -744,7 +739,7 @@ gicv3_its_msix_alloc(struct md_pci_msi *msi, u_int *table_indexes, int *count,
 	if (error)
 		return NULL;
 
-	const uint32_t devid = gicv3_its_devid(pa->pa_pc, pa->pa_tag);
+	const uint32_t devid = gicv3_its_devid(pa);
 
 	dev = gicv3_its_device_map(its, devid, *count);
 	if (dev == NULL) {
@@ -1139,7 +1134,7 @@ gicv3_its_set_affinity(void *priv, size_t irq, const kcpuset_t *affinity)
 	its->its_targets[irq] = ci;
 
 	if (its->its_cpuonline[cpu_index(ci)] == true) {
-		const uint32_t devid = gicv3_its_devid(pa->pa_pc, pa->pa_tag);
+		const uint32_t devid = its->its_devid[irq];
 		const uint32_t eventid = its->its_eventid[irq];
 		KASSERT(eventid != ITS_INVALID_EVENTID);
 		mutex_enter(its->its_lock);

@@ -480,15 +480,33 @@ pcihost_conf_interrupt(void *v, int bus, int dev, int ipin, int swiz, int *iline
 {
 }
 
+/* Both the map search and the handle lookup must step by the same cells. */
+static u_int
+pcihost_intr_cells(const u_int *imap, int len, int *phandle, u_int *addr)
+{
+	u_int intr;
+
+	/* The caller has checked the four child cells and parent handle. */
+	const u_int remaining = len / sizeof(*imap) - 5;
+	*phandle = fdtbus_get_phandle_from_native(be32toh(imap[4]));
+	if (of_getprop_uint32(*phandle, "#address-cells", addr))
+		*addr = 2;
+	if (of_getprop_uint32(*phandle, "#interrupt-cells", &intr))
+		intr = 0;
+	if (intr == 0 || *addr > remaining || intr > remaining - *addr)
+		return 0;
+	return 5 + *addr + intr;
+}
+
 static int
 pcihost_intr_map(const struct pci_attach_args *pa, pci_intr_handle_t *ih)
 {
 	struct pcihost_softc *sc = pa->pa_pc->pc_intr_v;
-	u_int addr_cells, interrupt_cells;
+	u_int addr_cells;
 	const u_int *imap, *imask;
 	int imaplen, imasklen;
 	u_int match[4];
-	int index;
+	int bus, dev, func, index;
 
 	if (pa->pa_intrpin == 0)
 		return EINVAL;
@@ -498,24 +516,21 @@ pcihost_intr_map(const struct pci_attach_args *pa, pci_intr_handle_t *ih)
 	if (imap == NULL || imask == NULL || imasklen != 16)
 		return EINVAL;
 
-	/* Convert attach args to specifier */
-	match[0] = htobe32(
-			__SHIFTIN(pa->pa_bus, PHYS_HI_BUS) |
-			__SHIFTIN(pa->pa_device, PHYS_HI_DEVICE) |
-			__SHIFTIN(pa->pa_function, PHYS_HI_FUNCTION)
-		   ) & imask[0];
+	/* PCI has already swizzled the pin and saved the root slot tag. */
+	pci_decompose_tag(pa->pa_pc, pa->pa_intrtag, &bus, &dev, &func);
+	match[0] = htobe32(__SHIFTIN(bus, PHYS_HI_BUS) |
+	    __SHIFTIN(dev, PHYS_HI_DEVICE) |
+	    __SHIFTIN(func, PHYS_HI_FUNCTION)) & imask[0];
 	match[1] = htobe32(0) & imask[1];
 	match[2] = htobe32(0) & imask[2];
 	match[3] = htobe32(pa->pa_intrpin) & imask[3];
 
 	index = 0;
-	while (imaplen >= 20) {
-		const int map_ihandle = fdtbus_get_phandle_from_native(be32toh(imap[4]));
-		if (of_getprop_uint32(map_ihandle, "#address-cells", &addr_cells))
-			addr_cells = 2;
-		if (of_getprop_uint32(map_ihandle, "#interrupt-cells", &interrupt_cells))
-			interrupt_cells = 0;
-		if (imaplen < (addr_cells + interrupt_cells) * 4)
+	while (imaplen >= 5 * (int)sizeof(*imap)) {
+		int map_ihandle;
+		const u_int cells = pcihost_intr_cells(imap, imaplen,
+		    &map_ihandle, &addr_cells);
+		if (cells == 0)
 			return ENXIO;
 
 		if ((imap[0] & imask[0]) == match[0] &&
@@ -526,8 +541,8 @@ pcihost_intr_map(const struct pci_attach_args *pa, pci_intr_handle_t *ih)
 			return 0;
 		}
 
-		imap += (5 + addr_cells + interrupt_cells);
-		imaplen -= (5 + addr_cells + interrupt_cells) * 4;
+		imap += cells;
+		imaplen -= cells * sizeof(*imap);
 		index++;
 	}
 
@@ -537,21 +552,20 @@ pcihost_intr_map(const struct pci_attach_args *pa, pci_intr_handle_t *ih)
 static const u_int *
 pcihost_find_intr(struct pcihost_softc *sc, pci_intr_handle_t ih, int *pihandle)
 {
-	u_int addr_cells, interrupt_cells;
-	int imaplen, index;
+	u_int addr_cells;
+	int imaplen;
+	pci_intr_handle_t index;
 	const u_int *imap;
 
 	imap = fdtbus_get_prop(sc->sc_phandle, "interrupt-map", &imaplen);
 	KASSERT(imap != NULL);
 
 	index = 0;
-	while (imaplen >= 20) {
-		const int map_ihandle = fdtbus_get_phandle_from_native(be32toh(imap[4]));
-		if (of_getprop_uint32(map_ihandle, "#address-cells", &addr_cells))
-			addr_cells = 2;
-		if (of_getprop_uint32(map_ihandle, "#interrupt-cells", &interrupt_cells))
-			interrupt_cells = 0;
-		if (imaplen < (addr_cells + interrupt_cells) * 4)
+	while (imaplen >= 5 * (int)sizeof(*imap)) {
+		int map_ihandle;
+		const u_int cells = pcihost_intr_cells(imap, imaplen,
+		    &map_ihandle, &addr_cells);
+		if (cells == 0)
 			return NULL;
 
 		if (index == ih) {
@@ -559,8 +573,8 @@ pcihost_find_intr(struct pcihost_softc *sc, pci_intr_handle_t ih, int *pihandle)
 			return imap + 5 + addr_cells;
 		}
 
-		imap += (5 + addr_cells + interrupt_cells);
-		imaplen -= (5 + addr_cells + interrupt_cells) * 4;
+		imap += cells;
+		imaplen -= cells * sizeof(*imap);
 		index++;
 	}
 
