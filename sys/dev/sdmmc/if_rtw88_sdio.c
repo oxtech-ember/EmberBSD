@@ -91,6 +91,7 @@ static int rtwsdio_card_intr(void *);
 static int rtwsdio_stop(struct rtwsdio_softc *);
 static void rtwsdio_retry_reset(void *);
 static void rtwsdio_fault(void *, int);
+static void rtwsdio_fault_op(struct rtwsdio_softc *, const char *, int);
 
 CFATTACH_DECL_NEW(rtwsdio, sizeof(struct rtwsdio_softc),
     rtwsdio_match, rtwsdio_attach, rtwsdio_detach, NULL);
@@ -705,20 +706,26 @@ rtwsdio_again(void *cookie, bool delayed)
 	}
 	mutex_exit(&sc->sc_lock);
 	if (exhausted)
-		rtwsdio_fault(sc, ETIMEDOUT);
+		rtwsdio_fault_op(sc, "rx-retry", ETIMEDOUT);
 }
 
 static void
 rtwsdio_fault(void *cookie, int error)
 {
-	struct rtwsdio_softc *sc = cookie;
+
+	rtwsdio_fault_op(cookie, "interrupt", error);
+}
+
+static void
+rtwsdio_fault_op(struct rtwsdio_softc *sc, const char *op, int error)
+{
 
 	/* This is also safe after io_end grants Giant preparation: fault only
 	 * touches the locked network queue, never core generation/registers. */
 	mutex_enter(&sc->sc_lock);
 	rtwsdio_first_error(&sc->sc_error, error);
 	if (sc->sc_core.sc_net != NULL)
-		rtw88_net_fault(sc->sc_core.sc_net, error);
+		rtw88_net_fault(sc->sc_core.sc_net, op, error);
 	mutex_exit(&sc->sc_lock);
 }
 
@@ -1008,7 +1015,7 @@ rtwsdio_core_service(struct rtw88_softc *core, uint32_t reasons)
 			rtw88_io_wr(&io, RTWSDIO_HIMR, 4, 0);
 			(void)rtw88_io_rd(&io, RTWSDIO_HISR, 4);
 			if (io.error != 0) {
-				rtwsdio_fault(sc, io.error);
+				rtwsdio_fault_op(sc, "irq-status", io.error);
 				mutex_enter(&sc->sc_lock);
 				if (!sc->sc_stopping)
 					sc->sc_state = RTWSDIO_FAILED;
@@ -1031,8 +1038,11 @@ rtwsdio_core_service(struct rtw88_softc *core, uint32_t reasons)
 	if (sc->sc_hci_ctx.acquired && sc->sc_bus.function_ready)
 		error = rtw88_sdio_irq_mask(&sc->sc_bus);
 	if (error != 0)
-		rtwsdio_fault(sc, error);
+		rtwsdio_fault_op(sc, "irq-mask", error);
 	status = rtwsdio_status(sc);
+	/* A latch can be set without a failing caller above: say so once. */
+	if (status != 0 && !stopping)
+		rtwsdio_fault_op(sc, "transport", status);
 	mutex_enter(&sc->sc_lock);
 	if (sc->sc_stopping || status != 0)
 		reasons |= RTW88_EXEC_STOP;
@@ -1047,7 +1057,7 @@ rtwsdio_core_service(struct rtw88_softc *core, uint32_t reasons)
 		if (core->sc_running && core->sc_started) {
 			error = rtw88_sdio_hci_poll(core);
 			if (error != 0) {
-				rtwsdio_fault(sc, error);
+				rtwsdio_fault_op(sc, "poll", error);
 				reasons |= RTW88_EXEC_STOP;
 			}
 		}
@@ -1060,7 +1070,7 @@ rtwsdio_core_service(struct rtw88_softc *core, uint32_t reasons)
 	    core->sc_started && !core->sc_stop_requested) {
 		error = rtw88_sdio_hci_poll(core);
 		if (error != 0)
-			rtwsdio_fault(sc, error);
+			rtwsdio_fault_op(sc, "poll", error);
 	}
 	rtw88_net_hw_update(core->sc_net);
 	mutex_enter(&sc->sc_lock);
@@ -1071,7 +1081,7 @@ rtwsdio_core_service(struct rtw88_softc *core, uint32_t reasons)
 	    core->sc_running && core->sc_started && !core->sc_stop_requested) {
 		error = rtw88_sdio_hci_reopen(core, true);
 		if (error != 0)
-			rtwsdio_fault(sc, error);
+			rtwsdio_fault_op(sc, "reopen", error);
 	}
 }
 

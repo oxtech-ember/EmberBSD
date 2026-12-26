@@ -74,6 +74,9 @@ struct rtw88_net {
     struct rtw88_caps caps;
     int work_pending, reset_required;
     int tx_quiet, quiet_error, csa_pending;
+    int quiet_passive;
+    unsigned scan_passive;
+    const char *fault_op;
     int scan, rxba_callout, state_arg;
     uint64_t rxba_token,rxba_deadline,rxba_due;
     enum ieee80211_state requested;

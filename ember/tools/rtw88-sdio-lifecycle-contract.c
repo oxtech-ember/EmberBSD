@@ -327,7 +327,7 @@ static bool prop_dictionary_get_uint32(prop_dictionary_t p,const char *key,uint3
 static int rtw88_profile_from_properties(device_t d,const uint8_t m[6],
  const struct rtw88_caps *caps,struct rtw88_profile *p)
 { (void)d;(void)m;(void)caps;(void)p;return EACCES; }
-static void rtw88_net_fault(struct rtw88_net *n,int e) { (void)n;(void)e; }
+static void rtw88_net_fault(struct rtw88_net *n,const char *o,int e) { (void)n;(void)o;(void)e; }
 static int rtw88_net_rx_epoch(struct rtw88_net *n,uint32_t g,struct rtw88_async_epoch *id)
 { (void)n;(void)g;(void)id;return ENXIO; }
 static int rtw88_net_attach(struct rtw88_softc *s,device_t d,kmutex_t *l,

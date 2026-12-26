@@ -30,7 +30,7 @@ int rtw88_net_io_begin(struct rtw88_net *);
 int rtw88_net_io_end(struct rtw88_net *);
 int rtw88_net_rx_epoch(struct rtw88_net *, uint32_t, struct rtw88_async_epoch *);
 void rtw88_net_hw_update(struct rtw88_net *);
-void rtw88_net_fault(struct rtw88_net *, int);
+void rtw88_net_fault(struct rtw88_net *, const char *, int);
 int rtw88_net_request_control(struct rtw88_net *, const struct rtw88_control_snapshot *);
 void rtw88_net_control_done(struct rtw88_net *, const struct rtw88_async_epoch *, int);
 /* Caller holds the supplied lock and pins wrapper lifetime. No stack entry. */

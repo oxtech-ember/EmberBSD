@@ -103,7 +103,7 @@ static int fake_owner=1;
 static int rtw88_executor_owned(struct rtw88_softc *s){(void)s;return fake_owner;}
 static unsigned rtw88_net_tx_queued(const struct rtw88_net *n){return n->async.total;}
 static void rtw88_net_quiet_locked(struct rtw88_net *n){n->tx_quiet=1;}
-static void rtw88_net_fault(struct rtw88_net *n,int e){n->key_error=e;}
+static void rtw88_net_fault(struct rtw88_net *n,const char *o,int e){(void)o;n->key_error=e;}
 static struct rtw88_net *parent_mutation;
 static unsigned parent_calls;
 static int parent_retires;
@@ -292,9 +292,9 @@ int main(void)
  assert(h.async.closed && !h.policy.accepting);
  lock=1; assert(rtw88_net_state_current_locked(&g,&snap.id));
  g.key_epoch++; assert(!rtw88_net_state_current_locked(&g,&snap.id)); lock=0;
- rtw88_net_state_fail(&g,&snap.id,snap.sae_serial,EIO,&diag); assert(!g.stop_pending);
+ rtw88_net_state_fail(&g,&snap.id,snap.sae_serial,"state",EIO,&diag); assert(!g.stop_pending);
  g.key_epoch--; g.ic.ic_state=IEEE80211_S_INIT; g.policy.accepting=1;
- rtw88_net_state_fail(&g,&snap.id,snap.sae_serial,EIO,&diag);
+ rtw88_net_state_fail(&g,&snap.id,snap.sae_serial,"state",EIO,&diag);
  assert(g.stop_pending && g.init_failed && !g.policy.accepting);
  g.stop_pending=0;g.init_failed=0;g.policy.epoch=9;g.key_epoch=2;g.parent_state=parent_state;g.policy.accepting=0;
  g.ic.ic_sae_serial=1; parent_calls=0;

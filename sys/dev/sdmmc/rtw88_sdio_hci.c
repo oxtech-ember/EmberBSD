@@ -218,6 +218,19 @@ rtw88_sdio_hci_stop(struct rtw88_softc *sc)
 	return 0;
 }
 
+/* Either latch survives a stop; only a chip power cycle would clear it. */
+static int
+rtw88_sdio_hci_status(struct rtw88_softc *sc)
+{
+	struct rtw88_sdio_hci *ctx = rtw88_sdio_hci_context(sc);
+
+	if (ctx == NULL)
+		return 0;
+	if (ctx->bus->fifo_failed)
+		return EIO;
+	return ctx->parent.status(ctx->parent.cookie);
+}
+
 static int
 rtw88_sdio_hci_detach(struct rtw88_softc *sc)
 {
@@ -466,6 +479,7 @@ const struct rtw88_hci_ops rtw88_sdio_hci_ops = {
 	.start = rtw88_sdio_hci_start,
 	.quiesce = rtw88_sdio_hci_quiesce,
 	.stop = rtw88_sdio_hci_stop,
+	.status = rtw88_sdio_hci_status,
 	.intr = rtw88_sdio_hci_intr,
 	.space = rtw88_sdio_hci_space,
 	.drain = rtw88_sdio_hci_drain,

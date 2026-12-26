@@ -20,6 +20,7 @@
 #include <sys/timevar.h>
 #include <sys/workqueue.h>
 #include <sys/intr.h>
+#include <sys/sysctl.h>
 #include <net/if.h>
 #include <net/if_ether.h>
 #include <net/if_media.h>
@@ -35,6 +36,9 @@
 #include <dev/ic/rtw88_async.h>
 #include <dev/ic/rtw88_executor.h>
 #define RTW88_NET_TX_BUDGET 16U
+#define RTW88_NET_RECOVER_MAX 60U	/* longest pause, seconds */
+#define RTW88_NET_QUIET_CALM 120	/* seconds that forget a Quiet */
+#define RTW88_NET_PASSIVE_TICKS 100U	/* 20 s of 200 ms scan steps */
 #ifdef RTW88_RFK_EXPERIMENT
 #include <dev/ic/rtw88_calibration.h>
 struct rtw88_net_rfk {
@@ -93,6 +97,21 @@ struct rtw88_net {
 	device_t dev;
 	kmutex_t *lock;
 	struct workqueue *wq;
+	/* Executor path: restart after a fault that left the bus usable. */
+	struct workqueue *recover_wq;
+	struct work recover_work;
+	callout_t recover_timer;
+	struct sysctllog *sysctllog;
+	struct timeval recover_said;
+	const char *fault_op;
+	int fault_error;
+	unsigned faults, restarts, unsaid, recover_delay;
+	int recover_queued, recover_armed, recover_due, recover_say;
+	int recover_active, latch_said;
+	/* A 2.4 GHz announcement fence may clear after a full stop. */
+	int quiet_retry, quiet_passive;
+	unsigned quiet_delay, scan_passive;
+	time_t quiet_last;
 	struct work state_work;
 	void *softint;
 	callout_t scan, rxba_callout, tx_retry;
@@ -353,6 +372,13 @@ rtw88_net_tx_queued(const struct rtw88_net *net)
 	return queued;
 }
 
+static void rtw88_net_recover_fault_locked(struct rtw88_net *, const char *,
+    int);
+static void rtw88_net_recover_kick_locked(struct rtw88_net *);
+static void rtw88_net_recover_end_locked(struct rtw88_net *);
+static void rtw88_net_recover_quiet_locked(struct rtw88_net *);
+static int rtw88_net_init(struct ifnet *);
+
 /* Initial sleeping-bus TX is admitted only for the current live peer. */
 static int
 rtw88_net_tx_accepting_locked(const struct rtw88_net *net)
@@ -382,7 +408,7 @@ rtw88_net_quiet_locked(struct rtw88_net *net)
 }
 
 static void
-rtw88_net_fault_locked(struct rtw88_net *net, int error)
+rtw88_net_fault_locked(struct rtw88_net *net, const char *op, int error)
 {
 	struct rtw88_async_epoch id;
 
@@ -400,6 +426,7 @@ rtw88_net_fault_locked(struct rtw88_net *net, int error)
 	net->reset_required = 1;
 	net->async_failed += rtw88_net_tx_queued(net);
 	(void)rtw88_net_request(&net->policy);
+	rtw88_net_recover_fault_locked(net, op, net->async_fault);
 	/* This may run in the PCI IRQ frontend: use the last queue identity,
 	 * never live core fields owned by the hardware worker. Changing the
 	 * peer epoch withdraws unsent owners and marks active bytes stale. */
@@ -410,7 +437,7 @@ rtw88_net_fault_locked(struct rtw88_net *net, int error)
 }
 
 void
-rtw88_net_fault(struct rtw88_net *net, int error)
+rtw88_net_fault(struct rtw88_net *net, const char *op, int error)
 {
 
 	if (net == NULL)
@@ -420,7 +447,7 @@ rtw88_net_fault(struct rtw88_net *net, int error)
 	 * not post STOP again from that pass and keep the worker alive forever. */
 	if (net->async_fault != 0)
 		return;
-	rtw88_net_fault_locked(net, error);
+	rtw88_net_fault_locked(net, op, error);
 	rtw88_net_schedule_softint(net);
 	rtw88_executor_schedule(net->core, RTW88_EXEC_STOP);
 }
@@ -552,7 +579,7 @@ rtw88_net_request_control(struct rtw88_net *net,
 		if (!cleanup && net->async.closed) {
 			net->control_pending_valid = 0;
 			error = net->async.error != 0 ? net->async.error : EOVERFLOW;
-			rtw88_net_fault(net, error);
+			rtw88_net_fault(net, "control", error);
 		}
 	}
 	if (repeat_cleanup)
@@ -1040,7 +1067,7 @@ rtw88_net_tx_service(struct rtw88_net *net)
 		if (fatal) {
 			/* Keep core running until the owned stop masks/drains HCI. */
 			sc->sc_stop_requested = 1;
-			rtw88_net_fault_locked(net,
+			rtw88_net_fault_locked(net, "tx",
 			    finished != 0 ? finished : error);
 			wake = 1;
 			stop = 1;
@@ -1257,6 +1284,11 @@ rtw88_net_sta_quiet_async(struct ieee80211com *ic)
 	net->async_failed += rtw88_net_tx_queued(net);
 	rtw88_async_withdraw(&net->async, &id);
 	net->stop_pending = 1;
+	/* 2.4 GHz has no radar duty: a full stop and a new passive scan may
+	 * follow.  Other channels keep the fence until detach. */
+	net->quiet_retry = net->channel != 0 && net->channel <= 14;
+	net->quiet_passive = net->quiet_retry;
+	rtw88_net_recover_quiet_locked(net);
 	mutex_exit(net->lock);
 	rtw88_executor_schedule(net->core, RTW88_EXEC_STOP);
 }
@@ -1303,6 +1335,11 @@ rtw88_net_sta_csa(struct ieee80211com *ic)
 	if (net->core->sc_executor != NULL) {
 		if (net->quiet_error == 0)
 			net->csa_pending = 1;
+		/* A valid switch is ordinary: the new scan may probe. */
+		mutex_enter(net->lock);
+		net->quiet_passive = 0;
+		net->fault_op = "csa";
+		mutex_exit(net->lock);
 		return;
 	}
 #ifndef RTW88_RFK_EXPERIMENT
@@ -1316,9 +1353,12 @@ rtw88_net_sta_csa(struct ieee80211com *ic)
 static int
 rtw88_net_scan_probe_admit(struct ieee80211com *ic)
 {
+	const struct rtw88_net *net = ic->ic_ifp->if_softc;
 	unsigned channel;
 
-	if (ic->ic_curchan == NULL || ic->ic_curchan == IEEE80211_CHAN_ANYC)
+	/* After a Quiet, listen first: a probe waits for the timeout. */
+	if (net->scan_passive != 0 ||
+	    ic->ic_curchan == NULL || ic->ic_curchan == IEEE80211_CHAN_ANYC)
 		return EACCES;
 	channel = ieee80211_chan2ieee(ic, ic->ic_curchan);
 	if (channel == 0 || channel > IEEE80211_CHAN_MAX ||
@@ -2327,8 +2367,8 @@ rtw88_net_state_current_locked(struct rtw88_net *net,
 /* Giant failure publication never performs hardware cleanup or waits for it. */
 static void
 rtw88_net_state_fail(struct rtw88_net *net,
-    const struct rtw88_async_epoch *id, uint64_t sae_serial, int error,
-    const struct rtw88_net_state_diag *diag)
+    const struct rtw88_async_epoch *id, uint64_t sae_serial, const char *op,
+    int error, const struct rtw88_net_state_diag *diag)
 {
 	struct ieee80211com *ic = &net->ic;
 	struct ifnet *ifp = &net->ec.ec_if;
@@ -2348,6 +2388,11 @@ rtw88_net_state_fail(struct rtw88_net *net,
 	net->stats.init_pending = 0;
 	net->reset_required = 1;
 	net->stop_pending = 1;
+	/* No rtw88_net_fault() precedes a refused start or state change. */
+	if (net->recover_active)
+		rtw88_net_recover_kick_locked(net);
+	else if (error != ECANCELED && (ifp->if_flags & IFF_UP) != 0)
+		rtw88_net_recover_fault_locked(net, op, error);
 	if (diag->state == IEEE80211_S_RUN) {
 		net->neg.run_fails++;
 		net->neg.run_error = error;
@@ -2405,6 +2450,8 @@ rtw88_net_state_complete(struct rtw88_net *net,
 		net->work_pending = 0;
 		net->run_pending = 0;
 		if (request->state == IEEE80211_S_RUN) {
+			rtw88_net_recover_end_locked(net);
+			net->scan_passive = 0;
 			net->neg.run_published++;
 			if (rtw88_net_beacon_start(&net->policy, request->id.epoch,
 			    (uint32_t)getticks()) == 0)
@@ -2425,7 +2472,7 @@ rtw88_net_state_complete(struct rtw88_net *net,
 		failure.stage = RTW88_NET_STAGE_CORE;
 		failure.error = error;
 		rtw88_net_state_fail(net, &request->id, request->sae_serial,
-		    error, &failure);
+		    "state", error, &failure);
 	} else {
 		if (request->state == IEEE80211_S_SCAN)
 			callout_schedule(&net->scan, mstohz(200));
@@ -2589,7 +2636,7 @@ rtw88_net_state_async(struct rtw88_net *net)
 			mutex_exit(net->lock);
 			if (error != 0) {
 				rtw88_net_state_fail(net, &result.id, owner.sae_serial,
-				    error, &diag);
+				    "init", error, &diag);
 				goto complete;
 			}
 			if (owner.kind == RTW88_CTL_INIT)
@@ -2600,14 +2647,14 @@ rtw88_net_state_async(struct rtw88_net *net)
 				error = ESTALE;
 			if (error != 0)
 				rtw88_net_state_fail(net, &result.id, owner.sae_serial,
-				    error, &diag);
+				    "state", error, &diag);
 			else
 				(void)rtw88_net_state_complete(net, &owner, &diag, wme);
 			goto complete;
 		} else if (owner.kind == RTW88_CTL_KEY_FENCE) {
 			if (result.error != 0) {
 				rtw88_net_state_fail(net, &result.id, owner.sae_serial,
-				    result.error, &diag);
+				    "key", result.error, &diag);
 			} else {
 				mutex_enter(net->lock);
 				if (owner.sae_serial == ieee80211_sae_serial(ic) &&
@@ -2701,7 +2748,7 @@ rtw88_net_state_async(struct rtw88_net *net)
 			mutex_exit(net->lock);
 			diag.error = parent_error;
 			rtw88_net_state_fail(net, &request.id, request.sae_serial,
-			    parent_error, &diag);
+			    "init", parent_error, &diag);
 			goto complete;
 		}
 		ieee80211_drain_ifq(&ic->ic_mgtq);
@@ -2716,7 +2763,7 @@ rtw88_net_state_async(struct rtw88_net *net)
 		if (error != 0) {
 			diag.error = error;
 			rtw88_net_state_fail(net, &request.id, request.sae_serial,
-			    error, &diag);
+			    "state", error, &diag);
 			goto complete;
 		}
 	}
@@ -2733,7 +2780,7 @@ rtw88_net_state_async(struct rtw88_net *net)
 	if (error != 0 && error != ESTALE) {
 		diag.error = error;
 		rtw88_net_state_fail(net, &request.id, request.sae_serial,
-		    error, &diag);
+		    restart ? "init" : "state", error, &diag);
 	}
 complete:
 	mutex_enter(net->lock);
@@ -3390,7 +3437,7 @@ rtw88_net_newstate_async(struct ieee80211com *ic, enum ieee80211_state state,
 	net->async_failed += queued - rtw88_net_tx_queued(net);
 	wake = queued != rtw88_net_tx_queued(net);
 	if (net->async.closed) {
-		rtw88_net_fault(net, net->async.error);
+		rtw88_net_fault(net, "state", net->async.error);
 		mutex_exit(net->lock);
 		return EOVERFLOW;
 	}
@@ -3566,8 +3613,12 @@ rtw88_net_scan(void *cookie)
 	struct rtw88_net *net = cookie;
 	int s = splnet();
 
-	if (!net->policy.dying && net->ic.ic_state == IEEE80211_S_SCAN)
+	if (!net->policy.dying && net->ic.ic_state == IEEE80211_S_SCAN) {
+		/* Still nothing heard: a hidden network needs probes. */
+		if (net->scan_passive != 0)
+			net->scan_passive--;
 		(void)ieee80211_next_scan(&net->ic);
+	}
 	splx(s);
 }
 
@@ -4358,7 +4409,7 @@ rtw88_net_start_async(struct ifnet *ifp)
 		error = rtw88_net_tx_reserve_locked(net, &id, q, control,
 		    &ticket, &job);
 		if (error == EOVERFLOW)
-			rtw88_net_fault(net, error);
+			rtw88_net_fault(net, "tx", error);
 		mutex_exit(net->lock);
 		if (error != 0) {
 			if (management) {
@@ -4694,6 +4745,8 @@ rtw88_net_stop_async(struct ifnet *ifp, int disable)
 	net->init_requested = 0;
 	net->stats.init_pending = 0;
 	net->work_pending = 1;
+	net->scan_passive = 0;
+	rtw88_net_recover_end_locked(net);
 	id = net->async.id;
 	id.epoch = net->policy.epoch;
 	id.key_epoch = net->key_epoch;
@@ -4746,9 +4799,10 @@ rtw88_net_init_async(struct rtw88_net *net, unsigned channel)
 	int error = 0;
 
 	mutex_enter(net->lock);
-	/* A CSA never switches an active SDIO channel. Permit a fresh scan
-	 * only after the owner has completed STOP and published its snapshot. */
-	if (net->tx_quiet && net->csa_pending) {
+	/* A CSA never switches an active SDIO channel. Permit a fresh scan,
+	 * as after a 2.4 GHz Quiet, only after the owner has completed STOP
+	 * and published its snapshot. */
+	if (net->tx_quiet && (net->csa_pending || net->quiet_retry)) {
 		if (net->stop_pending || net->io_active || net->hw.started ||
 		    net->hw.running || net->hw.power_ready) {
 			mutex_exit(net->lock);
@@ -4759,7 +4813,9 @@ rtw88_net_init_async(struct rtw88_net *net, unsigned channel)
 			mutex_exit(net->lock);
 			return error;
 		}
-		net->csa_pending = 0;
+		if (net->quiet_passive)
+			net->scan_passive = RTW88_NET_PASSIVE_TICKS;
+		net->csa_pending = net->quiet_retry = net->quiet_passive = 0;
 		net->tx_quiet = 0;
 		net->quiet_delivered = 0;
 	}
@@ -4773,13 +4829,13 @@ rtw88_net_init_async(struct rtw88_net *net, unsigned channel)
 		ifp->if_timer = 0;
 		net->stats.init_pending = 0;
 		net->stats.init_error = error;
-		rtw88_net_fault(net, error);
+		rtw88_net_fault(net, "init", error);
 		mutex_exit(net->lock);
 		return error;
 	}
 	(void)rtw88_net_request(&net->policy);
 	if (net->policy.dying) {
-		rtw88_net_fault(net, EOVERFLOW);
+		rtw88_net_fault(net, "init", EOVERFLOW);
 		mutex_exit(net->lock);
 		return EOVERFLOW;
 	}
@@ -4816,7 +4872,7 @@ rtw88_net_init_async(struct rtw88_net *net, unsigned channel)
 		error = net->async.error != 0 ? net->async.error : EOVERFLOW;
 		net->stats.init_pending = 0;
 		net->stats.init_error = error;
-		rtw88_net_fault(net, error);
+		rtw88_net_fault(net, "init", error);
 	}
 	net->prep_requested = 1;
 	rtw88_net_state_schedule_locked(net);
@@ -5002,6 +5058,245 @@ rtw88_net_watchdog(struct ifnet *ifp)
 	}
 }
 
+/* Fault recovery: begin. */
+/*
+ * The first fault closes the interface.  When the bus is still usable the
+ * driver starts it again, with a pause of 1, 2, 4 ... 60 seconds, until
+ * an association succeeds or the administrator takes the interface down.
+ * A channel switch announcement or a 2.4 GHz Quiet closes it the same way.
+ * A latched transport cannot be restarted here: only report it.  The work
+ * holds IFNET_LOCK as "ifconfig up" does, so it never crosses "down".
+ */
+static const struct timeval rtw88_net_recover_quiet = { 60, 0 };
+
+static void
+rtw88_net_recover_kick_locked(struct rtw88_net *net)
+{
+
+	KASSERT(mutex_owned(net->lock));
+	if (net->recover_wq == NULL || net->policy.dying || net->recover_queued)
+		return;
+	net->recover_queued = 1;
+	workqueue_enqueue(net->recover_wq, &net->recover_work, NULL);
+}
+
+static void
+rtw88_net_recover_fault_locked(struct rtw88_net *net, const char *op,
+    int error)
+{
+
+	KASSERT(mutex_owned(net->lock));
+	if (net->recover_wq == NULL || net->policy.dying)
+		return;
+	net->faults++;
+	net->fault_op = op;
+	net->fault_error = error;
+	net->recover_say = 1;
+	net->recover_active = 1;
+	rtw88_net_recover_kick_locked(net);
+}
+
+/* An announcement closed TX.  Come back, less often if it keeps coming. */
+static void
+rtw88_net_recover_quiet_locked(struct rtw88_net *net)
+{
+
+	KASSERT(mutex_owned(net->lock));
+	if (net->quiet_retry) {
+		if (time_uptime - net->quiet_last > RTW88_NET_QUIET_CALM)
+			net->quiet_delay = 0;
+		net->quiet_last = time_uptime;
+		net->quiet_delay = net->quiet_delay == 0 ? 1 :
+		    MIN(net->quiet_delay * 2, RTW88_NET_RECOVER_MAX);
+		net->recover_delay = MAX(net->recover_delay, net->quiet_delay);
+	}
+	rtw88_net_recover_fault_locked(net, "quiet", 0);
+}
+
+static void
+rtw88_net_recover_end_locked(struct rtw88_net *net)
+{
+
+	KASSERT(mutex_owned(net->lock));
+	if (net->recover_wq == NULL)
+		return;
+	net->recover_active = net->recover_armed = net->recover_due = 0;
+	net->recover_delay = 0;
+	callout_stop(&net->recover_timer);
+}
+
+static void
+rtw88_net_recover_timer(void *cookie)
+{
+	struct rtw88_net *net = cookie;
+
+	mutex_enter(net->lock);
+	/* A pending callout means that a newer pause replaced this one. */
+	if (net->recover_armed && !callout_pending(&net->recover_timer)) {
+		net->recover_armed = 0;
+		net->recover_due = 1;
+		rtw88_net_recover_kick_locked(net);
+	}
+	mutex_exit(net->lock);
+}
+
+/* Zero while the bus can take another start. */
+static int
+rtw88_net_transport_status(struct rtw88_net *net)
+{
+	const struct rtw88_hci_ops *hci = net->core->sc_hci;
+
+	return hci != NULL && hci->status != NULL ? hci->status(net->core) : 0;
+}
+
+static void
+rtw88_net_recover_work(struct work *work __unused, void *cookie)
+{
+	struct rtw88_net *net = cookie;
+	struct ifnet *ifp = &net->ec.ec_if;
+	const char *op;
+	unsigned unsaid;
+	int broken, due, error, latched, say, s, stuck;
+
+	IFNET_LOCK(ifp);
+	/* May sleep on the host lock: ask before raising the level. */
+	latched = rtw88_net_transport_status(net);
+	s = splnet();
+	mutex_enter(net->lock);
+	net->recover_queued = 0;
+	due = net->recover_due;
+	net->recover_due = 0;
+	op = net->fault_op;
+	error = net->fault_error;
+	say = net->recover_say;
+	net->recover_say = 0;
+	if (say && !ratecheck(&net->recover_said, &rtw88_net_recover_quiet)) {
+		net->unsaid++;
+		say = 0;
+	}
+	/* The latch may follow the first report: name it once, always. */
+	if (latched != 0 && !net->latch_said && op != NULL) {
+		net->latch_said = 1;
+		say = 1;
+	}
+	unsaid = 0;
+	if (say) {
+		unsaid = net->unsaid;
+		net->unsaid = 0;
+	}
+	stuck = net->async.closed || net->key_error != 0 ||
+	    (net->tx_quiet && !net->csa_pending && !net->quiet_retry);
+	if (latched != 0 || stuck || net->policy.dying ||
+	    (ifp->if_flags & IFF_UP) == 0)
+		rtw88_net_recover_end_locked(net);
+	broken = net->recover_active && !net->init_requested &&
+	    !net->stop_hold &&
+	    (net->async_fault != 0 || net->init_failed || net->tx_quiet);
+	if (broken && !due && !net->recover_armed) {
+		if (net->recover_delay == 0)
+			net->recover_delay = 1;
+		net->recover_armed = 1;
+		callout_schedule(&net->recover_timer,
+		    mstohz(net->recover_delay * 1000));
+		net->recover_delay = MIN(net->recover_delay * 2,
+		    RTW88_NET_RECOVER_MAX);
+	}
+	if (broken && due)
+		net->restarts++;
+	mutex_exit(net->lock);
+	if (say)
+		aprint_error_dev(net->dev,
+		    "fault: op %s, error %d, transport %s (%u not shown)\n",
+		    op, error, latched != 0 ? "latched, no restart" :
+		    stuck ? "usable, restart impossible" : "usable", unsaid);
+	if (broken && due && rtw88_net_init(ifp) != 0) {
+		/* No state change follows a refused start: ask again. */
+		mutex_enter(net->lock);
+		rtw88_net_recover_kick_locked(net);
+		mutex_exit(net->lock);
+	}
+	splx(s);
+	IFNET_UNLOCK(ifp);
+}
+
+/* hw.<device>: what a supervisor may read about the radio. */
+static int
+rtw88_net_sysctl(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	struct rtw88_net *net = node.sysctl_data;
+	int value;
+
+	if (strcmp(node.sysctl_name, "transport_error") == 0) {
+		value = rtw88_net_transport_status(net);
+	} else {
+		mutex_enter(net->lock);
+		if (strcmp(node.sysctl_name, "quiet") == 0)
+			value = net->tx_quiet;
+		else
+			value = (int)(strcmp(node.sysctl_name, "faults") == 0 ?
+			    net->faults : net->restarts);
+		mutex_exit(net->lock);
+	}
+	node.sysctl_data = &value;
+	return sysctl_lookup(SYSCTLFN_CALL(&node));
+}
+
+static int
+rtw88_net_recover_attach(struct rtw88_net *net)
+{
+	static const char *const names[] =
+	    { "transport_error", "faults", "restarts", "quiet" };
+	const struct sysctlnode *node;
+	unsigned i;
+	int error;
+
+	callout_init(&net->recover_timer, CALLOUT_MPSAFE);
+	callout_setfunc(&net->recover_timer, rtw88_net_recover_timer, net);
+	/* Not MPSAFE: the start path wants the big lock, as ioctl has it. */
+	error = workqueue_create(&net->recover_wq, "rtwrecover",
+	    rtw88_net_recover_work, net, PRI_NONE, IPL_NET, 0);
+	if (error != 0) {
+		net->recover_wq = NULL;
+		callout_destroy(&net->recover_timer);
+		return error;
+	}
+	/* The nodes only inform; the radio works without them. */
+	if (sysctl_createv(&net->sysctllog, 0, NULL, &node, 0, CTLTYPE_NODE,
+	    device_xname(net->dev), SYSCTL_DESCR("wireless adapter"),
+	    NULL, 0, NULL, 0, CTL_HW, CTL_CREATE, CTL_EOL) != 0)
+		return 0;
+	for (i = 0; i < __arraycount(names); i++)
+		(void)sysctl_createv(&net->sysctllog, 0, &node, NULL,
+		    CTLFLAG_READONLY, CTLTYPE_INT, names[i], NULL,
+		    rtw88_net_sysctl, 0, (void *)net, 0, CTL_CREATE, CTL_EOL);
+	return 0;
+}
+
+/* The caller closed admission: no new work or timer can be queued. */
+static void
+rtw88_net_recover_drain(struct rtw88_net *net)
+{
+
+	if (net->recover_wq == NULL)
+		return;
+	callout_halt(&net->recover_timer, NULL);
+	workqueue_wait(net->recover_wq, &net->recover_work);
+}
+
+static void
+rtw88_net_recover_detach(struct rtw88_net *net)
+{
+
+	if (net->recover_wq == NULL)
+		return;
+	sysctl_teardown(&net->sysctllog);
+	workqueue_destroy(net->recover_wq);
+	callout_destroy(&net->recover_timer);
+	net->recover_wq = NULL;
+}
+/* Fault recovery: end. */
+
 /* Called before publication, while attach owns the quiescent core. */
 static void
 rtw88_net_async_attach_prepare(struct rtw88_net *net)
@@ -5085,6 +5380,12 @@ rtw88_net_attach(struct rtw88_softc *core, device_t dev, kmutex_t *lock,
 	net->softint = softint_establish(SOFTINT_NET, rtw88_net_softintr, net);
 	if (net->softint == NULL) {
 		error = ENOMEM;
+		workqueue_destroy(net->wq);
+		goto fail;
+	}
+	if (core->sc_executor != NULL &&
+	    (error = rtw88_net_recover_attach(net)) != 0) {
+		softint_disestablish(net->softint);
 		workqueue_destroy(net->wq);
 		goto fail;
 	}
@@ -5260,6 +5561,7 @@ rtw88_net_detach_async(struct rtw88_net *net)
 	}
 	if (producers == 0) {
 		workqueue_wait(net->wq, &net->state_work);
+		rtw88_net_recover_drain(net);
 	}
 	KERNEL_LOCK(nlocks, NULL);
 	if (producers != 0)
@@ -5299,6 +5601,7 @@ rtw88_net_detach_async(struct rtw88_net *net)
 	mutex_enter(net->lock);
 	sc->sc_net = NULL;
 	mutex_exit(net->lock);
+	rtw88_net_recover_detach(net);
 	rtw88_net_rxba_detach(net);
 	callout_destroy(&net->tx_retry);
 	callout_destroy(&net->scan);

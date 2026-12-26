@@ -1,7 +1,7 @@
 .\" SPDX-License-Identifier: BSD-2-Clause
 .\" Copyright (c) 2026 EmberBSD contributors.
 .\" Origin: EmberBSD rtwsdio manual, AI-assisted.
-.Dd November 3, 2026
+.Dd December 26, 2026
 .Dt RTWSDIO 4
 .Os
 .Sh NAME
@@ -38,6 +38,42 @@ In bootstrap-only mode, operational receive and transmit interrupts remain
 masked.
 A failed or uncertain FIFO transfer blocks further CMD53 transfers.
 Detach retains resources until the transport can be safely released.
+.Sh FAULT RECOVERY
+A fault, a refused start or a refused state change closes the interface.
+The driver prints one line with the operation, the error and the state
+of the transport.
+It prints at most one such line each minute.
+.Pp
+If the transport can still be used, the driver starts the interface again.
+It waits 1, 2, 4 and then up to 60 seconds between attempts.
+An association sets the wait back to 1 second.
+.Ic ifconfig down
+and detach cancel the attempts.
+.Pp
+A channel switch announcement of the access point closes the interface.
+The driver stops the chip and scans again.
+It does the same for a Quiet element or a damaged beacon on a 2.4 GHz channel,
+but it only listens for the first 20 seconds of that scan.
+The wait grows if such announcements repeat.
+On another channel the radio stays quiet until detach.
+.Pp
+A host transport error or an uncertain FIFO transfer latches the transport.
+The driver only reports it.
+A power cycle of the chip is necessary, and the driver does not do it.
+.Sh SYSCTL VARIABLES
+These read-only values exist for each attached network interface,
+for example below
+.Va hw.rtwsdio0 .
+.Bl -tag -width "transport_error" -compact
+.It Va transport_error
+Zero, or the error that latched the transport.
+.It Va faults
+Number of faults since attach.
+.It Va restarts
+Number of starts that the driver attempted after a fault.
+.It Va quiet
+Nonzero while an announcement keeps the radio quiet.
+.El
 .Sh RADIO PROFILE
 A profile may be supplied as properties of the SDIO child device.
 The
@@ -81,6 +117,13 @@ The host does not satisfy admission or core attachment failed.
 Firmware, transport, profile or network attachment failed.
 .It attach cleanup retained ownership: errno
 Cleanup could not confirm resource release.
+.It fault: op name, error errno, transport state (n not shown)
+The interface is closed because of a fault.
+The state is
+.Dq usable ,
+.Dq latched, no restart
+or
+.Dq usable, restart impossible .
 .El
 .Sh SEE ALSO
 .Xr sdmmc 4 ,

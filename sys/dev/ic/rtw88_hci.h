@@ -42,6 +42,8 @@ struct rtw88_hci_ops {
 	/* Retryable. Failure retains resources and blocks detach and restart. */
 	int (*stop)(struct rtw88_softc *);
 	int (*intr)(struct rtw88_softc *);
+	/* Optional. Nonzero: the bus is latched and cannot start again. */
+	int (*status)(struct rtw88_softc *);
 	unsigned (*space)(struct rtw88_softc *, unsigned);
 	int (*drain)(struct rtw88_softc *, unsigned *);
 	int (*frontier)(struct rtw88_softc *, uint32_t, uint64_t *);

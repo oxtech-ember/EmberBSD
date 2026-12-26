@@ -10,7 +10,7 @@
 static unsigned async_schedules;
 static void rtw88_executor_schedule(struct rtw88_softc *sc,uint32_t why)
 { (void)sc; if (why) async_schedules++; }
-static void rtw88_net_fault(struct rtw88_net *net,int error)
+static void rtw88_net_fault(struct rtw88_net *net,const char *op,int error)
 { net->async_fault=error;net->stop_pending=1; }
 static uint32_t rtw88_net_now_ms(void){return 1;}
 #define RTW88_EXEC_TX 2U
