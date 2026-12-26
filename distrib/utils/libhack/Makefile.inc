@@ -21,13 +21,14 @@
 CPPFLAGS+=	-DSMALL
 CPPFLAGS+=	-DLIBHACK
 
-HACKOBJS+=	getcap.o getgrent.o getnet.o getnetgr.o getpwent.o jemalloc.o nocollate.o \
+HACKOBJS+=	getcap.o getgrent.o getnet.o getnetgr.o getpwent.o jemalloc.o \
 		perror.o strcasecmp.o sysctl.o \
 		strerror.o strsignal.o syslog.o utmp.o fmtcheck.o \
 		aligned_alloc.o regcomp.o regexec.o wrap.o
 
 .if ${HACK_FULL_LOCALE:Uno} != "yes"
-HACKOBJS+=	localeconv.o multibyte.o runetable.o setlocale.o nl_langinfo.o
+HACKOBJS+=	localeconv.o multibyte.o runetable.o setlocale.o \
+		nl_langinfo.o nocollate.o
 .endif
 
 .if (${USE_YP} != "no")
@@ -73,8 +74,8 @@ CPPFLAGS.jemalloc.c+= -I${HACKSRC}/../../../lib/libc/include
 CPPFLAGS.gethost.c+= -I${HACKSRC}/../../../lib/libc/net
 
 .if !defined(LIB)
-libhack.o: ${HACKOBJS}
-	${LD} -r ${HACK_LD_FLAGS} -o $@ ${.ALLSRC}
+libhack.o: ${HACKOBJS} ${HACKSRC}/Makefile.inc
+	${LD} -r ${HACK_LD_FLAGS} -o $@ ${.ALLSRC:M*.o}
 .endif
 
 .if 1
