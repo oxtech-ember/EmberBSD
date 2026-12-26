@@ -153,6 +153,26 @@ esp_i2s_update(struct esp_i2s_softc *sc, bus_size_t reg, uint32_t update)
 	return ETIMEDOUT;
 }
 
+/*
+ * The module clocks also feed the codec.  They stop at close, because the unit
+ * and the codec need a part of the battery also in silence.
+ * The registers have the clock of the bus, so they keep their values.
+ */
+static void
+esp_i2s_clock(struct esp_i2s_softc *sc, bool on)
+{
+	static const bus_size_t regs[] = { I2S0_RX_CTRL0, I2S0_TX_CTRL0 };
+
+	syscon_lock(sc->syscon);
+	for (size_t i = 0; i < __arraycount(regs); i++) {
+		const uint32_t v = syscon_read_4(sc->syscon, regs[i]);
+
+		syscon_write_4(sc->syscon, regs[i],
+		    on ? v | I2S_CLK_ENABLE : v & ~I2S_CLK_ENABLE);
+	}
+	syscon_unlock(sc->syscon);
+}
+
 static const struct device_compatible_entry esp_i2s_compat[] = {
 	{ .compat = "espressif,esp32s31-i2s0" },
 	DEVICE_COMPAT_EOL
@@ -231,6 +251,8 @@ esp_i2s_set_format(void *priv, int mode, const audio_params_t *play,
 		return EBUSY;
 	}
 	sc->configured = false;
+	/* This update and the setup of the codec need the clocks. */
+	esp_i2s_clock(sc, true);
 	/* Configure two 16-bit slots; expose only the mono left slot to audio(4). */
 	I2S_WRITE(sc, I2S_RX_CONF, ESP_I2S_RX_CONF_WORD);
 	I2S_WRITE(sc, I2S_TX_CONF, ESP_I2S_TX_CONF_WORD);
@@ -349,7 +371,20 @@ esp_i2s_open(void *priv, int flags)
 	struct esp_i2s_softc *sc = priv;
 
 	(void)flags;
-	return sc->configured ? 0 : EIO;
+	if (!sc->configured)
+		return EIO;
+	esp_i2s_clock(sc, true);
+	return 0;
+}
+
+static void
+esp_i2s_close(void *priv)
+{
+	struct esp_i2s_softc *sc = priv;
+
+	/* A stream that did not stop can still need them. */
+	if (!sc->play.broken && !sc->record.broken)
+		esp_i2s_clock(sc, false);
 }
 
 static int
@@ -772,6 +807,7 @@ esp_i2s_dma_callback(void *arg)
 
 static const struct audio_hw_if esp_i2s_hw_if = {
 	.open = esp_i2s_open,
+	.close = esp_i2s_close,
 	.query_format = esp_i2s_query_format,
 	.set_format = esp_i2s_set_format,
 	.round_blocksize = esp_i2s_round_blocksize,

@@ -31,4 +31,9 @@ With the governor, the same board at rest needed 87 mA, and 101 mA with
 `idle=0` (two pairs of 40 s, measured later than the table). It spent 86 % of the time
 at 80 MHz.
 
+The driver also stops the clocks of the units that no EmberBSD driver uses, and the
+sound driver stops its clocks and that of the codec at `close()`. With the governor and
+a dark panel, this board needs 87 mA with both and 92 mA without them (three pairs of
+24 s, with less charge in the battery than above).
+
 40 MHz is not a rate of the driver yet: the radio is not tested with it.

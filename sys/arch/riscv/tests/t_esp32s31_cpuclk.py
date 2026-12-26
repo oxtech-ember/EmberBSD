@@ -31,7 +31,8 @@ typedef unsigned int u_int;
 struct clk { const char *name; };
 struct clk_domain { int unused; };
 struct syscon { int unused; };
-static uint32_t staged[6], running[6];
+static uint32_t staged[0x200 / 4], running[6];
+static int stopping;
 static int locked, high, stuck;
 static int splhigh(void) { assert(!high); high = 1; return 0; }
 static void splx(int s) { assert(s == 0 && high && !locked); high = 0; }
@@ -46,7 +47,10 @@ static uint32_t syscon_read_4(struct syscon *s, u_int reg)
 static void syscon_write_4(struct syscon *s, u_int reg, uint32_t value)
 {
 	(void)s;
-	assert(locked && high && reg != 0);
+	assert(locked && (stopping || (high && reg != 0)));
+	/* The rate of the processor and the clocks of others stay. */
+	assert(!stopping || (reg >= 0x18 && reg < sizeof(staged) &&
+	    (value & ~staged[reg / 4]) == 0));
 	staged[reg / 4] = value;
 	if (reg == 0x14) {
 		assert(value == 1);
@@ -58,7 +62,9 @@ static void syscon_write_4(struct syscon *s, u_int reg, uint32_t value)
 }
 ''' + part(r'#define\tCPUCLK_SOURCE\t', r'#define\tCPUCLK_PLL_HZ[^\n]*\n') + \
     part(r'static const struct cpuclk_rate', r'\n\};\n') + \
+    part(r'static const struct \{\n\tuint16_t\treg', r'\n\};\n') + \
     part(r'struct espcpuclk_softc \{', r'\n\};\n') + \
+    part(r'static void\nespcpuclk_stop_unused', r'\n\}\n') + \
     part(r'static u_int\nespcpuclk_get_rate', r'\n\}\n') + \
     part(r'static int\nespcpuclk_set_rate', r'\n\}\n') + r'''
 int main(void)
@@ -88,6 +94,17 @@ int main(void)
 	/* The crystal: this driver does not know the rate. */
 	staged[0] = 0;
 	assert(espcpuclk_get_rate(&sc, NULL) == 0);
+
+	memset(staged, 0xff, sizeof(staged));
+	stopping = 1;
+	espcpuclk_stop_unused(&sc);
+	assert(!locked);
+	/* AES, the PLL output of 160 MHz and the serial console go on. */
+	assert((staged[0x058 / 4] & (__BIT(4) | __BIT(0))) ==
+	    (__BIT(4) | __BIT(0)));
+	assert(staged[0x180 / 4] == UINT32_MAX);
+	assert(staged[0x088 / 4] == UINT32_MAX);
+	assert((staged[0x080 / 4] & __BIT(0)) == 0);
 	return 0;
 }
 '''
