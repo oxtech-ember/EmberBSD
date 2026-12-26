@@ -206,6 +206,9 @@ cpu_fdt_attach(device_t parent, device_t self, void *aux)
 	cpu_attach(self, hartid);
 
 	fdt_add_bus(self, phandle, faa);
+
+	/* Attach CPU frequency scaling provider */
+	config_found(self, faa, NULL, CFARGS(.iattr = "cpu"));
 }
 
 CFATTACH_DECL_NEW(cpu_fdt, 0, cpu_fdt_match, cpu_fdt_attach, NULL, NULL);

@@ -2497,18 +2497,10 @@ espwifi_start_impl(void)
 
 	/*
 	 * The ROM times its delays by the cycle counter and still believes
-	 * the processor runs from the crystal.  Measure and tell it.
+	 * the processor runs from the crystal.  Tell it the highest rate: at a
+	 * lower one a delay is longer, but never too short.
 	 */
-	{
-		const long long t0 = espwifi_os_time_us();
-		uint32_t c0, c1;
-
-		__asm__ volatile("rdcycle %0" : "=r"(c0));
-		while (espwifi_os_time_us() - t0 < 4000)
-			continue;
-		__asm__ volatile("rdcycle %0" : "=r"(c1));
-		esp_rom_set_cpu_ticks_per_us((c1 - c0 + 2000) / 4000);
-	}
+	esp_rom_set_cpu_ticks_per_us(CONFIG_BOOTLOADER_CPU_CLK_FREQ_MHZ);
 
 	/*
 	 * The analog bias of the active state is off after the boot loaders

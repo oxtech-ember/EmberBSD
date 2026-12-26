@@ -38,6 +38,11 @@ __KERNEL_RCSID(0, "$NetBSD$");
 
 #define	CPUGOV_NDOMAINS		8
 
+/* How long the full speed stays after the load. */
+#ifndef CPU_GOVERNOR_HOLD_MS
+#define	CPU_GOVERNOR_HOLD_MS	1500
+#endif
+
 static struct {
 	int		(*apply)(void *);
 	void		*cookie;
@@ -49,7 +54,7 @@ static u_int cpugov_enabled;
 static u_int cpugov_demand;		/* 1 while full speed is needed */
 static u_int cpugov_last;		/* tick of the last load or input */
 static u_int cpugov_up_ms = 10;
-static u_int cpugov_hold_ms = 1500;
+static u_int cpugov_hold_ms = CPU_GOVERNOR_HOLD_MS;
 static u_int cpugov_window = 2;		/* up_ms in ticks */
 static u_int cpugov_hold_ticks = 1;
 static struct cpugov_history cpugov_history[MAXCPUS];

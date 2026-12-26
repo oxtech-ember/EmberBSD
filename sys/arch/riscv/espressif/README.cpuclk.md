@@ -1,0 +1,30 @@
+# ESP32-S31 processor clock
+
+`espcpuclk` gives `cpufreqdt` three rates: 320, 160 and 80 MHz. ESP-Mosaico has the
+load governor (`CPU_GOVERNOR`) on: 80 MHz without load, 320 MHz with it, and 320 MHz
+at once for a touch.
+
+```sh
+sysctl machdep.cpufreq.cpu0		# rates, and the time at each one
+sysctl kern.cpugov			# the governor
+sysctl -w machdep.cpufreq.cpu0.idle=0	# always 320 MHz
+```
+
+The clocks of the memory and of the buses come from this clock, so a lower rate also
+slows the DMA and the registers. The system timer, the serial port, the display and
+the flash memory have other clocks and do not change.
+
+The delays of the mask ROM count processor cycles. The radio tells the ROM the highest
+rate, so a delay is longer at a lower rate, but never too short.
+
+The whole ESP-Mosaico V1.2, on its battery, with the clock on the screen and the radio
+in power saving, at a fixed rate:
+
+| Rate | Current |
+|---|---|
+| 320 MHz | 110 mA |
+| 160 MHz | 99 mA |
+| 80 MHz | 93 mA |
+| 40 MHz, from the crystal | 85 mA |
+
+40 MHz is not a rate of the driver yet: the radio is not tested with it.

@@ -10,6 +10,10 @@ file	arch/riscv/fdt/riscv_platform.c
 attach	cpu at fdt with cpu_fdt
 file	arch/riscv/fdt/cpu_fdt.c		cpu_fdt
 
+device	cpufreqdt: fdt_clock, fdt_regulator
+attach	cpufreqdt at cpu with cpufreq_dt
+file	dev/fdt/cpufreq_dt.c			cpufreq_dt
+
 device	clint: fdt
 attach	clint at fdt with clint_fdt
 file	arch/riscv/fdt/clint_fdt.c		clint_fdt

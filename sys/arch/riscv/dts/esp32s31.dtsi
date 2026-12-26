@@ -21,6 +21,8 @@
 			reg = <0>;
 			mmu-type = "riscv,sv32";
 			riscv,isa = "rv32imafc_zicsr_zifencei";
+			clocks = <&cpu_clk>;
+			operating-points-v2 = <&cpu_opp>;
 			cpu0_intc: interrupt-controller {
 				compatible = "riscv,cpu-intc";
 				interrupt-controller;
@@ -33,11 +35,38 @@
 			reg = <1>;
 			mmu-type = "riscv,sv32";
 			riscv,isa = "rv32imafc_zicsr_zifencei";
+			clocks = <&cpu_clk>;
+			operating-points-v2 = <&cpu_opp>;
 			cpu1_intc: interrupt-controller {
 				compatible = "riscv,cpu-intc";
 				interrupt-controller;
 				#interrupt-cells = <1>;
 			};
+		};
+	};
+
+	cpu_clk: clock-cpu {
+		compatible = "espressif,esp32s31-cpu-clock";
+		espressif,syscon = <&hp_clkrst>;
+		#clock-cells = <0>;
+	};
+
+	/* The voltage is the same at each rate, and the kernel does not set it. */
+	cpu_opp: opp-table {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-80000000 {
+			opp-hz = /bits/ 64 <80000000>;
+			opp-microvolt = <0>;
+		};
+		opp-160000000 {
+			opp-hz = /bits/ 64 <160000000>;
+			opp-microvolt = <0>;
+		};
+		opp-320000000 {
+			opp-hz = /bits/ 64 <320000000>;
+			opp-microvolt = <0>;
 		};
 	};
 

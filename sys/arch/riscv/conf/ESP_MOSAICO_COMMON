@@ -18,6 +18,13 @@ no ld* 		at virtio?
 no vioif* 	at virtio?
 no viornd* 	at virtio?
 
+# The processor runs at 80 MHz without load, and at 320 MHz with it.
+espcpuclk* at fdt? pass 2
+cpufreqdt* at cpu?
+options 	CPU_GOVERNOR
+options 	CPU_GOVERNOR_DEFAULT_ON
+options 	CPU_GOVERNOR_HOLD_MS=100	# a change needs some microseconds
+
 # Firmware UART remains the system console.
 esp32s31_gpio* at fdt? pass 2
 gpio* at gpiobus?              # the free pins of the slots
