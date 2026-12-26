@@ -105,7 +105,15 @@ static int nfree, locked;
 #define timespecsub(a, b, r)	((r)->tv_sec = (a)->tv_sec - (b)->tv_sec, \
 	(r)->tv_nsec = (a)->tv_nsec - (b)->tv_nsec)
 #endif
-#define uvm_contig_account(e, p, ns) ((void)(e), (void)(p), (void)(ns))
+static void
+uvm_contig_account(int num, int error, int path, uint64_t ns, int waitok,
+    bool waited)
+{
+
+	assert(num > 0 && ns == 0);
+	assert(!waitok && !waited);
+	assert((error == 0) == (path != 0));
+}
 
 static void
 uvm_pglist_add(struct vm_page *pg, struct pglist *rlist)
@@ -142,7 +150,8 @@ uvm_pglistfree(struct pglist *list)
 /* NOWAIT requests do not reach the waiting search. */
 static int
 uvm_pglistalloc_contig_aggressive(int num, paddr_t low, paddr_t high,
-    paddr_t alignment, paddr_t boundary, struct pglist *rlist)
+    paddr_t alignment, paddr_t boundary, struct pglist *rlist,
+    bool *waitedp)
 {
 
 	assert(!"aggressive search");

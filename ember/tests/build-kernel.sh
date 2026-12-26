@@ -97,7 +97,8 @@ SH
 chmod +x "$work/src/ember/tools/dma-memory-contract.sh"
 # These read kernel sources that this fixture does not have.  They log
 # outside the counted prefixes.
-cat > "$work/src/ember/tools/device-property-contract.sh" <<'SH'
+for contract in device-property raw-bus-dma; do
+cat > "$work/src/ember/tools/$contract-contract.sh" <<'SH'
 #!/bin/sh
 set -eu
 echo "sys-contract ${0##*/} $*" >> "$TEST_LOG"
@@ -108,6 +109,7 @@ if [ "${FAIL_AT:-}" = "${0##*/}" ]; then
     exit 1
 fi
 SH
+done
 cat > "$work/src/ember/tools/dw-apb-uart-fifo-contract.sh" <<'SH'
 #!/bin/sh
 set -eu
@@ -751,6 +753,7 @@ count_contracts() {
     test "$(grep -c '^device-contract ' "$TEST_LOG")" -eq "$device_count"
     test "$(grep -c '^dma-contract ' "$TEST_LOG")" -eq 1
     test "$(grep -c '^sys-contract device-property-contract.sh ' "$TEST_LOG")" -eq 1
+    test "$(grep -c '^sys-contract raw-bus-dma-contract.sh ' "$TEST_LOG")" -eq 1
     test "$(grep -c '^sys-contract dw-apb-uart-fifo-contract.sh ' "$TEST_LOG")" -eq 1
     test "$(grep -c '^sys-contract specfs-rdev-contract.sh ' "$TEST_LOG")" -eq 1
     test "$(grep -c '^sys-contract pglist-single-contract.sh ' "$TEST_LOG")" -eq 1
@@ -1622,6 +1625,13 @@ for input in sys/arch/arm/dts/rk3506b-luckfox-lyra-zero-w.dts \
     "$TEST_PYTHON" "$work/src/ember/tools/kernel-contracts-select.py" \
         "$work/src" "$work/changed" "$work/selected-contracts" > "$work/run.log"
     grep -Fxq 'ember/tests/rk3506-radio.sh' "$work/selected-contracts"
+done
+# The PowerVR BO model also compiles the kernel page allocator.
+printf '%s\n' sys/uvm/uvm_pglist.c > "$work/changed"
+"$TEST_PYTHON" "$work/src/ember/tools/kernel-contracts-select.py" \
+    "$work/src" "$work/changed" "$work/selected-contracts" > "$work/run.log"
+for contract in dma-memory pglist-single pglist-wait pvr-bo; do
+    grep -Fxq "ember/tools/$contract-contract.sh" "$work/selected-contracts"
 done
 # A move out of a recorded directory selects the contracts that read it.
 git -C "$work/src" mv sys/arch/x86/x86/efi_machdep.c sys/moved.c

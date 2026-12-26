@@ -559,11 +559,14 @@ ember/tools/linux-rcu-replace-contract.sh ember/tools/linux-rcu-replace-contract
 ember/tools/linux-rcu-replace-contract.sh sys/external/bsd/common/include/linux/
 ember/tools/linux-rcu-replace-contract.sh sys/external/bsd/drm2/dist/drm/i915/gem/
 ember/tools/pvr-bo-contract.sh ember/tools/pvr-bo-contract.c
+ember/tools/pvr-bo-contract.sh ember/tools/pvr-bo-walk.c
+ember/tools/pvr-bo-contract.sh ember/tools/pvr-bo-walk.h
 ember/tools/pvr-bo-contract.sh sys/arch/arm/sunxi/
 ember/tools/pvr-bo-contract.sh sys/dev/powervr/
 ember/tools/pvr-bo-contract.sh sys/external/bsd/drm2/dist/drm/
 ember/tools/pvr-bo-contract.sh sys/external/bsd/drm2/drm/
 ember/tools/pvr-bo-contract.sh sys/external/bsd/drm2/powervr/
+ember/tools/pvr-bo-contract.sh sys/uvm/uvm_pglist.c
 ember/tools/pvr-context-contract.sh ember/tools/pvr-context-contract.c
 ember/tools/pvr-context-contract.sh sys/dev/powervr/fwif/
 ember/tools/pvr-context-contract.sh sys/external/bsd/drm2/powervr/
