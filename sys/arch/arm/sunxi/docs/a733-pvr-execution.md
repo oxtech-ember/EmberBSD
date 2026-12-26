@@ -31,6 +31,8 @@ There is no accepted GPU reset or hot-removal path.
 
 The device gate serializes firmware work. The platform gate protects its registers.
 Dependency waits release both gates and retain their contexts and syncobjs.
+A firmware object allocation holds both gates and waits (`WAITOK`) for single pages.
+It can still wait there when no free memory remains; fragmentation no longer causes a wait.
 A file can remove a handle without invalidating a retained operation.
 Unknown completion retains affected firmware objects, VMs, tables, and GEM references.
 The driver does not free memory that the GPU could still access.
