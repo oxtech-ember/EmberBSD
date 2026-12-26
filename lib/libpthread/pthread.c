@@ -104,6 +104,8 @@ static void	pthread__reap(pthread_t);
 void	pthread__init(void);
 
 int pthread__started;
+/* Threads that have not completed pthread_exit(), including the initial one. */
+static _Atomic unsigned int pthread__active = 1;
 int __uselibcstub = 1;
 pthread_mutex_t pthread__deadqueue_lock = PTHREAD_MUTEX_INITIALIZER;
 pthread_queue_t pthread__deadqueue;
@@ -190,6 +192,7 @@ pthread__fork_child_reset(void)
 	self->pt_lid = _lwp_self();
 	/* The parent retains its robust mutex list. */
 	self->pt_robust_registered = false;
+	atomic_store_relaxed(&pthread__active, 1);
 }
 
 static void
@@ -565,11 +568,15 @@ pthread_create(pthread_t *thread, const pthread_attr_t *attr,
 	    (nattr.pta_flags & PT_FLAG_EXPLICIT_SCHED) == 0)
 		flag |= LWP_DETACHED;
 
+	/* The new LWP may exit before pthread_create() returns. */
+	atomic_fetch_add_explicit(&pthread__active, 1, memory_order_relaxed);
 	ret = pthread__makelwp(pthread__create_tramp, newthread, private_area,
 	    newthread->pt_stack.ss_sp, newthread->pt_stack.ss_size,
 	    flag, &newthread->pt_lid);
 	if (ret != 0) {
 		ret = errno;
+		atomic_fetch_sub_explicit(&pthread__active, 1,
+		    memory_order_relaxed);
 		pthread_mutex_lock(&newthread->pt_lock);
 		/* Will unlock and free name. */
 		pthread__reap(newthread);
@@ -602,6 +609,9 @@ pthread_create(pthread_t *thread, const pthread_attr_t *attr,
 			while (_lwp_wait(newthread->pt_lid, NULL) == -1 &&
 			    errno == EINTR)
 				continue;
+			/* The suspended LWP did not enter pthread user code. */
+			atomic_fetch_sub_explicit(&pthread__active, 1,
+			    memory_order_relaxed);
 			pthread_mutex_lock(&newthread->pt_lock);
 			pthread__reap(newthread);
 			return ret;
@@ -721,22 +731,23 @@ pthread_exit(void *retval)
 	if (_malloc_thread_cleanup)
 		_malloc_thread_cleanup();
 
-	/*
-	 * Signal our exit.  Our stack and pthread_t won't be reused until
-	 * pthread_create() can see from kernel info that this LWP is gone.
-	 */
+	/* Signal our exit before decrementing the active count. */
 	pthread_mutex_lock(&self->pt_lock);
 	self->pt_exitval = retval;
 	if (self->pt_flags & PT_FLAG_DETACHED) {
 		/* pthread__reap() will drop the lock. */
 		pthread__reap(self);
-		_lwp_exit();
 	} else {
 		self->pt_state = PT_STATE_ZOMBIE;
 		pthread_mutex_unlock(&self->pt_lock);
 		/* Note: name will be freed by the joiner. */
-		_lwp_exit();
 	}
+
+	/* The last thread exits the process as if exit(0) had been called. */
+	if (atomic_fetch_sub_explicit(&pthread__active, 1,
+	    memory_order_acq_rel) == 1)
+		exit(0);
+	_lwp_exit();
 
 out:
 	/*NOTREACHED*/

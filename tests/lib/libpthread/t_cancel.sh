@@ -34,7 +34,10 @@ register_while_disabled_head()
 }
 register_while_disabled_body()
 {
-	atf_check -o inline:"You should see this.\n" \
+	# The cancellation ends the last thread, so the process exits as
+	# if by exit(0): the buffered printf line is flushed after the
+	# unbuffered write.
+	atf_check -o inline:"You should see this.\nCancellation test: Self-cancellation and disabling.\n" \
 	    "$(atf_get_srcdir)/h_cancel"
 }
 

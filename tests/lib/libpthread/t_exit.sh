@@ -35,7 +35,20 @@ main_thread_body()
 	atf_check -o ignore "$(atf_get_srcdir)/h_exit"
 }
 
+atf_test_case last_thread
+last_thread_head()
+{
+	atf_set "descr" "Checks that pthread_exit() in the last thread" \
+	    "exits the process as exit(0) does"
+}
+last_thread_body()
+{
+	atf_check -o inline:"second atexit\n" "$(atf_get_srcdir)/h_exit" thread
+	atf_check -o inline:"child atexit\n" "$(atf_get_srcdir)/h_exit" fork
+}
+
 atf_init_test_cases()
 {
 	atf_add_test_case main_thread
+	atf_add_test_case last_thread
 }
