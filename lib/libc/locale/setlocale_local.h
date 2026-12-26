@@ -72,7 +72,7 @@ char			*__setlocale(int, const char *);
 
 const char *_generic_LC_ALL_setlocale(
     const char * __restrict, struct _locale * __restrict);
-const char *_dummy_LC_COLLATE_setlocale(
+const char *_bsd_LC_COLLATE_setlocale(
     const char * __restrict, struct _locale * __restrict);
 const char *_citrus_LC_CTYPE_setlocale(
     const char * __restrict, struct _locale * __restrict);

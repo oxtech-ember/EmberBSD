@@ -3334,6 +3334,7 @@
 ./usr/tests/lib/libc/locale/t_c16rtomb			tests-lib-tests		compattestfile,atf
 ./usr/tests/lib/libc/locale/t_c32rtomb			tests-lib-tests		compattestfile,atf
 ./usr/tests/lib/libc/locale/t_c8rtomb			tests-lib-tests		compattestfile,atf
+./usr/tests/lib/libc/locale/t_collate			tests-lib-tests		compattestfile,atf
 ./usr/tests/lib/libc/locale/t_ctype1			tests-obsolete		obsolete
 ./usr/tests/lib/libc/locale/t_ctype2			tests-obsolete		obsolete
 ./usr/tests/lib/libc/locale/t_digittoint		tests-lib-tests		compattestfile,atf

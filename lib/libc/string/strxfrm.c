@@ -45,8 +45,11 @@ __RCSID("$NetBSD: strxfrm.c,v 1.14 2013/05/17 12:55:57 joerg Exp $");
 
 #include <assert.h>
 #include <locale.h>
+#include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 #include "setlocale_local.h"
+#include "collate_local.h"
 
 __weak_alias(strxfrm_l, _strxfrm_l)
 
@@ -58,16 +61,29 @@ __weak_alias(strxfrm_l, _strxfrm_l)
 size_t
 strxfrm_l(char *dst, const char *src, size_t n, locale_t loc)
 {
-	size_t srclen, copysize;
+	const _CollateLocale *table;
+	wchar_t buf[_COLLATE_WBUF], *alloc = NULL;
+	const wchar_t *w;
+	size_t srclen, copysize, xlen;
 
 	_DIAGASSERT(src != NULL);
 
-	/* XXX: LC_COLLATE should be implemented. */
-	/* LINTED */(void)loc;
+	table = _COLLATE_LOCALE(loc);
+	if (table != NULL && *src != '\0') {
+		w = _collate_towcs(src, buf, _COLLATE_WBUF, &alloc, loc);
+		if (w != NULL &&
+		    (xlen = _collate_sxfrm(table, w, dst, n)) != (size_t)-1) {
+			free(alloc);
+			if (n > xlen)
+				dst[xlen] = '\0';
+			else if (n != 0)
+				dst[n - 1] = '\0';
+			return xlen;
+		}
+		/* Not valid in the encoding: the bytes stand for themselves. */
+		free(alloc);
+	}
 
-	/*
-	 * Since locales are unimplemented, this is just a copy.
-	 */
 	srclen = strlen(src);
 	if (n != 0) {
 		_DIAGASSERT(dst != NULL);

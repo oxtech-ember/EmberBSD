@@ -45,8 +45,11 @@ __RCSID("$NetBSD: strcoll.c,v 1.12 2013/05/17 12:55:57 joerg Exp $");
 
 #include <assert.h>
 #include <locale.h>
+#include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 #include "setlocale_local.h"
+#include "collate_local.h"
 
 __weak_alias(strcoll_l, _strcoll_l)
 
@@ -60,13 +63,31 @@ strcoll(const char *s1, const char *s2)
 	return strcoll_l(s1, s2, _current_locale());
 }
 
+/*
+ * Compare as wide strings in the locale's collation.  Strings that are
+ * not valid in the locale's encoding compare as bytes, with errno set.
+ */
 int
 strcoll_l(const char *s1, const char *s2, locale_t loc)
 {
+	const _CollateLocale *table;
+	wchar_t b1[_COLLATE_WBUF], b2[_COLLATE_WBUF];
+	wchar_t *a1 = NULL, *a2 = NULL;
+	const wchar_t *w1, *w2;
+	int ret;
+
 	_DIAGASSERT(s1 != NULL);
 	_DIAGASSERT(s2 != NULL);
 
-	/* LC_COLLATE is unimplemented, hence always "C" */
-	/* LINTED */ (void)loc;
-	return (strcmp(s1, s2));
+	table = _COLLATE_LOCALE(loc);
+	if (table == NULL)
+		return strcmp(s1, s2);
+	if ((w1 = _collate_towcs(s1, b1, _COLLATE_WBUF, &a1, loc)) == NULL ||
+	    (w2 = _collate_towcs(s2, b2, _COLLATE_WBUF, &a2, loc)) == NULL)
+		ret = strcmp(s1, s2);
+	else
+		ret = _collate_wcscoll(table, w1, w2);
+	free(a1);
+	free(a2);
+	return ret;
 }

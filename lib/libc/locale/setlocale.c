@@ -47,7 +47,7 @@ const char *_PathLocale = NULL;
 
 static _locale_set_t all_categories[_LC_LAST] = {
 	[LC_ALL     ] = &_generic_LC_ALL_setlocale,
-	[LC_COLLATE ] = &_dummy_LC_COLLATE_setlocale,
+	[LC_COLLATE ] = &_bsd_LC_COLLATE_setlocale,
 	[LC_CTYPE   ] = &_citrus_LC_CTYPE_setlocale,
 	[LC_MONETARY] = &_citrus_LC_MONETARY_setlocale,
 	[LC_NUMERIC ] = &_citrus_LC_NUMERIC_setlocale,

@@ -49,19 +49,19 @@ static struct test {
 } tests[] = {
 	{
 		"C", {
-			L"A string beginning with a"
+			L"A string beginning with a",
 			L"Capital Letter",
 			L"always comes before",
 			L"another beginning lowercase",
 			L"assuming ASCII of course",
 			NULL }
-	} , {
+	} , { /* letters before case: the capital comes last here */
 		"en_US.UTF-8", {
-			L"A string beginning with a"
-			L"Capital Letter",
+			L"A string beginning with a",
 			L"always comes before",
 			L"another beginning lowercase",
 			L"assuming ASCII of course",
+			L"Capital Letter",
 			NULL }
 	},
 		/*
@@ -77,21 +77,25 @@ static struct test {
 			L"Assoziation",
 			NULL }
 	}, {
-		"ru_RU.KOI-8", {
+		/* wide literals are Unicode, so a UTF-8 locale */
+		"ru_RU.UTF-8", {
 			L"едок",
 			L"ёж",
 			L"ездить",
 			NULL }
-	}, { /* Old-style Spanish collation, expect fail with DUCET */
+	}, { /* Modern Spanish: ch and ll are not letters of their own */
 		"es_ES.UTF-8", {
+			L"chispa",
 			L"cinco",
 			L"credo",
-			L"chispa",
+			L"llama",
 			L"lomo",
 			L"luz",
-			L"llama",
+			L"nube",
+			L"\u00f1and\u00fa",
+			L"oso",
 			NULL }
-	}, { /* We don't have Slovak locale files, expect fail */
+	}, {
 		"sk_SK.UTF-8", {
 			L"baa",
 			L"baá",
@@ -137,7 +141,6 @@ ATF_TC_BODY(wcscoll, tc)
 {
 	struct test *t;
 
-	atf_tc_expect_fail("LC_COLLATE support is not yet fully implemented");
 	for (t = &tests[0]; t->locale != NULL; ++t)
 		h_wcscoll(t);
 }

@@ -3,7 +3,7 @@
 .include <bsd.own.mk>
 
 SUBDIR=	acpica am-utils bc byacc cron dhcpcd elftoolchain/common \
-	ekermit elftosb fetch file flex ${EXTERNAL_JEMALLOC_SUBDIR} less \
+	ekermit elftosb fetch file flex freebsd-locale ${EXTERNAL_JEMALLOC_SUBDIR} less \
 	libarchive libevent liblzf libpcap mdocml \
 	ntp openresolv tcpdump tmux top tre zstd
 

@@ -32,7 +32,7 @@
 .\"     from: @(#)strxfrm.3	8.1 (Berkeley) 6/4/93
 .\"	$NetBSD: strxfrm.3,v 1.12 2019/03/18 02:15:21 mrg Exp $
 .\"
-.Dd March 6, 2019
+.Dd December 26, 2026
 .Dt STRXFRM 3
 .Os
 .Sh NAME
@@ -47,18 +47,30 @@
 .Sh DESCRIPTION
 The
 .Fn strxfrm
-function does something horrible.
-The idea is to
-.Dq un-localize
-a string: the function transforms
-.Ar src ,
-storing the result in
-.Ar dst ,
-such that
+function converts
+.Fa src
+to a sort key for the current locale.
+It writes at most
+.Fa n
+bytes to
+.Fa dst .
+Compare two keys with
 .Xr strcmp 3
-on transformed strings returns what
+to get the same ordering as
 .Xr strcoll 3
-on the original untransformed strings would return.
+on the original strings.
+Generate both keys in the same locale.
+.Sh RETURN VALUES
+The function returns the size of the key in bytes, excluding the
+terminating null byte.
+If the return value is at least
+.Fa n ,
+the key does not fit.
+To determine the required space, pass a null pointer for
+.Fa dst
+and zero for
+.Fa n ,
+then add one byte for the terminator.
 .Sh SEE ALSO
 .Xr bcmp 3 ,
 .Xr memcmp 3 ,
@@ -72,8 +84,3 @@ The
 function
 conforms to
 .St -ansiC .
-.Sh BUGS
-Since locales are not fully implemented on
-.Nx ,
-.Fn strxfrm
-just returns a copy of the original string.

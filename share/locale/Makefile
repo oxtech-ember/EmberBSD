@@ -5,7 +5,7 @@
 NOOBJ=	# defined
 NOMAN=	# defined
 
-SUBDIR=	ctype monetary numeric time messages
+SUBDIR=	collate ctype monetary numeric time messages
 
 FILES=		locale.alias
 FILESOWN=	${LOCALEOWN}

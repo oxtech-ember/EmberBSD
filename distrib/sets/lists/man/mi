@@ -307,6 +307,7 @@
 ./usr/share/man/cat1/linkfarm.0			man-obsolete		obsolete
 ./usr/share/man/cat1/ln.0			man-util-catman		.cat
 ./usr/share/man/cat1/locale.0			man-util-catman		.cat
+./usr/share/man/cat1/localedef.0			man-util-catman		.cat
 ./usr/share/man/cat1/locate.0			man-util-catman		.cat
 ./usr/share/man/cat1/lock.0			man-util-catman		.cat
 ./usr/share/man/cat1/logger.0			man-util-catman		.cat
@@ -3930,6 +3931,7 @@
 ./usr/share/man/man1/linkfarm.1			man-obsolete		obsolete
 ./usr/share/man/man1/ln.1			man-util-man		.man
 ./usr/share/man/man1/locale.1			man-util-man		.man
+./usr/share/man/man1/localedef.1			man-util-man		.man
 ./usr/share/man/man1/locate.1			man-util-man		.man
 ./usr/share/man/man1/lock.1			man-util-man		.man
 ./usr/share/man/man1/logger.1			man-util-man		.man

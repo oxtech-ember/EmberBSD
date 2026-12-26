@@ -37,6 +37,7 @@ __RCSID("$NetBSD: wcscoll.c,v 1.4 2013/05/17 12:55:57 joerg Exp $");
 #include <wchar.h>
 #include <locale.h>
 #include "setlocale_local.h"
+#include "collate_local.h"
 
 /*
  * Compare strings with using collating information.
@@ -44,9 +45,15 @@ __RCSID("$NetBSD: wcscoll.c,v 1.4 2013/05/17 12:55:57 joerg Exp $");
 int
 wcscoll_l(const wchar_t *s1, const wchar_t *s2, locale_t loc)
 {
-	/* XXX: LC_COLLATE should be implemented. */
-	/* LINTED */ (void)loc;
-	return (wcscmp(s1, s2));
+	const _CollateLocale *table;
+
+	_DIAGASSERT(s1 != NULL);
+	_DIAGASSERT(s2 != NULL);
+
+	table = _COLLATE_LOCALE(loc);
+	if (table == NULL)
+		return (wcscmp(s1, s2));
+	return _collate_wcscoll(table, s1, s2);
 }
 
 int

@@ -32,7 +32,7 @@
 .\"
 .\"	@(#)setlocale.3	8.1 (Berkeley) 6/9/93
 .\"
-.Dd December 31, 2022
+.Dd December 26, 2026
 .Dt SETLOCALE 3
 .Os
 .Sh NAME
@@ -69,7 +69,21 @@ These are the categories and the sets of routines they select:
 .It Dv LC_ALL
 Set the entire locale generically.
 .It Dv LC_COLLATE
-Set a locale for string collation routines.
+Set the sort order for strings.
+The
+.Dq C
+and
+.Dq POSIX
+locales use byte order for narrow strings and code point order for
+wide strings.
+An installed locale without an
+.Dv LC_COLLATE
+table uses the same order.
+Use the same character encoding for
+.Dv LC_CTYPE
+and
+.Dv LC_COLLATE
+when selecting the categories independently.
 This controls alphabetic ordering in
 .Fn strcoll
 and
@@ -314,14 +328,6 @@ which may be altered by later calls to
 .Fn setlocale
 or
 .Fn localeconv .
-.Pp
-Currently,
-.Fn setlocale
-returns
-.Dv NULL
-and fails to change the locale when
-.Dv LC_COLLATE
-is modified independently of other values.
 .Sh EXAMPLES
 The following code illustrates how a program can initialize the
 international environment for one language, while selectively
@@ -392,8 +398,6 @@ In spite of the gnarly currency support in
 the standards don't include any functions
 for generalized currency formatting.
 .Pp
-.Dv LC_COLLATE
-is unimplemented (but does not make sense for many languages).
 Use of
 .Dv LC_MONETARY
 could lead to misleading results until we have a real time currency

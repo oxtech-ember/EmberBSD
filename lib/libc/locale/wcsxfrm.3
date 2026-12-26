@@ -39,7 +39,7 @@
 .\" FreeBSD: src/lib/libc/string/strxfrm.3,v 1.16 2002/09/06 11:24:06 tjr Exp
 .\" FreeBSD: /repoman/r/ncvs/src/lib/libc/string/wcsxfrm.3,v 1.2 2002/12/09 14:04:05 ru Exp
 .\"
-.Dd October 13, 2006
+.Dd December 26, 2026
 .Dt WCSXFRM 3
 .Os
 .Sh NAME
@@ -97,11 +97,3 @@ The
 .Fn wcsxfrm
 function conforms to
 .St -isoC-99 .
-.Sh BUGS
-The current implementation of
-.Fn wcsxfrm
-function disregards
-.Dv LC_COLLATE
-locales, and falls back to using the
-.Fn wcsncpy
-function.

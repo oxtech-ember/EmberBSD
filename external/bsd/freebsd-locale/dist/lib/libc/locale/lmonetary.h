@@ -1,8 +1,13 @@
-/* $NetBSD: dummy_lc_template.h,v 1.4 2013/04/14 23:30:16 joerg Exp $ */
-
 /*-
- * Copyright (c)2008 Citrus Project,
+ * SPDX-License-Identifier: BSD-2-Clause
+ *
+ * Copyright (c) 2000, 2001 Alexey Zelkin <phantom@FreeBSD.org>
  * All rights reserved.
+ *
+ * Copyright (c) 2011 The FreeBSD Foundation
+ *
+ * Portions of this software were developed by David Chisnall
+ * under sponsorship from the FreeBSD Foundation.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions
@@ -26,29 +31,40 @@
  * SUCH DAMAGE.
  */
 
-#ifndef _DUMMY_LC_TEMPLATE_H_
-#define _DUMMY_LC_TEMPLATE_H_
+#ifndef _LMONETARY_H_
+#define	_LMONETARY_H_
+#include "xlocale_private.h"
 
-#include "generic_lc_template_decl.h"
+struct lc_monetary_T {
+	const char	*int_curr_symbol;
+	const char	*currency_symbol;
+	const char	*mon_decimal_point;
+	const char	*mon_thousands_sep;
+	const char	*mon_grouping;
+	const char	*positive_sign;
+	const char	*negative_sign;
+	const char	*int_frac_digits;
+	const char	*frac_digits;
+	const char	*p_cs_precedes;
+	const char	*p_sep_by_space;
+	const char	*n_cs_precedes;
+	const char	*n_sep_by_space;
+	const char	*p_sign_posn;
+	const char	*n_sign_posn;
+	const char	*int_p_cs_precedes;
+	const char	*int_n_cs_precedes;
+	const char	*int_p_sep_by_space;
+	const char	*int_n_sep_by_space;
+	const char	*int_p_sign_posn;
+	const char	*int_n_sign_posn;
+};
+struct xlocale_monetary {
+	struct xlocale_component header;
+	char *buffer;
+	struct lc_monetary_T locale;
+};
 
-const char *
-_PREFIX(setlocale)(const char * __restrict name,
-    struct _locale * __restrict locale)
-{
-	if (name != NULL) {
-		if (*name == '\0')
-			name = _get_locale_env(_CATEGORY_NAME);
-		if (strcmp(name, locale->part_name[(size_t)_CATEGORY_ID])) {
-			if (!strcmp(_C_LOCALE, name))
-				name = _C_LOCALE;
-			else if (!strcmp(_POSIX_LOCALE, name))
-				name = _POSIX_LOCALE;
-			else
-				return NULL;
-			locale->part_name[(size_t)_CATEGORY_ID] = name;
-		}
-	}
-	return locale->part_name[(size_t)_CATEGORY_ID];
-}
+struct lc_monetary_T *__get_current_monetary_locale(locale_t loc);
+int	__monetary_load_locale(const char *);
 
-#endif /*_DUMMY_LC_TEMPLATE_H_*/
+#endif /* !_LMONETARY_H_ */

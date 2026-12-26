@@ -37,6 +37,7 @@ __RCSID("$NetBSD: wcsxfrm.c,v 1.5 2013/05/17 12:55:57 joerg Exp $");
 #include <wchar.h>
 #include <locale.h>
 #include "setlocale_local.h"
+#include "collate_local.h"
 
 /*
  * Compare strings with using collating information.
@@ -44,10 +45,20 @@ __RCSID("$NetBSD: wcsxfrm.c,v 1.5 2013/05/17 12:55:57 joerg Exp $");
 size_t
 wcsxfrm_l(wchar_t *s1, const wchar_t *s2, size_t n, locale_t loc)
 {
+	const _CollateLocale *table;
 	size_t len;
 
-	/* XXX: LC_COLLATE should be implemented. */
-	/* LINTED */(void)loc;
+	_DIAGASSERT(s2 != NULL);
+
+	table = _COLLATE_LOCALE(loc);
+	if (table != NULL && *s2 != L'\0' &&
+	    (len = _collate_wxfrm(table, s2, s1, n)) != (size_t)-1) {
+		if (n > len)
+			s1[len] = L'\0';
+		else if (n != 0)
+			s1[n - 1] = L'\0';
+		return len;
+	}
 
 	len = wcslen(s2);
 	if (len<n)

@@ -1,0 +1,42 @@
+FreeBSD localedef and collation data
+====================================
+
+See import.conf for the source revision and paths. The dist/ directory
+uses the FreeBSD layout so that relative includes resolve.
+
+  usr.bin/localedef     localedef(1), BSD-2-Clause, derived from the
+                        illumos command; it compiles locale definition
+                        sources into the binary files libc loads.
+  share/colldef_unicode LC_COLLATE sources for UTF-8 locales, generated
+                        by FreeBSD from the Unicode CLDR (Unicode
+                        license; the CLDR version is in the Makefile).
+  share/colldef         LC_COLLATE sources for single- and multi-byte
+                        legacy encodings, generated the same way.
+  tools/tools/locale/etc/final-maps
+                        POSIX charmaps the sources are compiled against.
+  lib/libc, include     the few FreeBSD libc headers localedef includes,
+                        which describe the files it writes.
+
+The build uses localedef only for LC_COLLATE.  libc's collation code
+(lib/libc/locale/collate.c and the strcoll family) is adapted from
+FreeBSD's and reads the files localedef writes.
+
+Wide characters: localedef converts each charmap entry to the wide
+character the locale's LC_CTYPE produces, and the collation tables are
+keyed by those values.  libc's LC_CTYPE is citrus, whose wide
+characters differ from FreeBSD's for some multibyte encodings, so the
+build replaces dist/usr.bin/localedef/wide.c with a version that produces the
+citrus values (see the comment at its top).
+
+
+Local changes
+-------------
+
+Preserve the checked priority-table growth in usr.bin/localedef/collate.c
+on import. Stop if the next index or byte count cannot be represented,
+or if allocation fails. The parser requires a valid priority index.
+
+The host tool and the target program use the same sources. On Darwin,
+the compatibility header forwards system type declarations to the host
+SDK. The C and POSIX locales use the built-in sort order. An installed
+locale with LC_CTYPE but no LC_COLLATE table uses that order as well.

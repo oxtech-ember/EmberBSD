@@ -91,10 +91,8 @@ ATF_TC_BODY(ordering, tc)
 {
 	struct test *t;
 
-	atf_tc_expect_fail("%s", "LC_COLLATE not supported");
 	for (t = &tests[0]; t->locale != NULL; ++t)
 		h_ordering(t);
-	atf_tc_expect_pass();
 }
 
 ATF_TP_ADD_TCS(tp)

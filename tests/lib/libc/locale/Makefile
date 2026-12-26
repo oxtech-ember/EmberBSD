@@ -8,6 +8,7 @@ TESTS_C+=	t_btowc
 TESTS_C+=	t_c16rtomb
 TESTS_C+=	t_c32rtomb
 TESTS_C+=	t_c8rtomb
+TESTS_C+=	t_collate
 TESTS_C+=	t_digittoint
 TESTS_C+=	t_ducet
 TESTS_C+=	t_iconv
