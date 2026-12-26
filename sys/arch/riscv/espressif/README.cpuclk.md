@@ -27,4 +27,8 @@ in power saving, at a fixed rate:
 | 80 MHz | 93 mA |
 | 40 MHz, from the crystal | 85 mA |
 
+With the governor, the same board at rest needed 87 mA, and 101 mA with
+`idle=0` (two pairs of 40 s, measured later than the table). It spent 86 % of the time
+at 80 MHz.
+
 40 MHz is not a rate of the driver yet: the radio is not tested with it.
