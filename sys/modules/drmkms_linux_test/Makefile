@@ -68,16 +68,27 @@ CPPFLAGS.drm618_managed.c+=	-D__KERNEL__ -include ${S}/external/bsd/drm2/drm618/
 CPPFLAGS.drm2-drm618-statics.c+=	-D__KERNEL__ -include ${S}/external/bsd/drm2/drm618/include/drm618_prefix.h
 CPPFLAGS.drm2-drm618-managed.c+=	-D__KERNEL__ -include ${S}/external/bsd/drm2/drm618/include/drm618_prefix.h
 
-# The kernel of the test VM has the 5.6 core built in: the three names of the
-# 6.18 drm_sysfs functions that it defines too are renamed in the two sources
-# that have them (the 6.18 core itself is not loaded here).
-DRM618_T_RENAME=	-Ddrm_sysfs_connector_add=t618_drm_sysfs_connector_add \
-		-Ddrm_sysfs_connector_remove=t618_drm_sysfs_connector_remove \
-		-Ddrm_sysfs_hotplug_event=t618_drm_sysfs_hotplug_event
+# The test kernel contains DRM 5.6. Keep the 6.18 test definitions
+# and their callers in a private namespace.
+.for sym in drm_sysfs_connector_add drm_sysfs_connector_remove drm_sysfs_hotplug_event
+CPPFLAGS.drm618_sysfs.c+=	-D${sym}=t618_${sym}
+CPPFLAGS.drm2-drm618-kdev.c+=	-D${sym}=t618_${sym}
+.endfor
+.for sym in drm_lease_owner drm_lease_destroy drm_lease_held _drm_lease_held \
+    drm_lease_revoke drm_lease_filter_crtcs drm_mode_create_lease_ioctl \
+    drm_mode_list_lessees_ioctl drm_mode_get_lease_ioctl drm_mode_revoke_lease_ioctl
+CPPFLAGS.drm618_lease.c+=	-D${sym}=t618_${sym}
+CPPFLAGS.drm2-drm618-kms.c+=	-D${sym}=t618_${sym}
+.endfor
+.for sym in drm_writeback_prepare_job drm_writeback_get_out_fence \
+    drm_writeback_cleanup_job drm_writeback_set_fb
+CPPFLAGS.drm618_unsupported.c+=	-D${sym}=t618_${sym}
+CPPFLAGS.drm2-drm618-kms.c+=	-D${sym}=t618_${sym}
+.endfor
 
 # drm618_file.c sees both kinds of file (see drm618_file.h).
 CPPFLAGS.drm618_file.c+=	-D__KERNEL__ -DDRM618_NBSD_FILE -include ${S}/external/bsd/drm2/drm618/include/drm618_prefix.h
-CPPFLAGS.drm618_sysfs.c+=	${DRM618_T_RENAME} -D__KERNEL__ -include ${S}/external/bsd/drm2/drm618/include/drm618_prefix.h
+CPPFLAGS.drm618_sysfs.c+=	-D__KERNEL__ -include ${S}/external/bsd/drm2/drm618/include/drm618_prefix.h
 CPPFLAGS.drm618_sleep.c+=	-D__KERNEL__ -include ${S}/external/bsd/drm2/drm618/include/drm618_prefix.h
 CPPFLAGS.drm618_sync_file.c+=	-D__KERNEL__ -include ${S}/external/bsd/drm2/drm618/include/drm618_prefix.h
 CPPFLAGS.drm618_scatterlist.c+=	-D__KERNEL__ -include ${S}/external/bsd/drm2/drm618/include/drm618_prefix.h
@@ -94,7 +105,7 @@ CPPFLAGS.drm618_gem_atomic_helper.c+=	-D__KERNEL__ -include ${S}/external/bsd/dr
 CPPFLAGS.drm618_unsupported.c+=	-D__KERNEL__ -include ${S}/external/bsd/drm2/drm618/include/drm618_prefix.h
 CPPFLAGS.drm2-drm618-gem.c+=	-D__KERNEL__ -include ${S}/external/bsd/drm2/drm618/include/drm618_prefix.h
 CPPFLAGS.drm2-drm618-task.c+=	-D__KERNEL__ -include ${S}/external/bsd/drm2/drm618/include/drm618_prefix.h
-CPPFLAGS.drm2-drm618-kdev.c+=	${DRM618_T_RENAME} -D__KERNEL__ -include ${S}/external/bsd/drm2/drm618/include/drm618_prefix.h
+CPPFLAGS.drm2-drm618-kdev.c+=	-D__KERNEL__ -include ${S}/external/bsd/drm2/drm618/include/drm618_prefix.h
 CPPFLAGS.drm2-drm618-file.c+=	-D__KERNEL__ -include ${S}/external/bsd/drm2/drm618/include/drm618_prefix.h
 
 WARNS=	3
