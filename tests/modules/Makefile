@@ -15,6 +15,7 @@ TESTS_C+=	t_builtin
 TESTS_C+=	t_kcov
 TESTS_C+=	t_ufetchstore
 TESTS_C+=	t_uvm
+TESTS_C+=	t_reclaim
 TESTS_C+=	t_tc_delta
 CPPFLAGS.t_ufetchstore.c+=-I${.CURDIR}/ufetchstore
 .for i in t_modctl t_builtin t_kcov
@@ -36,6 +37,7 @@ SUBDIR=		k_helper
 SUBDIR+=	k_helper2
 SUBDIR+=	k_helper3
 SUBDIR+=	k_uvm
+SUBDIR+=	reclaim_tester
 SUBDIR+=	swap_tester
 SUBDIR+=	threadpool_tester
 SUBDIR+=	affinity_tester

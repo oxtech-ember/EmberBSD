@@ -8,6 +8,6 @@ INCS=	uvm.h uvm_amap.h uvm_anon.h uvm_aobj.h uvm_device.h \
 	uvm_map.h uvm_object.h uvm_page.h \
 	uvm_pager.h uvm_param.h uvm_pdaemon.h uvm_pglist.h \
 	uvm_pmap.h uvm_prot.h uvm_stat.h \
-	uvm_swap.h
+	uvm_reclaim.h uvm_swap.h
 
 .include <bsd.kinc.mk>

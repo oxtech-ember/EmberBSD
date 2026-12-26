@@ -85,6 +85,7 @@ __KERNEL_RCSID(0, "$NetBSD: uvm_pdaemon.c,v 1.141 2026/08/23 22:08:41 riastradh 
 
 #include <uvm/uvm.h>
 #include <uvm/uvm_pdpolicy.h>
+#include <uvm/uvm_reclaim.h>
 #include <uvm/uvm_pgflcache.h>
 
 #ifdef UVMHIST
@@ -1372,6 +1373,14 @@ uvmpd_pool_drain_thread(void *arg)
 		mutex_enter(&bufcache_lock);
 		buf_drain(bufcnt << PAGE_SHIFT);
 		mutex_exit(&bufcache_lock);
+
+		/*
+		 * ask subsystems that cache pages of their own (reclaim
+		 * hooks) for what is still missing.
+		 */
+		bufcnt = uvmexp.freetarg - uvm_availmem(false);
+		if (bufcnt > 0)
+			(void)uvm_reclaim_run(bufcnt);
 
 		/*
 		 * drain a pool, and then re-enable the freelist cache.

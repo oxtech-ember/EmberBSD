@@ -43,6 +43,7 @@ file	uvm/uvm_page_array.c		uvm
 file	uvm/uvm_page_status.c		uvm
 file	uvm/uvm_pager.c			uvm
 file	uvm/uvm_pdaemon.c		uvm
+file	uvm/uvm_reclaim.c		uvm
 file	uvm/uvm_pdpolicy_clock.c	!pdpolicy_clockpro
 file	uvm/uvm_pdpolicy_clockpro.c	pdpolicy_clockpro
 file	uvm/uvm_pgflcache.c		uvm
