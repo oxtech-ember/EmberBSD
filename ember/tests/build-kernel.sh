@@ -1305,6 +1305,7 @@ netbsd.img
 rc.d/a133_boot_health
 rc.d/a133_gpu
 rc.d/a133_private_video
+rc.d/a133_wifi_health
 rc.d/rtwsdio_keyed
 rc.d/rtwsdio_ready'
 mkdir "$work/a133-extract"
@@ -1313,6 +1314,8 @@ cmp "$work/a133-extract/netbsd" "$work/a133-release/netbsd-EMBER64_A133"
 cmp "$work/a133-extract/netbsd.img" "$work/a133-release/netbsd-EMBER64_A133.img"
 cmp "$work/a133-extract/rc.d/a133_boot_health" "$repo/ember/boot/a133-boot-health.rc"
 test -x "$work/a133-extract/rc.d/a133_boot_health"
+cmp "$work/a133-extract/rc.d/a133_wifi_health" "$repo/ember/boot/a133-wifi-health.rc"
+test -x "$work/a133-extract/rc.d/a133_wifi_health"
 "$TEST_PYTHON" "$repo/ember/tools/boot-set.py" "$bundle" "$commit"
 if build_tablet_set "$work/a133-config" EMBER64; then
     echo 'accepted a kernel configuration of another profile' >&2; exit 1
