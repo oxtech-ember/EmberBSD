@@ -95,10 +95,12 @@ if [ "${FAIL_AT:-}" = dma-memory-contract.sh ]; then
 fi
 SH
 chmod +x "$work/src/ember/tools/dma-memory-contract.sh"
-# These read kernel sources that this fixture does not have.  They log
-# outside the counted prefixes.
-for contract in device-property raw-bus-dma; do
-cat > "$work/src/ember/tools/$contract-contract.sh" <<'SH'
+# Check the source root for contracts that read files outside this fixture.
+sys_root_contracts='tools/device-property-contract.sh tools/raw-bus-dma-contract.sh
+    tests/acpi-pci-link-irq-contract.sh tests/efi-fdt-select.sh
+    tests/pci-interrupt-routing.sh tests/xhci-bulk-zlp-contract.sh'
+for contract in $sys_root_contracts; do
+cat > "$work/src/ember/$contract" <<'SH'
 #!/bin/sh
 set -eu
 echo "sys-contract ${0##*/} $*" >> "$TEST_LOG"
@@ -752,8 +754,9 @@ count_contracts() {
     test "$(grep -c '^network-contract ' "$TEST_LOG")" -eq 11
     test "$(grep -c '^device-contract ' "$TEST_LOG")" -eq "$device_count"
     test "$(grep -c '^dma-contract ' "$TEST_LOG")" -eq 1
-    test "$(grep -c '^sys-contract device-property-contract.sh ' "$TEST_LOG")" -eq 1
-    test "$(grep -c '^sys-contract raw-bus-dma-contract.sh ' "$TEST_LOG")" -eq 1
+    for sys_script in $sys_root_contracts; do
+        test "$(grep -Fxc "sys-contract ${sys_script##*/} $work/src" "$TEST_LOG")" -eq 1
+    done
     test "$(grep -c '^sys-contract dw-apb-uart-fifo-contract.sh ' "$TEST_LOG")" -eq 1
     test "$(grep -c '^sys-contract specfs-rdev-contract.sh ' "$TEST_LOG")" -eq 1
     test "$(grep -c '^sys-contract pglist-single-contract.sh ' "$TEST_LOG")" -eq 1
@@ -1626,6 +1629,11 @@ for input in sys/arch/arm/dts/rk3506b-luckfox-lyra-zero-w.dts \
         "$work/src" "$work/changed" "$work/selected-contracts" > "$work/run.log"
     grep -Fxq 'ember/tests/rk3506-radio.sh' "$work/selected-contracts"
 done
+# The IRQ fixture uses the platform headers selected by ACPICA.
+printf '%s\n' sys/external/bsd/acpica/dist/include/platform/aclinux.h > "$work/changed"
+"$TEST_PYTHON" "$work/src/ember/tools/kernel-contracts-select.py" \
+    "$work/src" "$work/changed" "$work/selected-contracts" > "$work/run.log"
+grep -Fxq 'ember/tests/acpi-pci-link-irq-contract.sh' "$work/selected-contracts"
 # The PowerVR BO model also compiles the kernel page allocator.
 printf '%s\n' sys/uvm/uvm_pglist.c > "$work/changed"
 "$TEST_PYTHON" "$work/src/ember/tools/kernel-contracts-select.py" \

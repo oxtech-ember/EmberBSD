@@ -679,7 +679,7 @@ ember/tools/cixvpu-m2m-stream-contract.sh sys/dev/ic/cixvpu_fw.h
 ember/tools/cixvpu-m2m-stream-contract.sh sys/sys/ioccom.h
 ember/tests/acpi-pci-link-irq-contract.sh ember/tests/acpi-pci-link-irq-contract.c
 ember/tests/acpi-pci-link-irq-contract.sh sys/dev/acpi/acpi_pci_link.c
-ember/tests/acpi-pci-link-irq-contract.sh sys/external/bsd/acpica/dist/include/
+ember/tests/acpi-pci-link-irq-contract.sh sys/external/bsd/acpica/dist/include/**
 ember/tests/efi-fdt-select.sh ember/tests/efi-fdt-select.c
 ember/tests/efi-fdt-select.sh sys/stand/efiboot/efifdt.c
 ember/tests/pci-interrupt-routing.sh ember/tests/pci-interrupt-routing.c
