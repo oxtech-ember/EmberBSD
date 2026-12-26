@@ -141,12 +141,15 @@ ATF_TC_BODY(sig_and_proc, tc)
 {
 	struct kevent events[3];
 	pid_t pid;
-	int kq;
+	int kq, ready[2], status;
+	char c = 0;
 
+	ATF_REQUIRE(pipe(ready) == 0);
 	pid = fork();
 	ATF_REQUIRE(pid != -1);
 
 	if (pid == 0) {
+		(void)close(ready[0]);
 		/*
 		 * Child: create a kqueue and attach signal knotes
 		 * to curproc->p_klist.
@@ -160,7 +163,13 @@ ATF_TC_BODY(sig_and_proc, tc)
 		EV_SET(&events[0], SIGUSR1, EVFILT_SIGNAL, EV_ADD, 0, 0, NULL);
 		EV_SET(&events[1], SIGUSR2, EVFILT_SIGNAL, EV_ADD, 0, 0, NULL);
 
-		ATF_REQUIRE(kevent(kq, events, 2, &events[2], 1, NULL) == 1);
+		ATF_REQUIRE(kevent(kq, events, 2, NULL, 0, NULL) == 0);
+
+		/* Tell the parent that both filters are installed. */
+		ATF_REQUIRE(write(ready[1], &c, 1) == 1);
+		(void)close(ready[1]);
+
+		ATF_REQUIRE(kevent(kq, NULL, 0, &events[2], 1, NULL) == 1);
 		ATF_REQUIRE(events[2].filter == EVFILT_SIGNAL);
 		ATF_REQUIRE(events[2].ident == SIGUSR1);
 
@@ -179,6 +188,7 @@ ATF_TC_BODY(sig_and_proc, tc)
 		_exit(0);
 	}
 
+	(void)close(ready[1]);
 	/*
 	 * Parent: create a kqueue and attach a proc note to
 	 * child->p_klist.
@@ -193,13 +203,17 @@ ATF_TC_BODY(sig_and_proc, tc)
 	/* Ensure we never see stale data. */
 	memset(events, 0, sizeof(events));
 
-	/* Signal child to exit. */
+	/* Signal child to exit, as soon as it watches for the signal. */
+	ATF_REQUIRE(read(ready[0], &c, 1) == 1);
+	(void)close(ready[0]);
 	ATF_REQUIRE(kill(pid, SIGUSR1) == 0);
 
 	ATF_REQUIRE(kevent(kq, NULL, 0, events, 1, NULL) == 1);
 	ATF_REQUIRE(events[0].filter == EVFILT_PROC);
 	ATF_REQUIRE(events[0].ident == (uintptr_t)pid);
 	ATF_REQUIRE(events[0].fflags == NOTE_EXIT);
+	ATF_REQUIRE(waitpid(pid, &status, 0) == pid);
+	ATF_REQUIRE(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
 ATF_TP_ADD_TCS(tp)
