@@ -34,6 +34,13 @@ runs none, copy `usr/pkg/share/examples/fontconfig` to
 The update boot set carries the same scripts. An update replaces them in the
 new root, so a fix reaches an installed tablet. `rc.conf` stays as it is.
 
+The image records `wpa_supplicant` in `/var/log/wpa_supplicant.log`, mode 0600.
+Look there for the time and the reason of a lost link. The file holds network
+names. It can also hold a broken line of the configuration with its key, so do
+not copy it to an open place. These messages do not go to
+`/var/log/messages`. An installed tablet keeps its old `rc.conf` and
+`syslog.conf`, so it records nothing until you change them.
+
 The image mounts the root without `log`. With `log`, a power cut can lose a
 file after a successful `fsync(2)`. If a tablet has `log` on the root line of
 `fstab`, remove it.
