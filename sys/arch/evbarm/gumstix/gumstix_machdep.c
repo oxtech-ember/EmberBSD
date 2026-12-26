@@ -566,15 +566,32 @@ process_kernel_args(int argc, char *argv[])
 		gxio_config_expansion(NULL);
 }
 
+#if defined(GUMSTIX_NETBSD_ARGS_BUSHEADER) || \
+    defined(GUMSTIX_NETBSD_ARGS_EXPANSION) || \
+    defined(GUMSTIX_NETBSD_ARGS_CONSOLE)
+static void
+take_bootarg(char *arg, char *value, char *dst, size_t size)
+{
+	char *rest = strchr(value, ' ');
+
+	if (rest != NULL)
+		*rest++ = '\0';
+	strlcpy(dst, value, size);
+	if (rest != NULL)
+		memmove(arg, rest, strlen(rest) + 1);
+	else
+		*arg = '\0';
+}
+#endif
+
 static void
 process_kernel_args_liner(char *args)
 {
-	int i = 0;
 	char *p = NULL;
 
 	boothowto = 0;
 
-	strncpy(bootargs, args, sizeof(bootargs));
+	strlcpy(bootargs, args, sizeof(bootargs));
 #if defined(GUMSTIX_NETBSD_ARGS_BUSHEADER) || \
     defined(GUMSTIX_NETBSD_ARGS_EXPANSION)
 	{
@@ -587,17 +604,10 @@ process_kernel_args_liner(char *args)
 			q = p + strlen(busheader_name);
 #endif
 		if (p) {
-			char expansion[256], c;
+			char expansion[256];
 
-			i = 0;
-			do {
-				c = *(q + i);
-				if (c == ' ')
-					c = '\0';
-				expansion[i++] = c;
-			} while (c != '\0' && i < sizeof(expansion));
+			take_bootarg(p, q, expansion, sizeof(expansion));
 			gxio_config_expansion(expansion);
-			strcpy(p, q + i);
 		}
 	}
 #endif
@@ -606,17 +616,9 @@ process_kernel_args_liner(char *args)
 #ifdef GUMSTIX_NETBSD_ARGS_CONSOLE
 	p = strstr(bootargs, console_name);
 	if (p != NULL) {
-		char c;
-
-		i = 0;
-		do {
-			c = *(p + strlen(console_name) + i);
-			if (c == ' ')
-				c = '\0';
-			console[i++] = c;
-		} while (c != '\0' && i < sizeof(console));
+		take_bootarg(p, p + strlen(console_name), console,
+		    sizeof(console));
 		consinit();
-		strcpy(p, p + strlen(console_name) + i);
 	}
 #endif
 	boot_args = bootargs;

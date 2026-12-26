@@ -175,7 +175,7 @@ out:
 	buf = NULL;
 good:
 	if (p++ != NULL) 
-		strcpy(p, p + 1);
+		memmove(p, p + 1, strlen(p));
 	free(drives);
 	free(vname);
 	errno = savee;

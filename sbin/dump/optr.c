@@ -504,7 +504,8 @@ lastdump(char arg)
 			continue;
 		date = (char *)ctime(&dtwalk->dd_ddate);
 		date[24] = '\0';
-		strcpy(date + 16, date + 19);	/* blast away seconds */
+		/* blast away seconds */
+		memmove(date + 16, date + 19, strlen(date + 19) + 1);
 		lastname = dtwalk->dd_name;
 		dt = fstabsearch(dtwalk->dd_name);
 		dumpme = (dt != NULL &&

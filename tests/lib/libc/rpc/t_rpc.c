@@ -281,6 +281,33 @@ main(int argc, char *argv[])
 
 #else
 
+extern char *_get_next_token(char *, int);
+
+ATF_TC_WITHOUT_HEAD(netpath_escapes);
+ATF_TC_BODY(netpath_escapes, tc)
+{
+	char buf[176], suffix[129], expected[144];
+
+	/* Both escape paths move the tail over its first byte. */
+	for (size_t n = 1; n < sizeof(suffix); n++) {
+		suffix[n - 1] = 'a' + (n - 1) % 26;
+		suffix[n] = '\0';
+		for (unsigned off = 0; off < 16; off++) {
+			char *p = buf + off;
+			for (int colon = 0; colon <= 1; colon++) {
+				snprintf(p, sizeof(buf) - off, "xy\\%s%s:next",
+				    colon ? ":" : "", suffix);
+				snprintf(expected, sizeof(expected), "xy%s%s",
+				    colon ? ":" : "", suffix);
+				char *next = _get_next_token(p, ':');
+				ATF_REQUIRE(next != NULL);
+				ATF_REQUIRE_STREQ(expected, p);
+				ATF_REQUIRE_STREQ("next", next);
+			}
+		}
+	}
+}
+
 ATF_TC(get_svc_addr_tcp);
 ATF_TC_HEAD(get_svc_addr_tcp, tc)
 {
@@ -368,6 +395,7 @@ ATF_TC_BODY(udp_poll, tc)
 
 ATF_TP_ADD_TCS(tp)
 {
+	ATF_TP_ADD_TC(tp, netpath_escapes);
 	ATF_TP_ADD_TC(tp, get_svc_addr_udp);
 	ATF_TP_ADD_TC(tp, get_svc_addr_tcp);
 	ATF_TP_ADD_TC(tp, raw);
