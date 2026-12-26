@@ -653,14 +653,20 @@ ATF_TC_BODY(timedmutex4, tc)
 ATF_TC_WITHOUT_HEAD(robust_shared);
 ATF_TC_BODY(robust_shared, tc)
 {
+	struct shared {
+		pthread_mutex_t locks[2];
+		unsigned int value;
+	} *shared;
 	pthread_mutexattr_t attr;
 	pthread_mutex_t *m;
 	pid_t pid;
-	int status;
+	int fd[2], status;
+	char ready;
 
-	m = mmap(NULL, 2 * sizeof(*m), PROT_READ | PROT_WRITE,
+	shared = mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE,
 	    MAP_SHARED | MAP_ANON, -1, 0);
-	ATF_REQUIRE(m != MAP_FAILED);
+	ATF_REQUIRE(shared != MAP_FAILED);
+	m = shared->locks;
 	PTHREAD_REQUIRE(pthread_mutexattr_init(&attr));
 	PTHREAD_REQUIRE(pthread_mutexattr_setpshared(&attr,
 	    PTHREAD_PROCESS_SHARED));
@@ -672,15 +678,29 @@ ATF_TC_BODY(robust_shared, tc)
 	/* The child must register its own list even if the parent has one. */
 	PTHREAD_REQUIRE(pthread_mutex_lock(&m[0]));
 	PTHREAD_REQUIRE(pthread_mutex_unlock(&m[0]));
+	ATF_REQUIRE_EQ(pipe(fd), 0);
 	pid = fork();
 	ATF_REQUIRE(pid != -1);
-	if (pid == 0)
-		_exit(pthread_mutex_lock(&m[0]) || pthread_mutex_lock(&m[1]));
+	if (pid == 0) {
+		(void)close(fd[0]);
+		if (pthread_mutex_lock(&m[0]) || pthread_mutex_lock(&m[1]))
+			_exit(1);
+		if (write(fd[1], "!", 1) != 1)
+			_exit(2);
+		shared->value = 42;
+		_exit(0);
+	}
+	(void)close(fd[1]);
+	ATF_REQUIRE_EQ(read(fd[0], &ready, 1), 1);
+	(void)close(fd[0]);
+
+	/* Only lock recovery orders the store after the pipe write. */
+	PTHREAD_REQUIRE_STATUS(pthread_mutex_lock(&m[1]), EOWNERDEAD);
+	ATF_REQUIRE_EQ(shared->value, 42);
 	ATF_REQUIRE_EQ(waitpid(pid, &status, 0), pid);
 	ATF_REQUIRE(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 
 	PTHREAD_REQUIRE_STATUS(pthread_mutex_trylock(&m[0]), EOWNERDEAD);
-	PTHREAD_REQUIRE_STATUS(pthread_mutex_trylock(&m[1]), EOWNERDEAD);
 	PTHREAD_REQUIRE(pthread_mutex_consistent(&m[0]));
 	PTHREAD_REQUIRE(pthread_mutex_unlock(&m[0]));
 	PTHREAD_REQUIRE(pthread_mutex_unlock(&m[1]));
@@ -689,7 +709,7 @@ ATF_TC_BODY(robust_shared, tc)
 	PTHREAD_REQUIRE_STATUS(pthread_mutex_trylock(&m[1]), ENOTRECOVERABLE);
 	PTHREAD_REQUIRE(pthread_mutex_destroy(&m[0]));
 	PTHREAD_REQUIRE(pthread_mutex_destroy(&m[1]));
-	ATF_REQUIRE_EQ(munmap(m, 2 * sizeof(*m)), 0);
+	ATF_REQUIRE_EQ(munmap(shared, sizeof(*shared)), 0);
 }
 #endif
 

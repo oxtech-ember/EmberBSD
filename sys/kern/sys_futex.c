@@ -1861,6 +1861,14 @@ release_futex(uintptr_t const uptr, lwpid_t const tid, bool const is_pi,
 		goto wake;
 
 	/*
+	 * Publishing FUTEX_OWNER_DIED releases the lock.  Order the
+	 * owner's stores and our read of the list link before another
+	 * owner can acquire the lock and replace the link.  Pairs with
+	 * membar_acquire in the user-space lock operation.
+	 */
+	membar_release();
+
+	/*
 	 * A waiter can set FUTEX_WAITERS before it enters the kernel.
 	 * Mark the word even if the queue does not exist yet.  A late
 	 * waiter checks the word under the same lock used by wake.
