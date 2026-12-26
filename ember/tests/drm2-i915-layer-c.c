@@ -1238,10 +1238,13 @@ t_irq(void)
 	CHECK(request_irq(ia, t_irq_h, IRQF_SHARED, "t618", &ida) == 0);
 	CHECK(t_irq_est == 1 && t_irq_func != NULL && t_irq_arg != NULL);
 	t_irq_ret = IRQ_HANDLED;
-	CHECK(t_irq_func(t_irq_arg) != 0 && t_irq_seen_irq == ia && t_irq_seen_id == &ida);
+	CHECK(t_irq_func != NULL && t_irq_arg != NULL &&
+	    t_irq_func(t_irq_arg) != 0 && t_irq_seen_irq == ia &&
+	    t_irq_seen_id == &ida);
 	t_irq_ret = IRQ_NONE;
 	t_irq_seen_irq = 0;
-	CHECK(t_irq_func(t_irq_arg) == 0 && t_irq_seen_irq == ia);
+	CHECK(t_irq_func != NULL && t_irq_arg != NULL &&
+	    t_irq_func(t_irq_arg) == 0 && t_irq_seen_irq == ia);
 	/* errors: a second user of the line, a number that is none, no handler, a refusal of the hardware */
 	CHECK(request_irq(ia, t_irq_h, IRQF_SHARED, "t618", &idx) == -EBUSY);
 	CHECK(request_irq(9999, t_irq_h, 0, "t618", &idx) == -EINVAL);
@@ -1717,7 +1720,9 @@ t_unavail2(void)
 	CHECK(drm618_refusals() == r0);
 	CHECK(strcmp(power_group_name, "power") == 0);
 	CHECK(kobj_sysfs_ops.show != NULL && kobj_sysfs_ops.store != NULL);
-	CHECK(kobj_sysfs_ops.show(&ko2, &at, NULL) == -EIO && kobj_sysfs_ops.store(&ko2, &at, "x", 1) == -EIO);
+	CHECK(kobj_sysfs_ops.show != NULL && kobj_sysfs_ops.store != NULL &&
+	    kobj_sysfs_ops.show(&ko2, &at, NULL) == -EIO &&
+	    kobj_sysfs_ops.store(&ko2, &at, "x", 1) == -EIO);
 
 	/* the kobject of a class device and back */
 	kd = drm618_kdev_create(0, NULL, "t618k%d", 1);

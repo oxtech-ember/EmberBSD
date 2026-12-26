@@ -19,6 +19,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/pci.h>
 #include <linux/scatterlist.h>
+#include <linux/shrinker.h>
 
 #include <drm/drm_device.h>
 #include <drm/drm_drv.h>
@@ -95,6 +96,61 @@ static const struct drm_driver t_driver_plain = {
 void	drm618_gem_set_limit(device_t, size_t);
 extern u_int drm618_shmem_reserve;
 
+/* The test owns the only pin. The scan can drop it without allocating. */
+static unsigned long
+t_gem_count(struct shrinker *sh, struct shrink_control *sc __unused)
+{
+	struct drm_gem_shmem_object *s = sh->private_data;
+
+	return s->pages != NULL ? s->base.size >> PAGE_SHIFT : SHRINK_EMPTY;
+}
+
+static unsigned long
+t_gem_scan(struct shrinker *sh, struct shrink_control *sc)
+{
+	struct drm_gem_shmem_object *s = sh->private_data;
+
+	if (sc->nr_to_scan == 0 || s->pages == NULL)
+		return SHRINK_STOP;
+	drm_gem_shmem_unpin(s);
+	return s->base.size >> PAGE_SHIFT;
+}
+
+static void
+t_gem_reclaim(struct drm_device *dev)
+{
+	struct drm_gem_shmem_object *s;
+	struct shrinker *sh;
+
+	s = drm_gem_shmem_create(dev, 3 * PAGE_SIZE);
+	CHECK(!IS_ERR(s));
+	if (IS_ERR(s))
+		return;
+	sh = shrinker_alloc(0, "gem-test");
+	CHECK(sh != NULL);
+	if (sh == NULL)
+		goto out;
+	if (drm_gem_shmem_pin(s) != 0) {
+		CHECK(false);
+		goto out;
+	}
+	CHECK(s->pages != NULL && s->pages_use_count == 1);
+	sh->private_data = s;
+	sh->count_objects = t_gem_count;
+	sh->scan_objects = t_gem_scan;
+	shrinker_register(sh);
+	/* An object can release more pages than the requested budget. */
+	(void)uvm_reclaim_run(1);
+	shrinker_free(sh);
+	sh = NULL;
+	CHECK(s->pages == NULL && s->pages_use_count == 0);
+	if (s->pages != NULL)
+		drm_gem_shmem_unpin(s);
+out:
+	shrinker_free(sh);
+	drm_gem_object_put(&s->base);
+}
+
 int	drm2_shmem_run(void);
 
 int
@@ -124,6 +180,8 @@ drm2_shmem_run(void)
 	CHECK(IS_ERR(drm_gem_shmem_create(dev, SIZE_MAX - 100)));
 	s = drm_gem_shmem_create(dev, 1);
 	CHECK(!IS_ERR(s));
+	if (IS_ERR(s))
+		goto out;
 	CHECK(s->base.size == PAGE_SIZE);
 	CHECK(((struct t_obj *)s)->magic == 0x1234);	/* the driver's object */
 	CHECK(s->base.funcs == &t_funcs);
@@ -134,6 +192,8 @@ drm2_shmem_run(void)
 	/* the pages: holders */
 	s = drm_gem_shmem_create(dev, 5 * PAGE_SIZE - 7);
 	CHECK(!IS_ERR(s) && s->base.size == 5 * PAGE_SIZE);
+	if (IS_ERR(s))
+		goto out;
 	CHECK(drm_gem_shmem_pin(s) == 0);
 	CHECK(s->pages != NULL && s->pages_use_count == 1);
 	CHECK(drm_gem_shmem_pin(s) == 0 && s->pages_use_count == 2);
@@ -146,8 +206,12 @@ drm2_shmem_run(void)
 	CHECK(PTR_ERR(drm_gem_shmem_get_sg_table(s)) == -EINVAL);
 
 	/* the kernel mapping: the pages seen through it are the object's */
-	CHECK(drm_gem_shmem_vmap(s, &map) == 0);
-	CHECK(!map.is_iomem && map.vaddr != NULL);
+	if (drm_gem_shmem_vmap(s, &map) != 0 || map.is_iomem ||
+	    map.vaddr == NULL || s->pages == NULL) {
+		CHECK(false);
+		drm_gem_object_put(&s->base);
+		goto out;
+	}
 	va = map.vaddr;
 	CHECK(s->vaddr == va && s->vmap_use_count == 1 && s->pages_use_count == 1);
 	for (i = 0; i < 5 * PAGE_SIZE; i++)
@@ -162,7 +226,12 @@ drm2_shmem_run(void)
 				same = false;
 	}
 	CHECK(same);
-	CHECK(drm_gem_shmem_vmap(s, &map2) == 0 && map2.vaddr == va);
+	if (drm_gem_shmem_vmap(s, &map2) != 0) {
+		CHECK(false);
+		drm_gem_object_put(&s->base);
+		goto out;
+	}
+	CHECK(map2.vaddr == va);
 	CHECK(s->vmap_use_count == 2 && s->pages_use_count == 1);
 	drm_gem_shmem_vunmap(s, &map2);
 	CHECK(s->vmap_use_count == 1 && s->vaddr == va && map2.vaddr == NULL);
@@ -182,6 +251,10 @@ drm2_shmem_run(void)
 	}
 	sgt = drm_gem_shmem_get_pages_sgt(s);
 	CHECK(!IS_ERR(sgt));
+	if (IS_ERR(sgt)) {
+		drm_gem_object_put(&s->base);
+		goto out;
+	}
 	CHECK(s->pages_use_count == 1 && s->pages != NULL);
 	sgt2 = drm_gem_shmem_get_pages_sgt(s);
 	CHECK(sgt2 == sgt && s->pages_use_count == 1);
@@ -224,15 +297,24 @@ drm2_shmem_run(void)
 
 	drm_gem_object_put(&s->base);		/* frees the table and the pages */
 	CHECK(t_freed == 2);
+	t_gem_reclaim(dev);
+	CHECK(t_freed == 3);
 	CHECK(drm618_dma_maps((struct device *)root_device) == 0);	/* and the map of the table */
 
 	/* an object without gem_create_object: the default functions */
 	s2 = drm_gem_shmem_create(dev2, 2 * PAGE_SIZE);
-	CHECK(!IS_ERR(s2) && s2->base.funcs != NULL);
-	CHECK(s2->base.funcs->free != NULL && s2->base.funcs->vm_ops != NULL);
-	CHECK(drm_gem_shmem_vmap(s2, &map) == 0 && map.vaddr != NULL);
-	((char *)map.vaddr)[PAGE_SIZE + 5] = 42;
-	CHECK(((const char *)page_address(s2->pages[1]))[5] == 42);
+	CHECK(!IS_ERR(s2));
+	if (IS_ERR(s2))
+		goto out;
+	CHECK(s2->base.funcs != NULL && s2->base.funcs->free != NULL &&
+	    s2->base.funcs->vm_ops != NULL);
+	if (drm_gem_shmem_vmap(s2, &map) != 0 || map.is_iomem ||
+	    map.vaddr == NULL || s2->pages == NULL) {
+		CHECK(false);
+	} else {
+		((char *)map.vaddr)[PAGE_SIZE + 5] = 42;
+		CHECK(((const char *)page_address(s2->pages[1]))[5] == 42);
+	}
 	drm_gem_object_put(&s2->base);		/* the mapping and the pages go with it */
 
 	/* limits: an object of the size of all memory, of 2^40 bytes, above the limit of the device */

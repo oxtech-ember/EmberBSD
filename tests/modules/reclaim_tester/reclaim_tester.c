@@ -128,7 +128,8 @@ test_pressure(void)
 	 * allocations stop at the kernel's reserve, which can be above
 	 * it; dig into the reserve, but stop at half the minimum.
 	 */
-	while (uvm_availmem(false) > uvmexp.freemin / 2) {
+	while (atomic_load_relaxed(&hook_calls) == 0 &&
+	    uvm_availmem(false) > uvmexp.freemin / 2) {
 		pg = uvm_pagealloc(NULL, 0, NULL, 0);
 		if (pg == NULL)
 			pg = uvm_pagealloc(NULL, 0, NULL, UVM_PGA_USERESERVE);
@@ -142,13 +143,14 @@ test_pressure(void)
 	uvm_kick_pdaemon();
 
 	/* The page daemon calls us, and memory comes back.  */
-	for (i = 0; i < 10 * hz && (hook_calls == 0 ||
+	for (i = 0; i < 10 * hz && (atomic_load_relaxed(&hook_calls) == 0 ||
 		 uvm_availmem(false) < uvmexp.freetarg); i++)
 		kpause("reclaimt", false, 1, NULL);
 
-	if (hook_calls == 0)
+	uvm_reclaim_hook_remove(&hook);
+	if (hook_calls == 0 || hook_freed == 0)
 		snprintf(result, sizeof(result),
-		    "hook never called (hoarded %zu, free %d, freemin %d)",
+		    "no pages returned (hoarded %zu, free %d, freemin %d)",
 		    nhoard + hook_freed, uvm_availmem(false), uvmexp.freemin);
 	else if (uvm_availmem(false) < uvmexp.freetarg)
 		snprintf(result, sizeof(result),
@@ -158,7 +160,6 @@ test_pressure(void)
 	else
 		snprintf(result, sizeof(result), "ok");
 
-	uvm_reclaim_hook_remove(&hook);
 	hoard_free_all();
 	printf("reclaim_tester: %u hook calls freed %zu pages\n",
 	    hook_calls, hook_freed);
