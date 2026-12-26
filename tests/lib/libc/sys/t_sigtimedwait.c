@@ -232,9 +232,29 @@ ATF_TC_BODY(sigwaitinfo_other_sig, tc)
 	    error, strerror(error), EINTR);
 }
 
+ATF_TC_WITHOUT_HEAD(sigtimedwait_negative_timeout);
+ATF_TC_BODY(sigtimedwait_negative_timeout, tc)
+{
+	struct timespec ts = { .tv_sec = -1, .tv_nsec = 0 };
+	sigset_t set;
+	siginfo_t si;
+
+	/* A time already past is a poll: the pending signal, else EAGAIN. */
+	sigemptyset(&set);
+	sigaddset(&set, SIGUSR1);
+	ATF_REQUIRE(sigprocmask(SIG_BLOCK, &set, NULL) == 0);
+	errno = 0;
+	ATF_CHECK_EQ(sigtimedwait(&set, &si, &ts), -1);
+	ATF_CHECK_EQ_MSG(errno, EAGAIN, "errno %d", errno);
+	ATF_REQUIRE(kill(getpid(), SIGUSR1) == 0);
+	ATF_CHECK_EQ(sigtimedwait(&set, &si, &ts), SIGUSR1);
+	ATF_CHECK_EQ(si.si_signo, SIGUSR1);
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 	ATF_TP_ADD_TC(tp, sigtimedwait_all0timeout);
+	ATF_TP_ADD_TC(tp, sigtimedwait_negative_timeout);
 	ATF_TP_ADD_TC(tp, sigtimedwait_NULL_timeout);
 	ATF_TP_ADD_TC(tp, sigtimedwait_small_timeout);
 	ATF_TP_ADD_TC(tp, sigtimedwait_small_timeout_alarm);

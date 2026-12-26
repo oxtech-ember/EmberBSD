@@ -757,7 +757,14 @@ sigtimedwait1(struct lwp *l, const struct sys_____sigtimedwait50_args *uap,
 		if (error)
 			return error;
 
-		if ((error = itimespecfix(&ts)) != 0)
+		/*
+		 * A time already past waits no more than zero does: a
+		 * pending signal is still taken, otherwise EAGAIN.
+		 */
+		if ((error = itimespecfix(&ts)) == ETIMEDOUT) {
+			ts.tv_sec = 0;
+			ts.tv_nsec = 0;
+		} else if (error != 0)
 			return error;
 
 		timo = tstohz(&ts);
