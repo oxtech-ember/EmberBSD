@@ -142,7 +142,10 @@ On ESP-Mosaico V1.2, with one access point at 2.4 GHz, an echo request each 0.2 
 came back after 90 ms on average, and after 17 ms without power saving. One of 900
 requests was lost. The speed of a transfer did not change clearly. Forty changes of
 the mode, a new association and a restart of the interface passed. The time depends
-on the beacon period of the access point. The saved current is not measured yet.
+on the beacon period of the access point.
+
+The whole board, on its battery and without traffic, needed 104 mA in place of 155 mA
+(three pairs of 50 s, the clock on the screen).
 
 ## Radio object producer
 
