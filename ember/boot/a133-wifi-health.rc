@@ -1,0 +1,215 @@
+#!/bin/sh
+# Origin: EmberBSD - A133 Wi-Fi recovery above the driver, AI-assisted.
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The driver owns recovery from its own faults.  This service handles
+# a link that stays lost, also without any driver report.  It counts the
+# time without an answer from the default gateway:
+#   2 minutes   reassociate, once;
+#   5 minutes   interface down and up, and a new DHCP lease, once;
+#   30 minutes  one reboot, only if the radio is dead and nobody has touched
+#               the screen for 10 minutes.
+# Any network in a fresh scan, ours or not, proves a live radio: no reboot.
+# There is no second reboot before the gateway has answered again.
+#
+# The service acts only after the gateway has answered once, and it records
+# that.  An installation whose gateway never answers ping is left alone.
+#
+# The radio is dead when the driver reports a latched transport.  A driver
+# without that value is judged by a fresh scan that finds nothing.
+# Touches come from the report trace of the touch driver.  The service keeps
+# only a checksum of it.  Without that trace it never reboots.
+#
+# It logs no network name, address or key.
+
+# PROVIDE: a133_wifi_health
+# REQUIRE: DAEMON
+
+. /etc/rc.subr
+
+name=a133_wifi_health
+rcvar=$name
+start_cmd=a133_wifi_health_start
+stop_cmd=a133_wifi_health_stop
+: ${a133_wifi_health:=NO}
+: ${a133_wifi_health_interface:=rtwsdio0}
+# Seconds between two rounds, and the steps in seconds without the gateway.
+: ${a133_wifi_health_interval:=10}
+: ${a133_wifi_health_reassociate:=120}
+: ${a133_wifi_health_restart:=300}
+: ${a133_wifi_health_reboot:=1800}
+# Seconds without a touch before a reboot.
+: ${a133_wifi_health_idle:=600}
+# Seconds a scan gets before its result is read.
+: ${a133_wifi_health_scan:=10}
+# Seconds before a live radio is looked at again.
+: ${a133_wifi_health_recheck:=300}
+: ${a133_wifi_health_radio:=hw.rtwsdio0.transport_error}
+: ${a133_wifi_health_touch:=hw.gt9xx0}
+# "answered": this gateway answers.  "rebooted": no second reboot yet.
+: ${a133_wifi_health_state:=/var/db/a133_wifi_health}
+: ${a133_wifi_health_pidfile:=/var/run/a133_wifi_health.pid}
+: ${a133_wifi_health_wpa_cli:=/usr/sbin/wpa_cli}
+: ${a133_wifi_health_ifconfig:=/sbin/ifconfig}
+: ${a133_wifi_health_dhcpcd:=/sbin/dhcpcd}
+: ${a133_wifi_health_route:=/sbin/route}
+: ${a133_wifi_health_ping:=/sbin/ping}
+: ${a133_wifi_health_sysctl:=/sbin/sysctl}
+: ${a133_wifi_health_shutdown:=/sbin/shutdown}
+
+a133_wifi_health_say()
+{
+	logger -p daemon.notice -t a133_wifi_health "$*"
+}
+
+# The gateway of the default route answers one ping.
+a133_wifi_health_reachable()
+{
+	gateway=$("$a133_wifi_health_route" -n get default 2>/dev/null |
+	    awk '$1 == "gateway:" { print $2; exit }')
+	[ -n "$gateway" ] || return 1
+	"$a133_wifi_health_ping" -n -q -c 1 -w 3 "$gateway" >/dev/null 2>&1
+}
+
+a133_wifi_health_wpa()
+{
+	"$a133_wifi_health_wpa_cli" -i "$a133_wifi_health_interface" "$@"
+}
+
+# The number of networks in a scan made now.  Fails if no scan could be read.
+a133_wifi_health_networks()
+{
+	a133_wifi_health_wpa bss_flush 0 >/dev/null 2>&1
+	a133_wifi_health_wpa scan >/dev/null 2>&1
+	sleep "$a133_wifi_health_scan"
+	found=$(a133_wifi_health_wpa scan_results 2>/dev/null) || return 1
+	# One header line, then one line for each network.  Count only.
+	printf '%s\n' "$found" | awk 'NR > 1 && NF { n++ } END { print n + 0 }'
+}
+
+a133_wifi_health_dead()
+{
+	latched=
+	if [ -n "$a133_wifi_health_radio" ]; then
+		latched=$("$a133_wifi_health_sysctl" -n \
+		    "$a133_wifi_health_radio" 2>/dev/null) || latched=
+	fi
+	[ "$latched" != 0 ] || return 1
+	if networks=$(a133_wifi_health_networks); then
+		[ "$networks" = 0 ]
+	else
+		# No scan at all: only the driver can say that it is dead.
+		[ -n "$latched" ]
+	fi
+}
+
+# A checksum of the last touch reports.  Fails without the trace.
+a133_wifi_health_touches()
+{
+	[ -n "$a133_wifi_health_touch" ] || return 1
+	trace=$("$a133_wifi_health_sysctl" -n \
+	    "$a133_wifi_health_touch.trace" 2>/dev/null) || return 1
+	printf '%s' "$trace" | cksum
+}
+
+a133_wifi_health_step()
+{
+	if [ $down -ge "$a133_wifi_health_reassociate" ] &&
+	    [ $done_steps -lt 1 ]; then
+		done_steps=1
+		a133_wifi_health_say "no gateway for ${down}s: reassociate"
+		a133_wifi_health_wpa reassociate >/dev/null 2>&1
+	elif [ $down -ge "$a133_wifi_health_restart" ] &&
+	    [ $done_steps -lt 2 ]; then
+		done_steps=2
+		a133_wifi_health_say "no gateway for ${down}s: restart the interface"
+		"$a133_wifi_health_ifconfig" "$a133_wifi_health_interface" down
+		sleep 2
+		"$a133_wifi_health_ifconfig" "$a133_wifi_health_interface" up
+		"$a133_wifi_health_dhcpcd" -n "$a133_wifi_health_interface" \
+		    >/dev/null 2>&1
+	elif [ $down -ge "$a133_wifi_health_reboot" ] &&
+	    [ $down -ge $look ] &&
+	    [ $idle -ge "$a133_wifi_health_idle" ] &&
+	    [ ! -f "$a133_wifi_health_state/rebooted" ]; then
+		# A scan disturbs an association: look only now and then.
+		look=$((down + a133_wifi_health_recheck))
+		a133_wifi_health_dead || return 0
+		# Without the mark a dead radio would reboot again and again.
+		touch "$a133_wifi_health_state/rebooted" && sync || return 0
+		a133_wifi_health_say "no gateway for ${down}s, radio dead: reboot"
+		"$a133_wifi_health_shutdown" -r now
+	fi
+}
+
+a133_wifi_health_watch()
+{
+	# This process outlives /etc/rc, as a133_boot_health does.
+	unset _rc_pid _rc_postprocessor_fd
+	exec 7>&- 8>&- 9>&-
+	down=0
+	done_steps=0
+	idle=0
+	look=0
+	seen=
+	last=$(date +%s)
+	while :; do
+		sleep "$a133_wifi_health_interval"
+		# A round takes longer while pings time out, so read the clock.
+		# It jumps when NTP sets it: then count one plain round.
+		now=$(date +%s)
+		passed=$((now - last))
+		last=$now
+		[ $passed -ge 0 ] &&
+		    [ $passed -le $((a133_wifi_health_interval * 6)) ] ||
+		    passed=$a133_wifi_health_interval
+		# The trace starts off, and a driver reload turns it off.
+		"$a133_wifi_health_sysctl" -n \
+		    "$a133_wifi_health_touch.trace_enable" 2>/dev/null |
+		    grep -q '^1$' || "$a133_wifi_health_sysctl" -w \
+		    "$a133_wifi_health_touch.trace_enable=1" >/dev/null 2>&1
+		if touches=$(a133_wifi_health_touches) &&
+		    [ "$touches" = "$seen" ]; then
+			idle=$((idle + passed))
+		else
+			idle=0
+			seen=$touches
+		fi
+		if a133_wifi_health_reachable; then
+			[ $done_steps -eq 0 ] ||
+			    a133_wifi_health_say "the gateway answers after ${down}s"
+			down=0
+			done_steps=0
+			look=0
+			[ -f "$a133_wifi_health_state/answered" ] ||
+			    touch "$a133_wifi_health_state/answered"
+			rm -f "$a133_wifi_health_state/rebooted"
+		elif [ -f "$a133_wifi_health_state/answered" ]; then
+			down=$((down + passed))
+			a133_wifi_health_step
+		fi
+	done
+}
+
+a133_wifi_health_start()
+{
+	if [ -f "$a133_wifi_health_pidfile" ] &&
+	    kill -0 "$(cat "$a133_wifi_health_pidfile")" 2>/dev/null; then
+		warn "$name is already running"
+		return 0
+	fi
+	mkdir -p "$a133_wifi_health_state" || return 1
+	a133_wifi_health_watch </dev/null >/dev/null 2>&1 &
+	echo $! > "$a133_wifi_health_pidfile"
+}
+
+a133_wifi_health_stop()
+{
+	if [ -f "$a133_wifi_health_pidfile" ]; then
+		kill "$(cat "$a133_wifi_health_pidfile")" 2>/dev/null
+		rm -f "$a133_wifi_health_pidfile"
+	fi
+}
+
+load_rc_config "$name"
+run_rc_command "$1"
