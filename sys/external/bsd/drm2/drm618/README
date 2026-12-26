@@ -521,8 +521,6 @@ and queues, sysfs and sysctl, a rest).  Requirements that are not obvious:
    non-zero; only a cancel (del_timer, drm618_timer_clear_expires) zeroes it.
    The layer's timer_list has no such field: a stored field or a side table,
    written by mod_timer and add_timer, is needed.
- - shrinker_alloc, shrinker_register, shrinker_free: now a record (drm618_shrinker.c,
-   below); the demand of the kernel for memory still does not reach the driver.
  - irq_work_sync: the shared irq_work clears its pending flag before the
    callback runs and has no running state; a wait for the callback to return
    needs one.
@@ -653,12 +651,12 @@ two __xa_ names stay on it):
    kernel: the state of the interrupted thread is saved, the registers are zero inside,
    the section runs at IPL_VM, is short and cannot be nested.  Not on other
    architectures (no caller).
- - Shrinkers are a record: shrinker_alloc, shrinker_register and shrinker_free keep a
-   list, and drm618_shrink_all(n) asks every registered shrinker (count, then scan of
-   at most n objects) and returns what the scans freed.  Limit: the demand of the kernel
-   for memory (the page daemon) is NOT delivered to them, there is no hook; they run
-   only when the driver asks.  The GEM pages of this layer are wired and not
-   swapped anyway.  The console says so once, at the first registration.
+ - The 5.6 and 6.18 interfaces register page-based shrinkers with UVM.
+   The pool drain thread shares the remaining page deficit after buf_drain.
+   A scan returns the number of pages released. SHRINK_STOP and an empty
+   cache contribute zero. A callback must not wait for memory or change
+   the hook list. Removal waits for active scans before the owner frees
+   the object. A wired GEM page can only return when its owner releases it.
 Checks: drm2-i915-layer-c (blocks of five orders, DMA32, zeroing, the return of the pages,
 frames and vmap_pfn with a cached and a write-combined mapping, SSE copies in the FPU
 section, shrinkers).

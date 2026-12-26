@@ -643,7 +643,7 @@ t_memory(void)
 	t_xmm0(x0, 0);					/* what the section before left in xmm0 is gone */
 	CHECK(memcmp(x0, z, sizeof(z)) == 0);
 
-	/* shrinkers: a record, scanned when asked */
+	/* Check registration, the page budget, and synchronous removal. */
 	{
 		struct shrinker *s1 = shrinker_alloc(0, "t618-%d", 7);
 		struct shrinker *s2 = shrinker_alloc(0, "t618-stop");
@@ -658,19 +658,25 @@ t_memory(void)
 		s2->scan_objects = t_sh_stop;
 		s2->private_data = (void *)(uintptr_t)3;
 		t_sh_counts = t_sh_scans = 0;
-		CHECK(drm618_shrink_all(100) == 0 && t_sh_counts == 0);		/* not registered: not asked */
+		(void)uvm_reclaim_run(100);
+		CHECK(t_sh_counts == 0);		/* not registered: not asked */
 		shrinker_register(s1);
 		shrinker_register(s1);						/* twice: once on the list */
 		CHECK(s1->registered);
-		CHECK(drm618_shrink_all(4) == 4 && t_sh_counts == 1 && t_sh_scans == 1 && t_sh_last_scan == 4);
-		CHECK(drm618_shrink_all(100) == 10 && t_sh_last_scan == 10);	/* what it counts, at most */
+		(void)uvm_reclaim_run(4);
+		CHECK(t_sh_counts == 1 && t_sh_scans == 1);
+		CHECK(t_sh_last_scan > 0 && t_sh_last_scan <= 4);
+		(void)uvm_reclaim_run(100);
+		CHECK(t_sh_last_scan <= 10);	/* what it counts, at most */
 		shrinker_register(s2);
 		t_sh_scans = 0;
-		CHECK(drm618_shrink_all(100) == 10 && t_sh_scans == 2);		/* SHRINK_STOP frees nothing */
+		(void)uvm_reclaim_run(100);
+		CHECK(t_sh_scans == 2);		/* SHRINK_STOP frees nothing */
 		shrinker_free(s2);
 		shrinker_free(s1);
 		t_sh_counts = t_sh_scans = 0;
-		CHECK(drm618_shrink_all(100) == 0 && t_sh_counts == 0);		/* gone from the list */
+		(void)uvm_reclaim_run(100);
+		CHECK(t_sh_counts == 0);		/* gone from the list */
 		shrinker_free(s3);						/* never registered */
 		shrinker_free(NULL);
 	}

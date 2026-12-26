@@ -32,7 +32,9 @@
 #ifndef _LINUX_SHRINKER_H_
 #define _LINUX_SHRINKER_H_
 
+#include <sys/errno.h>
 #include <uvm/uvm.h>
+#include <uvm/uvm_reclaim.h>
 
 struct shrink_control {
 	unsigned long	nr_to_scan;
@@ -47,21 +49,72 @@ struct shrinker {
 			    struct shrink_control *);
 	int		seeks;
 	size_t		batch;
+	void		*private_data;
+	unsigned int	flags;
+	char		name[40];
+	bool		registered;
+	struct uvm_reclaim_hook hook;
 };
 
 #define	SHRINK_STOP	(~0UL)
 
 #define	DEFAULT_SEEKS	2	/* XXX cargo-culted from Linux */
 
-static inline int
-register_shrinker(struct shrinker *shrinker __unused)
+/*
+ * Both DRM versions report counts and scan results in pages. The UVM
+ * owner bounds a pass and waits for a scan before it removes a hook.
+ * A callback must not wait for memory or change the hook list.
+ */
+#define	SHRINK_EMPTY	(~0UL - 1)
+
+static inline size_t
+linux_shrinker_count(void *arg)
 {
+	struct shrinker *s = arg;
+	struct shrink_control sc = { 0 };
+	const unsigned long n = (*s->count_objects)(s, &sc);
+
+	return n == SHRINK_EMPTY || n == SHRINK_STOP ? 0 : n;
+}
+
+static inline size_t
+linux_shrinker_scan(void *arg, size_t pages)
+{
+	struct shrinker *s = arg;
+	struct shrink_control sc = {
+		.nr_to_scan = pages,
+		.nr_scanned = pages,
+	};
+	const unsigned long n = (*s->scan_objects)(s, &sc);
+
+	return n == SHRINK_STOP || n == SHRINK_EMPTY ? 0 : n;
+}
+
+static inline int
+register_shrinker(struct shrinker *s)
+{
+
+	if (s->registered)
+		return 0;
+	if (s->count_objects == NULL || s->scan_objects == NULL)
+		return -EINVAL;
+	s->hook.urh_count = linux_shrinker_count;
+	s->hook.urh_reclaim = linux_shrinker_scan;
+	s->hook.urh_arg = s;
+	s->hook.urh_name = s->name[0] ? s->name : "drm";
+	uvm_reclaim_hook_add(&s->hook);
+	s->registered = true;
 	return 0;
 }
 
 static inline void
-unregister_shrinker(struct shrinker *shrinker __unused)
+unregister_shrinker(struct shrinker *s)
 {
+
+	if (s->registered) {
+		uvm_reclaim_hook_remove(&s->hook);
+		s->registered = false;
+	}
 }
 
 static inline bool
