@@ -113,6 +113,11 @@ memory is being allocated; the header says how old they are.
 See
 .Xr sysctl 7
 for how often the kernel walks.
+When the kernel provides
+.Va vm.contig.stats ,
+also show contiguous allocation results grouped by requested page count,
+including the free-run and aggressive paths, failures, waits, and elapsed
+time. Older kernels omit this section.
 .It Fl f
 Report fork statistics.
 .It Fl H

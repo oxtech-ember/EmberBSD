@@ -532,6 +532,19 @@ struct uvm_fragstat {
 	uint32_t	uf_pad;
 };
 
+/* vm.contig.stats: contiguous allocation requests grouped by page count. */
+#define UVM_CONTIG_ORDERS 16
+struct uvm_contigstat {
+	uint64_t	uc_requests;
+	uint64_t	uc_freerun;
+	uint64_t	uc_aggressive;
+	uint64_t	uc_failed;
+	uint64_t	uc_nowait;
+	uint64_t	uc_waited;
+	uint64_t	uc_ns;
+	uint64_t	uc_ns_max;
+};
+
 #ifdef _KERNEL
 /* we need this before including uvm_page.h on some platforms */
 extern struct uvmexp uvmexp;

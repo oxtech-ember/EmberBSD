@@ -2683,6 +2683,7 @@ privilege may change the value.
 .It vm.bufmem	int	no
 .It vm.bufmem_hiwater	int	yes
 .It vm.bufmem_lowater	int	yes
+.It vm.contig.stats	struct uvm_contigstat	no
 .It vm.execmax	int	yes
 .It vm.execmin	int	yes
 .It vm.filemax	int	yes
@@ -2722,6 +2723,21 @@ buffer cache.
 .It Li vm.bufmem_hiwater ( Dv VM_BUFMEM_HIWATER )
 The maximum amount of kernel memory to be used for the
 buffer cache.
+.It Li vm.contig.stats
+Contiguous allocation requests since boot, grouped by requested page count.
+The read-only value is an array of
+.Vt struct uvm_contigstat .
+Element
+.Va i
+covers requests from 2^i through 2^(i+1) - 1 pages.
+The last element covers all requests for 32768 pages or more.
+Only requests that enter the contiguous allocation path are counted.
+Each element reports requests served by a free run or the aggressive path,
+failed requests, failed non-waiting requests, requests that waited, and total
+and maximum elapsed nanoseconds.
+.Xr vmstat 1
+.Fl F
+shows the counters when the running kernel provides them.
 .It Li vm.execmax ( Dv VM_EXECMAX )
 The percentage of physical memory which will be reclaimed
 from other types of memory usage to store cached executable data.

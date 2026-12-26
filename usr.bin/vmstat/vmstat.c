@@ -1306,8 +1306,9 @@ void
 dofrag(void)
 {
 	struct uvm_fragstat *uf;
+	struct uvm_contigstat uc[UVM_CONTIG_ORDERS];
 	int age;
-	size_t len, i;
+	size_t len, uclen, i;
 	int k, maxk;
 
 	if (memf != NULL)
@@ -1351,6 +1352,43 @@ dofrag(void)
 		(void)putchar('\n');
 	}
 	free(uf);
+
+	uclen = sizeof(uc);
+	if (sysctlbyname("vm.contig.stats", uc, &uclen, NULL, 0) == -1) {
+		if (errno == ENOENT)
+			return;
+		err(1, "vm.contig.stats");
+	}
+	if (uclen != sizeof(uc))
+		errx(1, "unexpected vm.contig.stats size");
+	(void)printf("\ncontiguous allocation requests by size (pages)\n");
+	(void)printf("%7s %10s %10s %10s %10s %10s %10s %12s %12s\n",
+	    "size", "requests", "free", "aggressive", "failed", "nowait",
+	    "waited", "total ns", "max ns");
+	for (i = 0; i < UVM_CONTIG_ORDERS; i++) {
+		char sizebuf[32];
+		uint64_t first, last;
+
+		if (uc[i].uc_requests == 0)
+			continue;
+		first = 1ULL << i;
+		last = i == UVM_CONTIG_ORDERS - 1 ? UINT64_MAX :
+		    (1ULL << (i + 1)) - 1;
+		if (i == UVM_CONTIG_ORDERS - 1)
+			(void)snprintf(sizebuf, sizeof(sizebuf), "%" PRIu64 "+",
+			    first);
+		else if (first == last)
+			(void)snprintf(sizebuf, sizeof(sizebuf), "%" PRIu64, first);
+		else
+			(void)snprintf(sizebuf, sizeof(sizebuf), "%" PRIu64 "-%"
+			    PRIu64, first, last);
+		(void)printf("%7s %10" PRIu64 " %10" PRIu64 " %10" PRIu64
+		    " %10" PRIu64 " %10" PRIu64 " %10" PRIu64
+		    " %12" PRIu64 " %12" PRIu64 "\n",
+		    sizebuf, uc[i].uc_requests, uc[i].uc_freerun,
+		    uc[i].uc_aggressive, uc[i].uc_failed, uc[i].uc_nowait,
+		    uc[i].uc_waited, uc[i].uc_ns, uc[i].uc_ns_max);
+	}
 }
 
 void

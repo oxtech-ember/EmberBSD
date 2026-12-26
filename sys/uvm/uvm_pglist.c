@@ -151,7 +151,10 @@ CONTIG_EVCNT_DEFINE(latlong, "latency 1 s or more");
 static kmutex_t uvm_contig_stat_lock;
 static kmutex_t uvm_frag_lock;		/* vm.fragmentation, below */
 static kcondvar_t uvm_frag_cv;		/* its work and results */
-static void uvm_contig_account(int, int, uint64_t);
+static void uvm_contig_account(int, int, int, uint64_t, int, bool);
+
+/* vm.contig.stats; protected by uvm_contig_stat_lock. */
+static struct uvm_contigstat uvm_contig_stats[UVM_CONTIG_ORDERS];
 
 #define	CONTIG_FREERUN		1
 #define	CONTIG_AGGRESSIVE	2
@@ -454,7 +457,8 @@ uvm_pglistalloc_scan(int num, paddr_t low, paddr_t high, paddr_t alignment,
 
 static int
 uvm_pglistalloc_contig_aggressive(int num, paddr_t low, paddr_t high,
-    paddr_t alignment, paddr_t boundary, struct pglist *rlist)
+    paddr_t alignment, paddr_t boundary, struct pglist *rlist,
+    bool *waitedp)
 {
 	uint64_t ticket;
 	struct vm_page *pg;
@@ -512,6 +516,7 @@ again:
 		if (last)
 			break;
 		idle = took ? 0 : idle + 1;
+		*waitedp = true;
 		uvm_pglist_wait("pglac2", ticket, idle);
 	}
 
@@ -531,6 +536,7 @@ again:
 	if (error != 0 && num <= PGLIST_SMALL_PAGES && uvm_reclaimable()) {
 		(void)kpause("pglac3", false,
 		    MAX(1, mstohz(PGLIST_PAUSE_MS)), NULL);
+		*waitedp = true;
 		goto again;
 	}
 	return error;
@@ -538,7 +544,8 @@ again:
 
 static int
 uvm_pglistalloc_contig(int num, paddr_t low, paddr_t high, paddr_t alignment,
-    paddr_t boundary, struct pglist *rlist, int waitok, int *pathp)
+    paddr_t boundary, struct pglist *rlist, int waitok, int *pathp,
+    bool *waitedp)
 {
 	int error;
 
@@ -575,7 +582,7 @@ out:
 	if (error) {
 		if (waitok) {
 			error = uvm_pglistalloc_contig_aggressive(num, low, high,
-			    alignment, boundary, rlist);
+			    alignment, boundary, rlist, waitedp);
 			if (error == 0)
 				*pathp = CONTIG_AGGRESSIVE;
 		} else {
@@ -890,6 +897,7 @@ uvm_pglistalloc(psize_t size, paddr_t low, paddr_t high, paddr_t alignment,
 		struct timespec t0, t1;
 		uint64_t ns;
 		int path = 0;
+		bool waited = false;
 
 		/* Timed from the drain of the per-CPU free page caches. */
 		SDT_PROBE4(sdt, uvm, contig, request, num, atop(alignment),
@@ -897,13 +905,14 @@ uvm_pglistalloc(psize_t size, paddr_t low, paddr_t high, paddr_t alignment,
 		nanouptime(&t0);
 		uvm_pgflcache_pause();
 		res = uvm_pglistalloc_contig(num, low, high, alignment,
-					     boundary, rlist, waitok, &path);
+					     boundary, rlist, waitok, &path,
+					     &waited);
 		uvm_pgflcache_resume();
 		nanouptime(&t1);
 		timespecsub(&t1, &t0, &t1);
 		ns = (uint64_t)t1.tv_sec * 1000000000 + t1.tv_nsec;
 		SDT_PROBE3(sdt, uvm, contig, done, res, path, ns / 1000);
-		uvm_contig_account(res, path, ns);
+		uvm_contig_account(num, res, path, ns, waitok, waited);
 	} else {
 		/*
 		 * Turn off the caching of free pages - we need everything
@@ -949,17 +958,34 @@ uvm_pglistalloc_init(void)
 }
 
 static void
-uvm_contig_account(int error, int path, uint64_t ns)
+uvm_contig_account(int num, int error, int path, uint64_t ns, int waitok,
+    bool waited)
 {
+	struct uvm_contigstat *uc;
+	int order;
 
+	order = num < 2 ? 0 : MIN(ilog2((u_int)num), UVM_CONTIG_ORDERS - 1);
+	uc = &uvm_contig_stats[order];
 	mutex_enter(&uvm_contig_stat_lock);
 	uvm_contig_ev_requests.ev_count++;
-	if (error != 0)
+	uc->uc_requests++;
+	if (error != 0) {
 		uvm_contig_ev_failed.ev_count++;
-	else if (path == CONTIG_FREERUN)
+		uc->uc_failed++;
+		if (!waitok && error == ENOMEM)
+			uc->uc_nowait++;
+	} else if (path == CONTIG_FREERUN) {
 		uvm_contig_ev_freerun.ev_count++;
-	else if (path == CONTIG_AGGRESSIVE)
+		uc->uc_freerun++;
+	} else if (path == CONTIG_AGGRESSIVE) {
 		uvm_contig_ev_aggressive.ev_count++;
+		uc->uc_aggressive++;
+	}
+	if (waited)
+		uc->uc_waited++;
+	uc->uc_ns += ns;
+	if (ns > uc->uc_ns_max)
+		uc->uc_ns_max = ns;
 	if (ns < 1000000)
 		uvm_contig_ev_lat1ms.ev_count++;
 	else if (ns < 10000000)
@@ -971,6 +997,24 @@ uvm_contig_account(int error, int path, uint64_t ns)
 	else
 		uvm_contig_ev_latlong.ev_count++;
 	mutex_exit(&uvm_contig_stat_lock);
+}
+
+static int
+sysctl_vm_contig_stats(SYSCTLFN_ARGS)
+{
+	struct sysctlnode node = *rnode;
+	struct uvm_contigstat *stats;
+	int error;
+
+	stats = kmem_alloc(sizeof(uvm_contig_stats), KM_SLEEP);
+	mutex_enter(&uvm_contig_stat_lock);
+	memcpy(stats, uvm_contig_stats, sizeof(uvm_contig_stats));
+	mutex_exit(&uvm_contig_stat_lock);
+	node.sysctl_data = stats;
+	node.sysctl_size = sizeof(uvm_contig_stats);
+	error = sysctl_lookup(SYSCTLFN_CALL(&node));
+	kmem_free(stats, sizeof(uvm_contig_stats));
+	return error;
 }
 
 /*
@@ -1372,5 +1416,21 @@ SYSCTL_SETUP(sysctl_vm_fragmentation_setup, "vm.fragmentation")
 	    CTLTYPE_INT, "refresh",
 	    SYSCTL_DESCR("Write 1: walk now, unpaced, and wait for it"),
 	    sysctl_vm_fragmentation_refresh, 0, NULL, 0,
+	    CTL_CREATE, CTL_EOL);
+}
+
+SYSCTL_SETUP(sysctl_vm_contig_setup, "vm.contig")
+{
+	const struct sysctlnode *rnode;
+
+	if (sysctl_createv(clog, 0, NULL, &rnode,
+	    CTLFLAG_PERMANENT, CTLTYPE_NODE, "contig",
+	    SYSCTL_DESCR("Contiguous allocation statistics"),
+	    NULL, 0, NULL, 0, CTL_VM, CTL_CREATE, CTL_EOL) != 0)
+		return;
+	sysctl_createv(clog, 0, &rnode, NULL,
+	    CTLFLAG_PERMANENT | CTLFLAG_READONLY, CTLTYPE_STRUCT, "stats",
+	    SYSCTL_DESCR("Contiguous requests by size (struct uvm_contigstat)"),
+	    sysctl_vm_contig_stats, 0, NULL, sizeof(uvm_contig_stats),
 	    CTL_CREATE, CTL_EOL);
 }
