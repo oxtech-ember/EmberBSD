@@ -3973,6 +3973,7 @@
 ./usr/include/uvm/uvm_physseg.h			comp-obsolete		obsolete
 ./usr/include/uvm/uvm_pmap.h			comp-c-include
 ./usr/include/uvm/uvm_prot.h			comp-c-include
+./usr/include/uvm/uvm_reclaim.h			comp-c-include
 ./usr/include/uvm/uvm_stat.h			comp-c-include
 ./usr/include/uvm/uvm_swap.h			comp-c-include
 ./usr/include/uvm/uvm_vnode.h			comp-obsolete		obsolete
