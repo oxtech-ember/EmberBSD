@@ -21,6 +21,7 @@ no viornd* 	at virtio?
 # Firmware UART remains the system console.
 esp32s31_gpio* at fdt? pass 2
 gpio* at gpiobus?              # the free pins of the slots
+espadc* at fdt?               # the analog input of the right slot
 fregulator* at fdt? pass 3
 espi2c* at fdt? pass 4
 iic* at espi2c?

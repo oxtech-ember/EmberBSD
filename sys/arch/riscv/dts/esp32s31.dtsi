@@ -80,6 +80,35 @@
 			reg = <0x20700000 0x1000>;
 		};
 
+		pmu: syscon@20704000 {
+			compatible = "espressif,esp32s31-pmu", "syscon";
+			reg = <0x20704000 0x1000>;
+		};
+
+		lp_clkrst: syscon@20710000 {
+			compatible = "espressif,esp32s31-lp-peri-clkrst",
+			    "syscon";
+			reg = <0x20710000 0x1000>;
+		};
+
+		efuse: syscon@20715000 {
+			compatible = "espressif,esp32s31-efuse", "syscon";
+			reg = <0x20715000 0x1000>;
+		};
+
+		/* ADC1.  A child for each input: reg is the channel, label. */
+		adc: adc@20815000 {
+			compatible = "espressif,esp32s31-adc";
+			reg = <0x20815000 0x400>, <0x2010f000 0x1000>;
+			reg-names = "adc", "analog-bus";
+			espressif,syscon = <&lp_clkrst>;
+			espressif,efuse = <&efuse>;
+			espressif,pmu = <&pmu>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		gpio: gpio@20583000 {
 			compatible = "espressif,esp32s31-gpio";
 			reg = <0x20583000 0x1000>, <0x20582000 0x1000>,

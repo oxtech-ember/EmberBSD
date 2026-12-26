@@ -30,9 +30,10 @@ On ESP-Mosaico these pins are free:
 
 | Slot | Pins |
 | --- | --- |
-| Right | 5, 10, 11, 38, 46, 47 |
+| Right | 5, 10, 11, 38, 47 |
 | Left | 4, 12-19, 33, 34, 48, 53, 55, without those that the camera of the kernel configuration uses |
 
+46 at the right is the [analog input](README.adc.md).
 `ESP_MOSAICO_SC101IOT` uses all pins of the left slot, but it frees 34 if it does not
 find its sensor. 33 and 34 are also the USB port for debugging: the first `set` stops
 this port until the next restart.

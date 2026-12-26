@@ -89,6 +89,18 @@
 
 };
 
+/* Channel n is pin 42 + n.  Pin 47 stays with the programs. */
+&adc {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&adc_pins>;
+
+	channel@4 {
+		reg = <4>;
+		label = "GPIO46";
+	};
+};
+
 &ahb_gdma {
 	status = "okay";
 };
@@ -240,6 +252,17 @@
 			pinmux = <ESP32S31_PINMUX(39, ESP32S31_SIG_NONE,
 			    ESP32S31_GPIO_OUT)>;
 			output-high;
+		};
+	};
+
+	/* An analog input has neither a digital input nor a pull resistor. */
+	adc_pins: adc-pins {
+		inputs {
+			pinmux = <ESP32S31_PINMUX(46, ESP32S31_SIG_NONE,
+			    ESP32S31_SIG_NONE)>;
+			input-disable;
+			output-disable;
+			bias-disable;
 		};
 	};
 
