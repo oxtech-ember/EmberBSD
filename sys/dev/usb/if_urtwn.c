@@ -2884,8 +2884,9 @@ urtwn_tx(struct urtwn_softc *sc, struct mbuf *m, struct ieee80211_node *ni,
 	m_copydata(m, 0, m->m_pkthdr.len, (char *)&txd[0] + txd_len + padsize);
 
 	s = splnet();
+	/* xhci otherwise times out TX here; the reason is not known. */
 	usbd_setup_xfer(data->xfer, data, data->buf, xferlen,
-	    USBD_FORCE_SHORT_XFER, URTWN_TX_TIMEOUT,
+	    USBD_FORCE_SHORT_XFER | USBD_ZLP_ALWAYS, URTWN_TX_TIMEOUT,
 	    urtwn_txeof);
 	error = usbd_transfer(data->xfer);
 	if (__predict_false(error != USBD_NORMAL_COMPLETION &&

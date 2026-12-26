@@ -85,6 +85,8 @@ typedef void (*usbd_callback)(struct usbd_xfer *, void *, usbd_status);
 #define USBD_FORCE_SHORT_XFER	0x08	/* force last short packet on write */
 #define USBD_SYNCHRONOUS_SIG	0x10	/* if waiting for completion,
 					 * also take signals */
+#define USBD_ZLP_ALWAYS		0x20	/* xhci: append a zero-length packet
+					 * to every non-empty bulk write; urtwn */
 
 #define USBD_NO_TIMEOUT 0
 #define USBD_DEFAULT_TIMEOUT 5000 /* ms = 5 s */

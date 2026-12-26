@@ -577,6 +577,14 @@ When waiting for completion, allow signals to trigger wake up.
 Short reads are not an error
 .It Dv USBD_FORCE_SHORT_XFER
 Force last short packet on write
+.It Dv USBD_ZLP_ALWAYS
+Append a zero-length packet to every non-empty bulk write.  This flag
+is supported by
+.Xr xhci 4
+and is currently used by
+.Xr urtwn 4
+because its transmit transfers time out on that controller without it.
+The reason is not known.
 .El
 .Pp
 The

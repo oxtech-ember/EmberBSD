@@ -2533,6 +2533,37 @@ xhci_rhpsc(struct xhci_softc * const sc, u_int ctlrport)
 		usb_transfer_complete(xfer);
 }
 
+/*
+ * Decide whether an outbound bulk transfer needs a terminating ZLP.
+ * USBD_FORCE_SHORT_XFER needs one only when the data length is a
+ * non-zero multiple of the endpoint's maximum packet size.  Other
+ * non-zero lengths already end in a short packet.  USBD_ZLP_ALWAYS is
+ * a scoped workaround for urtwn transmit timeouts on xhci.
+ */
+static bool
+xhci_bulk_zlp(struct usbd_xfer *xfer)
+{
+	const usb_endpoint_descriptor_t *ed = xfer->ux_pipe->up_endpoint->ue_edesc;
+	const u_int mps = UE_GET_SIZE(UGETW(ed->wMaxPacketSize));
+
+	if (usbd_xfer_isread(xfer) || xfer->ux_length == 0)
+		return false;
+	if ((xfer->ux_flags & USBD_ZLP_ALWAYS) != 0)
+		return true;
+	return (xfer->ux_flags & USBD_FORCE_SHORT_XFER) != 0 &&
+	    mps != 0 && xfer->ux_length % mps == 0;
+}
+
+static bool
+xhci_bulk_zlp_event_defer(struct usbd_xfer *xfer, bool isbulk,
+    usbd_status status, const struct xhci_trb *trb)
+{
+
+	return isbulk && status == USBD_NORMAL_COMPLETION &&
+	    xhci_bulk_zlp(xfer) &&
+	    XHCI_TRB_2_REM_GET(le32toh(trb->trb_2)) != 0;
+}
+
 /* Process Transfer Events */
 static void
 xhci_event_transfer(struct xhci_softc * const sc,
@@ -2702,10 +2733,8 @@ xhci_event_transfer(struct xhci_softc * const sc,
 	 * If next event will be from zero-length packet,
 	 * suppress notification of first event.
 	 */
-	if (xfertype == UE_BULK &&
-	    err == USBD_NORMAL_COMPLETION &&
-	    (xfer->ux_flags & USBD_FORCE_SHORT_XFER) &&
-	    XHCI_TRB_2_REM_GET(le32toh(xr->xr_trb[idx].trb_2)) != 0) {
+	if (xhci_bulk_zlp_event_defer(xfer, xfertype == UE_BULK, err,
+	    &xr->xr_trb[idx])) {
 		DPRINTFN(100, "short xfer %#jx: suppress notification status "
 		    "%ju pipe %#jx", (uintptr_t)xfer, xfer->ux_status,
 		    (uintptr_t)xfer->ux_pipe, 0);
@@ -5069,7 +5098,7 @@ xhci_device_bulk_start(struct usbd_xfer *xfer)
 	    XHCI_TRB_3_IOC_BIT;
 	xhci_xfer_put_trb(xx, i++, parameter, status, control);
 
-	if (!isread && (xfer->ux_flags & USBD_FORCE_SHORT_XFER)) {
+	if (xhci_bulk_zlp(xfer)) {
 		status = XHCI_TRB_2_IRQ_SET(0) |
 		    XHCI_TRB_2_TDSZ_SET(0) |
 		    XHCI_TRB_2_BYTES_SET(0);
