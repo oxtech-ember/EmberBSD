@@ -25,6 +25,8 @@
 #
 # "stop" disarms the watchdog.  Use it before long work that can stall the disk.
 # "start" arms it again: one health line in each boot is enough.
+# While the slot is not confirmed, "stop" leaves the timer of the loader armed:
+# a failed trial must still reset.
 
 # PROVIDE: a133_boot_health
 # REQUIRE: CRITLOCALMOUNTED
@@ -61,6 +63,7 @@ stop_cmd=a133_boot_health_stop
 : ${a133_boot_health_alive_age:=120}
 : ${a133_boot_health_pidfile:=/var/run/a133_boot_health.pid}
 : ${a133_boot_health_seen:=/var/run/a133_boot_health.seen}
+: ${a133_boot_health_mine:=/var/run/a133_boot_health.armed}
 
 a133_boot_health_lines()
 {
@@ -128,7 +131,9 @@ a133_boot_health_arm()
 	"$a133_boot_health_wdogctl" -d 2>/dev/null
 	"$a133_boot_health_wdogctl" -e -p "$a133_boot_health_period" \
 	    "$a133_boot_health_timer" ||
-	    "$a133_boot_health_wdogctl" -e -p 16 "$a133_boot_health_timer"
+	    "$a133_boot_health_wdogctl" -e -p 16 "$a133_boot_health_timer" ||
+	    return 1
+	: > "$a133_boot_health_mine"
 }
 
 # False only if the list is readable and shows that the timer is not armed.
@@ -249,7 +254,14 @@ a133_boot_health_stop()
 		kill -KILL "$(cat "$a133_boot_health_pidfile")" 2>/dev/null
 		rm -f "$a133_boot_health_pidfile"
 	fi
-	"$a133_boot_health_wdogctl" -d
+	# Without this service's own timer and without a confirmed slot, the
+	# armed timer protects a trial.  Only a confirmation stops it.
+	if [ -f "$a133_boot_health_mine" ] || a133_boot_health_confirmed; then
+		rm -f "$a133_boot_health_mine"
+		"$a133_boot_health_wdogctl" -d
+	else
+		warn "the slot is not confirmed: the boot timer stays armed"
+	fi
 }
 
 load_rc_config "$name"

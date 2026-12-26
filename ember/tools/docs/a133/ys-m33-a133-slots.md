@@ -104,6 +104,10 @@ they do not change the slot.
 A command that disarms the timer does not stop the watchdog. The script arms the
 timer again within four seconds. Use `stop` for that purpose.
 
+While the slot is not confirmed, `stop` leaves the boot timer armed, so a failed
+trial still resets. `ember/boot/test-a133-boot-health.sh` checks the script with
+stub tools.
+
 Stop the service before long work that can stall the disk, and before a change
 to single-user mode:
 
