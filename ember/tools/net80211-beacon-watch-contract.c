@@ -229,6 +229,7 @@ run(const struct world *w, unsigned phase)
 	struct ieee80211_frame wh;
 	uint8_t beacon[36];
 	uint64_t next_us = (uint64_t)START * 10000;
+	int started;
 
 	memset(&bss, 0, sizeof(bss));
 	memset(&ic, 0, sizeof(ic));
@@ -255,7 +256,8 @@ run(const struct world *w, unsigned phase)
 	if (w->probes != 0)
 		ieee80211_link_watch_enable(&ic, w->probes);
 	change_state(&ic, IEEE80211_S_SCAN, IEEE80211_S_RUN);
-	assert(rtw88_net_beacon_start(&policy, 1, ticks) == 0);
+	started = rtw88_net_beacon_start(&policy, 1, ticks);
+	assert(started == 0);
 
 	for (; ticks < START + w->length && scanned_at == 0; ticks++) {
 		bool gone = ticks >= w->gone_at;

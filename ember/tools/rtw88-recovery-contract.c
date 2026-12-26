@@ -466,6 +466,11 @@ static kmutex_t child;
 static struct { const char *name; } device = { "rtwsdio0" };
 static int start_error;		/* result of the next hardware starts */
 
+/* Run an operation, then check it: assert() holds no call with an effect. */
+#define EXPECT(call, value)	do {					\
+	const int got_ = (call);					\
+	assert(got_ == (value));					\
+} while (0)
 #define UP()	((net->ec.ec_if.if_flags & IFF_UP) != 0)
 #define RUNNING()	((net->ec.ec_if.if_flags & IFF_RUNNING) != 0)
 
@@ -520,7 +525,7 @@ create(void)
 	callout_init(&net->scan, 0);
 	callout_init(&net->tx_retry, 0);
 #ifndef OLD_CODE
-	assert(rtw88_net_recover_attach(net) == 0);
+	EXPECT(rtw88_net_recover_attach(net), 0);
 #endif
 }
 
@@ -633,7 +638,7 @@ associate(void)
 	net->requested = IEEE80211_S_RUN;
 	(void)rtw88_net_state_snapshot(net, &r, &d, 0);
 	mutex_exit(net->lock);
-	assert(rtw88_net_state_complete(net, &r, &d, 0) == 0);
+	EXPECT(rtw88_net_state_complete(net, &r, &d, 0), 0);
 	net->requested = IEEE80211_S_SCAN;
 }
 
@@ -661,7 +666,7 @@ inject(const char *op, int error)
 static void
 destroy(void)
 {
-	assert(rtw88_net_detach_async(net) == 0);
+	EXPECT(rtw88_net_detach_async(net), 0);
 	assert(!ifnet_locked && !child.locked);
 	net = NULL;
 }
@@ -749,7 +754,7 @@ key_fence(void)
 	(void)rtw88_net_state_snapshot(net, &r, &d, 0);
 	mutex_exit(net->lock);
 	r.kind = RTW88_CTL_KEY_FENCE;
-	assert(rtw88_net_request_control(net, &r) == 0);
+	EXPECT(rtw88_net_request_control(net, &r), 0);
 }
 
 /* Let pauses elapse, with nobody at the console. */
@@ -858,7 +863,7 @@ node(const char *name)
 
 	for (i = 0; i < nnodes; i++)
 		if (strcmp(nodes[i].sysctl_name, name) == 0)
-			assert(handlers[i](&nodes[i], &v) == 0);
+			EXPECT(handlers[i](&nodes[i], &v), 0);
 	return v;
 }
 
@@ -874,25 +879,25 @@ pauses_grow(void)
 	inject("poll", EIO);
 	settle();
 	for (i = 0; i < __arraycount(want); i++) {
-		assert(elapse() == want[i]);
+		EXPECT(elapse(), want[i]);
 		settle();
 		assert(!RUNNING());
 	}
 	start_error = 0;
-	assert(elapse() == 60);
+	EXPECT(elapse(), 60);
 	settle();
 	assert(RUNNING());
 	/* Started is not connected: the pause keeps its length. */
 	inject("poll", EIO);
 	settle();
-	assert(elapse() == 60);
+	EXPECT(elapse(), 60);
 	settle();
 	assert(RUNNING());
 	associate();
 	settle();
 	inject("poll", EIO);
 	settle();
-	assert(elapse() == 1);
+	EXPECT(elapse(), 1);
 	settle();
 	assert(RUNNING());
 	destroy();
@@ -1016,7 +1021,7 @@ down_cancels(void)
 	assert(RUNNING());
 	inject("poll", EIO);
 	settle();
-	assert(elapse() == 1);
+	EXPECT(elapse(), 1);
 	settle();
 	assert(RUNNING());
 	destroy();
@@ -1026,7 +1031,8 @@ down_cancels(void)
 	connected();
 	inject("poll", EIO);
 	settle();
-	assert(elapse() == 1 && net->recover_wq->queued != NULL);
+	EXPECT(elapse(), 1);
+	assert(net->recover_wq->queued != NULL);
 	ifconfig(false);
 	settle();
 	assert(!RUNNING() && net->restarts == 0);
@@ -1182,7 +1188,7 @@ repeated_announcements_slow_down(void)
 	for (i = 0; i < __arraycount(want); i++) {
 		announce(i % 2 == 0);
 		settle();
-		assert(elapse() == want[i]);
+		EXPECT(elapse(), want[i]);
 		settle();
 		assert(RUNNING());
 		associate();
@@ -1191,7 +1197,7 @@ repeated_announcements_slow_down(void)
 	now_s += RTW88_NET_QUIET_CALM + 1;
 	announce(true);
 	settle();
-	assert(elapse() == 1);
+	EXPECT(elapse(), 1);
 	settle();
 	assert(RUNNING());
 	destroy();
@@ -1205,14 +1211,16 @@ other_bands_stay_quiet(void)
 	net->channel = 36;
 	announce(false);
 	settle();
-	assert(!returns() && !net->recover_timer.pending);
+	EXPECT(returns(), 0);
+	assert(!net->recover_timer.pending);
 	assert(node("quiet") == 1);
 	NEED(strstr(last_line, "impossible") != NULL, "quiet line");
 	ifconfig(false);
 	settle();
 	ifconfig(true);
 	settle();
-	assert(!returns() && node("quiet") == 1);
+	EXPECT(returns(), 0);
+	assert(node("quiet") == 1);
 	destroy();
 }
 
@@ -1233,9 +1241,9 @@ cancel_is_not_a_fault(void)
 static void
 hci_reports_both_latches(void)
 {
-	assert(hci_status_model(false, 0) == 0);
-	assert(hci_status_model(false, ETIMEDOUT) == ETIMEDOUT);
-	assert(hci_status_model(true, 0) == EIO);
+	EXPECT(hci_status_model(false, 0), 0);
+	EXPECT(hci_status_model(false, ETIMEDOUT), ETIMEDOUT);
+	EXPECT(hci_status_model(true, 0), EIO);
 }
 #endif
 
