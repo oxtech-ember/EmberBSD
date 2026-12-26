@@ -25,6 +25,27 @@ bq27220_decode_word(const uint8_t bytes[2])
 	return (uint16_t)bytes[0] | ((uint16_t)bytes[1] << 8);
 }
 
+/*
+ * One block of the data memory: the address, low byte first, and the values,
+ * high byte first.  The result is the checksum of the block.
+ */
+uint8_t
+bq27220_encode_block(uint16_t address, const uint16_t *values, size_t count,
+    uint8_t *block)
+{
+	uint8_t sum = 0;
+
+	block[0] = address & 0xff;
+	block[1] = address >> 8;
+	for (size_t i = 0; i < count; i++) {
+		block[2 + 2 * i] = values[i] >> 8;
+		block[3 + 2 * i] = values[i] & 0xff;
+	}
+	for (size_t i = 0; i < 2 + 2 * count; i++)
+		sum += block[i];
+	return (uint8_t)~sum;
+}
+
 bool
 bq27220_sensor_value(enum bq27220_sensor sensor, uint16_t raw,
     int32_t *value)

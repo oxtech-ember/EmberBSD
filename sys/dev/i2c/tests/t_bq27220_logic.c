@@ -12,8 +12,14 @@ int
 main(void)
 {
 	const uint8_t word[2] = { 0x96, 0x0b };
+	const uint16_t capacity[2] = { 65, 0x1234 };
+	uint8_t block[6];
 	int32_t value;
 
+	assert(bq27220_encode_block(0x929d, capacity, 2, block) == 0x49);
+	assert(block[0] == 0x9d && block[1] == 0x92);
+	assert(block[2] == 0 && block[3] == 65);
+	assert(block[4] == 0x12 && block[5] == 0x34);
 	assert(bq27220_decode_word(word) == 2966);
 	assert(bq27220_decode_word(NULL) == 0);
 	assert(bq27220_sensor_value(BQ27220_SENSOR_VOLTAGE, 3850, &value));

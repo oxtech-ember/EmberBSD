@@ -22,6 +22,13 @@
 		status = "okay";
 	};
 
+	/* 65 mAh: user guide of ESP-Mosaico V1.2.  The TP4057 stops at 6 mA. */
+	battery: battery {
+		compatible = "simple-battery";
+		charge-full-design-microamp-hours = <65000>;
+		charge-term-current-microamp = <10000>;
+	};
+
 	vcc_3v3: regulator-vcc-3v3 {
 		compatible = "regulator-fixed";
 		regulator-name = "VCC_3V3";
@@ -139,6 +146,7 @@
 	fuel-gauge@55 {
 		compatible = "ti,bq27220";
 		reg = <0x55>;
+		monitored-battery = <&battery>;
 	};
 
 	magnetometer@11 {
