@@ -1163,6 +1163,26 @@ main(int argc, char **argv)
 		install_revert(&s, dest);
 		return 0;
 	}
+	if (argc == 3 && !strcmp(argv[1], "arm-repaired")) {
+		if (geteuid() != 0)
+			errx(1, "arming a repaired trial requires root");
+		slot_lock();
+		slot_layout(&s);
+		dest = slot_id(argv[2]);
+		slot_inactive(&s, dest);
+		if (!eu_get(s.profile, "shared_data"))
+			errx(1, "a repaired trial requires shared data");
+		install_arm_repaired(&s, dest);
+		return 0;
+	}
+	const char *health = NULL;
+	if (argc == 6 && !strcmp(argv[1], "prepare") &&
+	    !strcmp(argv[4], "--retry-health")) {
+		health = argv[5];
+		if (!slot_hash(health))
+			errx(1, "invalid health hook digest");
+		argc -= 2;
+	}
 	/* The last option allows the loss of a system that is not ours. */
 	bool foreign = argc == 5 && !strcmp(argv[4], "--overwrite-foreign");
 	if (foreign)
@@ -1171,9 +1191,9 @@ main(int argc, char **argv)
 	bool mounted = argc == 6 && (!strcmp(argv[1], "populate") || pkg_only);
 	if (geteuid() != 0 || (!mounted && argc != 4))
 		errx(1, "usage: ember-install-slot packages DIRECTORY | "
-		    "inspect|revert A|B | "
+		    "inspect|revert|arm-repaired A|B | "
 		    "prepare|prepare-kernel|prepare-profile A|B DIRECTORY "
-		    "[--overwrite-foreign]");
+		    "[--overwrite-foreign] | prepare A|B DIRECTORY --retry-health SHA256");
 	pos = mounted ? 3 : 1;
 	dest = slot_id(argv[pos + 1]);
 	if (!realpath(argv[pos + 2], dir))
@@ -1208,6 +1228,9 @@ main(int argc, char **argv)
 		populate(&s, dest, &in, argv[2], pkg_only);
 		return 0;
 	}
+	if (health != NULL && (in.os || in.local || !in.packages ||
+	    !eu_get(s.profile, "shared_data")))
+		errx(1, "a repaired trial requires an application-only plan with shared data");
 	if (eu_get(s.profile, "shared_data") && in.os && in.packages)
 		errx(1, "this profile needs separate OS and application plans");
 	slot_inactive(&s, dest);
@@ -1220,7 +1243,7 @@ main(int argc, char **argv)
 	    ((parent.st_mode & 022) && !(parent.st_mode & S_ISVTX)) ||
 	    stat("/", &root) || parent.st_dev != root.st_dev)
 		errx(1, "expected a protected %s on the active root", STAGE_PARENT);
-	install_claim(&s, dest, foreign);
+	install_claim(&s, dest, foreign, in.digest, health);
 	if (!mkdtemp(work))
 		err(1, "create slot work directory");
 	slot_begin_prepare(&s, dest);

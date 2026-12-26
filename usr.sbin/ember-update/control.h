@@ -40,6 +40,7 @@ extern bool preview;
 extern volatile sig_atomic_t stopping;
 struct request {
 	const char *root, *pin;
+	bool retry_health;
 };
 struct policy {
 	char *channel, *window;

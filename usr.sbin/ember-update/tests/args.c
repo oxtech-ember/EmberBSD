@@ -81,7 +81,8 @@ struct seen {
 	bool apply, release_reboot, reconcile_reboot, prepare_reboot, immediate, adopt_absolute;
 	bool installer_check, prepared_b, ready, available, reboot_required;
 	int asks, rollbacks;
-	bool yes, foreign;
+	bool yes, foreign, retry_health;
+	char root[64], pin[64];
 	char command[256];
 };
 static struct seen *seen;
@@ -226,6 +227,8 @@ load_hardware(struct hardware *h)
 {
 	memset(h, 0, sizeof(*h));
 	h->name = "board";
+	h->profile = eu_new(EU_OBJECT);
+	eu_put(h->profile, "shared_data", eu_text("workstation-data"));
 }
 void
 slot_status(struct slots *s)
@@ -233,6 +236,7 @@ slot_status(struct slots *s)
 	memset(s, 0, sizeof(*s));
 	strcpy(s->running, "A");
 	strcpy(s->confirmed, "A");
+	strcpy(s->prepared, "B");
 }
 bool
 reconcile(const struct slots *s, const struct hardware *h, bool reboot)
@@ -251,7 +255,12 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	(void)s;
 	(void)policy;
 	(void)automatic;
-	(void)request;
+	if (request) {
+		seen->retry_health = request->retry_health;
+		snprintf(seen->root, sizeof(seen->root), "%s", request->root);
+		if (request->pin)
+			snprintf(seen->pin, sizeof(seen->pin), "%s", request->pin);
+	}
 	if (h->adopt) {
 		assert(apply && !reboot && !automatic && !request);
 		report("preparing", NULL);
@@ -399,6 +408,20 @@ main(void)
 	assert(run(0, 5, "install", "x11/a", "--pkgname", "a-1") == 0);
 	assert(!seen->yes && eu_equal(seen->command,
 	    "ember-update install -y x11/a --pkgname a-1"));
+	assert(!seen->retry_health && eu_equal(seen->root, "x11/a") &&
+	    eu_equal(seen->pin, "a-1"));
+	assert(run(0, 6, "install", "x11/a", "--pkgname", "a-1", "--retry-health") == 0);
+	assert(seen->releases == 1 && seen->retry_health && !seen->yes && !seen->foreign);
+	assert(!seen->reconciles && !seen->release_reboot);
+	assert(eu_equal(seen->command, "ember-update install -y x11/a --pkgname a-1 --retry-health"));
+	assert(eu_equal(seen->root, "x11/a") && eu_equal(seen->pin, "a-1"));
+	assert(run(0, 7, "install", "-y", "x11/a", "--pkgname", "a-1", "--retry-health") == 0);
+	assert(seen->releases == 1 && seen->retry_health && seen->yes && !seen->foreign);
+	assert(run(0, 4, "install", "x11/a", "--retry-health") == 2);
+	assert(seen->releases == 0 && seen->reconciles == 0);
+	assert(run(0, 7, "install", "x11/a", "--pkgname", "a-1", "--retry-health",
+	    "--overwrite-foreign") == 2);
+	assert(seen->releases == 0 && seen->reconciles == 0);
 	assert(run(0, 4, "install", "-y", "x11/a") == 0 && seen->yes);
 	assert(run(0, 4, "install", "x11/a", "--overwrite-foreign") == 0);
 	assert(!seen->yes && seen->foreign && eu_equal(seen->command,

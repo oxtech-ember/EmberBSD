@@ -151,7 +151,7 @@ slot_marker(const struct slot *s, const char *name, int dest)
 
 void slot_layout(struct slot *s) { abort(); }
 void slot_lock(void) { abort(); }
-void slot_inactive(struct slot *s, int dest) { abort(); }
+void slot_arm(struct slot *s, int dest) { abort(); }
 int slot_id(const char *name) { abort(); }
 
 static void

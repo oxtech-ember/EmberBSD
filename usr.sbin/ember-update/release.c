@@ -658,6 +658,10 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	eu_put(ui, "release_id", eu_text(d.ref.id));
 	if ((h->adopt || h->transition) && !head)
 		fail("no signed OS update is available for this profile");
+	bool retry = request && request->retry_health;
+	if (retry && (head || !pkgs.updates || automatic || h->single ||
+	    h->transition || h->adopt || h->custom || reboot))
+		fail("health repair requires a manual package installation");
 	if (!head && !pkgs.updates) {
 		report("idle", NULL);
 		goto done;
@@ -699,7 +703,13 @@ release_cycle(const struct slots *s, const struct hardware *h,
 	if (file_sha(INCOMING "/plan.json", digest) < 0)
 		fail("cannot identify verified install plan");
 	struct eu_json *bad = read_record(ATTEMPT, true);
-	if (bad && eu_equal(text_field(bad, "sha256"), digest)) {
+	bool same = bad && eu_equal(text_field(bad, "sha256"), digest);
+	if (retry && (!same || !eu_equal(text_field(bad, "phase"), "failed") ||
+	    !eu_equal(text_field(bad, "requested_root"), request->root) ||
+	    !eu_equal(text_field(bad, "requested_pkgname"), request->pin) ||
+	    int_field(bad, "os_generation") != 0))
+		fail("health repair requires the exact failed application plan");
+	if (same && !retry) {
 		if (request)
 			fail("this application plan already failed its boot trial");
 		if (automatic && head)
@@ -736,6 +746,7 @@ release_cycle(const struct slots *s, const struct hardware *h,
 		struct request exact = {0};
 		if (request) {
 			exact.root = request->root;
+			exact.retry_health = retry;
 			for (size_t i = 0; i < pkgs.updates; i++)
 				if (pkgs.order[i]->manual)
 					exact.pin = pkgs.order[i]->name;

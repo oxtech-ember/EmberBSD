@@ -26,7 +26,7 @@ usage(FILE *f)
 		   "kernel-mode\n"
 		   "       ember-update apply [-y]\n"
 		   "       ember-update rollback [-y]\n"
-		   "       ember-update install [-y] PKGPATH [--pkgname FULLNAME]\n"
+		   "       ember-update install [-y] PKGPATH [--pkgname FULLNAME [--retry-health]]\n"
 		   "       ember-update apply-kernel [-y] DIRECTORY\n"
 		   "       ember-update switch-profile [-n] [-r REVIEW] [-y] PROFILE\n"
 		   "       ember-update adopt [-fn] [-b ARG] [-c CARRY] [-k KERNEL] "
@@ -120,7 +120,14 @@ cycle(const char *op, const char *directory, bool immediate,
 	bool automatic = eu_equal(op, "auto");
 	consent.automatic = automatic;
 	bool reboot = reboot_policy(op, immediate, policy.window, time(NULL));
-	if (eu_equal(op, "rollback")) {
+	if (request && request->retry_health) {
+		/* Do not resume another transaction on a repair request. */
+		if (hw.single || hw.custom || !eu_get(hw.profile, "shared_data") ||
+		    !eu_equal(s.running, s.confirmed) ||
+		    s.next[0] || s.trial || !s.prepared[0] || eu_equal(s.prepared, s.running))
+			fail("health repair requires a confirmed system with an inactive trial");
+		release_cycle(&s, &hw, &policy, true, false, false, request);
+	} else if (eu_equal(op, "rollback")) {
 		if (hw.single)
 			fail("rollback requires boot slots");
 		rollback(&s, &hw);
@@ -312,10 +319,12 @@ main(int argc, char **argv)
 	umask(022);
 	signals();
 	if (eu_equal(op, "install")) {
+		bool retry = argc == 6 && eu_equal(argv[5], "--retry-health");
 		struct request request = {.root = argc >= 3 ? argv[2] : NULL,
-					  .pin = argc == 5 ? argv[4] : NULL};
-		if (!(argc == 3 || (argc == 5 && eu_equal(argv[3], "--pkgname") &&
-				    eu_pkgname(request.pin))) ||
+		    .pin = argc >= 5 ? argv[4] : NULL, .retry_health = retry};
+		if ((retry && consent.foreign) ||
+		    !(argc == 3 || ((argc == 5 || retry) &&
+		    eu_equal(argv[3], "--pkgname") && eu_pkgname(request.pin))) ||
 		    !eu_pkgroot(request.root)) {
 			usage(stderr);
 			return 2;

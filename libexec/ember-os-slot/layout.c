@@ -502,6 +502,17 @@ slot_inactive(struct slot *s, int dest)
 }
 
 void
+slot_arm(struct slot *s, int dest)
+{
+	int confirmed = s->good >= 0 ? s->good : s->back;
+
+	slot_inactive(s, dest);
+	if (s->prepared != dest || s->good != confirmed || s->back != confirmed)
+		errx(1, "incomplete slot preparation");
+	slot_marker(s, "osnext.dat", dest);
+}
+
+void
 slot_begin_prepare(const struct slot *s, int dest)
 {
 	if (s->good != s->running)

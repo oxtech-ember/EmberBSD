@@ -202,6 +202,34 @@ it prints `ready` after arming the candidate. The public state then reports
 `install` needs consent as described above. The Store command returns before the scheduled reboot.
 A different pending transaction must finish first.
 
+### Repair a local health check after an application trial
+
+A timeout can return the computer to its confirmed slot. Check the cause
+before you try the application again. An unchanged install command still
+rejects the failed plan. After you repair the local health check on the
+confirmed root, use
+`ember-update install PKGPATH --pkgname FULLNAME --retry-health`.
+This command requires a two-slot profile with shared data. The failed
+trial must have recorded the slot and plan digest with the timeout.
+The signed package selection must match. The client refuses OS updates,
+foreign roots and changes to the requested package version. The installer
+checks the receipt and compares the local probe with the failed copy.
+
+Stop writers to the directories under comparison. The command requires
+root-controlled paths for the live comparison. Before consent, verify the
+contents of the alternate package tree on the shared volume. Move any
+local data out of this installer-owned tree. Preparation replaces it. The ownership marker identifies the tree
+but cannot detect local changes inside it. The root check covers
+`/home`, `/root`, `/usr/local`, `/srv`, `/opt` and `/data` on the
+inactive file system. It does not follow mounts. The command preserves
+an existing update hold.
+
+The repaired check must pass on the running system. The client verifies
+the signed packages again and prepares the inactive root from scratch.
+It checks the installed plan and the copied health check before it arms
+one trial. The trial must pass the normal boot checks. This command does
+not restart the computer. The update service still follows local policy.
+
 ## Publication and installation
 
 The client retrieves `CHANNEL.p7m` from the project package origin over

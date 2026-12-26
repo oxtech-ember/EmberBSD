@@ -141,10 +141,7 @@ main(int argc, char **argv)
 		errx(1, "slot changes require root and a destination");
 	dest = slot_id(argv[2]);
 	if (!strcmp(argv[1], "arm")) {
-		slot_inactive(&s, dest);
-		if (s.prepared != dest || s.good != confirmed || s.back != confirmed)
-			errx(1, "incomplete slot preparation");
-		slot_marker(&s, "osnext.dat", dest);
+		slot_arm(&s, dest);
 	} else if (!strcmp(argv[1], "cancel")) {
 		if (s.running != confirmed || s.running == dest || s.next != dest)
 			errx(1, "expected a pending trial on the confirmed root");

@@ -48,15 +48,18 @@
 #define DATABASE_DIR	"var/db/ember-update"
 #define SCAN_LIMIT	100000
 #define SHOWN		5
+#define RECORD_LIMIT	(1024 * 1024)
 
 /* What the records in a root say about it. */
 enum origin { NOT_OURS, FROM_IMAGE, PREPARED };
 
 struct content {
 	const char *state, *reason;
-	bool service, previous;
+	bool service, previous, health_timeout, incomplete;
 	uint64_t size, used;
 	char release[128], commit[41];
+	char plan_sha256[SHA256_DIGEST_STRING_LENGTH];
+	char health_sha256[SHA256_DIGEST_STRING_LENGTH];
 	int64_t generation, date;
 	unsigned int unique, packages, scanned;
 	char names[SHOWN][MAXPATHLEN];
@@ -64,20 +67,104 @@ struct content {
 
 /* A path component that is a link would lead into the running system. */
 static int
-entry(const char *root, const char *rel, struct stat *st)
+slot_entry(const char *root, const char *rel, struct stat *st, bool trusted)
 {
 	char path[MAXPATHLEN], *p;
 
-	if ((size_t)snprintf(path, sizeof(path), "%s/%s", root, rel) >=
-	    sizeof(path))
+	if (trusted && (lstat(root, st) || !S_ISDIR(st->st_mode) ||
+	    st->st_uid != 0 || (st->st_mode & 022)))
 		return -1;
+	if ((size_t)snprintf(path, sizeof(path), "%s/%s", root, rel) >=
+	    sizeof(path)) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
 	for (p = path + strlen(root) + 1; (p = strchr(p, '/')) != NULL; p++) {
 		*p = 0;
-		if (lstat(path, st) || !S_ISDIR(st->st_mode))
+		if (lstat(path, st))
+			return -1;
+		if (!S_ISDIR(st->st_mode)) {
+			errno = ENOTDIR;
+			return -1;
+		}
+		if (trusted && (st->st_uid != 0 || (st->st_mode & 022)))
 			return -1;
 		*p = '/';
 	}
 	return lstat(path, st);
+}
+
+static int
+entry(const char *root, const char *rel, struct stat *st)
+{
+	return slot_entry(root, rel, st, false);
+}
+
+/* These paths have fixed components on the read-only inactive root. */
+static bool
+inspect_file(const char *root, const char *rel, bool executable, char *path,
+    struct timespec *mtime)
+{
+	struct stat st;
+
+	if (slot_entry(root, rel, &st, true) || !S_ISREG(st.st_mode) ||
+	    st.st_uid != 0 || (st.st_mode & 022) || st.st_size <= 0 ||
+	    st.st_size > RECORD_LIMIT || (executable &&
+	    (!(st.st_mode & S_IXUSR) || (st.st_mode & (S_ISUID | S_ISGID)))))
+		return false;
+	slot_path(path, MAXPATHLEN, root, rel);
+	if (mtime != NULL)
+		*mtime = st.st_mtim;
+	return true;
+}
+
+static bool
+health_digest(const char *root, char *digest)
+{
+	char path[MAXPATHLEN];
+
+	return inspect_file(root, "etc/ember-os-health", true, path, NULL) &&
+	    SHA256_File(path, digest) != NULL;
+}
+
+static bool
+state_text(const struct eu_json *state, const char *key, const char *value)
+{
+	const char *actual = eu_string(eu_get(state, key));
+
+	return actual != NULL && strcmp(actual, value) == 0;
+}
+
+static void
+inspect_health(const char *root, struct content *c, int dest, int running)
+{
+	char path[MAXPATHLEN];
+	char trial[2] = { (char)('A' + dest), 0 };
+	char confirmed[2] = { (char)('A' + running), 0 };
+	struct timespec installed, journal;
+
+	if (!inspect_file(root, PROFILE_FILE, false, path, NULL) ||
+	    !inspect_file(root, DATABASE_DIR "/installed.json", false, path,
+	    &installed) || SHA256_File(path, c->plan_sha256) == NULL) {
+		c->plan_sha256[0] = '\0';
+		return;
+	}
+	if (!health_digest(root, c->health_sha256))
+		c->health_sha256[0] = '\0';
+	if (!inspect_file(root, DATABASE_DIR "/state.json", false, path, &journal) ||
+	    !timespeccmp(&journal, &installed, >))
+		return;
+
+	struct eu_json *state = eu_json_file(path, RECORD_LIMIT);
+	const struct eu_json *attempt = eu_get(state, "attempt");
+	c->health_timeout = state_text(state, "schema", "emberbsd.update-state.v1") &&
+	    state_text(state, "running_slot", trial) &&
+	    state_text(state, "confirmed_slot", confirmed) &&
+	    state_text(attempt, "slot", trial) &&
+	    state_text(attempt, "sha256", c->plan_sha256) &&
+	    state_text(state, "status", "error") &&
+	    state_text(state, "last_error", "trial health check timed out");
+	eu_json_free(state);
 }
 
 static struct eu_json *
@@ -89,7 +176,7 @@ record(const char *root, const char *rel)
 	if (entry(root, rel, &st) || !S_ISREG(st.st_mode))
 		return NULL;
 	slot_path(path, sizeof(path), root, rel);
-	return eu_json_file(path, 1024 * 1024);
+	return eu_json_file(path, RECORD_LIMIT);
 }
 
 static bool
@@ -173,39 +260,116 @@ assigned(const struct slot *s, int dest)
 	return false;
 }
 
-/* Count the files that the slot has and the running system does not have. */
+/* Compare symlinks by their stored targets, without opening either target. */
+static int
+user_file_equal(const char *slot, const char *running, mode_t left, mode_t right)
+{
+	char a[MAXPATHLEN], b[MAXPATHLEN];
+	ssize_t n, m;
+
+	if ((left & S_IFMT) != (right & S_IFMT))
+		return 0;
+	if (S_ISREG(left))
+		return install_files_equal(slot, running);
+	if (!S_ISLNK(left))
+		return -1;
+
+	n = readlink(slot, a, sizeof(a));
+	m = readlink(running, b, sizeof(b));
+	if (n < 0 || m < 0 || (size_t)n == sizeof(a) || (size_t)m == sizeof(b))
+		return -1;
+	return n == m && memcmp(a, b, (size_t)n) == 0;
+}
+
+/* Count files that would be lost. Compare common paths only for a retry. */
 static void
-scan(const char *root, const char *rel, dev_t dev, struct content *c)
+scan(const char *root, const char *active, const char *rel, dev_t dev,
+    struct content *c, bool compare)
 {
 	char path[MAXPATHLEN], child[MAXPATHLEN], here[MAXPATHLEN];
+	char copy[MAXPATHLEN];
 	struct dirent *d;
 	struct stat st, running;
 	DIR *dir;
 
 	if ((size_t)snprintf(path, sizeof(path), "%s/%s", root, rel) >=
-	    sizeof(path) || (dir = opendir(path)) == NULL)
+	    sizeof(path) || (dir = opendir(path)) == NULL) {
+		c->incomplete = true;
 		return;
-	while ((d = readdir(dir)) != NULL && c->scanned < SCAN_LIMIT) {
+	}
+	for (;;) {
+		if (compare && (c->incomplete || c->unique))
+			break;
+		errno = 0;
+		d = readdir(dir);
+		if (d == NULL) {
+			if (errno != 0)
+				c->incomplete = true;
+			break;
+		}
+		if (c->scanned >= SCAN_LIMIT) {
+			c->incomplete = true;
+			break;
+		}
 		if (!strcmp(d->d_name, ".") || !strcmp(d->d_name, ".."))
 			continue;
 		if ((size_t)snprintf(child, sizeof(child), "%s/%s", rel,
 		    d->d_name) >= sizeof(child) ||
 		    fstatat(dirfd(dir), d->d_name, &st, AT_SYMLINK_NOFOLLOW) ||
-		    st.st_dev != dev)
-			continue;
-		c->scanned++;
-		if (S_ISDIR(st.st_mode)) {
-			scan(root, child, dev, c);
+		    st.st_dev != dev) {
+			c->incomplete = true;
 			continue;
 		}
-		(void)snprintf(here, sizeof(here), "/%s", child);
-		if (lstat(here, &running) == 0 || errno != ENOENT)
+		c->scanned++;
+		if (!compare && S_ISDIR(st.st_mode)) {
+			scan(root, active, child, dev, c, false);
 			continue;
+		}
+		if ((size_t)snprintf(here, sizeof(here), "%s/%s",
+		    strcmp(active, "/") ? active : "", child) >= sizeof(here)) {
+			c->incomplete = true;
+			if (compare)
+				break;
+		}
+		errno = 0;
+		/* Only resolve common files below root-controlled directories. */
+		int status = compare ? slot_entry(active, child, &running, true) :
+		    lstat(here, &running);
+		if (status == 0) {
+			if (!compare)
+				continue;
+			if (running.st_uid != 0 ||
+			    (!S_ISLNK(running.st_mode) && (running.st_mode & 022))) {
+				c->incomplete = true;
+				break;
+			}
+			if (S_ISDIR(st.st_mode) && S_ISDIR(running.st_mode)) {
+				scan(root, active, child, dev, c, true);
+				continue;
+			}
+			if ((size_t)snprintf(copy, sizeof(copy), "%s/%s", root,
+			    child) >= sizeof(copy)) {
+				c->incomplete = true;
+				break;
+			}
+			int equal = user_file_equal(copy, here, st.st_mode,
+			    running.st_mode);
+			if (equal < 0) {
+				c->incomplete = true;
+				break;
+			}
+			if (equal)
+				continue;
+		} else if (errno != ENOENT) {
+			c->incomplete = true;
+			continue;
+		}
 		if (c->unique < SHOWN)
 			strlcpy(c->names[c->unique], here, sizeof(c->names[0]));
 		c->unique++;
 	}
-	(void)closedir(dir);
+	if (closedir(dir) != 0)
+		c->incomplete = true;
 }
 
 static void
@@ -216,20 +380,49 @@ scan_packages(const char *root, struct content *c)
 	struct stat st;
 	DIR *dir;
 
-	if (entry(root, "usr/pkg/pkgdb", &st) || !S_ISDIR(st.st_mode))
+	errno = 0;
+	if (entry(root, "usr/pkg/pkgdb", &st)) {
+		if (errno != ENOENT)
+			c->incomplete = true;
 		return;
+	}
+	if (!S_ISDIR(st.st_mode)) {
+		c->incomplete = true;
+		return;
+	}
 	slot_path(path, sizeof(path), root, "usr/pkg/pkgdb");
-	if ((dir = opendir(path)) == NULL)
+	if ((dir = opendir(path)) == NULL) {
+		c->incomplete = true;
 		return;
-	while ((d = readdir(dir)) != NULL) {
-		if (d->d_name[0] == '.' || d->d_type != DT_DIR)
+	}
+	for (;;) {
+		errno = 0;
+		d = readdir(dir);
+		if (d == NULL) {
+			if (errno != 0)
+				c->incomplete = true;
+			break;
+		}
+		if (d->d_name[0] == '.')
+			continue;
+		if (d->d_type == DT_UNKNOWN)
+			c->incomplete = true;
+		if (d->d_type != DT_DIR)
 			continue;
 		if ((size_t)snprintf(here, sizeof(here), "/usr/pkg/pkgdb/%s",
-		    d->d_name) < sizeof(here) &&
-		    lstat(here, &st) && errno == ENOENT)
+		    d->d_name) >= sizeof(here)) {
+			c->incomplete = true;
+			continue;
+		}
+		if (lstat(here, &st) == 0)
+			continue;
+		if (errno == ENOENT)
 			c->packages++;
+		else
+			c->incomplete = true;
 	}
-	(void)closedir(dir);
+	if (closedir(dir) != 0)
+		c->incomplete = true;
 }
 
 static bool
@@ -321,7 +514,8 @@ unbootable(const struct slot *s, int dest, const char *root)
 }
 
 static void
-inspect(const struct slot *s, int dest, struct content *c)
+inspect(const struct slot *s, int dest, struct content *c, bool health,
+    bool compare)
 {
 	char mnt[] = "/var/tmp/ember-inspect.XXXXXXXX";
 	struct ufs_args args;
@@ -382,6 +576,9 @@ inspect(const struct slot *s, int dest, struct content *c)
 			    "install";
 			c->service = false;
 		}
+		if (health && !ours && origin == PREPARED && s->next < 0 &&
+		    s->running == (s->good >= 0 ? s->good : s->back))
+			inspect_health(mnt, c, dest, s->running);
 		c->previous = !ours && origin != NOT_OURS &&
 		    unwritten(s, dest) && unbootable(s, dest, mnt) == NULL;
 	}
@@ -390,13 +587,36 @@ inspect(const struct slot *s, int dest, struct content *c)
 			"home", "root", "usr/local", "srv", "opt", "data"
 		};
 		struct stat sub;
-		for (size_t i = 0; i < __arraycount(user); i++)
-			if (!entry(mnt, user[i], &sub) && S_ISDIR(sub.st_mode))
-				scan(mnt, user[i], st.st_dev, c);
+		for (size_t i = 0; i < __arraycount(user); i++) {
+			errno = 0;
+			if (entry(mnt, user[i], &sub)) {
+				if (errno != ENOENT)
+					c->incomplete = true;
+			} else if (S_ISDIR(sub.st_mode)) {
+				if (compare) {
+					struct stat running;
+					if (slot_entry("/", user[i], &running, true) ||
+					    !S_ISDIR(running.st_mode) || running.st_uid != 0 ||
+					    (running.st_mode & 022)) {
+						c->incomplete = true;
+						break;
+					}
+				}
+				scan(mnt, "/", user[i], st.st_dev, c, compare);
+				if (compare && (c->incomplete || c->unique))
+					break;
+			} else {
+				c->incomplete = true;
+			}
+		}
 		scan_packages(mnt, c);
+	} else {
+		c->incomplete = true;
 	}
-	if (unmount(mnt, 0) || rmdir(mnt))
+	if (unmount(mnt, 0) || rmdir(mnt)) {
+		c->incomplete = true;
 		warn("cannot unmount %s", mnt);
+	}
 }
 
 static void
@@ -421,7 +641,7 @@ install_inspect(const struct slot *s, int dest)
 {
 	struct content c;
 
-	inspect(s, dest, &c);
+	inspect(s, dest, &c, true, false);
 	printf("{\"slot\":\"%c\",\"device\":", 'A' + dest);
 	quoted(s->device[dest]);
 	printf(",\"label\":");
@@ -441,7 +661,16 @@ install_inspect(const struct slot *s, int dest)
 			putchar(',');
 		quoted(c.names[i]);
 	}
-	puts("]}");
+	putchar(']');
+	if (c.plan_sha256[0]) {
+		printf(",\"plan_sha256\":");
+		quoted(c.plan_sha256);
+	}
+	if (c.health_sha256[0]) {
+		printf(",\"health_sha256\":");
+		quoted(c.health_sha256);
+	}
+	printf(",\"health_timeout\":%s}\n", c.health_timeout ? "true" : "false");
 	if (fflush(stdout))
 		err(1, "output");
 }
@@ -451,12 +680,25 @@ install_inspect(const struct slot *s, int dest)
  * to record that it changes the slot.
  */
 void
-install_claim(const struct slot *s, int dest, bool overwrite_foreign)
+install_claim(const struct slot *s, int dest, bool overwrite_foreign,
+    const char *plan, const char *health)
 {
 	struct content c;
 	char path[MAXPATHLEN], name[2] = { (char)('A' + dest), 0 };
 
-	inspect(s, dest, &c);
+	inspect(s, dest, &c, health != NULL, health != NULL);
+	if (health != NULL) {
+		char current[SHA256_DIGEST_STRING_LENGTH];
+
+		if (plan == NULL || c.incomplete || c.unique || c.packages ||
+		    strcmp(c.state, "own") || c.previous || s->prepared != dest ||
+		    !slot_hash(plan) || strcmp(plan, s->digest) ||
+		    strcmp(plan, c.plan_sha256) || !c.health_timeout ||
+		    !slot_hash(c.health_sha256) || !strcmp(health, c.health_sha256) ||
+		    !health_digest("/", current) || strcmp(health, current))
+			errx(1, "slot %c no longer qualifies for an application retry",
+			    'A' + dest);
+	}
 	if (!strcmp(c.state, "foreign") && !overwrite_foreign)
 		errx(1, "slot %c is protected: %s", 'A' + dest, c.reason);
 	/* A new content of the slot is not the previous system. */
@@ -466,6 +708,38 @@ install_claim(const struct slot *s, int dest, bool overwrite_foreign)
 	if (setenv("EMBER_SLOT_RECORD", path, 1) ||
 	    setenv("EMBER_SLOT", name, 1))
 		err(1, "environment");
+}
+
+void
+install_arm_repaired(struct slot *s, int dest)
+{
+	struct content c;
+	char path[MAXPATHLEN], current[SHA256_DIGEST_STRING_LENGTH];
+	char name[2] = { (char)('A' + dest), 0 };
+
+	inspect(s, dest, &c, true, true);
+	if (c.incomplete || c.unique || c.packages || strcmp(c.state, "own") ||
+	    c.previous || c.health_timeout || s->prepared != dest ||
+	    !slot_hash(c.plan_sha256) || strcmp(c.plan_sha256, s->digest) ||
+	    !slot_hash(c.health_sha256) || !health_digest("/", current) ||
+	    strcmp(c.health_sha256, current) ||
+	    !inspect_file("/", DATABASE_DIR "/attempt.json", false, path, NULL))
+		errx(1, "slot %c no longer qualifies for a repaired trial", 'A' + dest);
+
+	struct eu_json *attempt = eu_json_file(path, RECORD_LIMIT);
+	const struct eu_json *generation = eu_get(attempt, "os_generation");
+	bool prepared = state_text(attempt, "phase", "prepared") &&
+	    state_text(attempt, "slot", name) &&
+	    state_text(attempt, "sha256", s->digest) &&
+	    state_text(attempt, "health_sha256", current) &&
+	    generation != NULL && generation->type == EU_INTEGER &&
+	    generation->integer == 0;
+
+	eu_json_free(attempt);
+	if (!prepared)
+		errx(1, "slot %c does not match the repaired application attempt",
+		    'A' + dest);
+	slot_arm(s, dest);
 }
 
 /* The receipt now describes the slot. */

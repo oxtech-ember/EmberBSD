@@ -24,6 +24,7 @@ const char *slot_shared_data(const struct eu_json *);
 void slot_layout(struct slot *);
 void slot_begin_prepare(const struct slot *, int);
 void slot_inactive(struct slot *, int);
+void slot_arm(struct slot *, int);
 void slot_lock(void);
 int slot_id(const char *);
 const char *field(const struct eu_json *, const char *);

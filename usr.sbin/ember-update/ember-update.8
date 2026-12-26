@@ -16,7 +16,7 @@
 .Op Fl y
 .Op Fl Fl overwrite-foreign
 .Ar pkgpath
-.Op Fl Fl pkgname Ar pkgname
+.Op Fl Fl pkgname Ar pkgname Op Fl Fl retry-health
 .Nm
 .Cm apply
 .Op Fl y
@@ -165,6 +165,19 @@ to require the exact version shown by a store.
 The requested package is marked as manually installed.
 A two-slot system prints ready after staging.
 A single-root system prints idle after registration.
+.Pp
+After a boot health timeout, repair the health check on the confirmed root.
+Use
+.Fl Fl retry-health
+with the exact
+.Fl Fl pkgname
+to prepare the same signed application plan again.
+The check must differ from the one in the failed slot and pass locally.
+The client verifies the new copy before it arms a trial.
+This requires shared data and a timeout record with the slot and plan digest.
+Review the alternate package tree before consent. Preparation replaces it.
+This option preserves an update hold.
+It cannot retry an OS update or overwrite a foreign slot.
 .It Cm rollback
 Start the previous system again.
 The other slot holds it while nothing wrote that slot after the last update.

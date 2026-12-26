@@ -37,6 +37,9 @@ struct consent consent;
 static bool previous = true, agree = true;
 static int reverts, holds;
 static const char *reverted;
+static const char *inspect_old_plan, *inspect_old_health, *inspect_new_health;
+static bool inspect_old_timeout;
+static int inspections, preparations;
 
 bool
 rollback_consent(const struct eu_json *slot, const char *running)
@@ -196,6 +199,22 @@ mock_run(const char *const args[], char **output, size_t limit)
 		return 0;
 	}
 	if (!strcmp(args[0], INSTALL)) {
+		if (!strcmp(args[1], "inspect") && !strcmp(args[2], "B")) {
+			assert(inspect_old_plan && output && inspections == preparations);
+			assert(inspections < 2);
+			bool updated = inspections++ != 0;
+			const char *plan = updated ? HASH : inspect_old_plan;
+			const char *digest = updated ? inspect_new_health : inspect_old_health;
+			const char *timeout = !updated && inspect_old_timeout ? "true" : "false";
+			char receipt[512];
+			int n = snprintf(receipt, sizeof(receipt),
+			    "{\"slot\":\"B\",\"state\":\"own\",\"plan_sha256\":\"%s\","
+			    "\"health_sha256\":\"%s\",\"health_timeout\":%s,\"files_only_there\":0,"
+			    "\"packages_only_there\":0,\"previous\":false}", plan, digest, timeout);
+			assert(n > 0 && (size_t)n < sizeof(receipt));
+			*output = strdup(receipt);
+			return 0;
+		}
 		if (!strcmp(args[1], "inspect")) {
 			assert(!strcmp(args[2], "A"));
 			*output = strdup(previous ?
@@ -208,6 +227,23 @@ mock_run(const char *const args[], char **output, size_t limit)
 			reverts++;
 			status = reverted;
 			return 0;
+		}
+		if (!strcmp(args[1], "arm-repaired")) {
+			struct eu_json *a = json(attempt);
+			assert(!strcmp(args[2], "B") && !args[3]);
+			assert(eu_equal(text_field(a, "phase"), "prepared"));
+			assert(eu_equal(text_field(a, "health_sha256"), HASH));
+			eu_json_free(a);
+			arms++;
+			status = after;
+			return 0;
+		}
+		if (inspect_old_plan) {
+			assert(!strcmp(args[1], "prepare") && !strcmp(args[2], "B"));
+			assert(!strcmp(args[3], INCOMING) && !strcmp(args[4], "--retry-health"));
+			assert(!strcmp(args[5], HASH) && !args[6]);
+			assert(inspections == 1 && preparations == 0);
+			preparations++;
 		}
 		return fail_install ? -1 : 0;
 	}
@@ -225,8 +261,10 @@ mock_run(const char *const args[], char **output, size_t limit)
 		}
 	} else if (!strcmp(args[1], "cancel"))
 		cancels++;
-	else if (!strcmp(args[1], "arm"))
+	else if (!strcmp(args[1], "arm")) {
+		assert(!inspect_old_plan);
 		arms++;
+	}
 	else
 		assert(0);
 	status = after;
@@ -277,6 +315,64 @@ test_transition(void)
 	eu_json_free(old);
 }
 
+static void
+test_health_retry(void)
+{
+	static const char saved[] =
+	    "{\"slot\":\"B\",\"sha256\":\"" HASH "\",\"boot\":\"" BOOTID
+	    "\",\"profile\":\"board\",\"phase\":\"failed\",\"os_generation\":0,"
+	    "\"requested_root\":\"x11/a\",\"requested_pkgname\":\"a-1\"}";
+	static const struct {
+		const char *name;
+		bool retry, timeout, running_health;
+		const char *pin, *plan, *old_health, *new_health;
+		int inspections, checks, preparations, arms;
+	} cases[] = {
+	    {"implicit", false, true, true, "a-1", HASH, BAD, HASH, 0, 0, 0, 0},
+	    {"same hook", true, true, true, "a-1", HASH, HASH, HASH, 1, 0, 0, 0},
+	    {"no timeout", true, false, true, "a-1", HASH, BAD, HASH, 1, 0, 0, 0},
+	    {"wrong plan", true, true, true, "a-1", BAD, BAD, HASH, 1, 0, 0, 0},
+	    {"wrong pin", true, true, true, "a-2", HASH, BAD, HASH, 0, 0, 0, 0},
+	    {"health failure", true, true, false, "a-1", HASH, BAD, HASH, 1, 1, 0, 0},
+	    {"copy mismatch", true, true, true, "a-1", HASH, BAD, BAD, 2, 1, 1, 0},
+	    {"repair", true, true, true, "a-1", HASH, BAD, HASH, 2, 1, 1, 1},
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		struct slots s;
+		struct request request = {
+		    .root = "x11/a", .pin = cases[i].pin, .retry_health = cases[i].retry};
+		const int old_arms = arms, old_checks = checks, old_restarts = restarts;
+		const int old_failed = failed;
+		status = unarmed;
+		after = armed;
+		attempt = saved;
+		boot = BOOTID;
+		inspect_old_plan = cases[i].plan;
+		inspect_old_health = cases[i].old_health;
+		inspect_new_health = cases[i].new_health;
+		inspect_old_timeout = cases[i].timeout;
+		healthy = cases[i].running_health;
+		inspections = preparations = 0;
+		slot_status(&s);
+		if (!setjmp(on_error))
+			prepare(&s, INCOMING, HASH, PLAN_SETS, 0, false, &request, NULL);
+		if (inspections != cases[i].inspections || preparations != cases[i].preparations ||
+		    checks != old_checks + cases[i].checks || arms != old_arms + cases[i].arms ||
+		    restarts != old_restarts || failed != old_failed + (cases[i].retry && !cases[i].arms))
+			errx(1, "unexpected retry transitions for %s", cases[i].name);
+		if (cases[i].arms) {
+			struct eu_json *a = json(attempt);
+			assert(eu_equal(text_field(ui, "status"), "ready"));
+			assert(eu_equal(text_field(a, "phase"), "armed"));
+			assert(eu_equal(text_field(a, "requested_root"), request.root));
+			assert(eu_equal(text_field(a, "requested_pkgname"), request.pin));
+			eu_json_free(a);
+		} else {
+			assert(attempt == saved);
+		}
+	}
+}
+
 int
 main(void)
 {
@@ -302,6 +398,9 @@ main(void)
 		assert(0);
 	}
 	assert(failed == 2 && checks == 1 && confirms == 0);
+	const struct eu_json *tried = eu_get(ui, "attempt");
+	assert(eu_equal(text_field(tried, "slot"), "B"));
+	assert(eu_equal(text_field(tried, "sha256"), HASH));
 	healthy = 1;
 	assert(reconcile(&s, &hw, true));
 	assert(confirms == 1);
@@ -457,6 +556,9 @@ main(void)
 	assert(reverts == 1);
 	/* Each installation above released the update hold. */
 	assert(holds > 0);
+	int before_repair = holds;
+	test_health_retry();
+	assert(holds == before_repair);
 	eu_json_free(target);
 	eu_json_free(ui);
 	free(recorded);

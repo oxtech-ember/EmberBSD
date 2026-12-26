@@ -171,6 +171,8 @@ confirm(const struct slots *s, const struct hardware *h)
 			fail_records("local kernel trial differs from its receipt", i, NULL);
 	}
 	eu_json_free(i);
+	/* Bind any health failure to this verified receipt on this root. */
+	eu_put(ui, "attempt", identity(s->running, s->digest));
 	report("trial", NULL);
 	trial_health();
 	/* Keep the verified identity on this root until both markers are durable. */
@@ -194,6 +196,22 @@ confirm(const struct slots *s, const struct hardware *h)
 	eu_put(ui, "available", available);
 	history("confirmed", s->running);
 	report("idle", NULL);
+}
+
+static void
+arm_trial(const struct eu_json *attempt, const char *other)
+{
+	if (!eu_get(attempt, "health_sha256")) {
+		boot_command("arm", other);
+		return;
+	}
+	/* Recheck the new probe and receipt under the boot adapter lock. */
+	const char *args[] = {INSTALL, "arm-repaired", other, NULL};
+	checkpoint();
+	trusted(INSTALL, false);
+	if (!eu_hash(text_field(attempt, "health_sha256"), 64) ||
+	    eu_run(args, NULL, 0) < 0)
+		fail("cannot arm the repaired application trial");
 }
 
 bool
@@ -242,7 +260,7 @@ reconcile(const struct slots *s, const struct hardware *h, bool reboot)
 				fail_records("boot loader did not cancel the stale trial", a, NULL);
 		} else {
 			if (!s->next[0]) {
-				boot_command("arm", other);
+				arm_trial(a, other);
 				struct slots after;
 				slot_status(&after);
 				if (!eu_equal(after.next, other) ||
@@ -287,6 +305,39 @@ reconcile(const struct slots *s, const struct hardware *h, bool reboot)
 	return false;
 }
 
+/* An operator can repair a local probe after a package trial times out.
+ * Read the actual inactive root both before the copy and before arm. */
+static void
+inspect_health(const char *other, const char *plan, const char *health, bool before)
+{
+	const char *args[] = {INSTALL, "inspect", other, NULL};
+	char *raw = NULL;
+
+	trusted(INSTALL, false);
+	if (eu_run(args, &raw, 32768) < 0 || !raw)
+		fail("cannot inspect the application trial");
+	struct eu_json *slot = eu_json_parse(raw, strlen(raw));
+	free(raw);
+	const char *probe = text_field(slot, "health_sha256");
+	const struct eu_json *error = eu_get(slot, "health_timeout");
+	const struct eu_json *previous = eu_get(slot, "previous");
+	if (!eu_equal(text_field(slot, "slot"), other) ||
+	    !eu_equal(text_field(slot, "state"), "own") ||
+	    !eu_equal(text_field(slot, "plan_sha256"), plan) ||
+	    !previous || previous->type != EU_BOOL || previous->integer ||
+	    !error || error->type != EU_BOOL || !eu_hash(probe, 64))
+		fail_records("cannot verify the inactive application trial", slot, NULL);
+	if (before && (!error->integer || eu_equal(probe, health) ||
+	    int_field(slot, "files_only_there") != 0 ||
+	    int_field(slot, "packages_only_there") != 0))
+		fail_records("repair needs a timed-out trial, a changed health check "
+		    "and no unique files or packages", slot, NULL);
+	if (!before && (error->integer || !eu_equal(probe, health)))
+		fail_records("prepared slot does not have the tested health check",
+		    slot, NULL);
+	eu_json_free(slot);
+}
+
 void
 prepare(const struct slots *s, const char *dir, const char *expected, enum install_kind kind,
 	int64_t generation, bool reboot, const struct request *request,
@@ -295,7 +346,29 @@ prepare(const struct slots *s, const char *dir, const char *expected, enum insta
 	const char *other = *s->running == 'A' ? "B" : "A";
 	struct eu_json *profile = read_record(PROFILE, false);
 	struct eu_json *old = read_record(ATTEMPT, true);
-	if (expected && old && eu_equal(text_field(old, "sha256"), expected)) {
+	char health[65];
+	bool retry = request && request->retry_health;
+	if (retry) {
+		if (!old || !eu_hash(expected, 64) || !eu_hash(text_field(old, "boot"), 32) ||
+		    eu_get(old, "switch_profile") || !request->pin || !request->root ||
+		    kind != PLAN_SETS || generation || reboot || os_channel ||
+		    consent.automatic || consent.foreign || consent.overwrite_foreign ||
+		    !eu_equal(s->running, s->confirmed) || s->trial || s->next[0] ||
+		    !eu_equal(other, s->prepared) || !eu_equal(s->digest, expected) ||
+		    !eu_equal(text_field(old, "sha256"), expected) ||
+		    !eu_equal(text_field(old, "slot"), other) ||
+		    !eu_equal(text_field(old, "phase"), "failed") ||
+		    !eu_equal(text_field(old, "profile"), text_field(profile, "profile")) ||
+		    int_field(old, "os_generation") != 0 ||
+		    !eu_equal(text_field(old, "requested_root"), request->root) ||
+		    !eu_equal(text_field(old, "requested_pkgname"), request->pin))
+			fail_records("application does not match the failed trial", profile, old);
+		trusted(HEALTH, false);
+		if (file_sha(HEALTH, health) < 0)
+			fail_records("cannot read the repaired health check", profile, old);
+		inspect_health(other, expected, health, true);
+		trial_health();
+	} else if (expected && old && eu_equal(text_field(old, "sha256"), expected)) {
 		eu_json_free(old);
 		eu_json_free(profile);
 		report("idle", NULL);
@@ -310,7 +383,8 @@ prepare(const struct slots *s, const char *dir, const char *expected, enum insta
 	const char *method = kind == LOCAL_KERNEL ? "prepare-kernel" :
 	    kind == SIGNED_PROFILE ? "prepare-profile" : "prepare";
 	const char *args[] = {INSTALL, method, other, dir,
-	    consent.overwrite_foreign ? "--overwrite-foreign" : NULL, NULL};
+	    retry ? "--retry-health" : consent.overwrite_foreign ? "--overwrite-foreign" : NULL,
+	    retry ? health : NULL, NULL};
 	if (eu_run(args, NULL, 0) < 0)
 		fail_records("installation into the inactive slot failed", profile, NULL);
 	struct slots result;
@@ -320,6 +394,8 @@ prepare(const struct slots *s, const char *dir, const char *expected, enum insta
 	    !eu_equal(result.prepared, other) || !eu_hash(result.digest, 64) ||
 	    (expected && !eu_equal(expected, result.digest)))
 		fail_records("inactive slot readback differs from prepared plan", profile, NULL);
+	if (retry)
+		inspect_health(other, expected, health, false);
 	checkpoint();
 	struct eu_json *a = identity(other, result.digest);
 	char *id = boot_id();
@@ -351,9 +427,11 @@ prepare(const struct slots *s, const char *dir, const char *expected, enum insta
 		eu_put(a, "requested_root", eu_text(request->root));
 		eu_put(a, "requested_pkgname", eu_text(request->pin));
 	}
+	if (retry)
+		eu_put(a, "health_sha256", eu_text(health));
 	if (eu_save(ATTEMPT, a, 0600) < 0)
 		fail_records("cannot record prepared slot", tried, a);
-	boot_command("arm", other);
+	arm_trial(a, other);
 	struct slots after;
 	slot_status(&after);
 	if (!eu_equal(after.next, other) || !eu_equal(after.running, s->running) ||
@@ -373,8 +451,8 @@ prepare(const struct slots *s, const char *dir, const char *expected, enum insta
 			      time(NULL));
 	eu_json_free(a);
 	eu_put(ui, "attempt", identity(other, result.digest));
-	/* The owner applied an update again. */
-	if (unlink(HOLD) < 0 && errno != ENOENT)
+	/* A probe repair must not change the owner's update hold. */
+	if (!retry && unlink(HOLD) < 0 && errno != ENOENT)
 		fail("cannot release the update hold");
 	history("prepared", other);
 	ready(reboot);
