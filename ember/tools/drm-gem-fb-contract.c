@@ -32,7 +32,24 @@ static size_t allocation_size;
 static bool fail_alloc;
 static unsigned allocations, frees, cleanups;
 static int fail_init;
-static int linux_gfp_to_kmem(gfp_t flags) { return flags; }
+/* The framebuffer fits on the heap. Map host pages one-to-one if a
+ * malloc allocation straddles a page. A UVM run here is a test failure.
+ */
+typedef uintptr_t vaddr_t, paddr_t, vmem_addr_t;
+#ifndef __UNCONST
+#define __UNCONST(p) ((void *)(uintptr_t)(p))
+#endif
+#define PAGE_SIZE 4096U
+#define trunc_page(va) ((va) & ~(vaddr_t)(PAGE_SIZE - 1))
+#define KM_SLEEP 1
+#define uvm_km_kmem_alloc_contig(arena, size, addr) (abort(), ENOMEM)
+#define uvm_km_kmem_free(arena, addr, size) abort()
+#define pmap_extract(map, va, pa) (*(pa) = (va), true)
+static int linux_gfp_to_kmem(gfp_t flags)
+{
+	CHECK((flags & ~__GFP_ZERO) == GFP_KERNEL);
+	return KM_SLEEP;
+}
 static void *
 kmem_intr_alloc(size_t size, int flags)
 {
@@ -42,13 +59,6 @@ kmem_intr_alloc(size_t size, int flags)
 	allocation = malloc(size); CHECK(allocation != NULL); allocation_size = size;
 	memset(allocation, 0xa5, size); allocations++;
 	return allocation;
-}
-static void *
-kmem_intr_zalloc(size_t size, int flags)
-{
-	void *p = kmem_intr_alloc(size, flags);
-	if (p) memset(p, 0, size);
-	return p;
 }
 static void
 kmem_intr_free(void *p, size_t size)

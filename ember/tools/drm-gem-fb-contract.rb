@@ -24,7 +24,7 @@ begin
  File.write(d+'/fb-body.h',body)
  slab=read.call('sys/external/bsd/common/include/linux/slab.h')
  struct=slab[/^struct linux_malloc \{.*?^} __aligned\(ALIGNBYTES \+ 1\);/m] or abort 'slab structure'
- funcs=%w[kmalloc kzalloc kfree].map do |n|
+ funcs=%w[linux_malloc_block kmalloc kzalloc kfree].map do |n|
   a=slab.scan(/^static inline (?:void \*|void)\n#{n}\(.*?^}/m)
   abort 'slab boundary '+n unless a.size==1
   a.first
