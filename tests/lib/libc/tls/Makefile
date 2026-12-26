@@ -15,7 +15,9 @@ TESTS_C+=	t_tls_dynamic t_tls_dlopen
 
 DSODIR!=	cd ${.CURDIR}/../tls_dso && ${PRINTOBJDIR}
 
-SRCS.t_tls_static=	t_tls_static.c t_tls_static_helper.c
+SRCS.t_tls_static=	t_tls_static.c t_tls_static_helper.c \
+			t_tls_static_pic.c
+COPTS.t_tls_static_pic.c+=	-fPIC -ftls-model=global-dynamic
 DPADD.t_tls_static+=	${LIBPTHREAD}
 LDADD.t_tls_static+=	-lpthread
 LDSTATIC.t_tls_static+=	-static

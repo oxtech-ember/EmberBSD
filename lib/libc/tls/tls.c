@@ -63,20 +63,53 @@ static size_t tls_size;
 static size_t tls_allocation;
 static void *initial_thread_tcb;
 
-void * __libc_tls_get_addr(void);
-
-__weak_alias(__tls_get_addr, __libc_tls_get_addr)
-#ifdef __i386__
-__weak_alias(___tls_get_addr, __libc_tls_get_addr)
+#ifndef TLS_DTV_OFFSET
+#define	TLS_DTV_OFFSET	0
 #endif
 
+void * __libc_tls_get_addr(void *);
+
+__weak_alias(__tls_get_addr, __libc_tls_get_addr)
+
+/*
+ * Position-independent code finds its thread-local variables with this
+ * function.  Most linkers turn the calls into direct accesses in a static
+ * program, but not on every architecture (arm).  A static program is the
+ * only module, and its block lies next to the tcb.  In a dynamic program
+ * ld.elf_so's own function is used instead.
+ */
 void *
-__libc_tls_get_addr(void)
+__libc_tls_get_addr(void *arg)
+{
+	const size_t *ti = arg;		/* module, offset */
+#ifdef __HAVE___LWP_GETTCB_FAST
+	struct tls_tcb * const tcb = __lwp_gettcb_fast();
+#else
+	struct tls_tcb * const tcb = __lwp_getprivate_fast();
+#endif
+
+	if (is_dynamic)
+		abort();
+#ifdef __HAVE_TLS_VARIANT_I
+	return (uint8_t *)(tcb + 1) + ti[1] + TLS_DTV_OFFSET;
+#else
+	return (uint8_t *)tcb - tls_size + ti[1] + TLS_DTV_OFFSET;
+#endif
+}
+
+#ifdef __i386__
+/* The GNU variant takes its argument in a register. */
+void *__libc_tls_get_addr_reg(void *) __attribute__((__regparm__(1)));
+
+__weak_alias(___tls_get_addr, __libc_tls_get_addr_reg)
+
+void *
+__libc_tls_get_addr_reg(void *arg)
 {
 
-	abort();
-	/* NOTREACHED */
+	return __libc_tls_get_addr(arg);
 }
+#endif
 
 __weak_alias(_rtld_tls_allocate, __libc_rtld_tls_allocate)
 

@@ -52,6 +52,9 @@ ATF_TC_HEAD(t_tls_static, tc)
 }
 
 void testf_helper(void);
+int *pic_var1(void);
+int *pic_var2(void);
+int *pic_local(void);
 
 __thread int var1 = 1;
 __thread int var2;
@@ -67,6 +70,13 @@ testf(void *dummy)
 	CHECK(1, -1);
 	CHECK(2, -1);
 
+	/* The same variables, seen from position-independent code */
+	ATF_CHECK_EQ(pic_var1(), &var1);
+	ATF_CHECK_EQ(pic_var2(), &var2);
+	ATF_CHECK_EQ_MSG(*pic_local(), 3, "%d", *pic_local());
+	*pic_local() = 4;
+	ATF_CHECK_EQ_MSG(*pic_local(), 4, "%d", *pic_local());
+
 	return NULL;
 }
 
@@ -80,11 +90,11 @@ ATF_TC_BODY(t_tls_static, tc)
 
 	testf(NULL);
 
-	pthread_create(&t, 0, testf, 0);
-	pthread_join(t, NULL);
+	ATF_REQUIRE_EQ(pthread_create(&t, NULL, testf, NULL), 0);
+	ATF_REQUIRE_EQ(pthread_join(t, NULL), 0);
 
-	pthread_create(&t, 0, testf, 0);
-	pthread_join(t, NULL);
+	ATF_REQUIRE_EQ(pthread_create(&t, NULL, testf, NULL), 0);
+	ATF_REQUIRE_EQ(pthread_join(t, NULL), 0);
 }
 
 ATF_TP_ADD_TCS(tp)
