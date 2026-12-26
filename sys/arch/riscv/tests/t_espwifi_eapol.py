@@ -61,6 +61,9 @@ static void espwifi_os_sem_give(void *p) { (void)p;signals++; }
 static const char *last_log;static unsigned log_calls;
 static void espwifi_os_log(const char *fmt,...) { last_log=fmt;log_calls++; }
 static void espwifi_if_sae_cancel(struct espwifi_softc *sc) { (void)sc;sae_cancels++; }
+static unsigned scan_aborts,tx_invalidates;
+static void espwifi_if_sta_scan_abort(struct espwifi_softc *sc) { (void)sc;scan_aborts++; }
+static void espwifi_if_action_tx_invalidate(struct espwifi_softc *sc) { (void)sc;tx_invalidates++; }
 static void if_link_state_change(struct ifnet *p,int s) { (void)p;(void)s;leaves++; }
 #define LINK_STATE_DOWN 0
 ''' + closed_generation.group() + closed.group() + f.group() + r'''
@@ -107,7 +110,7 @@ int main(void) {
   espwifi_sc.sc_key_slots==0 && espwifi_sc.sc_group_key_slots==0 &&
   espwifi_sc.sc_igtk_slots==0 && espwifi_sc.sc_key_generation==0 &&
   espwifi_sc.sc_join_rescan_pending && signals==1 && leaves==1 &&
-  sae_cancels==1);
+  sae_cancels==1 && scan_aborts==1 && tx_invalidates==1);
  espwifi_sc.sc_join_active=2;espwifi_sc.sc_joined=true;
  espwifi_sc.sc_link=true;espwifi_sc.sc_port_authorized=1;
  fail=1;assert(espwifi_if_rx_eapol(src,msg,4)==-1);

@@ -18,13 +18,13 @@ function = match.group()
 
 code = r'''
 #include <assert.h>
+#include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define ESP_OK 0
-#define ESP_ERR_INVALID_ARG 0x102
 #define ESP_ERR_NO_MEM 0x101
 #define WIFI_IF_STA 0
 #define WLAN_FC_STYPE_ACTION 13
@@ -81,7 +81,7 @@ int main(void)
     assert(memcmp(captured_body, body, sizeof(body)) == 0);
 
     assert(espwifi_ext_action_tx(bssid, body, sizeof(body), 0, 7)
-        == ESP_ERR_INVALID_ARG);
+        == EINVAL);
     assert(submit_calls == 1);
     return 0;
 }
