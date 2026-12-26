@@ -165,6 +165,61 @@ ATF_TC_BODY(fe_lrint, tc)
 	}
 }
 
+ATF_TC(fe_rint_precision);
+ATF_TC_HEAD(fe_rint_precision, tc)
+{
+	atf_tc_set_md_var(tc, "descr",
+	    "Checking rint/rintf precision at large fractional inputs");
+}
+ATF_TC_BODY(fe_rint_precision, tc)
+{
+	static const int modes[] = {
+	    FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO, FE_TONEAREST
+	};
+	static const struct {
+		double x;
+		long want[4];
+	} doubles[] = {
+		{ 2773618.25, { 2773618, 2773619, 2773618, 2773618 } },
+		{ 2773618.75, { 2773618, 2773619, 2773618, 2773619 } },
+		{ 393216.25, { 393216, 393217, 393216, 393216 } },
+		{ 393216.0009765625, { 393216, 393217, 393216, 393216 } },
+		{ 393216.5009765625, { 393216, 393217, 393216, 393217 } },
+	};
+	static const struct {
+		float x;
+		long want[4];
+	} floats[] = {
+		{ 2773618.25f, { 2773618, 2773619, 2773618, 2773618 } },
+		{ 2773618.75f, { 2773618, 2773619, 2773618, 2773619 } },
+		{ 393216.25f, { 393216, 393217, 393216, 393216 } },
+		{ 393216.0009765625f, { 393216, 393216, 393216, 393216 } },
+		{ 393216.5009765625f, { 393216, 393217, 393216, 393216 } },
+	};
+
+	for (size_t i = 0; i < __arraycount(modes); i++) {
+		ATF_REQUIRE_EQ(fesetround(modes[i]), 0);
+		for (int neg = 0; neg < 2; neg++) {
+			const size_t w = neg ? (i == 0 ? 1 : i == 1 ? 0 : i) : i;
+			for (size_t j = 0; j < __arraycount(doubles); j++) {
+				volatile double x = neg ? -doubles[j].x : doubles[j].x;
+				double want = neg ? -doubles[j].want[w] : doubles[j].want[w];
+				ATF_CHECK_MSG(rint(x) == want,
+				    "rint(%a) mode %s: got %a, want %a", x,
+				    rmname(modes[i]), rint(x), want);
+			}
+			for (size_t j = 0; j < __arraycount(floats); j++) {
+				volatile float x = neg ? -floats[j].x : floats[j].x;
+				double want = neg ? -floats[j].want[w] : floats[j].want[w];
+				ATF_CHECK_MSG(rintf(x) == want,
+				    "rintf(%a) mode %s: got %a, want %a", (double)x,
+				    rmname(modes[i]), (double)rintf(x), want);
+			}
+		}
+	}
+	ATF_REQUIRE_EQ(fesetround(FE_TONEAREST), 0);
+}
+
 ATF_TC(fe_nearbyint_rint);
 ATF_TC_HEAD(fe_nearbyint_rint, tc)
 {
@@ -451,6 +506,7 @@ ATF_TP_ADD_TCS(tp)
 {
 
 	ATF_TP_ADD_TC(tp, fe_lrint);
+	ATF_TP_ADD_TC(tp, fe_rint_precision);
 	ATF_TP_ADD_TC(tp, fe_nearbyint_rint);
 #ifdef __HAVE_LONG_DOUBLE
 	ATF_TP_ADD_TC(tp, fe_nearbyintl_rintl);

@@ -35,6 +35,7 @@ __RCSID("$NetBSD: t_ldexp.c,v 1.17 2018/11/07 03:59:36 riastradh Exp $");
 
 #include <atf-c.h>
 
+#include <fenv.h>
 #include <float.h>
 #include <limits.h>
 #include <math.h>
@@ -210,6 +211,56 @@ ATF_TC_BODY(ldexp_exp2, tc)
 		}
 	}
 }
+
+#ifdef __HAVE_FENV
+ATF_TC(ldexp_rounding);
+ATF_TC_HEAD(ldexp_rounding, tc)
+{
+	atf_tc_set_md_var(tc, "descr",
+	    "Check ldexp(3) at the range limits in all rounding modes");
+}
+ATF_TC_BODY(ldexp_rounding, tc)
+{
+	static const int modes[] = { FE_TONEAREST, FE_TOWARDZERO, FE_UPWARD,
+	    FE_DOWNWARD };
+	/* Results for positive x; subnormal results are in units of 2^-1074. */
+	static const struct {
+		double x;
+		int exponent;
+		double want[4];
+	} cases[] = {
+		{ 1, 1024, { INFINITY, DBL_MAX, INFINITY, DBL_MAX } },
+		{ 1.5, 5000, { INFINITY, DBL_MAX, INFINITY, DBL_MAX } },
+		{ 1.5, -1074, { 0x2p-1074, 0x1p-1074, 0x2p-1074, 0x1p-1074 } },
+		{ 1.5, -1075, { 0x1p-1074, 0, 0x1p-1074, 0 } },
+		{ 1, -1075, { 0, 0, 0x1p-1074, 0 } },
+		{ 1.5, -1076, { 0, 0, 0x1p-1074, 0 } },
+		{ 1.5, -5000, { 0, 0, 0x1p-1074, 0 } },
+		/* Scale a subnormal input. */
+		{ 0x1.8p-1023, -52, { 0x1p-1074, 0, 0x1p-1074, 0 } },
+		{ 0x1.8p-1023, -53, { 0, 0, 0x1p-1074, 0 } },
+	};
+
+	for (size_t i = 0; i < __arraycount(cases); i++) {
+		for (int neg = 0; neg < 2; neg++) {
+			for (size_t m = 0; m < __arraycount(modes); m++) {
+				/* Rounding -x up is rounding x down, and vice versa. */
+				const size_t w = neg && m >= 2 ? 5 - m : m;
+				volatile double x = neg ? -cases[i].x : cases[i].x;
+				volatile double got;
+				double want = neg ? -cases[i].want[w] : cases[i].want[w];
+
+				ATF_REQUIRE_EQ(fesetround(modes[m]), 0);
+				got = ldexp(x, cases[i].exponent);
+				ATF_CHECK_MSG(got == want && signbit(got) == signbit(want),
+				    "ldexp(%a, %d) mode %d = %a, want %a", (double)x,
+				    cases[i].exponent, modes[m], (double)got, want);
+			}
+		}
+	}
+	ATF_REQUIRE_EQ(fesetround(FE_TONEAREST), 0);
+}
+#endif
 
 ATF_TC(ldexp_nan);
 ATF_TC_HEAD(ldexp_nan, tc)
@@ -458,6 +509,9 @@ ATF_TP_ADD_TCS(tp)
 	ATF_TP_ADD_TC(tp, ldexp_denormal_large);
 
 	ATF_TP_ADD_TC(tp, ldexp_exp2);
+#ifdef __HAVE_FENV
+	ATF_TP_ADD_TC(tp, ldexp_rounding);
+#endif
 	ATF_TP_ADD_TC(tp, ldexp_nan);
 	ATF_TP_ADD_TC(tp, ldexp_inf_neg);
 	ATF_TP_ADD_TC(tp, ldexp_inf_pos);

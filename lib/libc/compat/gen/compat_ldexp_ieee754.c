@@ -42,14 +42,16 @@ __RCSID("$NetBSD: compat_ldexp_ieee754.c,v 1.9 2024/06/17 18:16:58 riastradh Exp
 #include <float.h>
 #include <math.h>
 
+/* Keep negative operands separate so directed rounding applies before sign. */
 static volatile const double tiny = DBL_MIN, huge = DBL_MAX;
+static volatile const double ntiny = -DBL_MIN, nhuge = -DBL_MAX;
 
 static double
 underflow(double val)
 {
 
 	errno = ERANGE;
-	return (val < 0 ? -tiny*tiny : tiny*tiny);
+	return (val < 0 ? ntiny*tiny : tiny*tiny);
 }
 
 static double
@@ -57,7 +59,7 @@ overflow(double val)
 {
 
 	errno = ERANGE;
-	return (val < 0 ? -huge*huge : huge*huge);
+	return (val < 0 ? nhuge*huge : huge*huge);
 }
 
 /*
@@ -91,7 +93,7 @@ ldexp(double val, int expon)
 			 * Optimization: if the scaling can be done in a single
 			 * multiply, or underflows, just do it now.
 			 */
-			if (expon <= -DBL_FRACBITS)
+			if (expon < -DBL_FRACBITS)
 				return underflow(val);
 			mul.dblu_d = 0.0;
 			mul.dblu_dbl.dbl_exp = expon + DBL_EXP_BIAS;
@@ -144,7 +146,8 @@ ldexp(double val, int expon)
 		 * The output number is either denormal or underflows (see
 		 * comments in machine/ieee.h).
 		 */
-		if (newexp <= -DBL_FRACBITS)
+		/* At -DBL_FRACBITS it can still round to the least number. */
+		if (newexp < -DBL_FRACBITS)
 			return underflow(val);
 		/*
 		 * Denormalize the result.  We do this with a multiply.  If
