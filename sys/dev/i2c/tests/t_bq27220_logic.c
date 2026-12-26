@@ -20,6 +20,11 @@ main(void)
 	assert(block[0] == 0x9d && block[1] == 0x92);
 	assert(block[2] == 0 && block[3] == 65);
 	assert(block[4] == 0x12 && block[5] == 0x34);
+	/* In 40 s the chip has to count more than 0.25 mAh. */
+	assert(bq27220_taper(0) == 0);
+	assert(bq27220_taper(10) * 40 > 25 * 36);
+	assert(bq27220_taper(100) == 150);
+	assert(bq27220_taper(70000) == 1000);
 	assert(bq27220_decode_word(word) == 2966);
 	assert(bq27220_decode_word(NULL) == 0);
 	assert(bq27220_sensor_value(BQ27220_SENSOR_VOLTAGE, 3850, &value));

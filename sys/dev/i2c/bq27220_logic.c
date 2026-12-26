@@ -10,6 +10,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #ifdef _KERNEL
 #include <sys/param.h>
 #else
+#include <sys/param.h>
 #include <limits.h>
 #include <stddef.h>
 #endif
@@ -44,6 +45,23 @@ bq27220_encode_block(uint16_t address, const uint16_t *values, size_t count,
 	for (size_t i = 0; i < 2 + 2 * count; i++)
 		sum += block[i];
 	return (uint8_t)~sum;
+}
+
+/*
+ * The current in mA for the end of a charge, from the current at which the
+ * charger stops, or 0 for the default.  The chip finds the end only while the
+ * current is below this value, but also only while it counts more than
+ * 0.25 mAh in 40 s, thus above 22.5 mA (SLUUBD4A, Taper Current).  So take
+ * more than the charger, which stops much lower for a small battery.
+ */
+uint16_t
+bq27220_taper(uint32_t ma)
+{
+	if (ma == 0)
+		return 0;
+	if (ma > 1000)
+		return 1000;
+	return MIN(MAX(ma + ma / 2, 30), 1000);
 }
 
 bool

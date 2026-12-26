@@ -44,6 +44,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #define BQ27220_REG_TEMPERATURE	0x06
 #define BQ27220_REG_VOLTAGE	0x08
 #define BQ27220_REG_CURRENT	0x0c
+#define BQ27220_REG_FULL	0x12	/* mAh, learned */
 #define BQ27220_REG_SOC		0x2c
 #define BQ27220_REG_STATUS	0x3a
 #define  BQ27220_STATUS_ACCESS	__BITS(2, 1)
@@ -66,6 +67,9 @@ __KERNEL_RCSID(0, "$NetBSD$");
 
 #define BQ27220_MEM_TAPER	0x9201	/* mA at the end of a charge */
 #define BQ27220_MEM_NEAR_FULL	0x926b	/* mAh below full */
+#define BQ27220_MEM_GAUGING	0x929b
+#define  BQ27220_GAUGING_DEFAULT 0x102a
+#define  BQ27220_GAUGING_LIMIT	__BIT(8)	/* learn up to the design */
 #define BQ27220_MEM_CAPACITY	0x929d	/* learned and design, mAh */
 
 struct bq27220_softc {
@@ -216,6 +220,9 @@ static int
 bq27220_configure(struct bq27220_softc *sc, uint16_t capacity, uint16_t taper)
 {
 	const uint16_t both[2] = { capacity, capacity };
+	/* Else a battery of 65 mAh gets 100 mAh after one discharge. */
+	const uint16_t gauging = BQ27220_GAUGING_DEFAULT |
+	    BQ27220_GAUGING_LIMIT;
 	/* The same part of the capacity as in the defaults of the chip. */
 	const uint16_t near_full = capacity / 15;
 	uint16_t status;
@@ -251,6 +258,9 @@ bq27220_configure(struct bq27220_softc *sc, uint16_t capacity, uint16_t taper)
 		error = bq27220_write_memory(sc, BQ27220_MEM_NEAR_FULL,
 		    &near_full, 1);
 	if (error == 0)
+		error = bq27220_write_memory(sc, BQ27220_MEM_GAUGING,
+		    &gauging, 1);
+	if (error == 0)
 		error = bq27220_write_memory(sc, BQ27220_MEM_CAPACITY, both, 2);
 	if (error == 0)
 		error = bq27220_command(sc, BQ27220_CMD_CONFIG_DONE);
@@ -275,7 +285,7 @@ bq27220_battery(struct bq27220_softc *sc)
 	const int battery = fdtbus_get_phandle(phandle,
 	    "monitored-battery");
 	uint32_t uah, ua = 0;
-	uint16_t capacity, status;
+	uint16_t capacity, full, status;
 	int error;
 
 	if (battery == -1 ||
@@ -285,13 +295,16 @@ bq27220_battery(struct bq27220_softc *sc)
 	(void)of_getprop_uint32(battery, "charge-term-current-microamp", &ua);
 
 	if (bq27220_read(sc, BQ27220_REG_CAPACITY, &capacity) != 0 ||
+	    bq27220_read(sc, BQ27220_REG_FULL, &full) != 0 ||
 	    bq27220_read(sc, BQ27220_REG_STATUS, &status) != 0 ||
-	    (capacity == uah / 1000 && (status & BQ27220_STATUS_CONFIG) == 0))
+	    (capacity == uah / 1000 && full <= capacity &&
+	    (status & BQ27220_STATUS_CONFIG) == 0))
 		return;
-	error = bq27220_configure(sc, uah / 1000, ua / 1000);
+	error = bq27220_configure(sc, uah / 1000, bq27220_taper(ua / 1000));
 	if (error == 0)
-		aprint_normal_dev(sc->sc_dev, "battery of %u mAh, not %u\n",
-		    uah / 1000, capacity);
+		aprint_normal_dev(sc->sc_dev,
+		    "battery of %u mAh, was %u (learned %u)\n",
+		    uah / 1000, capacity, full);
 	else
 		aprint_error_dev(sc->sc_dev,
 		    "couldn't set the battery capacity: %d\n", error);
