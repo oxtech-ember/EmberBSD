@@ -498,6 +498,11 @@ check({'wsmouse0', 'wskbd0', 'iic0', 'iic1'} <= set(devices[0]) and
       {'wscons', 'iic'} <= set(devices[2]) and
       not {'wsmouse0', 'wskbd0', 'iic0', 'iic1'} & set(selected['device_nodes']),
       'the input and i2c toolsets add their device nodes')
+pins = profile.network('riscv32', ('gpio',))
+check('usr.sbin/gpioctl/gpioctl' in pins['crunch_programs'] and
+      'usr.sbin/gpioctl/gpioctl' not in selected['crunch_programs'] and
+      'gpio0' in profile.network_device_selection(pins, 'md0')[0],
+      'the gpio toolset adds gpioctl and the node of the first controller')
 spark = profile.network('riscv32', ('spark',), wpa_backend='wolfssl')
 spark_conf = profile.network_crunch_configuration(
     ' '.join(spark['crunch_programs']), 'wolfssl').splitlines()
@@ -1124,6 +1129,16 @@ with tempfile.TemporaryDirectory(prefix='static-network-') as temporary:
     check(hook.is_file() and
           'rdate_host=netbsd.pool.ntp.org\n' in (services / 'etc/rc.conf').read_text(),
           'the time toolset stages its dhcpcd hook and the name of the server')
+    pins_script = services / 'etc/rc.network.d/gpio'
+    check(not pins_script.exists() and 'gpio=' not in (services / 'etc/rc.conf').read_text(),
+          'without gpioctl the root does not configure pins')
+    (services / 'usr/sbin/gpioctl').symlink_to('../../bin/console-tools')
+    profile.stage_network(services, source, overlay, 'wifi0', pwd_mkdb,
+                          dhcp_dest, 'md0', 'a', mdns_enabled=True,
+                          ssh_enabled=True, logging_enabled=True,
+                          openssh_crypto='builtin')
+    check(pins_script.is_file() and 'gpio=YES\n' in (services / 'etc/rc.conf').read_text(),
+          'the gpio toolset stages the rc script that configures the pins')
     package = temporary / 'dropbear-prefix'
     for name, body in (('sbin/dropbear', 'test server'),
                        ('share/examples/rc.d/dropbear', '#!/bin/sh\n# PROVIDE: dropbear\n# REQUIRE: DAEMON\n')):

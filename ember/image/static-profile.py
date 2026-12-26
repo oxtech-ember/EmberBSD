@@ -560,7 +560,7 @@ def network(target, toolsets=(), spi_units=(), root_filesystem='ffs',
 
     allowed_toolsets = {'system', 'audio', 'video', 'envsys', 'spi', 'transfer',
                         'mdns', 'ssh', 'sftp', 'logging', 'display', 'usb', 'spark',
-                        'time', 'input', 'i2c'}
+                        'time', 'input', 'i2c', 'gpio'}
     if (len(set(toolsets)) != len(toolsets) or
             any(not re.fullmatch(r'[a-z][a-z0-9]*', item) or item not in allowed_toolsets
                 for item in toolsets)):
@@ -665,6 +665,10 @@ def network(target, toolsets=(), spi_units=(), root_filesystem='ffs',
     if 'i2c' in toolsets:
         selected['device_nodes'] += ('iic0', 'iic1')
         selected['device_make_groups'] += ('iic',)
+    if 'gpio' in toolsets:
+        selected['crunch_programs'] += ('usr.sbin/gpioctl/gpioctl',)
+        selected['device_nodes'] += ('gpio0',)
+        selected['device_make_groups'] += ('gpio0',)
     if 'transfer' in toolsets:
         selected['crunch_programs'] += (
             'usr.bin/cksum/cksum', 'usr.bin/uuencode/uuencode',
@@ -886,6 +890,7 @@ def stage_network(root, source, overlay, interface, pwd_mkdb, dhcpcd_dest,
         raise ValueError('OpenSSH crypto mode must be openssl or builtin')
     openssh_enabled = ssh_enabled and not dropbear_prefix
     time_enabled = (root / 'usr/sbin/rdate').is_symlink()
+    gpio_enabled = (root / 'usr/sbin/gpioctl').is_symlink()
     if dropbear_prefix and not ssh_enabled:
         raise ValueError('Dropbear requires the ssh toolset')
     if sftp_enabled and not openssh_enabled:
@@ -953,7 +958,8 @@ def stage_network(root, source, overlay, interface, pwd_mkdb, dhcpcd_dest,
         + 'network_logfs=' + ('YES' if logging_enabled else 'NO') + '\n'
         + ('network_logfs_size=1m\n' if logging_enabled else '')
         + ('sysdb=NO\nwscons=NO\n' if logging_enabled else '')
-        + ('rdate_host=netbsd.pool.ntp.org\n' if time_enabled else ''))
+        + ('rdate_host=netbsd.pool.ntp.org\n' if time_enabled else '')
+        + ('gpio=YES\n' if gpio_enabled else ''))
     write_if_different(root / 'etc/rc.conf', network_rc_conf)
     scripts = ('fsck_root', 'resize_root', 'root', 'devpubd', 'DISKS', 'swap1', 'fsck',
                'mountcritlocal', 'CRITLOCALMOUNTED', 'bootconf.sh', 'ttys', 'sysctl',
@@ -965,6 +971,8 @@ def stage_network(root, source, overlay, interface, pwd_mkdb, dhcpcd_dest,
     if openssh_enabled:
         scripts += ('random_seed', 'sshd')
         copy_if_different(source / 'etc/rc.shutdown', root / 'etc/rc.shutdown')
+    if gpio_enabled:
+        scripts += ('gpio',)
     if logging_enabled:
         scripts += ('sysdb', 'wscons', 'newsyslog', 'syslogd')
     for name in scripts:
