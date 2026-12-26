@@ -75,6 +75,7 @@ code=r'''
 #include <stdint.h>
 #include <stddef.h>
 #include <setjmp.h>
+#include <stdio.h>
 #include <string.h>
 typedef unsigned int u_int;
 #define ESPWIFI_NET80211 1
@@ -88,8 +89,13 @@ typedef unsigned int u_int;
 #define atomic_load_acquire(p) (*(p))
 struct mbuf { struct { u_int len; } m_pkthdr; uint8_t data[32]; };
 struct ifnet { int if_snd; };
+#define IEEE80211_F_PMGTON 0x0400
 struct espwifi_softc { struct { struct ifnet ec_if; } sc_ec; void *sc_txsem;
+ struct { uint32_t ic_flags; } sc_ic; unsigned sc_power_changed;
  bool sc_link; unsigned sc_port_authorized; uint8_t *sc_txbuf; };
+static int power=-1, power_calls;
+static unsigned atomic_swap_uint(unsigned *p,unsigned v) { const unsigned old=*p; *p=v; return old; }
+static int espwifi_power_save(int on) { power=on; power_calls++; return 0; }
 static struct mbuf packets[3]; static int qpos,qsize, sent, freed, semcalls;
 static jmp_buf done;
 static void espwifi_os_sem_take(void *s,int n) { (void)s;(void)n;if(semcalls++)longjmp(done,1); }
@@ -111,7 +117,16 @@ int main(void) {
  assert(sent==1 && freed==3);
  sc.sc_port_authorized=1;semcalls=0;qpos=0;qsize=1;
  if (!setjmp(done)) espwifi_if_txthread(&sc);
- assert(sent==2 && freed==4);
+ assert(sent==2 && freed==4 && power_calls==0);
+ /* A change of the power saving needs no frame and is done once. */
+ sc.sc_power_changed=1;sc.sc_ic.ic_flags=IEEE80211_F_PMGTON;semcalls=0;
+ if (!setjmp(done)) espwifi_if_txthread(&sc);
+ assert(power==1 && power_calls==1 && sc.sc_power_changed==0);
+ sc.sc_power_changed=1;sc.sc_ic.ic_flags=0;semcalls=0;
+ if (!setjmp(done)) espwifi_if_txthread(&sc);
+ semcalls=0;
+ if (!setjmp(done)) espwifi_if_txthread(&sc);
+ assert(power==0 && power_calls==2 && sent==2);
  return 0;
 }
 '''

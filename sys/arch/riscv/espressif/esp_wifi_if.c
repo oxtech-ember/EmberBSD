@@ -155,6 +155,7 @@ struct espwifi_softc {
 	/* Borrowed ioctl data must survive until the radio worker drains. */
 	struct ieee80211req_sta_mgmt sc_sta_scan_req;
 	unsigned	sc_port_authorized;
+	unsigned	sc_power_changed;	/* for the transmit thread */
 	bool		sc_ptk_installed, sc_sta_started, sc_join_stopped;
 	bool		sc_join_sae;
 	uint8_t	sc_key_slots, sc_group_key_slots, sc_igtk_slots;
@@ -2462,6 +2463,12 @@ espwifi_if_txthread(void *v)
 
 	for (;;) {
 		espwifi_os_sem_take(sc->sc_txsem, ESPWIFI_WAIT_FOREVER);
+#ifdef ESPWIFI_NET80211
+		if (atomic_swap_uint(&sc->sc_power_changed, 0) != 0 &&
+		    espwifi_power_save((sc->sc_ic.ic_flags &
+		    IEEE80211_F_PMGTON) != 0) != 0)
+			printf("espwifi0: cannot change the power saving\n");
+#endif
 		for (;;) {
 			struct mbuf *m;
 			const int s = splnet();
@@ -2983,6 +2990,7 @@ espwifi_if_ioctl(struct ifnet *ifp, u_long cmd, void *data)
 {
 #ifdef ESPWIFI_NET80211
 	struct espwifi_softc * const sc = ifp->if_softc;
+	const uint32_t power = sc->sc_ic.ic_flags & IEEE80211_F_PMGTON;
 	uint64_t generation, active;
 	bool joined, link, membership_update;
 	int s, error;
@@ -2995,6 +3003,13 @@ espwifi_if_ioctl(struct ifnet *ifp, u_long cmd, void *data)
 #endif
 	s = splnet();
 	error = ieee80211_ioctl(&sc->sc_ic, cmd, data);
+	if ((sc->sc_ic.ic_flags & IEEE80211_F_PMGTON) != power) {
+		/* The association stays.  The vendor call needs a thread. */
+		atomic_store_release(&sc->sc_power_changed, 1);
+		espwifi_os_sem_give(sc->sc_txsem);
+		if (error == ENETRESET)
+			error = 0;
+	}
 #else
 	int s = splnet();
 	int error = ether_ioctl(ifp, cmd, data);
@@ -3129,6 +3144,7 @@ espwifi_if_attach(void)
 #ifdef ESPWIFI_NET80211_WPA2
 	sc->sc_ic.ic_caps = IEEE80211_C_AES_CCM | IEEE80211_C_WPA2;
 #endif
+	sc->sc_ic.ic_caps |= IEEE80211_C_PMGT;
 	sc->sc_ic.ic_sup_rates[IEEE80211_MODE_11B] = ieee80211_std_rateset_11b;
 	sc->sc_ic.ic_sup_rates[IEEE80211_MODE_11G] = ieee80211_std_rateset_11g;
 	for (unsigned chan = 1; chan <= 14; chan++) {

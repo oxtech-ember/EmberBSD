@@ -36,6 +36,7 @@ esp32s31.rom.net80211.ld esp32s31.rom.phy.ld esp32s31.rom.coexist.ld
 esp32s31.rom.libc.ld'''.split()
 ENTRIES = '''espwifi_start_wpa2 espwifi_scan espwifi_seen espwifi_linked
 espwifi_connect espwifi_tx espwifi_get_mac espwifi_scan_capture
+espwifi_power_save
 espwifi_disconnect espwifi_ext_connect espwifi_ext_set_key
 espwifi_ext_clear_assoc_appies espwifi_ext_set_igtk
 espwifi_ext_sta_pmf_configured espwifi_ext_auth_done

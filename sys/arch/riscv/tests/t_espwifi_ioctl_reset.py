@@ -45,24 +45,35 @@ code = r'''
 #define SIOCADDMULTI 0x1001
 #define SIOCDELMULTI 0x1002
 #define SIOCS80211 0x1003
+#define SIOCS80211POWER 0x1004
+#define IEEE80211_F_PMGTON 0x0400
+#define atomic_store_release(p,v) (*(p)=(v))
 #define IFF_UP 0x01
 #define IFF_RUNNING 0x02
 enum ieee80211_state { IEEE80211_S_INIT, IEEE80211_S_SCAN,
  IEEE80211_S_AUTH, IEEE80211_S_ASSOC, IEEE80211_S_RUN };
 typedef unsigned long u_long;
-struct ieee80211com { enum ieee80211_state ic_state; int ic_roaming; };
+struct ieee80211com { enum ieee80211_state ic_state; int ic_roaming; uint32_t ic_flags; };
 struct espwifi_softc { struct ieee80211com sc_ic; bool sc_tx_ready;
  int sc_scan_lock; uint64_t sc_join_generation,sc_join_active;
- bool sc_joined,sc_link; unsigned sc_port_authorized; };
+ bool sc_joined,sc_link; unsigned sc_port_authorized,sc_power_changed;
+ int *sc_txsem; };
 struct ifnet { void *if_softc; unsigned if_flags; };
 static struct espwifi_softc sc;
 static int ioctl_error, ioctl_calls, state_calls, spl_depth;
 static unsigned states[4], membership_logs, restart_logs, stop_logs;
+static int tx_wakes;
+static void espwifi_os_sem_give(int *sem) { assert(sem==&tx_wakes); tx_wakes++; }
 static int splnet(void) { spl_depth++; return spl_depth; }
 static void splx(int s) { assert(s==spl_depth); spl_depth--; }
 static int ieee80211_ioctl(struct ieee80211com *ic,unsigned long cmd,void *data) {
- (void)ic;(void)data;ioctl_calls++;
+ ioctl_calls++;
  if (cmd==SIOCADDMULTI || cmd==SIOCDELMULTI) return ioctl_error;
+ if (cmd==SIOCS80211POWER) {
+  const uint32_t old=ic->ic_flags;
+  ic->ic_flags=*(int *)data!=0?old|IEEE80211_F_PMGTON:old&~IEEE80211_F_PMGTON;
+  return old==ic->ic_flags?0:ENETRESET;
+ }
  return ioctl_error;
 }
 static int ieee80211_new_state(struct ieee80211com *ic,
@@ -119,6 +130,21 @@ int main(void) {
  assert(error==0 && state_calls==2 &&
      states[IEEE80211_S_INIT]==1 && states[IEEE80211_S_SCAN]==1 &&
      restart_logs==1 && sc.sc_join_generation==17);
+
+ /* A change of the power saving goes to the transmit thread once, and the
+  * association stays. */
+ for (int on=1;on>=0;on--) {
+  reset_state();sc.sc_txsem=&tx_wakes;tx_wakes=0;
+  if (!on) sc.sc_ic.ic_flags=IEEE80211_F_PMGTON;
+  error=espwifi_if_ioctl(&ifp,SIOCS80211POWER,&on);
+  assert(error==0 && state_calls==0 && tx_wakes==1 && sc.sc_power_changed==1);
+  assert(sc.sc_join_active==17 && sc.sc_joined && sc.sc_link &&
+      sc.sc_port_authorized==1 && restart_logs==1);
+  assert((sc.sc_ic.ic_flags==IEEE80211_F_PMGTON)==on);
+  sc.sc_power_changed=0;
+  error=espwifi_if_ioctl(&ifp,SIOCS80211POWER,&on);
+  assert(error==0 && tx_wakes==1 && sc.sc_power_changed==0);
+ }
 
  reset_state();ioctl_error=EINVAL;
  error=espwifi_if_ioctl(&ifp,SIOCADDMULTI,NULL);

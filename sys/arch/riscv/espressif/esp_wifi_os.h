@@ -129,6 +129,7 @@ int	espwifi_scan_capture(int);
 int	espwifi_seen(const char *);
 int	espwifi_linked(void);
 int	espwifi_disconnect(void);
+int	espwifi_power_save(int);
 int	espwifi_connect(const char *, const char *);
 int	espwifi_ext_connect(const unsigned char *, unsigned int,
 	    const unsigned char *, const unsigned char *, unsigned int, int);

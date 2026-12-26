@@ -74,6 +74,8 @@
 #include "soc/pmu_reg.h"
 #include "soc/hp_alive_sys_reg.h"
 #include "soc/hp_sys_clkrst_reg.h"
+#include "soc/timer_group_reg.h"
+#include "hal/timg_ll.h"
 #include "modem/modem_syscon_reg.h"
 #include "modem/modem_lpcon_reg.h"
 
@@ -1222,13 +1224,72 @@ false_wrapper(void)
 }
 
 /*
- * The period of the slow clock in microseconds, 19 fractional bits: the
- * nominal 136 kHz of the internal oscillator.
+ * The period of the slow clock in microseconds, 19 fractional bits.  A sleeping
+ * radio counts the time to the next beacon with this clock, and the internal
+ * oscillator can be some percent off its nominal 136 kHz.
  */
+#define	SLOWCLK_NOMINAL		((uint32_t)((1000000ULL << 19) / 136000))
+#define	SLOWCLK_CYCLES		1024
+static uint32_t slowclk_period = SLOWCLK_NOMINAL;
+
+/*
+ * Timer group 0 counts the crystal cycles in some cycles of the slow clock, as
+ * rtc_clk_cal() of ESP-IDF, esp_hw_support/port/esp32s31/rtc_time.c, does.
+ */
+static void
+slowclk_calibrate(void)
+{
+	const uint32_t nominal = (uint32_t)((uint64_t)SLOWCLK_CYCLES *
+	    CONFIG_XTAL_FREQ * 1000000 / 136000);
+	uint32_t cycles = 0;
+
+	_timg_ll_enable_bus_clock(0, true);
+	/* After a reset the group counts without end.  Stop this first. */
+	if (GET_PERI_REG_MASK(TIMG_RTCCALICFG_REG(0),
+	    TIMG_RTC_CALI_START_CYCLING)) {
+		REG_SET_FIELD(TIMG_RTCCALICFG2_REG(0),
+		    TIMG_RTC_CALI_TIMEOUT_THRES, 1);
+		for (int us = 0; us < 10000 &&
+		    !GET_PERI_REG_MASK(TIMG_RTCCALICFG_REG(0),
+		    TIMG_RTC_CALI_RDY) &&
+		    !GET_PERI_REG_MASK(TIMG_RTCCALICFG2_REG(0),
+		    TIMG_RTC_CALI_TIMEOUT); us += 10)
+			esp_rom_delay_us(10);
+	}
+	clk_ll_freq_calulation_set_target(CLK_CAL_RC_SLOW);
+	clk_ll_freq_calculation_set_divider(1);
+	CLEAR_PERI_REG_MASK(TIMG_RTCCALICFG_REG(0),
+	    TIMG_RTC_CALI_START_CYCLING | TIMG_RTC_CALI_START);
+	REG_SET_FIELD(TIMG_RTCCALICFG_REG(0), TIMG_RTC_CALI_MAX,
+	    SLOWCLK_CYCLES);
+	REG_SET_FIELD(TIMG_RTCCALICFG2_REG(0), TIMG_RTC_CALI_TIMEOUT_THRES,
+	    SLOWCLK_CYCLES << 10);
+	SET_PERI_REG_MASK(TIMG_RTCCALICFG_REG(0), TIMG_RTC_CALI_START);
+	/* An old result can stay ready until the new one is due. */
+	esp_rom_delay_us(SLOWCLK_CYCLES * 1000 / 136);
+	for (int ms = 0; ms < 10 && cycles == 0; ms++) {
+		esp_rom_delay_us(1000);
+		if (GET_PERI_REG_MASK(TIMG_RTCCALICFG_REG(0),
+		    TIMG_RTC_CALI_RDY))
+			cycles = REG_GET_FIELD(TIMG_RTCCALICFG1_REG(0),
+			    TIMG_RTC_CALI_VALUE);
+	}
+	CLEAR_PERI_REG_MASK(TIMG_RTCCALICFG_REG(0), TIMG_RTC_CALI_START);
+	/* A value that is far away is not this clock. */
+	if (cycles > nominal / 2 && cycles < nominal * 2)
+		slowclk_period = (uint32_t)(((uint64_t)cycles << 19) /
+		    (CONFIG_XTAL_FREQ * SLOWCLK_CYCLES));
+	else
+		espwifi_os_error("espwifi: no measure of the slow clock\n");
+	espwifi_os_log("espwifi: slow clock %u Hz\n",
+	    (unsigned)((1000000ULL << 19) / slowclk_period));
+}
+
+/* The library takes a period with 12 fractional bits, not 19. */
 static uint32_t
 slowclk_cal_get_wrapper(void)
 {
-	return (uint32_t)((1000000ULL << 19) / 136000);
+	return slowclk_period >> (19 - SOC_WIFI_LIGHT_SLEEP_CLK_WIDTH);
 }
 
 /*
@@ -1366,10 +1427,14 @@ esp_phy_enable(esp_phy_modem_t modem)
 				    rc);
 			free(cal);
 			phy_calibrated = true;
+			/*
+			 * The timer stays: it does nothing while no modem is
+			 * on, and a new one at each wake could lack memory.
+			 */
+			phy_track_pll_init();
 		} else {
 			phy_wakeup_init();
 		}
-		phy_track_pll_init();
 		phy_module_disable();
 	}
 	phy_set_modem_flag(modem);
@@ -1377,10 +1442,20 @@ esp_phy_enable(esp_phy_modem_t modem)
 	espwifi_os_lock_release(&phy_lock);
 }
 
+/* The order of ESP-IDF 6.1, esp_phy/src/phy_init.c, but the timer stays. */
 void
 esp_phy_disable(esp_phy_modem_t modem)
 {
-	/* The radio stays on: nothing here saves power yet. */
+	espwifi_os_lock_acquire(&phy_lock);
+	const bool last = phy_get_modem_flag() == modem;
+	phy_clr_modem_flag(modem);
+	if (last) {
+		phy_close_rf();
+		phy_xpd_tsens();
+		phy_wait_freq_hw_hop_done();
+		esp_phy_common_clock_disable();
+	}
+	espwifi_os_lock_release(&phy_lock);
 }
 
 static void
@@ -1394,6 +1469,8 @@ phy_enable_wrapper(void)
 static void
 phy_disable_wrapper(void)
 {
+	phy_wifi_enable_set(0);
+	esp_phy_disable(PHY_MODEM_WIFI);
 }
 
 static int
@@ -2457,11 +2534,16 @@ espwifi_start_impl(void)
 
 	modem_clock_select_lp_clock_source(PERIPH_WIFI_MODULE,
 	    MODEM_CLOCK_LPCLK_SRC_RC_SLOW, 0);
+	slowclk_calibrate();
 
 	espwifi_os_log("espwifi: init feature_caps=%#llx sae_cap=%u\n",
 	    (unsigned long long)cfg.feature_caps,
 	    (unsigned)((cfg.feature_caps & CONFIG_FEATURE_WPA3_SAE_BIT) != 0));
 	esp_wifi_internal_set_log_level(WIFI_LOG_WARNING);
+	/* The defaults of ESP-IDF, in microseconds. */
+	(void)esp_wifi_set_sleep_min_active_time(50 * 1000);
+	(void)esp_wifi_set_keep_alive_time(10 * 1000 * 1000);
+	(void)esp_wifi_set_sleep_wait_broadcast_data_time(15 * 1000);
 	error = esp_wifi_init_internal(&cfg);
 #ifdef ESPWIFI_RX_CHAIN_ONCE
 	/* Retain the allocation baseline even if vendor init fails. */
@@ -2471,6 +2553,12 @@ espwifi_start_impl(void)
 		espwifi_os_error("espwifi: init: error %#x\n", error);
 		return error;
 	}
+	/*
+	 * The rest of esp_wifi_init() of ESP-IDF.  From now on the clocks of the
+	 * MAC stay on while the radio sleeps: its interrupt handler and its clock
+	 * for the beacons need them, and an access without them stops the bus.
+	 */
+	modem_clock_configure_wifi_status(true);
 #ifdef ESPWIFI_EXTERNAL_WPA2
 	{
 		extern int espwifi_wpa2_register(void);
@@ -2511,10 +2599,7 @@ espwifi_start_impl(void)
 	    espwifi_rx_hw_snapshot(&espwifi_rx_chain_hw_init);
 	espwifi_os_critical_exit(critical);
 #endif
-	/*
-	 * No power saving: a sleeping station wakes for beacons by a clock
-	 * this port does not keep to the microsecond, and misses its frames.
-	 */
+	/* The user selects the power saving: espwifi_power_save(). */
 	error = esp_wifi_set_ps(WIFI_PS_NONE);
 	espwifi_os_log("espwifi: set_ps result=%#x\n", (unsigned)error);
 	error = esp_wifi_internal_reg_rxcb(WIFI_IF_STA, rx_frame);
@@ -2540,6 +2625,16 @@ espwifi_start_wpa2(void)
 #else
 	return ESP_FAIL;
 #endif
+}
+
+/*
+ * The radio sleeps between the beacons that announce broadcast frames.  The
+ * access point holds the other frames for the station until then.
+ */
+int
+espwifi_power_save(int on)
+{
+	return esp_wifi_set_ps(on ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
 }
 
 static wifi_ap_record_t aps[16];

@@ -124,6 +124,26 @@ firmware callback timing, negotiated PMF, protected-management behavior, or
 WPA2/SAE association on ESP32-S31 hardware. Roaming and reconnect behavior
 also remain unverified on hardware.
 
+## Power saving
+
+```sh
+ifconfig espwifi0 powersave	# and -powersave
+```
+
+The radio then sleeps between the beacons that announce broadcast frames, and the
+access point holds the frames for the station until such a beacon. It stays awake
+for 50 ms after each frame. The association does not change. The default is off.
+
+A sleeping radio finds the next beacon with the internal slow clock, which the
+start measures against the crystal. The clocks of its MAC must stay on: an access
+to its registers without them stops the bus and the processor.
+
+On ESP-Mosaico V1.2, with one access point at 2.4 GHz, an echo request each 0.2 s
+came back after 90 ms on average, and after 17 ms without power saving. One of 900
+requests was lost. The speed of a transfer did not change clearly. Forty changes of
+the mode, a new association and a restart of the interface passed. The time depends
+on the beacon period of the access point. The saved current is not measured yet.
+
 ## Radio object producer
 
 `wifi/mkblob.py` builds into an explicitly selected output path. Supply the
