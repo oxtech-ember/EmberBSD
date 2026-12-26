@@ -35,9 +35,15 @@ for arch in arm riscv; do
     extract "$file" _bus_dma_paddr_inrange 'static inline test_range *'
     extract "$file" _bus_dma_busaddr_to_paddr 'static inline paddr_t'
     extract "$file" _bus_dmamap_load_paddr 'static int'
+    # bus_dma(9) gives flags to each load function, and neither of these two
+    # ports needs them here. Permit this in this one function only.
+    printf '%s\n' '#pragma GCC diagnostic push' \
+        '#pragma GCC diagnostic ignored "-Wunused-parameter"' \
+        >> "$work/production.h"
     extract "$file" _bus_dmamap_load_raw int
+    printf '%s\n' '#pragma GCC diagnostic pop' >> "$work/production.h"
     extract "$file" _bus_dmamap_sync_linear 'static inline void'
-    "$cc" ${CPPFLAGS:-} ${CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter \
+    "$cc" ${CPPFLAGS:-} ${CFLAGS:-} -std=gnu11 -Wall -Wextra -Werror \
         "$define" -I"$work" "$testdir/raw-bus-dma-fixture.c" \
         -o "$work/$arch-contract"
     "$work/$arch-contract"
