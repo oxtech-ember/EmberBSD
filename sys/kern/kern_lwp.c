@@ -556,11 +556,11 @@ lwp_unstop(struct lwp *l)
 		return;
 	}
 
+	if (p->p_stat == SSTOP && !p->p_waited)
+		p->p_pptr->p_nstopchild--;
+
 	p->p_stat = SACTIVE;
 	p->p_sflag &= ~PS_STOPPING;
-
-	if (!p->p_waited)
-		p->p_pptr->p_nstopchild--;
 
 	if (l->l_wchan == NULL) {
 		/* setrunnable() will release the lock. */

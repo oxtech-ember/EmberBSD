@@ -959,8 +959,12 @@ ptrace_sendsig(struct lwp *l, int req, struct proc *t, struct lwp *lt, int signo
 		 * can be equal to 0 as a special case of no-signal.
 		 */
 		if (signo > 0 && sigismember(&stopsigmask, signo)) {
-			t->p_waited = 0;
+			if (t->p_waited) {
+				t->p_waited = 0;
+				t->p_pptr->p_nstopchild++;
+			}
 			child_psignal(t, 0);
+			cv_broadcast(&t->p_pptr->p_waitcv);
 		} else if (resume_all)
 			proc_unstop(t);
 		else
