@@ -70,7 +70,6 @@ struct gicv3_its_table {
 	uint32_t		tab_page_size;
 	uint64_t		tab_l1_entry_size;
 	uint64_t		tab_l1_num_ids;
-	uint64_t		tab_l2_entry_size;
 	uint64_t		tab_l2_num_ids;
 	bool			tab_indirect;
 	bool			tab_shareable;

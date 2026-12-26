@@ -493,18 +493,18 @@ gicv3_its_device_map(struct gicv3_its *its, uint32_t devid, u_int count)
 		const u_int index = devid / itstab->tab_l2_num_ids;
 
 		if ((l1_tab[index] & GITS_BASER_Valid) == 0) {
-			/* Need to allocate the L2 table. */
 			struct gicv3_its_page_table *pt;
+			const size_t size = itstab->tab_page_size;
 
+			/* Each L1 descriptor points to a complete ITS page. */
 			pt = kmem_alloc(sizeof(*pt), KM_SLEEP);
 			pt->pt_index = index;
-			gicv3_dma_alloc(its->its_gic, &pt->pt_dma, itstab->tab_l2_entry_size,
-			    itstab->tab_page_size);
+			gicv3_dma_alloc(its->its_gic, &pt->pt_dma, size, size);
 			LIST_INSERT_HEAD(&itstab->tab_pt, pt, pt_list);
 
 			if (!itstab->tab_shareable) {
 				cpu_dcache_wb_range((vaddr_t)pt->pt_dma.base,
-				    itstab->tab_l2_entry_size);
+				    pt->pt_dma.len);
 			}
 			l1_tab[index] = pt->pt_dma.segs[0].ds_addr | GITS_BASER_Valid;
 			if (!itstab->tab_shareable) {
@@ -937,14 +937,13 @@ gicv3_its_table_init(struct gicv3_softc *sc, struct gicv3_its *its)
 	for (tab = 0; tab < 8; tab++) {
 		struct gicv3_its_table *itstab;
 		bool indirect = false;
-		uint64_t l1_entry_size, l2_entry_size;
+		uint64_t l1_entry_size;
 		uint64_t l1_num_ids, l2_num_ids;
 		uint64_t table_size;
 
 		baser = gits_read_8(its, GITS_BASERn(tab));
 
 		l1_entry_size = __SHIFTOUT(baser, GITS_BASER_Entry_Size) + 1;
-		l2_entry_size = 0;
 		l2_num_ids = 0;
 
 		switch (__SHIFTOUT(baser, GITS_BASER_Page_Size)) {
@@ -971,8 +970,7 @@ gicv3_its_table_init(struct gicv3_softc *sc, struct gicv3_its *its)
 			    gicv3_its_table_probe_indirect(its, tab);
 			if (indirect) {
 				DPRINTF(("ITS: indirect\n"));
-				l2_entry_size = l1_entry_size;
-				l2_num_ids = page_size / l2_entry_size;
+				l2_num_ids = page_size / l1_entry_size;
 				l1_num_ids = l1_num_ids / l2_num_ids;
 				l1_entry_size = GITS_INDIRECT_ENTRY_SIZE;
 			}
@@ -990,7 +988,6 @@ gicv3_its_table_init(struct gicv3_softc *sc, struct gicv3_its *its)
 			itstab->tab_page_size = page_size;
 			itstab->tab_l1_entry_size = l1_entry_size;
 			itstab->tab_l1_num_ids = l1_num_ids;
-			itstab->tab_l2_entry_size = l2_entry_size;
 			itstab->tab_l2_num_ids = l2_num_ids;
 			itstab->tab_indirect = indirect;
 			LIST_INIT(&itstab->tab_pt);
