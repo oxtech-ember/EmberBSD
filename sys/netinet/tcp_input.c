@@ -1457,8 +1457,8 @@ findpcb:
 	/*
 	 * If the state is CLOSED (i.e., TCB does not exist) then
 	 * all data in the incoming segment is discarded.
-	 * If the TCB exists but is in CLOSED state, it is embryonic,
-	 * but should either do a listen or a connect soon.
+	 * A bound socket in CLOSED state is neither listening nor connected.
+	 * Treat it like no socket so that a SYN receives a reset.
 	 */
 	tp = NULL;
 	so = NULL;
@@ -1478,8 +1478,11 @@ findpcb:
 
 	if (tp == NULL)
 		goto dropwithreset_ratelim;
-	if (tp->t_state == TCPS_CLOSED)
-		goto drop;
+	if (tp->t_state == TCPS_CLOSED) {
+		/* A bound, inactive socket must refuse incoming connections. */
+		tp = NULL;
+		goto dropwithreset_ratelim;
+	}
 
 	KASSERT(so->so_lock == softnet_lock);
 	KASSERT(solocked(so));

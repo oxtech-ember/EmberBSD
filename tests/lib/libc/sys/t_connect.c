@@ -123,11 +123,71 @@ ATF_TC_BODY(connect_foreign_family, tc)
 	close(sock);
 }
 
+static void
+check_bound(struct sockaddr *sa, socklen_t len)
+{
+	int bound, client;
+
+	bound = socket(sa->sa_family, SOCK_STREAM, 0);
+	if (bound == -1 && errno == EAFNOSUPPORT)
+		atf_tc_skip("Address family not available");
+	ATF_REQUIRE(bound != -1);
+	ATF_REQUIRE_EQ(bind(bound, sa, len), 0);
+	ATF_REQUIRE_EQ(getsockname(bound, sa, &len), 0);
+
+	client = socket(sa->sa_family, SOCK_STREAM, 0);
+	ATF_REQUIRE(client != -1);
+	ATF_REQUIRE_ERRNO(ECONNREFUSED, connect(client, sa, len) == -1);
+	(void)close(client);
+
+	/* The refusal must leave the bound socket available to listen. */
+	ATF_REQUIRE_EQ(listen(bound, 1), 0);
+	client = socket(sa->sa_family, SOCK_STREAM, 0);
+	ATF_REQUIRE(client != -1);
+	ATF_REQUIRE_EQ(connect(client, sa, len), 0);
+	(void)close(client);
+	(void)close(bound);
+}
+
+ATF_TC(connect_bound);
+ATF_TC_HEAD(connect_bound, tc)
+{
+	atf_tc_set_md_var(tc, "timeout", "10");
+}
+ATF_TC_BODY(connect_bound, tc)
+{
+	struct sockaddr_in sin = {
+		.sin_family = AF_INET,
+		.sin_len = sizeof(sin),
+		.sin_addr.s_addr = htonl(INADDR_LOOPBACK),
+	};
+
+	check_bound((struct sockaddr *)&sin, sizeof(sin));
+}
+
+ATF_TC(connect_bound6);
+ATF_TC_HEAD(connect_bound6, tc)
+{
+	atf_tc_set_md_var(tc, "timeout", "10");
+}
+ATF_TC_BODY(connect_bound6, tc)
+{
+	struct sockaddr_in6 sin6 = {
+		.sin6_family = AF_INET6,
+		.sin6_len = sizeof(sin6),
+		.sin6_addr = IN6ADDR_LOOPBACK_INIT,
+	};
+
+	check_bound((struct sockaddr *)&sin6, sizeof(sin6));
+}
+
 ATF_TP_ADD_TCS(tp)
 {
 
 	ATF_TP_ADD_TC(tp, connect_low_port);
 	ATF_TP_ADD_TC(tp, connect_foreign_family);
+	ATF_TP_ADD_TC(tp, connect_bound);
+	ATF_TP_ADD_TC(tp, connect_bound6);
 
 	return atf_no_error();
 }
