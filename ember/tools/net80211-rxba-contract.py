@@ -228,6 +228,9 @@ static uint64_t rxba_atomic_cas_64(volatile uint64_t *p,uint64_t o,uint64_t n)
 #define atomic_cas_32(p,o,n) rxba_atomic_cas_32((p),(o),(n))
 #define atomic_cas_64(p,o,n) rxba_atomic_cas_64((p),(o),(n))
 '''])
+helper=re.search(r'^rtw88_net_schedule_softint\(.*?^}',net,re.M|re.S)
+if helper:
+ parts.append('static inline void\n'+helper.group()+'\n')
 names=[('rtw88_net_rxba_now','static uint64_t'),('rtw88_net_rxba_ticks','static int'),('rtw88_net_rxba_timeout','static void'),('rtw88_net_rxba_schedule','static int'),('rtw88_net_rxba_cancel','static void'),('rtw88_net_rxba_publish','static void'),('rtw88_net_rxba_softintr','static void'),('rtw88_net_rxba_quiesce','static void'),('rtw88_net_rxba_attach','static void'),('rtw88_net_rxba_detach','static void'),('rtw88_net_ht20_publish','static void')]
 if all(re.search(r'^'+name+r'\(',net,re.M) for name,_ in names):
  for name,result in names:

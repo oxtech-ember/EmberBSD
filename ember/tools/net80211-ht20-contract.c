@@ -107,7 +107,10 @@ int rtw88_net_state_format(char *buf,size_t len,const struct rtw88_net_state_dia
 static void aprint_error_dev(void *dev,const char *fmt,...)
 { (void)dev;(void)fmt;assert(!native_lock); }
 static void callout_schedule(int *c,unsigned when) { (void)c;(void)when; }
-static void softint_schedule(void *cookie) { (void)cookie; }
+static unsigned preempt_depth;
+static void kpreempt_disable(void) { preempt_depth++; }
+static void kpreempt_enable(void) { assert(preempt_depth>0);preempt_depth--; }
+static void softint_schedule(void *cookie) { (void)cookie;assert(preempt_depth>0); }
 #define mstohz(ms) (ms)
 #ifndef MAX
 #define MAX(a,b) ((a)>(b)?(a):(b))

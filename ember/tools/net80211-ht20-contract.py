@@ -31,6 +31,8 @@ if re.search(r'^rtw88_net_drain_wait\(',net,re.M):
  parts.extend(['static int',re.search(r'^rtw88_net_drain_wait\(.*?^}',net,re.M|re.S).group()])
 if re.search(r'^rtw88_net_mailbox_wait\(',net,re.M):
  parts.extend(['static int',re.search(r'^rtw88_net_mailbox_wait\(.*?^}',net,re.M|re.S).group()])
+if re.search(r'^rtw88_net_schedule_softint\(',net,re.M):
+ parts.extend(['static inline void',re.search(r'^rtw88_net_schedule_softint\(.*?^}',net,re.M|re.S).group()])
 parts.extend(['static void',re.search(r'^rtw88_net_state_work\(.*?^}',net,re.M|re.S).group()])
 (out/'native-ht20-worker.inc').write_text('\n'.join(parts)+'\n')
 (out/'native-ht20-policy.h').write_text((src/'sys/dev/ic/rtw88_net_policy.h').read_text())

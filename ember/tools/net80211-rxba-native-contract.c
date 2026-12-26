@@ -69,7 +69,10 @@ static inline void mutex_exit(int *p) { assert(*p);*p=0; }
 static inline int mutex_owned(int *p) { return *p; }
 static inline void getnanouptime(struct timespec *ts) { ts->tv_sec=unit_now/1000;ts->tv_nsec=native_clock_overflow?999000000:(unit_now%1000)*1000000; }
 #define mstohz(ms) ((int)(ms))
-static inline void softint_schedule(void *p) { (void)p;assert(native_lock);native_schedules++; }
+static unsigned native_preempt_depth;
+static inline void kpreempt_disable(void) { native_preempt_depth++; }
+static inline void kpreempt_enable(void) { assert(native_preempt_depth>0);native_preempt_depth--; }
+static inline void softint_schedule(void *p) { (void)p;assert(native_lock && native_preempt_depth>0);native_schedules++; }
 static inline void callout_init(callout_t *c,int flags) { assert(flags==CALLOUT_MPSAFE || flags==0);memset(c,0,sizeof(*c));c->initialized=1; }
 static inline void callout_setfunc(callout_t *c,void (*fn)(void *),void *arg) { assert(c->initialized);c->fn=fn;c->arg=arg; }
 static inline void callout_schedule(callout_t *c,int ticks) { assert(c->initialized && native_lock && ticks>0);c->ticks=ticks;c->pending=1; }
