@@ -45,6 +45,53 @@ __KERNEL_RCSID(0, "$NetBSD$");
 static bool pvr_dma_mmio(const struct pvr_fwmem *, const struct pvr_dma *);
 static bool pvr_dma_identity(const struct pvr_dma *);
 
+/* Paged DMA helpers: begin. */
+bus_addr_t
+pvr_dma_page(const struct pvr_dma *dma, size_t page)
+{
+	size_t offset = page * 4096;
+	int i;
+
+	if (dma->paged == NULL)
+		return dma->address + offset;
+	for (i = 0; offset >= dma->map->dm_segs[i].ds_len; i++)
+		offset -= dma->map->dm_segs[i].ds_len;
+	return dma->map->dm_segs[i].ds_addr + offset;
+}
+
+bool
+pvr_dma_intersects(const struct pvr_dma *dma, uint64_t start, uint64_t size)
+{
+	int i;
+
+	if (dma->paged == NULL)
+		return dma->address < start + size &&
+		    start < dma->address + dma->size;
+	for (i = 0; i < dma->map->dm_nsegs; i++) {
+		if (dma->map->dm_segs[i].ds_addr < start + size &&
+		    start < dma->map->dm_segs[i].ds_addr +
+		    dma->map->dm_segs[i].ds_len)
+			return true;
+	}
+	return false;
+}
+
+bool
+pvr_dma_overlap(const struct pvr_dma *a, const struct pvr_dma *b)
+{
+	int i;
+
+	if (a->paged == NULL)
+		return pvr_dma_intersects(b, a->address, a->size);
+	for (i = 0; i < a->map->dm_nsegs; i++) {
+		if (pvr_dma_intersects(b, a->map->dm_segs[i].ds_addr,
+		    a->map->dm_segs[i].ds_len))
+			return true;
+	}
+	return false;
+}
+/* Paged DMA helpers: end. */
+
 static void
 pvr_dma_free(bus_dma_tag_t dmat, struct pvr_dma *dma)
 {
@@ -55,7 +102,8 @@ pvr_dma_free(bus_dma_tag_t dmat, struct pvr_dma *dma)
 	if (dma->cpu != NULL)
 		bus_dmamem_unmap(dmat, dma->cpu, dma->size);
 	if (dma->nsegments != 0)
-		bus_dmamem_free(dmat, &dma->segment, dma->nsegments);
+		bus_dmamem_free(dmat, dma->paged != NULL ?
+		    dma->paged : &dma->segment, dma->nsegments);
 	memset(dma, 0, sizeof(*dma));
 }
 
@@ -64,29 +112,34 @@ pvr_dma_alloc(struct pvr_fwmem *mem, size_t size, bool coherent,
     bool initialize, struct pvr_dma *dma)
 {
 	bus_dma_tag_t dmat = mem->dmat;
-	int error;
+	bus_dma_segment_t *segments;
+	size_t left;
+	int error, i, maxsegs;
 
 	if (size == 0 || size > PVR_FWMEM_MAX ||
 	    (size & (PVR_FWMEM_PAGE - 1)) != 0)
 		return EINVAL;
 	dma->size = size;
+	/* With a segment for each page the allocator needs no span. */
+	segments = dma->paged != NULL ? dma->paged : &dma->segment;
+	maxsegs = dma->paged != NULL ? size / PVR_FWMEM_PAGE : 1;
 	error = bus_dmamem_alloc(dmat, size, PVR_FWMEM_PAGE, 0,
-	    &dma->segment, 1, &dma->nsegments, BUS_DMA_WAITOK);
+	    segments, maxsegs, &dma->nsegments, BUS_DMA_WAITOK);
 	if (error != 0) {
 		dma->nsegments = 0;
 		return error;
 	}
-	if (dma->nsegments != 1) {
+	if (dma->nsegments < 1 || dma->nsegments > maxsegs) {
 		error = EINVAL;
 		goto fail;
 	}
-	error = bus_dmamem_map(dmat, &dma->segment, 1, size, &dma->cpu,
+	error = bus_dmamem_map(dmat, segments, dma->nsegments, size, &dma->cpu,
 	    BUS_DMA_WAITOK | (coherent ? BUS_DMA_COHERENT : 0));
 	if (error != 0) {
 		dma->cpu = NULL;
 		goto fail;
 	}
-	error = bus_dmamap_create(dmat, size, 1, size, 0, BUS_DMA_WAITOK,
+	error = bus_dmamap_create(dmat, size, maxsegs, size, 0, BUS_DMA_WAITOK,
 	    &dma->map);
 	if (error != 0) {
 		dma->map = NULL;
@@ -105,17 +158,27 @@ pvr_dma_alloc(struct pvr_fwmem *mem, size_t size, bool coherent,
 		goto fail;
 	}
 	dma->coherent = coherent;
-	if (dma->map->dm_nsegs != 1 ||
-	    dma->map->dm_segs[0].ds_len != size) {
+	if (dma->map->dm_nsegs < 1 || dma->map->dm_nsegs > maxsegs) {
+		error = EINVAL;
+		goto fail;
+	}
+	left = size;
+	for (i = 0; i < dma->map->dm_nsegs; i++) {
+		const bus_dma_segment_t *ds = &dma->map->dm_segs[i];
+
+		if (ds->ds_len == 0 || ds->ds_len > left ||
+		    ((ds->ds_addr | ds->ds_len) & (PVR_FWMEM_PAGE - 1)) != 0 ||
+		    ds->ds_addr > (UINT64_C(1) << 36) - ds->ds_len) {
+			error = EINVAL;
+			goto fail;
+		}
+		left -= ds->ds_len;
+	}
+	if (left != 0) {
 		error = EINVAL;
 		goto fail;
 	}
 	dma->address = dma->map->dm_segs[0].ds_addr;
-	if ((dma->address & (PVR_FWMEM_PAGE - 1)) != 0 ||
-	    dma->address > (UINT64_C(1) << 36) - size) {
-		error = EINVAL;
-		goto fail;
-	}
 	if (pvr_dma_mmio(mem, dma)) {
 		error = EEXIST;
 		goto fail;
@@ -134,34 +197,39 @@ fail:
 	return error;
 }
 
-/* Allocation already checked the address-plus-size bounds. */
-static bool
-pvr_dma_overlap(const struct pvr_dma *a,
-    const struct pvr_dma *b)
-{
-	return a->address < b->address + b->size &&
-	    b->address < a->address + a->size;
-}
-
 /* No allocated RAM may alias the platform register resource. */
 static bool
 pvr_dma_mmio(const struct pvr_fwmem *mem, const struct pvr_dma *dma)
 {
-	return (dma->address < mem->register_pa + mem->register_size &&
-	    mem->register_pa < dma->address + dma->size) ||
-	    (mem->auxiliary_size != 0 &&
-	    dma->address < mem->auxiliary_pa + mem->auxiliary_size &&
-	    mem->auxiliary_pa < dma->address + dma->size);
+	/* Allocation already checked the address-plus-size bounds. */
+	return pvr_dma_intersects(dma, mem->register_pa, mem->register_size) ||
+	    (mem->auxiliary_size != 0 && pvr_dma_intersects(dma,
+	    mem->auxiliary_pa, mem->auxiliary_size));
 }
 
 /* A133 MIPS consumes system physical addresses, never bounced/translated. */
 static bool
 pvr_dma_identity(const struct pvr_dma *dma)
 {
-	return dma->map != NULL &&
-	    (dma->map->_dm_flags & _BUS_DMAMAP_IS_BOUNCING) == 0 &&
-	    dma->segment.ds_addr == dma->address &&
-	    dma->segment.ds_len == dma->size;
+	size_t page = 0, offset;
+	int i;
+
+	if (dma->map == NULL ||
+	    (dma->map->_dm_flags & _BUS_DMAMAP_IS_BOUNCING) != 0)
+		return false;
+	if (dma->paged == NULL)
+		return dma->segment.ds_addr == dma->address &&
+		    dma->segment.ds_len == dma->size;
+	for (i = 0; i < dma->nsegments; i++) {
+		for (offset = 0; offset < dma->paged[i].ds_len;
+		    offset += PVR_FWMEM_PAGE, page++) {
+			if (page >= dma->size / PVR_FWMEM_PAGE ||
+			    pvr_dma_page(dma, page) !=
+			    dma->paged[i].ds_addr + offset)
+				return false;
+		}
+	}
+	return page == dma->size / PVR_FWMEM_PAGE;
 }
 
 int
@@ -189,8 +257,7 @@ pvr_fwmem_compute_alloc(struct pvr_fwmem *mem, size_t size,
 			return EEXIST;
 		}
 	}
-	if (out->address < UINT64_C(0x1fc04000) &&
-	    UINT64_C(0x1fc00000) < out->address + out->size) {
+	if (pvr_dma_intersects(out, UINT64_C(0x1fc00000), 0x4000)) {
 		pvr_dma_free(mem->dmat, out);
 		return EOPNOTSUPP;
 	}

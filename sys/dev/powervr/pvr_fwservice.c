@@ -16,8 +16,8 @@
 #define FWSERVICE_FIRST	UINT32_C(0xc0200000)
 /* Connection, OS-init and system-init pages start here. */
 #define FWSERVICE_END	PVR_FWINIT_CONNECTION_VA
-#define FWSERVICE_MAX	(256 * 1024)
-#define FWSERVICE_PAGES	(FWSERVICE_MAX / PVR_MIPS_PAGE_SIZE)
+#define FWSERVICE_PAGES	PVR_FWSERVICE_PAGES
+#define FWSERVICE_MAX	(FWSERVICE_PAGES * PVR_MIPS_PAGE_SIZE)
 #define FWSERVICE_FLUSH_FLAGS (ROGUE_FWIF_MMUCACHEDATA_FLAGS_PT | \
     ROGUE_FWIF_MMUCACHEDATA_FLAGS_PD | ROGUE_FWIF_MMUCACHEDATA_FLAGS_PC | \
     ROGUE_FWIF_MMUCACHEDATA_FLAGS_TLB | ROGUE_FWIF_MMUCACHEDATA_FLAGS_INTERRUPT)
@@ -391,8 +391,7 @@ fwservice_dma_alias(const struct pvr_dma *a, const struct pvr_dma *b)
 {
 	uintptr_t acpu = (uintptr_t)a->cpu, bcpu = (uintptr_t)b->cpu;
 
-	return (a->address < b->address + b->size &&
-	    b->address < a->address + a->size) ||
+	return pvr_dma_overlap(a, b) ||
 	    (acpu <= bcpu ? bcpu - acpu < a->size : acpu - bcpu < b->size);
 }
 
@@ -420,6 +419,8 @@ pvr_fwservice_alloc(struct pvr_fwservice *service,
 		return error;
 	obj = kmem_zalloc(sizeof(*obj), KM_SLEEP);
 	if (mem->profile == PVR_FW_PROFILE_GE8300) {
+		/* The MIPS table maps the object page by page. */
+		obj->dma.paged = obj->segments;
 		error = pvr_fwmem_compute_alloc(mem, aligned, &obj->dma);
 		if (error != 0)
 			goto discard;
@@ -438,7 +439,7 @@ pvr_fwservice_alloc(struct pvr_fwservice *service,
 	obj->fw_addr = address;
 	obj->size = size;
 	for (i = 0; i < aligned / PVR_MIPS_PAGE_SIZE; i++)
-		pages[i] = obj->dma.address + i * PVR_MIPS_PAGE_SIZE;
+		pages[i] = pvr_dma_page(&obj->dma, i);
 	bus_dmamap_sync(mem->dmat, obj->dma.map, 0, obj->dma.size,
 	    BUS_DMASYNC_PREWRITE | BUS_DMASYNC_PREREAD);
 	bus_dmamap_sync(mem->dmat, mem->table.map, 0, mem->table.size,
@@ -523,7 +524,7 @@ pvr_fwservice_free(struct pvr_fwservice *service,
 		return EINVAL;
 	}
 	for (i = 0; i < count; i++)
-		pages[i] = obj->dma.address + i * PVR_MIPS_PAGE_SIZE;
+		pages[i] = pvr_dma_page(&obj->dma, i);
 	bus_dmamap_sync(mem->dmat, mem->table.map, 0, mem->table.size,
 	    BUS_DMASYNC_POSTWRITE);
 	error = pvr_mips_unmap(mem->table.cpu, mem->table.size,

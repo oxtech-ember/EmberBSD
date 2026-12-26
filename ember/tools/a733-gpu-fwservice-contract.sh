@@ -26,6 +26,9 @@ sed '/^#include /d' "$src/sys/arch/arm/sunxi/sun60i_a733_gpu_fwservice.c" >> "$w
 # Use the two complete native DMA functions, before the first heap helper.
 sed '/^static bool/,$d; /^#include /d' "$src/sys/dev/powervr/pvr_fwheap.c" |
     cat > "$work/dma-driver.h"
+# And the native helpers that read the pages of a paged allocation.
+sed -n '/^\/\* Paged DMA helpers: begin/,/^\/\* Paged DMA helpers: end/p' \
+    "$src/sys/dev/powervr/pvr_fwmem.c" >> "$work/dma-driver.h"
 # Simulate raw GE allocation; the checked owner has its own fwmem contract.
 sed '/^void$/,$d; /^#include /d; /memset(dma->cpu, 0, size);/d'     "$src/sys/dev/powervr/pvr_fwheap.c" |     sed s/pvr_heap_dma_alloc_coherent/fake_ge_raw_alloc/g >> "$work/dma-driver.h"
 ${CC:-cc} -std=c11 -Wall -Wextra -Werror ${FWSERVICE_TEST_CFLAGS:-} \

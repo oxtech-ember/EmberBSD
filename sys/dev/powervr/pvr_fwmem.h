@@ -25,7 +25,22 @@ struct pvr_dma {
 	/* Compute allocation cannot be reclaimed after device exposure. */
 	bool device_exposed;
 	struct pvr_fwmem *compute_owner;
+	/*
+	 * Storage for one segment per page, supplied by the caller of a
+	 * paged allocation; NULL for a single contiguous allocation.  The
+	 * pages of a paged allocation have no common base: use the helpers
+	 * below, not address + offset.
+	 */
+	bus_dma_segment_t *paged;
 };
+
+/*
+ * Device address of one 4 KiB page of a loaded allocation, and whether an
+ * allocation uses any address of a range or of another allocation.
+ */
+bus_addr_t pvr_dma_page(const struct pvr_dma *, size_t);
+bool pvr_dma_intersects(const struct pvr_dma *, uint64_t, uint64_t);
+bool pvr_dma_overlap(const struct pvr_dma *, const struct pvr_dma *);
 
 
 struct pvr_fwmem {

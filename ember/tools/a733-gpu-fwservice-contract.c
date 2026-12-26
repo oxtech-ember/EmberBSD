@@ -30,7 +30,7 @@ typedef struct { bus_addr_t ds_addr; bus_size_t ds_len; } bus_dma_segment_t;
 typedef struct fake_map {
 	bus_size_t dm_mapsize;
 	int dm_nsegs;
-	bus_dma_segment_t dm_segs[1];
+	bus_dma_segment_t dm_segs[64];
 	int _dm_flags;
 	unsigned int id, pending;
 	bool loaded, owned;
@@ -92,14 +92,32 @@ static void bus_dmamap_sync(bus_dma_tag_t, bus_dmamap_t, size_t, size_t, int);
 static uint32_t le32dec(const void *);
 #include "dma-driver.h"
 static uint64_t fake_ge_alias_pa;
+/* No run of free memory is longer than one page. */
+static bool fragmented;
 int
 pvr_fwmem_compute_alloc(struct pvr_fwmem *mem, size_t size, struct pvr_dma *dma)
 {
+	bus_dma_segment_t *paged = dma->paged;
+
+	if (paged == NULL && fragmented && size > 4096)
+		return ENOMEM;
 	int error = fake_ge_raw_alloc(mem->dmat, size, dma);
 	if (error == 0) {
 		dma->compute_owner = mem;
-		if (fake_ge_alias_pa != 0)
+		if (paged != NULL) {
+			for (size_t i = 0; i < size / 4096; i++) {
+				paged[i] = dma->map->dm_segs[i] =
+				    (bus_dma_segment_t){ dma->address +
+				    (fragmented ? 2 * i : i) * 4096, 4096 };
+			}
+			dma->map->dm_nsegs = size / 4096;
+			dma->paged = paged;
+		}
+		if (fake_ge_alias_pa != 0) {
 			dma->address = fake_ge_alias_pa;
+			if (paged != NULL)
+				dma->map->dm_segs[0].ds_addr = fake_ge_alias_pa;
+		}
 	}
 	return error;
 }
@@ -491,6 +509,7 @@ reset(void)
 	commands = failure_step = allocation_step = 0;
 	next_pa = UINT64_C(0x140000000);
 	force_pa = fake_ge_alias_pa = 0;
+	fragmented = false;
 	transport_error = attach_error = 0;
 	transport_freezes = true;
 	quiescent = table_edit = false;
@@ -899,6 +918,29 @@ ge_lifetime_tests(void)
 	fake_ge_alias_pa = 0;
 	CHECK(pvr_fwservice_free(&service, &a) == 0);
 	CHECK(a == NULL && service.objects == NULL);
+	finish();
+
+	/* A context ring needs no contiguous memory. */
+	reset();
+	memory.profile = PVR_FW_PROFILE_GE8300;
+	memory.device_exposed = memory.interface_prepared = true;
+	CHECK(pvr_fwservice_attach(&service, &memory, 0x12340000,
+	    &memory, &boot, &predecessor) == 0);
+	fragmented = true;
+	CHECK(pvr_fwservice_alloc(&service, 32768, &a) == 0);
+	CHECK(a->dma.paged == a->segments && a->dma.map->dm_nsegs == 8);
+	size_t first = (a->fw_addr - PVR_MIPS_HEAP_BASE) / 4096;
+	for (size_t i = 0; i < 8; i++)
+		CHECK(le32dec(table + (first + i) * 4) ==
+		    (((a->dma.address + 2 * i * 4096) >> 6) | 0x17));
+	/* A sibling on one page in the middle is an alias. */
+	fake_ge_alias_pa = a->dma.address + 10 * 4096;
+	CHECK(pvr_fwservice_alloc(&service, 4096, &b) == EEXIST);
+	CHECK(b == NULL);
+	fake_ge_alias_pa = 0;
+	CHECK(pvr_fwservice_free(&service, &a) == 0);
+	for (size_t i = 0; i < 8; i++)
+		CHECK(le32dec(table + (first + i) * 4) == 0);
 	finish();
 
 	/* An uncertain publication keeps the child and blocks any retry. */

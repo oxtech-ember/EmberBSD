@@ -47,9 +47,9 @@ typedef struct {
 	void *memory;
 } bus_dma_segment_t;
 typedef struct {
-	unsigned int dm_nsegs;
+	int dm_nsegs;
 	int _dm_flags;
-	bus_dma_segment_t dm_segs[1];
+	bus_dma_segment_t dm_segs[8];
 	bool loaded;
 } *bus_dmamap_t;
 
@@ -57,7 +57,8 @@ enum fault {
 	FAULT_NONE, FAULT_NSEGS, FAULT_LENGTH, FAULT_ALIGNMENT, FAULT_WIDTH,
 	FAULT_REMAP_WINDOW, FAULT_MMIO_RANGE, FAULT_CODE_DATA_ALIAS, FAULT_CODE_TABLE_ALIAS,
 	FAULT_DATA_TABLE_ALIAS, FAULT_PARTIAL_ALIAS, FAULT_INTERFACE_ADDRESS,
-	FAULT_INTERFACE_NOT_COHERENT, FAULT_INTERFACE_BOUNCING
+	FAULT_INTERFACE_NOT_COHERENT, FAULT_INTERFACE_BOUNCING,
+	FAULT_PAGED_IDENTITY
 };
 
 static unsigned int checks, operations, fail_at;
@@ -75,9 +76,12 @@ static bus_dmamap_t preread_maps[32];
 struct cpu_mapping {
 	void *cpu;
 	size_t size;
-	int flags;
+	int flags, count;
+	bus_dma_segment_t *segs;
 };
 static struct cpu_mapping cpu_mappings[32];
+/* No run of free memory is longer than one page. */
+static bool fragmented;
 
 
 static void *
@@ -123,9 +127,28 @@ bus_dmamem_alloc(bus_dma_tag_t tag, size_t n, size_t alignment,
     size_t boundary, bus_dma_segment_t *seg, int max, int *count, int flags)
 {
 	CHECK(tag == &test_dmat && alignment == PAGE_SIZE && boundary == 0);
-	CHECK(max == 1 && flags == BUS_DMA_WAITOK);
+	CHECK((max == 1 || (size_t)max == n / PAGE_SIZE) &&
+	    flags == BUS_DMA_WAITOK);
 	if (fail())
 		return ENOMEM;
+	if (fragmented && n > PAGE_SIZE) {
+		if (max == 1)
+			return ENOMEM;
+		char *memory = aligned_alloc(alignment, n);
+
+		CHECK(memory != NULL);
+		for (int i = 0; i < max; i++) {
+			seg[i] = (bus_dma_segment_t){
+				.ds_addr = next_address + 2 * i * PAGE_SIZE,
+				.ds_len = PAGE_SIZE,
+				.memory = memory + i * PAGE_SIZE,
+			};
+		}
+		next_address += 2 * n;
+		*count = max;
+		live_allocs++;
+		return 0;
+	}
 	seg->memory = alias_cpu != NULL ? alias_cpu : aligned_alloc(alignment, n);
 	CHECK(seg->memory != NULL);
 	seg->ds_len = n;
@@ -142,7 +165,12 @@ bus_dmamem_map(bus_dma_tag_t tag, bus_dma_segment_t *seg, int count,
 {
 	struct cpu_mapping *mapping = NULL;
 
-	CHECK(tag == &test_dmat && count == 1 && n == seg->ds_len);
+	CHECK(tag == &test_dmat && count >= 1);
+	size_t total = 0;
+
+	for (int i = 0; i < count; i++)
+		total += seg[i].ds_len;
+	CHECK(n == total);
 	/* Only the last two arenas request coherency before their map loads. */
 	CHECK(flags == (BUS_DMA_WAITOK |
 	    (loaded >= 3 ? BUS_DMA_COHERENT : 0)));
@@ -156,6 +184,8 @@ bus_dmamem_map(bus_dma_tag_t tag, bus_dma_segment_t *seg, int count,
 	}
 	CHECK(mapping != NULL);
 	mapping->cpu = seg->memory;
+	mapping->segs = seg;
+	mapping->count = count;
 	mapping->size = n;
 	mapping->flags = flags;
 	*cpu = seg->memory;
@@ -168,7 +198,8 @@ static int
 bus_dmamap_create(bus_dma_tag_t tag, size_t n, int max, size_t maxseg,
     size_t boundary, int flags, bus_dmamap_t *map)
 {
-	CHECK(tag == &test_dmat && max == 1 && n == maxseg && boundary == 0);
+	CHECK(tag == &test_dmat && n == maxseg && boundary == 0);
+	CHECK(max == 1 || (size_t)max == n / PAGE_SIZE);
 	CHECK(flags == BUS_DMA_WAITOK);
 	if (fail())
 		return ENOMEM;
@@ -205,6 +236,11 @@ bus_dmamap_load(bus_dma_tag_t tag, bus_dmamap_t map, void *cpu,
 	map->dm_nsegs = 1;
 	map->dm_segs[0].ds_len = n;
 	map->dm_segs[0].ds_addr = next_address - n;
+	if (mapping->count > 1) {
+		map->dm_nsegs = mapping->count;
+		for (int i = 0; i < mapping->count; i++)
+			map->dm_segs[i] = mapping->segs[i];
+	}
 	if (loaded == 1)
 		data_address = map->dm_segs[0].ds_addr;
 	/* These faults model malformed backend output, not bus_dma behavior. */
@@ -256,6 +292,11 @@ bus_dmamap_load(bus_dma_tag_t tag, bus_dmamap_t map, void *cpu,
 	case FAULT_INTERFACE_BOUNCING:
 		if (loaded == interface_load)
 			map->_dm_flags |= _BUS_DMAMAP_IS_BOUNCING;
+		break;
+	case FAULT_PAGED_IDENTITY:
+		/* The map does not describe the allocated pages. */
+		if (map->dm_nsegs > 1)
+			map->dm_segs[1].ds_addr += PAGE_SIZE;
 		break;
 	case FAULT_NONE:
 		break;
@@ -309,7 +350,7 @@ bus_dmamem_unmap(bus_dma_tag_t tag, void *cpu, size_t size)
 static void
 bus_dmamem_free(bus_dma_tag_t tag, bus_dma_segment_t *seg, int n)
 {
-	CHECK(tag == &test_dmat && n == 1 && live_allocs != 0);
+	CHECK(tag == &test_dmat && n >= 1 && live_allocs != 0);
 	live_allocs--;
 	if (seg->memory != alias_cpu)
 		free(seg->memory);
@@ -320,8 +361,11 @@ bus_dmamap_sync(bus_dma_tag_t tag, bus_dmamap_t map, size_t offset,
     size_t size, int operation)
 {
 	CHECK(tag == &test_dmat && map != NULL && map->loaded);
-	CHECK(offset <= map->dm_segs[0].ds_len &&
-	    size <= map->dm_segs[0].ds_len - offset);
+	size_t total = 0;
+
+	for (int i = 0; i < map->dm_nsegs; i++)
+		total += map->dm_segs[i].ds_len;
+	CHECK(offset <= total && size <= total - offset);
 	CHECK(operation == BUS_DMASYNC_PREWRITE ||
 	    operation == BUS_DMASYNC_POSTREAD || operation == BUS_DMASYNC_PREREAD ||
 	    operation == (BUS_DMASYNC_PREWRITE | BUS_DMASYNC_PREREAD));
@@ -868,6 +912,51 @@ ge_blob_test(const char *path)
 	free(bytes);
 }
 
+/* A firmware object of eight pages in memory without a span of two. */
+static void
+paged_child_test(struct pvr_fwmem *mem)
+{
+	bus_dma_segment_t pages[8];
+	struct pvr_dma child = { 0 };
+	unsigned int before = live_allocs;
+	uint64_t register_pa = mem->register_pa;
+	uint64_t register_size = mem->register_size;
+
+	fragmented = true;
+	next_address = UINT64_C(0x90000000);
+	/* One segment still needs a span. */
+	CHECK(pvr_fwmem_compute_alloc(mem, 32768, &child) == ENOMEM);
+	child.paged = pages;
+	CHECK(pvr_fwmem_compute_alloc(mem, 32768, &child) == 0);
+	CHECK(child.loaded && child.coherent && child.nsegments == 8 &&
+	    child.map->dm_nsegs == 8 && live_allocs == before + 1);
+	for (size_t i = 0; i < 8; i++)
+		CHECK(pvr_dma_page(&child, i) == UINT64_C(0x90000000) +
+		    2 * i * PAGE_SIZE);
+	/* The hole between two pages is not part of the object. */
+	CHECK(pvr_dma_intersects(&child, pages[5].ds_addr, PAGE_SIZE) &&
+	    !pvr_dma_intersects(&child, pages[5].ds_addr + PAGE_SIZE,
+	    PAGE_SIZE));
+	CHECK(pvr_fwmem_compute_free(mem, &child) == 0);
+	CHECK(live_allocs == before && !child.loaded && child.paged == NULL);
+
+	/* One page in the middle lies on the registers. */
+	mem->register_pa = next_address + 10 * PAGE_SIZE;
+	mem->register_size = PAGE_SIZE;
+	child.paged = pages;
+	CHECK(pvr_fwmem_compute_alloc(mem, 32768, &child) == EEXIST);
+	CHECK(live_allocs == before && !child.loaded);
+	mem->register_pa = register_pa;
+	mem->register_size = register_size;
+
+	fault_kind = FAULT_PAGED_IDENTITY;
+	child.paged = pages;
+	CHECK(pvr_fwmem_compute_alloc(mem, 32768, &child) == EOPNOTSUPP);
+	CHECK(live_allocs == before && !child.loaded);
+	fault_kind = FAULT_NONE;
+	fragmented = false;
+}
+
 static void
 compute_child_test(void)
 {
@@ -906,6 +995,7 @@ compute_child_test(void)
 	mem->register_size = UINT64_C(0x80000);
 	CHECK(pvr_fwmem_compute_alloc(mem, 4096, &child) == EEXIST);
 	CHECK(live_allocs == before && !child.loaded);
+	paged_child_test(mem);
 	mem->device_exposed = false;
 	CHECK(pvr_fwmem_destroy(mem) == 0);
 	CHECK(live_allocs == 0 && live_maps == 0 && loaded == 0);

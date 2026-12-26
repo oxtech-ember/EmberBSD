@@ -6,9 +6,14 @@
 
 #include <dev/powervr/pvr_fwprobe.h>
 
+/* The largest firmware object, in MIPS pages. */
+#define PVR_FWSERVICE_PAGES	64
+
 struct pvr_fwobject {
 	struct pvr_fwobject *next;
 	struct pvr_dma dma;
+	/* GE8300 objects need no contiguous memory: one segment per page. */
+	bus_dma_segment_t segments[PVR_FWSERVICE_PAGES];
 	uint32_t fw_addr;
 	size_t size;
 	bool mapped;
