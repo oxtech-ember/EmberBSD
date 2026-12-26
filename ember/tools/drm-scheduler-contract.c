@@ -6,7 +6,12 @@
 #include "sched-main-body.h"
 #include "sched-entity-body.h"
 
-struct test_job { struct drm_sched_job base; unsigned order; int error; };
+struct test_job {
+	struct drm_sched_job base;
+	unsigned order;
+	int error;
+	struct dma_fence *hw;
+};
 static struct completion drained, release_free, free_entered;
 static atomic_uint ran, freed, dependencies;
 static bool block_free;
@@ -25,10 +30,11 @@ test_run(struct drm_sched_job *base)
 	struct test_job *job=container_of(base,struct test_job,base);
 	CHECK(model_current==base->sched->thread && model_lock_depth==0);
 	CHECK(atomic_load(&ran)==job->order);
-	CHECK(atomic_read(&base->sched->hw_rq_count)==1);
+	CHECK(atomic_read(&base->sched->hw_rq_count) ==
+	    (job->hw ? (int)job->order + 1 : 1));
 	CHECK(!dma_fence_is_signaled(&base->s_fence->finished));
 	atomic_inc(&ran);
-	return job->error ? ERR_PTR(-job->error) : NULL;
+	return job->error ? ERR_PTR(-job->error) : dma_fence_get(job->hw);
 }
 
 static void
@@ -109,6 +115,74 @@ test_serial_jobs(void)
 	check_resources();
 }
 
+static bool
+test_timeout(struct drm_sched_job *base)
+{
+	struct test_job *job = container_of(base, struct test_job, base);
+
+	CHECK(model_lock_depth == 0 && list_empty(&base->node));
+	CHECK(job->hw == base->s_fence->parent);
+	/* Complete once during the callback and once after its return. */
+	if (job->order == 0)
+		CHECK(dma_fence_signal(job->hw) == 0);
+	model_last_wakeup = NULL;
+	return true;
+}
+
+static void
+test_soft_recovery(void)
+{
+	const struct dma_fence_ops hw_ops = { .release = dma_fence_destroy };
+	struct drm_sched_backend_ops recovery_ops = ops;
+	struct drm_gpu_scheduler sched = {0}, *list[] = {&sched};
+	struct drm_sched_entity entity = {0};
+	struct test_job jobs[2] = {0};
+	struct dma_fence hw[2];
+	struct delayed_work *tdr = &sched.work_tdr;
+	spinlock_t lock;
+	unsigned i;
+
+	atomic_store(&ran, 0);
+	atomic_store(&freed, 0);
+	block_free = false;
+	model_manual_kthreads = true;
+	spin_lock_init(&lock);
+	recovery_ops.timedout_job = test_timeout;
+	CHECK(drm_sched_init(&sched, &recovery_ops, 2, 0, 10, "timeout") == 0);
+	CHECK(drm_sched_entity_init(&entity, DRM_SCHED_PRIORITY_NORMAL,
+	    list, 1, NULL) == 0);
+	for (i = 0; i < 2; ++i) {
+		dma_fence_init(&hw[i], &hw_ops, &lock, dma_fence_context_alloc(1), 1);
+		jobs[i].hw = &hw[i];
+		jobs[i].order = i;
+		CHECK(drm_sched_job_init(&jobs[i].base, &entity, NULL) == 0);
+		drm_sched_entity_push_job(&jobs[i].base, &entity);
+		model_kthread_steps(sched.thread, 1);
+	}
+	for (i = 0; i < 2; ++i) {
+		CHECK(atomic_exchange(&tdr->pending, false));
+		tdr->work.fn(&tdr->work);
+		CHECK(model_last_wakeup == &sched.wake_up_worker);
+		CHECK(sched.ring_mirror_list.next == &jobs[i].base.node);
+		CHECK(atomic_load(&tdr->pending));
+		CHECK(atomic_load(&freed) == i);
+		if (i == 1)
+			CHECK(dma_fence_signal(&hw[i]) == 0);
+		model_kthread_steps(sched.thread, 1);
+		CHECK(atomic_load(&freed) == i + 1);
+		CHECK(atomic_load(&ran) == 2);
+		CHECK(atomic_read(&sched.hw_rq_count) == 1 - (int)i);
+		CHECK(list_empty(&sched.ring_mirror_list) == (i == 1));
+		CHECK(atomic_load(&tdr->pending) == (i == 0));
+		dma_fence_put(&hw[i]);
+	}
+	drm_sched_entity_fini(&entity);
+	drm_sched_fini(&sched);
+	spin_lock_destroy(&lock);
+	model_manual_kthreads = false;
+	check_resources();
+}
+
 static void
 test_empty_and_allocation_failure(void)
 {
@@ -145,11 +219,12 @@ main(void)
 {
 	CHECK(drm_sched_fence_slab_init()==0);
 	test_serial_jobs();
+	test_soft_recovery();
 	test_empty_and_allocation_failure();
 	test_thread_failure();
 	drm_sched_fence_slab_fini();
 	printf("DRM scheduler contract: ordered jobs, errors, sleeping cleanup, "
-	    "drain, allocation failure, and thread failure passed (%u checks)\n",
+	    "drain, soft recovery, allocation failure, and thread failure passed (%u checks)\n",
 	    atomic_load(&model_checks));
 	return 0;
 }

@@ -418,14 +418,20 @@ bool amdgpu_ring_soft_recovery(struct amdgpu_ring *ring, unsigned int vmid,
 			       struct dma_fence *fence)
 {
 	ktime_t deadline = ktime_add_us(ktime_get(), 10000);
+	bool attempted = false;
 
 	if (amdgpu_sriov_vf(ring->adev) || !ring->funcs->soft_recovery || !fence)
 		return false;
 
-	atomic_inc(&ring->adev->gpu_reset_counter);
 	while (!dma_fence_is_signaled(fence) &&
-	       ktime_to_ns(ktime_sub(deadline, ktime_get())) > 0)
+	       ktime_to_ns(ktime_sub(deadline, ktime_get())) > 0) {
+		/* Count the first hardware attempt, not a late fence. */
+		if (!attempted) {
+			atomic_inc(&ring->adev->gpu_reset_counter);
+			attempted = true;
+		}
 		ring->funcs->soft_recovery(ring, vmid);
+	}
 
 	return dma_fence_is_signaled(fence);
 }

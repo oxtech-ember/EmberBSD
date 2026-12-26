@@ -107,7 +107,12 @@ static void DRM_DESTROY_WAITQUEUE(drm_waitqueue_t *q)
 { CHECK(pthread_cond_destroy(q)==0); atomic_dec(&model_conditions); }
 static void DRM_SPIN_WAKEUP_ALL(drm_waitqueue_t *q, spinlock_t *l)
 { assert_spin_locked(l); CHECK(pthread_cond_broadcast(q)==0); }
-#define DRM_SPIN_WAKEUP_ONE DRM_SPIN_WAKEUP_ALL
+static _Thread_local drm_waitqueue_t *model_last_wakeup;
+static void DRM_SPIN_WAKEUP_ONE(drm_waitqueue_t *q, spinlock_t *l)
+{
+	model_last_wakeup = q;
+	DRM_SPIN_WAKEUP_ALL(q, l);
+}
 static void model_wait(drm_waitqueue_t *q, spinlock_t *l)
 {
 	struct timespec deadline;
@@ -257,12 +262,15 @@ static void kmem_cache_free(struct kmem_cache *c,void *p)
 #define msecs_to_jiffies(v) (v)
 
 struct work_struct { void (*fn)(struct work_struct *); };
-struct delayed_work { struct work_struct work; };
-#define INIT_DELAYED_WORK(w,f) ((w)->work.fn=(f))
+struct delayed_work { struct work_struct work; atomic_bool pending; };
+#define INIT_DELAYED_WORK(w,f) do { \
+	(w)->work.fn=(f); atomic_init(&(w)->pending,false); \
+} while (0)
 #define system_wq NULL
-static bool cancel_delayed_work(struct delayed_work *w) { return true; }
+static bool cancel_delayed_work(struct delayed_work *w)
+{ return atomic_exchange(&w->pending,false); }
 static bool schedule_delayed_work(struct delayed_work *w,unsigned long timeout)
-{ CHECK(false); return false; }
+{ CHECK(timeout>0); return !atomic_exchange(&w->pending,true); }
 static bool mod_delayed_work(void *q,struct delayed_work *w,unsigned long timeout)
 { CHECK(false); return false; }
 

@@ -236,10 +236,12 @@ struct drm_sched_backend_ops {
 	struct dma_fence *(*run_job)(struct drm_sched_job *sched_job);
 
 	/**
-         * @timedout_job: Called when a job has taken too long to execute,
-         * to trigger GPU recovery.
+	 * @timedout_job: The scheduler detaches the oldest job before
+	 * this call. Return true if the original submission is still
+	 * valid and the scheduler must restore it for normal cleanup.
+	 * Return false for the reset or suspended-timeout path.
 	 */
-	void (*timedout_job)(struct drm_sched_job *sched_job);
+	bool (*timedout_job)(struct drm_sched_job *sched_job);
 
 	/**
          * @free_job: Called once the job's finished fence has been signaled

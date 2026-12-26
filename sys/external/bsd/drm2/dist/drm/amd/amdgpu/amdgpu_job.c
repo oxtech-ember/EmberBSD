@@ -33,21 +33,27 @@ __KERNEL_RCSID(0, "$NetBSD: amdgpu_job.c,v 1.2 2021/12/18 23:44:58 riastradh Exp
 #include "amdgpu.h"
 #include "amdgpu_trace.h"
 
-static void amdgpu_job_timedout(struct drm_sched_job *s_job)
+static bool amdgpu_job_timedout(struct drm_sched_job *s_job)
 {
 	struct amdgpu_ring *ring = to_amdgpu_ring(s_job->sched);
 	struct amdgpu_job *job = to_amdgpu_job(s_job);
-	struct amdgpu_task_info ti;
+	struct dma_fence *fence = s_job->s_fence->parent;
+	struct amdgpu_task_info ti = { 0 };
+	bool recovered;
 
-	memset(&ti, 0, sizeof(struct amdgpu_task_info));
+	/* A late completion must not advance the GPU reset counter. */
+	if (fence && dma_fence_is_signaled(fence))
+		return true;
 
-	if (amdgpu_ring_soft_recovery(ring, job->vmid, s_job->s_fence->parent)) {
-		DRM_ERROR("ring %s timeout, but soft recovered\n",
-			  s_job->sched->name);
-		return;
+	recovered = amdgpu_ring_soft_recovery(ring, job->vmid, fence);
+	amdgpu_vm_get_task_info(ring->adev, job->pasid, &ti);
+	if (recovered) {
+		DRM_ERROR("ring %s timeout, but soft recovered (PASID %u, process %s)\n",
+			  s_job->sched->name, job->pasid,
+			  ti.process_name[0] ? ti.process_name : "unknown");
+		return true;
 	}
 
-	amdgpu_vm_get_task_info(ring->adev, job->pasid, &ti);
 	DRM_ERROR("ring %s timeout, signaled seq=%u, emitted seq=%u\n",
 		  job->base.sched->name, atomic_read(&ring->fence_drv.last_seq),
 		  ring->fence_drv.sync_seq);
@@ -58,6 +64,7 @@ static void amdgpu_job_timedout(struct drm_sched_job *s_job)
 		amdgpu_device_gpu_recover(ring->adev, job);
 	else
 		drm_sched_suspend_timeout(&ring->sched);
+	return false;
 }
 
 int amdgpu_job_alloc(struct amdgpu_device *adev, unsigned num_ibs,

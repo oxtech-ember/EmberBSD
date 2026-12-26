@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
-"""Compile the production reset helpers and QUERY_STATE2 flag branch."""
+"""Check the reset helpers, QUERY_STATE2 flag and ring recovery counter."""
 
 import os
 from pathlib import Path
@@ -24,6 +24,12 @@ ctx_path = amdgpu / "amdgpu_ctx.c"
 header = header_path.read_text(encoding="utf-8")
 uapi = uapi_path.read_text(encoding="utf-8")
 ctx = ctx_path.read_text(encoding="utf-8")
+ring = (amdgpu / "amdgpu_ring.c").read_text(encoding="utf-8")
+recovery = re.search(
+    r"^bool amdgpu_ring_soft_recovery\(.*?^}", ring, re.MULTILINE | re.DOTALL
+)
+if not recovery:
+    fail("Missing ring recovery function")
 
 helpers = []
 for name in ("amdgpu_in_reset", "amdgpu_set_in_reset"):
@@ -57,7 +63,7 @@ if not branch_match:
     fail("Missing QUERY_STATE2 reset-in-progress branch")
 
 licenses = []
-for source in (header, uapi, ctx):
+for source in (header, uapi, ctx, ring):
     licenses.append(
         "\n".join(re.findall(r"/\*.*?\*/|//[^\n]*", source[:source.index("#include")], re.DOTALL))
     )
@@ -69,6 +75,7 @@ parts = {
     "UAPI_FLAG": flag,
     "HELPERS": "\n".join(helpers),
     "QUERY_BRANCH": branch_match.group(0),
+    "RECOVERY": recovery.group(0),
 }
 for name, text in parts.items():
     marker = f"@{name}@"

@@ -298,6 +298,7 @@ static void drm_sched_job_timedout(struct work_struct *work)
 	struct drm_gpu_scheduler *sched;
 	struct drm_sched_job *job;
 	unsigned long flags;
+	bool reinsert = false;
 
 	sched = container_of(work, struct drm_gpu_scheduler, work_tdr.work);
 
@@ -308,21 +309,23 @@ static void drm_sched_job_timedout(struct work_struct *work)
 
 	if (job) {
 		/*
-		 * Remove the bad job so it cannot be freed by concurrent
-		 * drm_sched_cleanup_jobs. It will be reinserted back after sched->thread
-		 * is parked at which point it's safe.
+		 * Keep the job alive during recovery. A reset returns it
+		 * through drm_sched_stop(). Without a reset we restore it
+		 * here after the driver has stopped using it.
 		 */
 		list_del_init(&job->node);
 		spin_unlock_irqrestore(&sched->job_list_lock, flags);
 
-		job->sched->ops->timedout_job(job);
+		reinsert = sched->ops->timedout_job(job);
 
 		/*
 		 * Guilty job did complete and hence needs to be manually removed
 		 * See drm_sched_stop doc.
 		 */
 		if (sched->free_guilty) {
-			job->sched->ops->free_job(job);
+			KASSERT(!reinsert);
+			reinsert = false;
+			sched->ops->free_job(job);
 			sched->free_guilty = false;
 		}
 	} else {
@@ -330,7 +333,12 @@ static void drm_sched_job_timedout(struct work_struct *work)
 	}
 
 	spin_lock_irqsave(&sched->job_list_lock, flags);
+	if (reinsert)
+		list_add(&job->node, &sched->ring_mirror_list);
 	drm_sched_start_timeout(sched);
+	/* The fence may have signaled while the job was off the list. */
+	if (reinsert)
+		DRM_SPIN_WAKEUP_ONE(&sched->wake_up_worker, &sched->job_list_lock);
 	spin_unlock_irqrestore(&sched->job_list_lock, flags);
 }
 
