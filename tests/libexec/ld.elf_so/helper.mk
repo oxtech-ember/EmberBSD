@@ -4,8 +4,9 @@
 # tests.  All we need to install is lib${LIB}.so and lib${LIB}.so.1.
 # No man page, no lint library, no static libraries of any sort.
 
-LIBDIR?=	${TESTSBASE}/libexec/ld.elf_so
-SHLIBDIR?=	${TESTSBASE}/libexec/ld.elf_so
+TESTSDIR?=	${TESTSBASE}/libexec/ld.elf_so
+LIBDIR?=	${TESTSDIR}
+SHLIBDIR?=	${TESTSDIR}
 SHLIB_MAJOR?=	1
 
 NODEBUGLIB=	# defined
