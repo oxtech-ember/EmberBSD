@@ -40,6 +40,8 @@ struct xhci_trb {
 #define UGETW(w) (w)
 #define UE_GET_SIZE(w) ((w) & 0x7ff)
 #define XHCI_TRB_2_REM_GET(w) (w)
+/* The fixture stores TRB fields in host byte order. */
+#undef le32toh
 #define le32toh(w) (w)
 
 static bool
