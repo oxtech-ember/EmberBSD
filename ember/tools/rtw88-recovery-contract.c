@@ -301,6 +301,8 @@ static int rtw88_net_state_snapshot(struct rtw88_net *n,
     struct rtw88_control_snapshot *r, struct rtw88_net_state_diag *d, int w)
 {
 	memset(r, 0, sizeof(*r));
+	/* The driver's snapshot clears the diagnostics too. */
+	memset(d, 0, sizeof(*d));
 	r->kind = RTW88_CTL_STATE;
 	r->state = n->requested;
 	r->sae_serial = n->state_sae_serial;
@@ -415,8 +417,12 @@ hci_status_model(bool fifo, int host)
 	struct hci_model_bus bus = { fifo };
 	struct rtw88_sdio_hci ctx = { &bus, { hci_parent_status, &host } };
 
+	int error;
+
 	hci_context = &ctx;
-	return rtw88_sdio_hci_status(NULL);
+	error = rtw88_sdio_hci_status(NULL);
+	hci_context = NULL;
+	return error;
 }
 #endif
 
@@ -489,6 +495,7 @@ create(void)
 	stops_posted = 0;
 	now_s = 1000;
 	net = calloc(1, sizeof(*net));
+	assert(net != NULL);
 	net->lock = &child;
 	net->dev = (void *)&device;
 	net->core = &core;
