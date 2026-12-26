@@ -2802,12 +2802,16 @@ fwohci_arcv(struct fwohci_softc *sc, struct fwohci_dbch *dbch)
 					/* split in header, pull up */
 					char *p;
 
-					rlen -= dbch->buf_offset;
+					/* A split header has bytes in both buffers. */
+					if (dbch->buf_offset <= -(int)sizeof(pktbuf)) {
+						aprint_error_dev(sc->fc.dev,
+						    "invalid split header offset %d\n",
+						    dbch->buf_offset);
+						goto err;
+					}
+					rlen = -dbch->buf_offset;
 					buf = (char *)dbch->pdb_tr->buf +
 					    psize - rlen;
-
-					KASSERT(rlen <= sizeof(pktbuf));
-
 					p = (char *)&pktbuf;
 					memcpy(p, buf, rlen);
 					p += rlen;
