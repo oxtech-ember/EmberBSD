@@ -24,6 +24,14 @@ def function(name):
     return match.group()
 
 
+def with_unused_parameter(text):
+    """Permit an unused parameter in this function only."""
+    return ('\n#pragma GCC diagnostic push\n'
+            '#pragma GCC diagnostic ignored "-Wunused-parameter"' + text +
+            '\n#pragma GCC diagnostic pop')
+
+
+# if_stop of ifnet(9) has "disable"; this driver stops in the same way for both.
 code = r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -71,7 +79,8 @@ static void espwifi_os_log(const char *fmt,...) {
  if (strstr(msg,"action=restart")!=NULL) restart_logs++;
  if (strstr(msg,"action=if-stop")!=NULL) stop_logs++;
 }
-''' + function('espwifi_if_init') + function('espwifi_if_stop') + \
+''' + function('espwifi_if_init') + \
+    with_unused_parameter(function('espwifi_if_stop')) + \
     function('espwifi_if_ioctl') + r'''
 static void reset_state(void) {
  memset(&sc,0,sizeof(sc));sc.sc_tx_ready=true;
@@ -132,7 +141,6 @@ with tempfile.TemporaryDirectory(prefix='espwifi-ioctl-reset-') as td:
     out = td / 'ioctl_reset'
     c.write_text(code)
     subprocess.run([a.cc, '-std=c11', '-Wall', '-Wextra', '-Werror',
-                    '-Wno-unused-parameter', '-Wno-unused-function',
                     '-fsanitize=address,undefined',
                     '-fno-sanitize-recover=all', str(c), '-o', str(out)],
                    check=True)

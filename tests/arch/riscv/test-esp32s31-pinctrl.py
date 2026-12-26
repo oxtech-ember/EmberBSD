@@ -23,6 +23,12 @@ def function(source, name):
     raise ValueError(name)
 
 
+def with_unused_parameter(code):
+    """Permit an unused parameter in this function only."""
+    return ('#pragma GCC diagnostic push\n#pragma GCC diagnostic ignored "-Wunused-parameter"\n' + code +
+            '\n#pragma GCC diagnostic pop')
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--source', type=Path, required=True)
@@ -30,13 +36,15 @@ def main():
     a = p.parse_args()
     source = (a.source / 'sys/arch/riscv/espressif/esp32s31_gpio.c').read_text()
     defs = source[source.index('#define GPIO_OUT_SET'):source.index('static void *esp_gpio_acquire')]
-    funcs = '\n'.join(function(source, n) for n in ('esp_gpio_usb_pad_available', 'esp_gpio_busy', 'esp_gpio_publish', 'esp_gpio_level', 'esp_gpio_enable', 'esp_gpio_pad', 'esp_gpio_route_output', 'esp_gpio_route_input', 'esp_gpio_pulls', 'esp_gpio_acquire', 'esp_gpio_release', 'esp_gpio_set_config', 'esp_gpio_intr', 'esp_gpio_intr_establish', 'esp_gpio_intr_disestablish'))
+    funcs = '\n'.join(function(source, n) for n in ('esp_gpio_usb_pad_available', 'esp_gpio_busy', 'esp_gpio_publish', 'esp_gpio_level', 'esp_gpio_enable', 'esp_gpio_pad', 'esp_gpio_route_output', 'esp_gpio_route_input', 'esp_gpio_pulls', 'esp_gpio_acquire', 'esp_gpio_release', 'esp_gpio_set_config', 'esp_gpio_intr', 'esp_gpio_intr_disestablish'))
+    # The FDT code gives the name of the user, but all pins share one interrupt with the name of the controller.
+    funcs += '\n' + with_unused_parameter(function(source, 'esp_gpio_intr_establish'))
     root = Path(__file__).parent
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         gen = td / 'test.c'
         gen.write_text((root / 'esp32s31-pinctrl-harness.h').read_text() + '\n' + defs + '\n' + funcs + '\n' + (root / 'esp32s31-pinctrl-harness.inc').read_text())
-        subprocess.run([str(a.clang), '-std=gnu11', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Werror', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-I', str(a.source / 'sys/arch/riscv/espressif'), str(gen), '-o', str(td / 'test')], check=True)
+        subprocess.run([str(a.clang), '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-I', str(a.source / 'sys/arch/riscv/espressif'), str(gen), '-o', str(td / 'test')], check=True)
         subprocess.run([str(td / 'test')], check=True)
     print('production pinctrl MMIO tests passed')
 
