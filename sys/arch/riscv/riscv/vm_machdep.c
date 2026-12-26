@@ -272,7 +272,7 @@ bool
 mm_md_direct_mapped_phys(paddr_t pa, vaddr_t *vap)
 {
 	if (pa >= physical_start && pa <= physical_end) {
-		if (*vap)
+		if (vap != NULL)
 			*vap = pmap_md_direct_map_paddr(pa);
 		return true;
 	}

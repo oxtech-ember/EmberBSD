@@ -198,10 +198,14 @@ _bus_dmamap_load_paddr(bus_dma_tag_t t, bus_dmamap_t map,
 	bus_dma_segment_t * const segs = map->dm_segs;
 	int nseg = map->dm_nsegs;
 	bus_addr_t lastaddr;
+	bus_addr_t window = 0;
 	bus_addr_t bmask = ~(map->_dm_boundary - 1);
 	bus_addr_t curaddr;
 	bus_size_t sgsize;
-	uint32_t _ds_flags = coherent ? _BUS_DMAMAP_COHERENT : 0;
+	uint32_t _ds_flags;
+
+	if (__predict_false(map->dm_maxsegsz == 0))
+		return EINVAL;
 
 	if (nseg > 0)
 		lastaddr = segs[nseg - 1].ds_addr + segs[nseg - 1].ds_len;
@@ -209,7 +213,8 @@ _bus_dmamap_load_paddr(bus_dma_tag_t t, bus_dmamap_t map,
 		lastaddr = 0xdead;
 
  again:
-	sgsize = size;
+	_ds_flags = coherent ? _BUS_DMAMAP_COHERENT : 0;
+	sgsize = MIN(size, map->dm_maxsegsz);
 
 	/* Make sure we're in an allowed DMA range. */
 	if (t->_ranges != NULL) {
@@ -230,7 +235,8 @@ _bus_dmamap_load_paddr(bus_dma_tag_t t, bus_dmamap_t map,
 		 * In a valid DMA range.  Translate the physical
 		 * memory address to an address in the DMA window.
 		 */
-		curaddr = (paddr - dr->dr_sysbase) + dr->dr_busbase;
+		window = dr->dr_busbase;
+		curaddr = (paddr - dr->dr_sysbase) + window;
 #if 0
 		printf("%p: %#" PRIxPADDR
 		    ": range %#" PRIxPADDR "/%#" PRIxBUSADDR
@@ -257,8 +263,8 @@ _bus_dmamap_load_paddr(bus_dma_tag_t t, bus_dmamap_t map,
 	 * Insert chunk into a segment, coalescing with the
 	 * previous segment if possible.
 	 */
-	if (nseg > 0 && curaddr == lastaddr &&
-	    segs[nseg - 1].ds_len + sgsize <= map->dm_maxsegsz &&
+	if (nseg > 0 && curaddr == lastaddr && curaddr != window &&
+	    segs[nseg - 1].ds_len <= map->dm_maxsegsz - sgsize &&
 	    ((segs[nseg - 1]._ds_flags ^ _ds_flags) & _BUS_DMAMAP_COHERENT) == 0 &&
 	    (map->_dm_boundary == 0 ||
 	     (segs[nseg - 1].ds_addr & bmask) == (curaddr & bmask))) {
@@ -275,6 +281,8 @@ _bus_dmamap_load_paddr(bus_dma_tag_t t, bus_dmamap_t map,
 		nseg++;
 	}
 
+	if ((_ds_flags & _BUS_DMAMAP_COHERENT) == 0)
+		map->_dm_flags &= ~_BUS_DMAMAP_COHERENT;
 	lastaddr = curaddr + sgsize;
 
 	paddr += sgsize;
@@ -282,7 +290,6 @@ _bus_dmamap_load_paddr(bus_dma_tag_t t, bus_dmamap_t map,
 	if (size > 0)
 		goto again;
 
-	map->_dm_flags &= (_ds_flags & _BUS_DMAMAP_COHERENT);
 	map->dm_nsegs = nseg;
 	return 0;
 }
@@ -798,10 +805,20 @@ _bus_dmamap_load_raw(bus_dma_tag_t t, bus_dmamap_t map,
 	map->dm_mapsize = 0;
 	map->dm_nsegs = 0;
 	KASSERT(map->dm_maxsegsz <= map->_dm_maxmaxsegsz);
+	/* A raw load cannot use a bounce buffer left by an earlier load. */
+#ifdef _ARM32_NEED_BUS_DMA_BOUNCE
+	map->_dm_flags &= ~_BUS_DMAMAP_IS_BOUNCING;
+	if (map->_dm_cookie != NULL) {
+		struct arm32_bus_dma_cookie * const cookie = map->_dm_cookie;
 
-	if (__predict_false(size0 > map->_dm_size))
+		cookie->id_flags &= ~_BUS_DMA_IS_BOUNCING;
+	}
+#endif
+
+	if (__predict_false(size0 == 0 || size0 > map->_dm_size))
 		return EINVAL;
 
+	map->_dm_flags |= _BUS_DMAMAP_COHERENT;
 	for (i = 0, size = size0; i < nsegs && size > 0; i++) {
 		bus_dma_segment_t *ds = &segs[i];
 		bus_size_t sgsize;
@@ -809,15 +826,73 @@ _bus_dmamap_load_raw(bus_dma_tag_t t, bus_dmamap_t map,
 		sgsize = MIN(ds->ds_len, size);
 		if (sgsize == 0)
 			continue;
-		const bool coherent =
-		    (ds->_ds_flags & _BUS_DMAMAP_COHERENT) != 0;
+		if (sgsize - 1 > (bus_addr_t)-1 - ds->ds_addr) {
+			error = EINVAL;
+			break;
+		}
+		/* A raw segment must fit in one translated DMA window. */
+		if (t->_ranges != NULL) {
+			const struct arm32_dma_range *dr;
+			bus_size_t off;
+
+			dr = _bus_dma_paddr_inrange(t->_ranges, t->_nranges,
+			    ds->ds_addr);
+			if (dr == NULL) {
+				error = EINVAL;
+				break;
+			}
+			off = ds->ds_addr - dr->dr_sysbase;
+			if (sgsize > dr->dr_len - off ||
+			    off > (bus_addr_t)-1 - dr->dr_busbase ||
+			    sgsize - 1 > (bus_addr_t)-1 - dr->dr_busbase - off) {
+				error = EINVAL;
+				break;
+			}
+		}
+		/* Coherency comes from the tag, not the caller. */
 		error = _bus_dmamap_load_paddr(t, map, ds->ds_addr,
-		    sgsize, coherent);
+		    sgsize, false);
 		if (__predict_false(error != 0))
 			break;
 		size -= sgsize;
 	}
 
+	if (error == 0 && size != 0)
+		error = EINVAL;
+	if (__predict_false(error != 0)) {
+		map->dm_mapsize = 0;
+		map->dm_nsegs = 0;
+		return error;
+	}
+
+	/* Raw sync has no original buffer. Validate every CPU-visible segment. */
+	for (i = 0; i < map->dm_nsegs; i++) {
+		bus_dma_segment_t * const ds = &map->dm_segs[i];
+
+		if (ds->_ds_flags & _BUS_DMAMAP_COHERENT)
+			continue;
+#ifdef __HAVE_MM_MD_DIRECT_MAPPED_PHYS
+		vaddr_t va, endva;
+		paddr_t pa, endpa;
+
+		pa = _bus_dma_busaddr_to_paddr(t, ds->ds_addr);
+		if (ds->ds_len == 0 || ds->ds_len - 1 > (paddr_t)-1 - pa) {
+			error = EINVAL;
+			break;
+		}
+		endpa = pa + (ds->ds_len - 1);
+		if (!mm_md_direct_mapped_phys(pa, &va) ||
+		    !mm_md_direct_mapped_phys(endpa, &endva) ||
+		    ds->ds_len - 1 > (vaddr_t)-1 - va ||
+		    endva != va + (ds->ds_len - 1)) {
+			error = EINVAL;
+			break;
+		}
+#else
+		error = EOPNOTSUPP;
+		break;
+#endif
+	}
 	if (__predict_false(error != 0)) {
 		map->dm_mapsize = 0;
 		map->dm_nsegs = 0;
@@ -973,11 +1048,20 @@ _bus_dmamap_sync_linear(bus_dma_tag_t t, bus_dmamap_t map, bus_addr_t offset,
 		}
 
 		paddr_t pa = _bus_dma_busaddr_to_paddr(t, ds->ds_addr + offset);
-		size_t seglen = uimin(len, ds->ds_len - offset);
+		size_t seglen = MIN(len, ds->ds_len - offset);
 
-		if ((ds->_ds_flags & _BUS_DMAMAP_COHERENT) == 0)
-			_bus_dmamap_sync_segment(va + offset, pa, seglen, ops,
-			    false);
+		if ((ds->_ds_flags & _BUS_DMAMAP_COHERENT) == 0) {
+			vaddr_t sva = va + offset;
+
+			if (map->_dm_buftype == _BUS_DMA_BUFTYPE_RAW) {
+#ifdef __HAVE_MM_MD_DIRECT_MAPPED_PHYS
+				if (!mm_md_direct_mapped_phys(pa, &sva))
+#endif
+					panic("%s: raw segment at %#" PRIxPADDR
+					    " is not mapped", __func__, pa);
+			}
+			_bus_dmamap_sync_segment(sva, pa, seglen, ops, false);
+		}
 
 		offset += seglen;
 		len -= seglen;
