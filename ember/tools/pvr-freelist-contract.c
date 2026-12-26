@@ -392,7 +392,7 @@ config(uint32_t initial, uint32_t max, uint32_t grow, uint32_t threshold)
 {
 	return (struct pvr_freelist_config){
 		.backing_cpu = backing.cpu, .backing_size = backing.size,
-		.backing_pa = UINT64_C(0x220000000), .gpu_va = UINT64_C(0x8000400000),
+		.gpu_va = UINT64_C(0x8000400000),
 		.sync_cookie = &backing, .backing_sync = backing_sync, .id = 27,
 		.initial_pages = initial, .max_pages = max, .grow_pages = grow,
 		.grow_threshold = threshold
@@ -457,7 +457,7 @@ invalid_cases(void)
 	struct pvr_freelist *fl = NULL;
 	struct pvr_freelist_config c;
 	unsigned i;
-	for (i = 0; i < 17; i++) {
+	for (i = 0; i < 15; i++) {
 		reset_state(); c = config(4, 8, 4, 13);
 		switch (i) {
 		case 0: c.max_pages = 0; break;
@@ -472,18 +472,15 @@ invalid_cases(void)
 		case 9: c.initial_pages = c.max_pages; break;
 		case 10: c.backing_size = 31; break;
 		case 11: c.gpu_va++; break;
-		case 12: c.backing_pa++; break;
-		case 13: c.gpu_va = (UINT64_C(1) << 40) - 16; break;
-		case 14: c.backing_pa = (UINT64_C(1) << 36) - 16; break;
-		case 15: c.id = 0; break;
-		case 16: c.backing_sync = NULL; break;
+		case 12: c.gpu_va = (UINT64_C(1) << 40) - 16; break;
+		case 13: c.id = 0; break;
+		case 14: c.backing_sync = NULL; break;
 		}
 		CHECK(pvr_freelist_create(&fw, &backend, &c, &fl) == EINVAL);
 		CHECK(fl == NULL && allocation_count == 0 && fw.alloc_calls == 0);
 	}
 	reset_state(); c = config(4, 4, 0, 0);
 	c.gpu_va = (UINT64_C(1) << 40) - 16;
-	c.backing_pa = (UINT64_C(1) << 36) - 16;
 	next_pa = (UINT64_C(1) << 36) - 4 * 4096;
 	CHECK(pvr_freelist_create(&fw, &backend, &c, &fl) == 0);
 	CHECK(get32(backing.visible + 12) == 0xffffffU);

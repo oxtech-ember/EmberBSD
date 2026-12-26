@@ -61,7 +61,7 @@ typedef struct {
 	unsigned int device_owned;
 	unsigned int _dm_flags, dm_nsegs;
 	size_t dm_mapsize;
-	bus_dma_segment_t dm_segs[16];
+	bus_dma_segment_t dm_segs[32];
 } *bus_dmamap_t;
 struct uvm_object { int unused; };
 typedef uintptr_t vaddr_t;
@@ -212,6 +212,10 @@ static size_t chunk_used;
 /* Walk model: the kernel page allocator on fragmented memory. */
 static bool walk_mode;
 static unsigned char walk_arena[32 * ((size_t)1 << PAGE_SHIFT)];
+/* The pages of the last span, and what the device sees in each of them. */
+static bus_dma_segment_t walk_map[32];
+static int walk_nmap;
+static unsigned char walk_device[32 * ((size_t)1 << PAGE_SHIFT)];
 
 static void *kmem_zalloc(size_t n, int flags)
 { if (flags == KM_NOSLEEP && segment_metadata_fail) return NULL;
@@ -311,7 +315,9 @@ static int bus_dmamem_map(bus_dma_tag_t t, bus_dma_segment_t *s, int n,
 		size_t total = 0;
 		for (int i = 0; i < n; i++)
 			total += s[i].ds_len;
-		CHECK(total == size && size <= sizeof(walk_arena));
+		CHECK(total == size && size <= sizeof(walk_arena) && n <= 32);
+		memcpy(walk_map, s, (size_t)n * sizeof(*s));
+		walk_nmap = n;
 		*p = walk_arena;
 		mapped++;
 		return 0;
@@ -349,6 +355,11 @@ static int bus_dmamap_load(bus_dma_tag_t t, bus_dmamap_t map, void *p,
 	map->dm_nsegs = 1; map->dm_mapsize = n;
 	map->dm_segs[0].ds_len = n;
 	map->dm_segs[0].ds_addr = UINT64_C(0x10000000);
+	if (walk_mode) {
+		map->dm_nsegs = (unsigned int)walk_nmap;
+		memcpy(map->dm_segs, walk_map,
+		    (size_t)walk_nmap * sizeof(*walk_map));
+	}
 	if (scatter_mode) {
 		map->dm_nsegs = 2;
 		map->dm_segs[0].ds_len = PAGE_SIZE;
@@ -379,6 +390,16 @@ static void bus_dmamap_sync(bus_dma_tag_t t, bus_dmamap_t map,
 		map->device_owned &= ~BUS_DMASYNC_PREREAD;
 	}
 	map->device_owned |= flags & (BUS_DMASYNC_PREREAD | BUS_DMASYNC_PREWRITE);
+	/* A write reaches the device page behind every segment of the map. */
+	if (walk_mode && (flags & BUS_DMASYNC_PREWRITE) != 0) {
+		size_t at = 0;
+		for (unsigned int n = 0; n < map->dm_nsegs; n++) {
+			memcpy(walk_device + n * PAGE_SIZE,
+			    (uint8_t *)map->memory + at, map->dm_segs[n].ds_len);
+			at += map->dm_segs[n].ds_len;
+		}
+		CHECK(at == len);
+	}
 	syncs++;
 }
 static void drm_dev_get(struct drm_device *dev)
@@ -782,11 +803,68 @@ cached_contract(struct drm_device *dev, struct drm_file *file)
 }
 
 /*
+ * Protected firmware memory holds the FreeList tables and MLists.  It must
+ * come from memory with no free span longer than one page, too.  The GPU
+ * reads it through page tables; a table that the kernel writes across two
+ * pages reaches both of them.
+ */
+static void
+walk_protected(struct drm_device *dev, struct drm_file *file,
+    unsigned long memory)
+{
+	struct drm_pvr_ioctl_create_bo_args create = {
+	    .size = 32 * PAGE_SIZE, .flags = DRM_PVR_BO_PM_FW_PROTECT };
+	struct drm_gem_close close_args;
+	struct drm_gem_object *obj;
+	uint64_t pages[32 * PAGE_SIZE / 4096], bits, good;
+	bus_dmamap_t map;
+	uint32_t *cpu;
+	void *address;
+
+	walk_reset(memory, 1, 1);
+	available_pages = walk_free_pages();
+	CHECK(pvr_create_bo(dev, &create, file) == 0);
+	obj = file->handles[create.handle];
+	map = pvr_to_bo(obj)->cma.dmamap;
+	CHECK(pvr_to_bo(obj)->nsegments == 32 && map->dm_nsegs == 32);
+	for (unsigned int n = 1; n < 32; n++)
+		CHECK(map->dm_segs[n].ds_len == PAGE_SIZE &&
+		    map->dm_segs[n].ds_addr !=
+		    map->dm_segs[n - 1].ds_addr + PAGE_SIZE &&
+		    map->dm_segs[n].ds_addr + PAGE_SIZE !=
+		    map->dm_segs[n - 1].ds_addr);
+	/* Each GPU page of the mapping keeps the protection bit. */
+	CHECK(pvr_bo_pages(obj, 0, obj->size, pages, &bits) == 0);
+	CHECK(bits == pvr_bo_pte_flags(pvr_to_bo(obj)) &&
+	    (bits & PVR_MMU_PTE_PM_FW_PROTECT) != 0);
+	CHECK(pages[PAGE_SIZE / 4096] == map->dm_segs[1].ds_addr);
+	CHECK(pvr_bo_pin(obj) == 0);
+	/* Four words of a table, two on each side of a segment boundary. */
+	CHECK(pvr_bo_cpu(obj, PAGE_SIZE - 8, 16, DRM_PVR_BO_PM_FW_PROTECT,
+	    &address) == 0);
+	cpu = address;
+	pvr_bo_sync(obj, BUS_DMASYNC_POSTWRITE);
+	for (unsigned int n = 0; n < 4; n++)
+		cpu[n] = 0x5a5a0000U + n;
+	pvr_bo_sync(obj, BUS_DMASYNC_PREWRITE);
+	CHECK(memcmp(walk_device + PAGE_SIZE - 8, cpu, 8) == 0 &&
+	    memcmp(walk_device + PAGE_SIZE, cpu + 2, 8) == 0);
+	pvr_bo_unpin(obj);
+	/* The address limit holds for every segment, not only the first. */
+	good = map->dm_segs[5].ds_addr;
+	map->dm_segs[5].ds_addr = UINT64_C(1) << PVR_MMU_PA_BITS;
+	CHECK(pvr_bo_pin(obj) == EINVAL && !pvr_to_bo(obj)->firmware_pinned);
+	map->dm_segs[5].ds_addr = good;
+	close_args = (struct drm_gem_close){ create.handle, 0 };
+	CHECK(drm_gem_close_ioctl(dev, &close_args, file) == 0);
+	empty(dev);
+}
+
+/*
  * Fragmented memory: the free pages come in runs that are too short for a
  * 32-page span.  A plain BO looks at no more pages than it takes to collect
  * its own at that share of free pages: neither the size of memory nor the
- * length of the runs changes this.  The protected BO shows the cost of a
- * span search in the same memory.
+ * length of the runs changes this.
  */
 static void
 walk_contract(struct drm_device *dev, struct drm_file *file)
@@ -827,16 +905,7 @@ walk_contract(struct drm_device *dev, struct drm_file *file)
 			CHECK(most <= bound);
 		}
 	}
-	walk_reset(memory[1], 1, 1);
-	available_pages = walk_free_pages();
-	(void)walk_looked();
-	create = (struct drm_pvr_ioctl_create_bo_args){
-	    .size = 32 * PAGE_SIZE, .flags = DRM_PVR_BO_PM_FW_PROTECT };
-	CHECK(pvr_create_bo(dev, &create, file) == -ENOMEM);
-	looked = walk_looked();
-	printf("walk: protected span search looked=%lu\n", looked);
-	CHECK(looked >= memory[1] / 32);
-	empty(dev);
+	walk_protected(dev, file, memory[1]);
 	walk_mode = false;
 }
 
@@ -1096,7 +1165,11 @@ main(void)
 	empty(&dev);
 	old_attempts = attempts;
 	create.flags = DRM_PVR_BO_PM_FW_PROTECT;
-	CHECK(pvr_create_bo(&dev, &create, &a) == -ENOMEM && attempts == old_attempts + 1);
+	/* A protected BO takes the same split pages; it asks for no span. */
+	CHECK(pvr_create_bo(&dev, &create, &a) == 0 && attempts == old_attempts + 1);
+	CHECK(pvr_to_bo(a.handles[create.handle])->nsegments == 2);
+	close_args = (struct drm_gem_close){ create.handle, 0 };
+	CHECK(drm_gem_close_ioctl(&dev, &close_args, &a) == 0);
 	empty(&dev);
 	scatter_mode = false;
 	/* Large GPU-only BOs accumulate chunks while the pagedaemon reclaims;
@@ -1134,8 +1207,8 @@ main(void)
 	uvmexp.freemin = 0; reclaim_per_pause = 0;
 	chunk_mode = false;
 	available_pages = 1048576;
-	/* Of all BOs above, only the protected one asked for one span. */
-	CHECK(span_attempts == 1);
+	/* No BO above asked for one span. */
+	CHECK(span_attempts == 0);
 	printf("PASS: %u PowerVR BO checks (page=%zu, syncs=%u)\n",
 	    checks, PAGE_SIZE, syncs);
 	return 0;

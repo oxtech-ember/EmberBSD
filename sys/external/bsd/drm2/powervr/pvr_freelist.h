@@ -20,7 +20,7 @@ struct rogue_fwif_freelist_gs_data;
 struct pvr_freelist_config {
 	void *backing_cpu;
 	size_t backing_size;
-	uint64_t backing_pa, gpu_va;
+	uint64_t gpu_va;
 	void *sync_cookie;
 	void (*backing_sync)(void *, int);
 	uint32_t id, initial_pages, max_pages, grow_pages, grow_threshold;

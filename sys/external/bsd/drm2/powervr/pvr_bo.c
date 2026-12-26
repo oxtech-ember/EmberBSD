@@ -481,12 +481,12 @@ pvr_bo_alloc(struct drm_device *dev, size_t size, uint64_t flags)
 	bo->segment_capacity = 1;
 	/*
 	 * The GPU maps a BO through its page tables, and the CPU through UVM,
-	 * so scattered pages serve both.  A search for one span costs a walk
-	 * of all memory when memory is fragmented.  Keep one span only for
-	 * protected firmware memory: pvr_bo_mapping() gives its address to
-	 * the firmware.  CPU access permission is not a DMA constraint.
+	 * so scattered pages serve both.  Protected firmware memory is the
+	 * same: the firmware gets its GPU virtual address.  A search for one
+	 * span walks all of memory when memory is fragmented, and then fails.
+	 * CPU access permission is not a DMA constraint.
 	 */
-	if (size <= PAGE_SIZE || (flags & DRM_PVR_BO_PM_FW_PROTECT) != 0) {
+	if (size <= PAGE_SIZE) {
 		error = bus_dmamem_alloc(cma->dmat, size, PAGE_SIZE, 0,
 		    cma->dmasegs, 1, &nsegs, BUS_DMA_NOWAIT);
 	} else {
@@ -829,12 +829,17 @@ int
 pvr_bo_pin(struct drm_gem_object *obj)
 {
 	struct pvr_bo *bo;
+	int error;
 
 	if (obj == NULL || obj->funcs != &pvr_bo_funcs)
 		return EINVAL;
 	bo = pvr_to_bo(obj);
 	if (bo->firmware_pinned || bo->firmware_holds != 0)
 		return EBUSY;
+	/* The firmware reaches every segment through the GPU MMU. */
+	error = pvr_bo_validate(bo);
+	if (error != 0)
+		return error;
 	bo->firmware_pinned = true;
 	return 0;
 }

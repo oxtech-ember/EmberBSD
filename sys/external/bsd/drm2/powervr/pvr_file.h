@@ -49,7 +49,6 @@ int pvr_file_vm_buffer(struct pvr_file_vm *, uint64_t, size_t, uint64_t, void **
 struct pvr_file_pin {
 	void *mapping;
 	void *cpu;
-	uint64_t physical;
 };
 int pvr_file_vm_pin(struct pvr_file_vm *, uint64_t, size_t, uint64_t, struct pvr_file_pin *);
 void pvr_file_pin_sync(void *, int);

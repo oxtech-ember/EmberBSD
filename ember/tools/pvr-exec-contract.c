@@ -203,7 +203,7 @@ int pvr_file_vm_pin(struct pvr_file_vm *vm, uint64_t address, size_t size,
 	CHECK(address == UINT64_C(0x8000100000));
 	observed_pin_size = size;
 	if (size > sizeof(backing)) return EINVAL;
-	vm->pins++; pin->mapping = vm; pin->cpu = backing; pin->physical = 0x12340000; return 0;
+	vm->pins++; pin->mapping = vm; pin->cpu = backing; return 0;
 }
 void pvr_file_unpin(struct pvr_file_pin *pin)
 {
@@ -461,7 +461,7 @@ static void freelist_ownership(void)
 	CHECK(a.handle == 1 && vms[0].refs == 2 && vms[0].pins == 1);
 	CHECK(observed_freelist.initial_pages == 4 && observed_freelist.max_pages == 8);
 	CHECK(observed_freelist.grow_pages == 4 && observed_freelist.grow_threshold == 13);
-	CHECK(observed_freelist.backing_size == 32 && observed_freelist.backing_pa == 0x12340000);
+	CHECK(observed_freelist.backing_size == 32);
 	d = (struct drm_pvr_ioctl_destroy_free_list_args){ .handle = a.handle };
 	CHECK(pvr_destroy_free_list(&device, &d, &second) == -EINVAL && unpins == 0);
 	(void)pvr_device_enter(&device); drop_vm_handle(&first); pvr_device_leave(&device);

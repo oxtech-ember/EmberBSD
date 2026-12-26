@@ -59,10 +59,11 @@ Existing CPU mappings can survive both file closure and VM destruction.
 They do not prove GPU cache coherency or firmware access control in execution.
 A BO larger than one page takes its pages without a search for one span.
 The GPU and the CPU map it page by page. On fragmented memory, the span search
-walks all of memory and then fails. Firmware-protected BOs retain contiguous
-placement, because the firmware receives their physical address. The page
-allocation checks physical and available pages, including native reserves and
-segment metadata. It does not trigger compaction.
+walks all of memory and then fails. This includes protected firmware memory,
+such as FreeList tables and MLists. The firmware gets GPU virtual addresses, as
+in the Linux driver. A firmware pin checks the DMA address of every segment.
+The page allocation checks physical and available pages, including native
+reserves and segment metadata. It does not trigger compaction.
 
 A BO can therefore have several segments. The PowerVR driver imports its own
 export as the same object. A display driver that imports one DMA segment returns

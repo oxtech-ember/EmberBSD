@@ -320,8 +320,9 @@ static bool pvr_bo_needs_sync(struct drm_gem_object *obj)
 { CHECK(obj->refs != 0); return !obj->coherent; }
 static bool pvr_bo_imported(struct drm_gem_object *obj)
 { CHECK(obj->refs != 0); return false; }
+static int pin_error;
 static int pvr_bo_pin(struct drm_gem_object *obj)
-{ CHECK(obj->refs > 0); if (obj->pinned || obj->holds != 0) return EBUSY; obj->pinned = true; return 0; }
+{ CHECK(obj->refs > 0); if (pin_error != 0) return pin_error; if (obj->pinned || obj->holds != 0) return EBUSY; obj->pinned = true; return 0; }
 static void pvr_bo_unpin(struct drm_gem_object *obj)
 { CHECK(obj->refs > 0 && obj->pinned); obj->pinned = false; }
 static int pvr_bo_hold(struct drm_gem_object *obj)
@@ -540,14 +541,18 @@ pin_lifetime(struct drm_device *dev)
 	CHECK(pvr_file_vm_pin(vm, BASE - 1, 32, 0, &pin) == ENOENT);
 	CHECK(pvr_file_vm_pin(vm, BASE + PAGE_SIZE - 8, 16, 0, &pin) == ENOENT);
 	CHECK(pvr_file_vm_pin(vm, BASE, 32, bo->flags | 1, &pin) == EACCES);
-	CHECK(pin.mapping == NULL && pin.cpu == NULL && pin.physical == 0);
-	mapping_error = EIO;
+	CHECK(pin.mapping == NULL && pin.cpu == NULL);
+	pin_error = EIO;
 	CHECK(pvr_file_vm_pin(vm, BASE, 32, 0, &pin) == EIO);
+	pin_error = 0;
+	/* A BO of several segments: the pin needs no single span. */
+	mapping_error = EFBIG;
+	CHECK(pvr_file_vm_pin(vm, BASE, 32, bo->flags, &pin) == 0);
+	pvr_file_unpin(&pin);
 	mapping_error = 0;
 	CHECK(pin.mapping == NULL && only_mapping(vm)->pins == 0 && !bo->pinned);
 	CHECK(pvr_file_vm_pin(vm, BASE + 64, 32, bo->flags, &pin) == 0);
 	CHECK(pin.cpu == (void *)(uintptr_t)(bo->pa + PAGE_SIZE + 64));
-	CHECK(pin.physical == bo->pa + PAGE_SIZE + 64);
 	mapping = pin.mapping;
 	CHECK(mapping->pins == 1 && bo->refs == 3 && bo->pinned);
 	CHECK(pvr_file_vm_pin(vm, BASE, 32, 0, &pin) == EINVAL);
@@ -566,7 +571,7 @@ pin_lifetime(struct drm_device *dev)
 	(void)pvr_device_enter(dev);
 	pvr_file_unpin(&pin);
 	CHECK(mapping->pins == 0 && !bo->pinned && pin.mapping == NULL);
-	CHECK(pin.cpu == NULL && pin.physical == 0);
+	CHECK(pin.cpu == NULL);
 	CHECK(pvr_file_vm_pin(alias_vm, BASE, 32, bo->flags, &second) == 0);
 	CHECK(bo->pinned && only_mapping(alias_vm)->pins == 1);
 	CHECK(pvr_file_vm_pin(vm, BASE, 32, bo->flags, &pin) == EBUSY);
@@ -587,7 +592,7 @@ pin_lifetime(struct drm_device *dev)
 	pvr_file_pin_sync(&pin, BUS_DMASYNC_POSTWRITE | BUS_DMASYNC_POSTREAD);
 	pvr_file_unpin(&pin);
 	CHECK(mapping->pins == 0 && !bo->pinned && pin.mapping == NULL);
-	CHECK(pin.cpu == NULL && pin.physical == 0);
+	CHECK(pin.cpu == NULL);
 	pvr_file_vm_put(vm);
 	pvr_device_leave(dev);
 	CHECK(pre_syncs == post_syncs);

@@ -850,7 +850,7 @@ pvr_file_vm_pin(struct pvr_file_vm *vm, uint64_t address, size_t size,
     uint64_t flags, struct pvr_file_pin *pin)
 {
 	struct pvr_file_mapping *mapping;
-	uint64_t offset, pa, pte_flags;
+	uint64_t offset;
 	void *cpu;
 	int error;
 
@@ -866,17 +866,12 @@ pvr_file_vm_pin(struct pvr_file_vm *vm, uint64_t address, size_t size,
 		error = pvr_bo_cpu(mapping->object, offset, size, flags, &cpu);
 		if (error != 0)
 			return error;
-		error = pvr_bo_mapping(mapping->object, 0, mapping->object->size,
-		    &pa, &pte_flags);
-		if (error != 0)
-			return error;
 		error = pvr_bo_pin(mapping->object);
 		if (error != 0)
 			return error;
 		mapping->pins++;
 		pin->mapping = mapping;
 		pin->cpu = cpu;
-		pin->physical = pa + offset;
 		return 0;
 	}
 	return ENOENT;

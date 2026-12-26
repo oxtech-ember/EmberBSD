@@ -357,7 +357,6 @@ pvr_create_free_list_locked(struct drm_device *dev,
 	memset(&config, 0, sizeof(config));
 	config.backing_cpu = fl->pin.cpu;
 	config.backing_size = size;
-	config.backing_pa = fl->pin.physical;
 	config.gpu_va = args->free_list_gpu_addr;
 	config.sync_cookie = &fl->pin;
 	config.backing_sync = pvr_file_pin_sync;

@@ -199,11 +199,9 @@ pvr_freelist_create(bus_dma_tag_t dmat, const struct pvr_backend *be,
 		return EINVAL;
 	bytes = (uint64_t)config->max_pages * sizeof(uint32_t);
 	if (bytes > config->backing_size ||
-	    ((config->gpu_va | config->backing_pa) & 15) != 0 ||
+	    (config->gpu_va & 15) != 0 ||
 	    config->gpu_va >= PVR_FREELIST_VA_END ||
-	    bytes > PVR_FREELIST_VA_END - config->gpu_va ||
-	    config->backing_pa >= PVR_FREELIST_PA_END ||
-	    bytes > PVR_FREELIST_PA_END - config->backing_pa)
+	    bytes > PVR_FREELIST_VA_END - config->gpu_va)
 		return EINVAL;
 	error = be->check(be->cookie);
 	if (error != 0)
