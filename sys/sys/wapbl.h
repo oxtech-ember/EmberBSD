@@ -180,6 +180,13 @@ void	wapbl_unregister_deallocation(struct wapbl *, void *);
 void	wapbl_jlock_assert(struct wapbl *wl);
 void	wapbl_junlock_assert(struct wapbl *wl);
 
+/*
+ * For copy-on-write handlers, which can change the journal for a
+ * writer that has no transaction.
+ */
+bool	wapbl_cow_enter(struct wapbl *);
+void	wapbl_cow_exit(struct wapbl *);
+
 void	wapbl_print(struct wapbl *wl, int full, void (*pr)(const char *, ...)
     __printflike(1, 2));
 

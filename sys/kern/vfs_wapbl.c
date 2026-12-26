@@ -177,6 +177,7 @@ struct wapbl {
 
 	kmutex_t wl_mtx;	/* u:	short-term lock */
 	krwlock_t wl_rwlock;	/* u:	File system transaction lock */
+	krwlock_t wl_cowlock;	/* u:	Copy-on-write against commit */
 
 	/*
 	 * Must be held while accessing
@@ -572,6 +573,7 @@ wapbl_start(struct wapbl ** wlp, struct mount *mp, struct vnode *vp,
 
 	wl = wapbl_calloc(1, sizeof(*wl));
 	rw_init(&wl->wl_rwlock);
+	rw_init(&wl->wl_cowlock);
 	mutex_init(&wl->wl_mtx, MUTEX_DEFAULT, IPL_NONE);
 	cv_init(&wl->wl_reclaimable_cv, "wapblrec");
 	TAILQ_INIT(&wl->wl_bufs);
@@ -735,6 +737,7 @@ wapbl_discard(struct wapbl *wl)
 	 * if we want to call flush from inside a transaction
 	 */
 	rw_enter(&wl->wl_rwlock, RW_WRITER);
+	rw_enter(&wl->wl_cowlock, RW_WRITER);
 	wl->wl_flush(wl->wl_mount, TAILQ_FIRST(&wl->wl_dealloclist));
 
 #ifdef WAPBL_DEBUG_PRINT
@@ -858,6 +861,7 @@ wapbl_discard(struct wapbl *wl)
 	KASSERT(TAILQ_EMPTY(&wl->wl_dealloclist));
 	KASSERT(wl->wl_dealloccnt == 0);
 
+	rw_exit(&wl->wl_cowlock);
 	rw_exit(&wl->wl_rwlock);
 }
 
@@ -910,6 +914,7 @@ wapbl_stop(struct wapbl *wl, int force)
 
 	cv_destroy(&wl->wl_reclaimable_cv);
 	mutex_destroy(&wl->wl_mtx);
+	rw_destroy(&wl->wl_cowlock);
 	rw_destroy(&wl->wl_rwlock);
 	wapbl_free(wl, sizeof(*wl));
 
@@ -1263,6 +1268,35 @@ wapbl_begin(struct wapbl *wl, const char *file, int line)
 #endif
 
 	return 0;
+}
+
+/*
+ * wapbl_cow_enter(wl)
+ *
+ *	A copy-on-write handler changes the journal when a block is
+ *	written, and the writer may have no transaction: vndthread()
+ *	has none.  Keep commits out until wapbl_cow_exit().  A commit
+ *	takes this lock after the transaction lock, so a thread that
+ *	has a transaction does not sleep here.  Calls do not nest.
+ *
+ *	Return false if the caller is the committer.  Then it must not
+ *	call wapbl_cow_exit().
+ */
+bool
+wapbl_cow_enter(struct wapbl *wl)
+{
+
+	if (rw_write_held(&wl->wl_rwlock))
+		return false;
+	rw_enter(&wl->wl_cowlock, RW_READER);
+	return true;
+}
+
+void
+wapbl_cow_exit(struct wapbl *wl)
+{
+
+	rw_exit(&wl->wl_cowlock);
 }
 
 void
@@ -1801,6 +1835,7 @@ wapbl_flush(struct wapbl *wl, int waitfor)
 	 * if we want to call flush from inside a transaction
 	 */
 	rw_enter(&wl->wl_rwlock, RW_WRITER);
+	rw_enter(&wl->wl_cowlock, RW_WRITER);
 	wl->wl_flush(wl->wl_mount, TAILQ_FIRST(&wl->wl_dealloclist));
 
 	/*
@@ -2033,6 +2068,7 @@ out:
 	}
 #endif
 
+	rw_exit(&wl->wl_cowlock);
 	rw_exit(&wl->wl_rwlock);
 	return error;
 }
@@ -2043,7 +2079,9 @@ void
 wapbl_jlock_assert(struct wapbl *wl)
 {
 
-	KASSERT(rw_lock_held(&wl->wl_rwlock));
+	/* A copy-on-write handler holds wl_cowlock instead. */
+	KASSERT(rw_lock_held(&wl->wl_rwlock) ||
+	    rw_lock_held(&wl->wl_cowlock));
 }
 
 void

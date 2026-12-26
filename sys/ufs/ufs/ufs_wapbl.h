@@ -121,6 +121,9 @@ ufs_wapbl_end(struct mount *mp)
 #define UFS_WAPBL_JUNLOCK_ASSERT(mp)
 #endif
 
+#define	UFS_WAPBL_COW_ENTER(wl)	((wl) != NULL && wapbl_cow_enter(wl))
+#define	UFS_WAPBL_COW_EXIT(wl)	wapbl_cow_exit(wl)
+
 #define	UFS_WAPBL_REGISTER_INODE(mp, ino, mode)				\
 	if (mp->mnt_wapbl) wapbl_register_inode(mp->mnt_wapbl, ino, mode)
 #define	UFS_WAPBL_UNREGISTER_INODE(mp, ino, mode)			\
@@ -149,6 +152,8 @@ ufs_wapbl_end(struct mount *mp)
 #define	UFS_WAPBL_UPDATE(vp, access, modify, flags)	do { } while (0)
 #define	UFS_WAPBL_JLOCK_ASSERT(mp)
 #define	UFS_WAPBL_JUNLOCK_ASSERT(mp)
+#define	UFS_WAPBL_COW_ENTER(wl)	(__USE(wl), false)
+#define	UFS_WAPBL_COW_EXIT(wl)	do { } while (0)
 #define	UFS_WAPBL_REGISTER_INODE(mp, ino, mode)		do { } while (0)
 #define	UFS_WAPBL_UNREGISTER_INODE(mp, ino, mode)	do { } while (0)
 #define	UFS_WAPBL_REGISTER_DEALLOCATION(mp, blk, len, cookiep)		0

@@ -1880,10 +1880,12 @@ ffs_copyonwrite(void *v, struct buf *bp, bool data_valid)
 	struct vnode *devvp = v, *vp = NULL;
 	struct mount *mp = spec_node_getmountedfs(devvp);
 	struct snap_info *si;
+	struct wapbl *wl;
 	void *saved_data = NULL;
 	daddr_t lbn, blkno, *snapblklist;
 	uint32_t gen;
 	int lower, upper, mid, snapshot_locked = 0, error = 0;
+	bool cow = false;
 
 	/*
 	 * Check for valid snapshots.
@@ -1940,6 +1942,20 @@ ffs_copyonwrite(void *v, struct buf *bp, bool data_valid)
 	 * Not in the precomputed list, so check the snapshots.
 	 */
 	 if (si->si_owner != curlwp) {
+		/*
+		 * The copy allocates blocks, which changes the journal,
+		 * and this writer may have no transaction.  Keep a commit
+		 * out until the copy is complete.  This lock comes before
+		 * si_snaplock.
+		 *
+		 * The page daemon must not wait for a commit, which can wait
+		 * for memory.  It gets ENOMEM below before any change.
+		 */
+		mutex_exit(&si->si_lock);
+		wl = mp->mnt_wapbl;
+		if (!uvm_lwp_is_pagedaemon(curlwp))
+			cow = UFS_WAPBL_COW_ENTER(wl);
+		mutex_enter(&si->si_lock);
 		if (!mutex_tryenter(&si->si_snaplock)) {
 			mutex_exit(&si->si_lock);
 			mutex_enter(&si->si_snaplock);
@@ -2050,6 +2066,8 @@ retry:
 		mutex_exit(&si->si_snaplock);
 	} else
 		mutex_exit(&si->si_lock);
+	if (cow)
+		UFS_WAPBL_COW_EXIT(wl);
 	if (saved_data && saved_data != bp->b_data)
 		free(saved_data, M_UFSMNT);
 	return error;
