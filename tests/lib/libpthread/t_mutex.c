@@ -36,6 +36,8 @@ __RCSID("$NetBSD: t_mutex.c,v 1.20 2022/05/07 05:13:17 rin Exp $");
 #include <sys/time.h> /* For timespecadd */
 #include <inttypes.h> /* For UINT16_MAX */
 #include <pthread.h>
+#include <sched.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
@@ -435,6 +437,99 @@ ATF_TC_BODY(mutexattr2, tc)
 	}
 }
 
+ATF_TC(prioceiling);
+ATF_TC_HEAD(prioceiling, tc)
+{
+	atf_tc_set_md_var(tc, "descr",
+	    "Checks the priority ceiling functions' errors and range");
+	atf_tc_set_md_var(tc, "require.user", "root");
+}
+
+ATF_TC_BODY(prioceiling, tc)
+{
+	pthread_mutexattr_t ma;
+	pthread_mutex_t m;
+	int lo = sched_get_priority_min(SCHED_FIFO);
+	int hi = sched_get_priority_max(SCHED_FIFO);
+	struct sched_param sp;
+	int c, old;
+	bool fifo;
+
+	ATF_REQUIRE(lo != -1 && hi != -1 && lo <= hi);
+
+	/* PTHREAD_PRIO_NONE */
+	PTHREAD_REQUIRE(pthread_mutex_init(&m, NULL));
+	ATF_CHECK_EQ(pthread_mutex_getprioceiling(&m, &c), EINVAL);
+	ATF_CHECK_EQ(pthread_mutex_setprioceiling(&m, lo, &old), EINVAL);
+	PTHREAD_REQUIRE(pthread_mutex_destroy(&m));
+
+	/* The attribute range. */
+	PTHREAD_REQUIRE(pthread_mutexattr_init(&ma));
+	ATF_CHECK_EQ(pthread_mutexattr_setprioceiling(&ma, hi + 1), EINVAL);
+	ATF_CHECK_EQ(pthread_mutexattr_setprioceiling(&ma, lo - 1), EINVAL);
+	ATF_CHECK_EQ(pthread_mutexattr_setprioceiling(&ma, hi + 256), EINVAL);
+
+	/* PTHREAD_PRIO_PROTECT */
+	PTHREAD_REQUIRE(pthread_mutexattr_setprotocol(&ma,
+	    PTHREAD_PRIO_PROTECT));
+	PTHREAD_REQUIRE(pthread_mutexattr_setprioceiling(&ma, hi));
+	PTHREAD_REQUIRE(pthread_mutex_init(&m, &ma));
+	PTHREAD_REQUIRE(pthread_mutex_getprioceiling(&m, &c));
+	ATF_CHECK_EQ(c, hi);
+	ATF_CHECK_EQ(pthread_mutex_setprioceiling(&m, hi + 256, &old),
+	    EINVAL);
+	ATF_CHECK_EQ(pthread_mutex_setprioceiling(&m, hi + 1, &old), EINVAL);
+	PTHREAD_REQUIRE(pthread_mutex_getprioceiling(&m, &c));
+	ATF_CHECK_EQ(c, hi);
+	PTHREAD_REQUIRE(pthread_mutex_setprioceiling(&m, lo, &old));
+	ATF_CHECK_EQ(old, hi);
+	PTHREAD_REQUIRE(pthread_mutex_getprioceiling(&m, &c));
+	ATF_CHECK_EQ(c, lo);
+	/* Lock and unlock keep the protocol. */
+	PTHREAD_REQUIRE(pthread_mutex_lock(&m));
+	PTHREAD_REQUIRE(pthread_mutex_unlock(&m));
+	PTHREAD_REQUIRE(pthread_mutex_lock(&m));
+	PTHREAD_REQUIRE(pthread_mutex_unlock(&m));
+	PTHREAD_REQUIRE(pthread_mutex_getprioceiling(&m, &c));
+	ATF_CHECK_EQ(c, lo);
+
+	/* trylock applies and restores the ceiling when policy permits it. */
+	sp.sched_priority = lo;
+	fifo = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp) == 0;
+	ATF_REQUIRE_EQ(pthread_mutex_trylock(&m), 0);
+	if (fifo)
+		ATF_CHECK_EQ(_sched_protect(-2), lo);
+	ATF_CHECK_EQ(pthread_mutex_trylock(&m), EBUSY);
+	PTHREAD_REQUIRE(pthread_mutex_unlock(&m));
+	if (fifo) {
+		errno = 0;
+		ATF_CHECK_EQ(_sched_protect(-2), -1);
+		ATF_CHECK_EQ(errno, ENOENT);
+	}
+	PTHREAD_REQUIRE(pthread_mutex_destroy(&m));
+
+	/* Recursive locks retain the ceiling until their final unlock. */
+	PTHREAD_REQUIRE(pthread_mutexattr_settype(&ma,
+	    PTHREAD_MUTEX_RECURSIVE));
+	PTHREAD_REQUIRE(pthread_mutexattr_setprioceiling(&ma, lo));
+	PTHREAD_REQUIRE(pthread_mutex_init(&m, &ma));
+	ATF_REQUIRE_EQ(pthread_mutex_trylock(&m), 0);
+	ATF_REQUIRE_EQ(pthread_mutex_trylock(&m), 0);
+	if (fifo)
+		ATF_CHECK_EQ(_sched_protect(-2), lo);
+	PTHREAD_REQUIRE(pthread_mutex_unlock(&m));
+	if (fifo)
+		ATF_CHECK_EQ(_sched_protect(-2), lo);
+	PTHREAD_REQUIRE(pthread_mutex_unlock(&m));
+	if (fifo) {
+		errno = 0;
+		ATF_CHECK_EQ(_sched_protect(-2), -1);
+		ATF_CHECK_EQ(errno, ENOENT);
+	}
+	PTHREAD_REQUIRE(pthread_mutex_destroy(&m));
+	PTHREAD_REQUIRE(pthread_mutexattr_destroy(&ma));
+}
+
 #ifdef TIMEDMUTEX
 ATF_TC(timedmutex1);
 ATF_TC_HEAD(timedmutex1, tc)
@@ -607,6 +702,7 @@ ATF_TP_ADD_TCS(tp)
 	ATF_TP_ADD_TC(tp, mutex5);
 	ATF_TP_ADD_TC(tp, mutexattr1);
 	ATF_TP_ADD_TC(tp, mutexattr2);
+	ATF_TP_ADD_TC(tp, prioceiling);
 
 #ifdef TIMEDMUTEX
 	ATF_TP_ADD_TC(tp, timedmutex1);
