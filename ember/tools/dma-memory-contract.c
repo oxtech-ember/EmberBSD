@@ -67,8 +67,8 @@ static struct { int npages, wired; } uvmexp = { 8, 0 };
 #define uvm_pgflcache_resume() ((void)0)
 /* At the reserve threshold, neither allocator has pages available. */
 #define uvm_pglistalloc_simple(...) ENOMEM
-#define uvm_pglistalloc_contig(n,l,h,a,b,r,w,p) \
-	((void)(h), (void)(w), assert(*(p) == 0), ENOMEM)
+#define uvm_pglistalloc_contig(n,l,h,a,b,r,w,p,waited) \
+	((void)(h), (void)(w), assert(*(p) == 0 && !*(waited)), ENOMEM)
 
 /* Use a fixed clock for the failed contiguous allocation. */
 #define SDT_PROBE3(...) ((void)0)
@@ -83,9 +83,11 @@ static struct { int npages, wired; } uvmexp = { 8, 0 };
 static unsigned int contig_failures;
 
 static void
-uvm_contig_account(int error, int path, uint64_t ns)
+uvm_contig_account(int num, int error, int path, uint64_t ns, int waitok,
+    bool waited)
 {
 
+	assert(num == 2 && !waitok && !waited);
 	assert(error == ENOMEM && path == 0 && ns == 0);
 	contig_failures++;
 }

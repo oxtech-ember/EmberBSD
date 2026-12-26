@@ -12,6 +12,10 @@ ember/tools/dma-memory-contract.sh ember/tools/dma-memory-contract.c
 ember/tools/dma-memory-contract.sh sys/arch/mips/fdt/fdt_dma_machdep.c
 ember/tools/dma-memory-contract.sh sys/dev/fdt/fdtbus.c
 ember/tools/dma-memory-contract.sh sys/uvm/uvm_pglist.c
+ember/tools/raw-bus-dma-contract.sh ember/tools/raw-bus-dma-fixture.c
+ember/tools/raw-bus-dma-contract.sh sys/arch/arm/arm32/bus_dma.c
+ember/tools/raw-bus-dma-contract.sh sys/arch/riscv/riscv/bus_dma.c
+ember/tools/raw-bus-dma-contract.sh sys/arch/riscv/riscv/vm_machdep.c
 ember/tools/pglist-single-contract.sh ember/tools/pglist-single-contract.c
 ember/tools/pglist-single-contract.sh sys/uvm/uvm_pglist.c
 ember/tools/pglist-wait-contract.sh ember/tools/pglist-wait-contract.c

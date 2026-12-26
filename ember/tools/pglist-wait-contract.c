@@ -267,13 +267,16 @@ check_released(int before)
 		assert((pages[i].flags & PG_PGLCA) == 0);
 }
 
+static bool waited;
+
 static int
 contig(int n, struct pglist *list)
 {
 
+	waited = false;
 	TAILQ_INIT(list);
 	return uvm_pglistalloc_contig_aggressive(n, 0, ptoa(PAGES), PAGE_SIZE,
-	    0, list);
+	    0, list, &waited);
 }
 
 static int
@@ -313,7 +316,7 @@ main(void)
 	start = ticks;
 	assert(contig(64, &list) == ENOMEM && TAILQ_EMPTY(&list));
 	assert(ticks - start >= 60 * hz && ticks - start < 61 * hz);
-	assert(lowest >= uvmexp.freemin && pauses > 0);
+	assert(waited && lowest >= uvmexp.freemin && pauses > 0);
 	/* At most one search of all pages in 50 ms, and one lock period. */
 	assert(searches <= (ticks - start) / (hz / 20) + 2 && unlocks == 1);
 	check_released(before);
@@ -338,7 +341,7 @@ main(void)
 	unpin_at = ticks + 150 * hz;
 	unpin_page = 512;
 	start = ticks;
-	assert(contig(4, &list) == 0);
+	assert(contig(4, &list) == 0 && waited);
 	check_run(&list, 4);
 	assert(ticks - start >= 150 * hz && lowest >= uvmexp.freemin);
 	/* It gave the search lock to others every 60 seconds. */
