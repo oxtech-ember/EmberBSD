@@ -98,8 +98,8 @@ static const uint32_t *fdtbus_get_prop(int phandle, const char *name, int *size)
 	*size = sizeof(ranges);
 	return phandle == 1 ? ranges : NULL;
 }
+#include "esp32s31_gpio_logic.h"
 '''
-logic = (top / "espressif/esp32s31_gpio_logic.h").read_text()
 names = ("esp_gpio_level", "esp_gpio_enable", "esp_gpio_usb_pad_available", "esp_gpio_pad", "esp_gpio_route_output",
          "esp_gpio_busy", "esp_gpio_publish", "esp_gpio_user_read", "esp_gpio_user_write", "esp_gpio_user_ctl",
          "esp_gpio_reserved", "esp_gpio_init_pins")
@@ -159,8 +159,8 @@ int main(void)
 	return 0;
 }
 '''
-fixture.write_text(header + logic + "\n".join(function(name) for name in names) + main)
-subprocess.run([args.cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-sign-compare", "-Wno-unused-function",
+fixture.write_text(header + "\n".join(function(name) for name in names) + main)
+subprocess.run([args.cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-I", str(top / "espressif"),
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all", str(fixture), "-o", str(binary)], check=True)
 subprocess.run([str(binary)], check=True)
 print("S31 pins for programs: reserved ranges, levels, pulls and owners passed")

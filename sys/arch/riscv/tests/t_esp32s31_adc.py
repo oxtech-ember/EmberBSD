@@ -35,10 +35,10 @@ static uint32_t adc_read(uint32_t r) { return adc[r / 4]; }
 static void adc_write(uint32_t r, uint32_t v);
 static uint32_t ana_read(uint32_t r) { return ana[r / 4]; }
 static void ana_write(uint32_t r, uint32_t v);
-#define ADC_READ(sc, r) adc_read(r)
-#define ADC_WRITE(sc, r, v) adc_write(r, v)
-#define ANA_READ(sc, r) ana_read(r)
-#define ANA_WRITE(sc, r, v) ana_write(r, v)
+#define ADC_READ(sc, r) ((void)(sc), adc_read(r))
+#define ADC_WRITE(sc, r, v) ((void)(sc), adc_write(r, v))
+#define ANA_READ(sc, r) ((void)(sc), ana_read(r))
+#define ANA_WRITE(sc, r, v) ((void)(sc), ana_write(r, v))
 #define syscon_lock(s) ((void)(s))
 #define syscon_unlock(s) ((void)(s))
 #define syscon_read_4(s, r) ((s)->regs[(r) / 4])
@@ -166,13 +166,15 @@ def main():
     parser.add_argument('--cc', required=True)
     args = parser.parse_args()
     source = (HERE / 'esp_adc.c').read_text()
-    defines = ''.join(re.findall(r'^#define[ \t](?:ADC_(?!READ|WRITE)|PMU_|ANA_(?!READ|WRITE)|ESPADC_|[ \t]).*\n', source, re.M))
+    # The model has its own access macros, and the test does not run the attach.
+    defines = ''.join(re.findall(r'^#define[ \t]+(?!(?:(?:ADC|ANA)_(?:READ|WRITE)|ADC_CTRL2|ADC_TIMER_EN|ADC_CTRL_DATE|ADC_CLK_EN|ESPADC_CHANNELS)\b)'
+                                 r'(?:ADC|PMU|ANA|SAR1|ESPADC)_.*\n', source, re.M))
     functions = source[source.index('/* Return the last answer of the bus'):source.index('static int\nespadc_match(')]
     with tempfile.TemporaryDirectory() as work:
         file, program = Path(work) / 'test.c', Path(work) / 'test'
         logic = '#include "esp_adc_logic.h"\n'
         file.write_text(MODEL.replace('struct espadc_softc', logic + 'struct espadc_softc') + defines + functions + MAIN)
-        subprocess.run([args.cc, '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-unused-macros',
+        subprocess.run([args.cc, '-std=gnu11', '-Wall', '-Wextra', '-Wunused-macros', '-Werror',
                         '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-I', str(HERE), str(file), '-o', str(program)],
                        check=True)
         subprocess.run([str(program)], check=True)
