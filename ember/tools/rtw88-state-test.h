@@ -48,6 +48,9 @@ struct ieee80211_node {
 };
 struct ieee80211_vht_channel;
 struct ieee80211com {
+	int ic_beacon_ticks;
+	bool ic_data_seen;
+	int ic_probe_left;
 	struct { void (*ia_detach)(struct ieee80211com *); } *ic_auth;
 	const struct ieee80211_rxba_ops *ic_rxba_ops;
 	uint64_t ic_rxba_serial, ic_sae_serial;

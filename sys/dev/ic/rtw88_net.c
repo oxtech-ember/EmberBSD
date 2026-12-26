@@ -5444,6 +5444,8 @@ rtw88_net_attach(struct rtw88_softc *core, device_t dev, kmutex_t *lock,
 		rtw88_net_rxba_attach(net);
 	ic->ic_sta_quiet = rtw88_net_sta_quiet;
 	ic->ic_sta_csa = rtw88_net_sta_csa;
+	/* The watchdog repeats a lost beacon: probe before a scan, as Linux. */
+	ieee80211_link_watch_enable(ic, 5);
 	ic->ic_scan_probe_admit = rtw88_net_scan_probe_admit;
 	/* Register after ifattach, which initializes optional admission to NULL. */
 	rtw88_net_ht20_publish(net, NULL);

@@ -338,6 +338,8 @@ static int rtw88_net_io_begin(struct rtw88_net *n) { (void)n;return 1; }
 static int rtw88_net_io_end(struct rtw88_net *n) { (void)n;return 1; }
 static void rtw88_net_hw_update(struct rtw88_net *n) { (void)n; }
 
+/* The station link watch has its own contract. */
+#define	ieee80211_bss_data(ic, wh)	((void)(ic), (void)(wh))
 #include "native.inc"
 /* Bootstrap-only model of the new actor/HCI boundary. The production frontend,
  * scalar I/O, FBR/IRQ functions and firmware parser above remain under test. */

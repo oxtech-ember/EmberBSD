@@ -250,6 +250,11 @@ int	ieee80211_compute_duration(const struct ieee80211_frame_min *,
 		uint32_t, int, int, struct ieee80211_duration *,
 		struct ieee80211_duration *, int *, int);
 void	ieee80211_beacon_miss(struct ieee80211com *);
+void	ieee80211_link_watch_enable(struct ieee80211com *, int);
+void	ieee80211_bss_beacon(struct ieee80211com *,
+	    const struct ieee80211_frame *, int);
+void	ieee80211_bss_data(struct ieee80211com *,
+	    const struct ieee80211_frame *);
 void	ieee80211_print_essid(const u_int8_t *, int);
 void	ieee80211_dump_pkt(const u_int8_t *, int, int, int);
 

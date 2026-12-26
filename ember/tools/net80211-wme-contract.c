@@ -537,6 +537,9 @@ int ieee80211_rxba_action(struct ieee80211com *ic,struct ieee80211_node *ni,cons
 { (void)ic;(void)ni;(void)p;(void)len;abort(); }
 #define IEEE80211_ASSOC_EPOCH_LOCK(ic) ((void)(ic))
 #define IEEE80211_ASSOC_EPOCH_UNLOCK(ic) ((void)(ic))
+/* The station link watch has its own contract. */
+#define	ieee80211_bss_beacon(ic, wh, subtype)	\
+	((void)(ic), (void)(wh), (void)(subtype))
 #include "native-wme.inc"
 
 static struct ieee80211com test_ic;

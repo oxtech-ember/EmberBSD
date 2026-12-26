@@ -51,6 +51,7 @@ struct ieee80211com {
     enum ieee80211_opmode ic_opmode;
     enum ieee80211_roamingmode ic_roaming;
     unsigned ic_flags, ic_bmiss_count, ic_bmiss_max;
+    int ic_bmiss_probes;	/* 0: the plain deadline, as tested here */
     uint16_t ic_bmisstimeout;
     uint8_t ic_myaddr[6];
     void *ic_opt_ie;
@@ -195,6 +196,8 @@ static void ieee80211_sta_leave(struct ieee80211com *,struct ieee80211_node *);
  * storage destruction is retained; reaching a held mbuf is an explicit error. */
 static void m_freem(struct mbuf *m) { (void)m;abort(); }
 #include "native-rxba-lifecycle.inc"
+/* The station link watch has its own contract. */
+#define	ieee80211_link_watch(ic)	((void)(ic), 0)
 #include "aploss-native.inc"
 
 struct bsd_driver_data { int sta_scan_pending,is_ap,sta_assoc_versioned,opmode; uint64_t sta_assoc_epoch,sta_assoc_retired_epoch; uint8_t sta_assoc_bssid[6]; void *ctx; };

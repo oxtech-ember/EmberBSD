@@ -54,6 +54,8 @@
 #endif
 
 #include <sys/queue.h>	/* XXX */
+#include <sys/callout.h>
+#include <sys/workqueue.h>
 
 #include <net80211/_ieee80211.h>
 #include <net80211/ieee80211.h>
@@ -213,6 +215,18 @@ struct ieee80211com {
 	u_int16_t		ic_fragthreshold;
 	u_int8_t		ic_bmiss_count;	/* current beacon miss count */
 	int			ic_bmiss_max;	/* max bmiss before scan */
+	/*
+	 * Station link watch, off until ieee80211_link_watch_enable().
+	 */
+	int			ic_bmiss_probes;/* directed probes before scan */
+	int			ic_probe_left;	/* probes not yet timed out */
+	int			ic_beacon_ticks;/* last beacon of ic_bss */
+	int			ic_data_ticks;	/* last protected unicast */
+	bool			ic_data_seen;
+	bool			ic_probe_queued;
+	struct callout		ic_probe_callout;
+	struct workqueue	*ic_probe_wq;	/* state changes may sleep */
+	struct work		ic_probe_work;
 	struct ieee80211_node	*(*ic_node_alloc)(struct ieee80211_node_table*);
 	void			(*ic_node_free)(struct ieee80211_node *);
 	void			(*ic_node_cleanup)(struct ieee80211_node *);

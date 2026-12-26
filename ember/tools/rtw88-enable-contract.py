@@ -40,7 +40,7 @@ model=replace(model,'    int if_timer, if_flags;','''    int if_timer, if_flags;
     void (*if_watchdog)(struct ifnet *);
     char if_xname[16];
     void *if_percpuq;''')
-model=replace(model,'unsigned ic_inact_run;', 'unsigned ic_inact_run;\n    unsigned ic_modecaps,ic_bintval,ic_dtim_period,ic_txpowlimit;\n    struct ieee80211_channel *ic_des_chan,*ic_ibss_chan;\n    uint8_t ic_chan_avail[32];\n    int (*ic_reset)(struct ifnet *);\n    int (*ic_newstate)(struct ieee80211com *,enum ieee80211_state,int);\n    struct ifmedia ic_media;')
+model=replace(model,'unsigned ic_inact_run;', 'unsigned ic_inact_run;\n    int ic_bmiss_probes;\n    unsigned ic_modecaps,ic_bintval,ic_dtim_period,ic_txpowlimit;\n    struct ieee80211_channel *ic_des_chan,*ic_ibss_chan;\n    uint8_t ic_chan_avail[32];\n    int (*ic_reset)(struct ifnet *);\n    int (*ic_newstate)(struct ieee80211com *,enum ieee80211_state,int);\n    struct ifmedia ic_media;')
 model=replace(model,'\t(void)ifp;\n\tassert(captured == NULL);','''    if(ifp->if_start!=NULL) { ifp->if_start(ifp);return; }
     (void)ifp;
     assert(captured == NULL);''')
@@ -62,7 +62,7 @@ routing=replace(routing,'    struct ieee80211com ic;','''    struct ieee80211com
     device_t dev;
     unsigned configured_media;
     int (*parent_state)(struct ieee80211com *,enum ieee80211_state,int);''')
-routing=replace(routing,'static unsigned routing_ht20_withdrawals, routing_ht20_rejections;\n#include "routing-ht20-stub.inc"\n#define ieee80211_new_state route_new_state\n#include "routing-native.inc"','#include "rtw88-enable-services.inc"\nstruct rtw88_net; struct ieee80211_ht20_profile;\nstatic void rtw88_net_ht20_publish(struct rtw88_net *, const struct ieee80211_ht20_profile *);\nstatic int rtw88_net_ht20_local_policy(struct ieee80211com *);\nstatic int rtw88_net_ht20_profile_prepare(struct rtw88_net *, struct ieee80211_ht20_profile *);\n#define ieee80211_new_state route_new_state\n#include "routing-native.inc"\n#include "enable-native.inc"')
+routing=replace(routing,'static unsigned routing_ht20_withdrawals, routing_ht20_rejections;\n#include "routing-ht20-stub.inc"\n#define ieee80211_new_state route_new_state\n#include "routing-native.inc"','#include "rtw88-enable-services.inc"\nstruct rtw88_net; struct ieee80211_ht20_profile;\nstatic void rtw88_net_ht20_publish(struct rtw88_net *, const struct ieee80211_ht20_profile *);\nstatic int rtw88_net_ht20_local_policy(struct ieee80211com *);\nstatic int rtw88_net_ht20_profile_prepare(struct rtw88_net *, struct ieee80211_ht20_profile *);\n#define ieee80211_new_state route_new_state\n#include "routing-native.inc"\n#define ieee80211_link_watch_enable(ic, n) ((void)((ic)->ic_bmiss_probes = (n)))\n#include "enable-native.inc"')
 # Keep the real RUN-to-SCAN checks, but omit counters owned by the routing stub.
 routing=replace(routing,'    unsigned ht20_withdrawals_before=routing_ht20_withdrawals;\n    unsigned ht20_rejections_before=routing_ht20_rejections;\n','')
 routing=replace(routing,'    CHECK(routing_ht20_withdrawals==ht20_withdrawals_before+1);\n    CHECK(routing_ht20_rejections==ht20_rejections_before);\n','')

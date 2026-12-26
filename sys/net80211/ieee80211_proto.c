@@ -114,6 +114,9 @@ const char *ieee80211_wme_acnames[] = {
 
 static int ieee80211_newstate(struct ieee80211com *, enum ieee80211_state, int);
 
+static void ieee80211_probe_work(struct work *, void *);
+static void ieee80211_probe_timeout(void *);
+
 void
 ieee80211_proto_attach(struct ieee80211com *ic)
 {
@@ -158,6 +161,16 @@ ieee80211_proto_detach(struct ieee80211com *ic)
 	 * the state but be conservative here since the
 	 * authenticator may do things like spawn kernel threads.
 	 */
+	if (ic->ic_probe_wq != NULL) {
+		ic->ic_bmiss_probes = 0;
+		ic->ic_probe_left = 0;
+		callout_halt(&ic->ic_probe_callout, NULL);
+		workqueue_wait(ic->ic_probe_wq, &ic->ic_probe_work);
+		workqueue_destroy(ic->ic_probe_wq);
+		ic->ic_probe_wq = NULL;
+		callout_destroy(&ic->ic_probe_callout);
+	}
+
 	if (ic->ic_auth->ia_detach)
 		ic->ic_auth->ia_detach(ic);
 
@@ -986,6 +999,172 @@ sta_disassoc(void *arg, struct ieee80211_node *ni)
 }
 #endif /* !IEEE80211_NO_HOSTAP */
 
+/*
+ * A station link watch, as Linux mac80211 does it.  A beacon goes at a
+ * basic rate and has no retry, so a busy or noisy medium can lose a few
+ * seconds of beacons while data still passes.
+ *
+ * - A protected unicast frame from the AP moves the beacon deadline.
+ *   An open or group frame does not.
+ * - With no such frame the station sends directed probes, then scans.
+ * - Ten seconds without a beacon end this, because a beacon carries the
+ *   channel switch and the BSS parameters.  They count from the entry to
+ *   RUN until the first beacon.
+ * - A DFS channel keeps the plain deadline.
+ */
+#define	IEEE80211_BEACON_MAX_GAP_MS	10000
+#define	IEEE80211_PROBE_WAIT_MS		500
+
+static bool
+ieee80211_bss_from(const struct ieee80211com *ic,
+    const struct ieee80211_frame *wh)
+{
+
+	return ic->ic_opmode == IEEE80211_M_STA &&
+	    ic->ic_state == IEEE80211_S_RUN &&
+	    IEEE80211_ADDR_EQ(wh->i_addr2, ic->ic_bss->ni_bssid);
+}
+
+/* A beacon or a probe response of our BSS. */
+void
+ieee80211_bss_beacon(struct ieee80211com *ic,
+    const struct ieee80211_frame *wh, int subtype)
+{
+
+	if (!ieee80211_bss_from(ic, wh))
+		return;
+	if (subtype == IEEE80211_FC0_SUBTYPE_BEACON)
+		ic->ic_beacon_ticks = getticks();
+	ic->ic_probe_left = 0;
+}
+
+/* A data frame of our BSS that passed the cipher and replay checks. */
+void
+ieee80211_bss_data(struct ieee80211com *ic, const struct ieee80211_frame *wh)
+{
+
+	if (!ieee80211_bss_from(ic, wh) ||
+	    !IEEE80211_ADDR_EQ(wh->i_addr1, ic->ic_myaddr))
+		return;
+	ic->ic_data_ticks = getticks();
+	ic->ic_data_seen = true;
+	ic->ic_probe_left = 0;
+}
+
+static void
+ieee80211_probe_bss(struct ieee80211com *ic)
+{
+
+	ieee80211_send_probereq(ic->ic_bss, ic->ic_myaddr,
+	    ic->ic_bss->ni_bssid, ic->ic_bss->ni_bssid,
+	    ic->ic_bss->ni_essid, ic->ic_bss->ni_esslen,
+	    ic->ic_opt_ie, ic->ic_opt_ie_len);
+}
+
+/*
+ * A probe was not answered in time.  An adapter can sleep while it leaves
+ * RUN, so the work runs in a thread, not in the callout.
+ */
+static void
+ieee80211_probe_work(struct work *wk __unused, void *arg)
+{
+	struct ieee80211com *ic = arg;
+	int s;
+
+	s = splnet();
+	ic->ic_probe_queued = false;
+	if (ic->ic_opmode != IEEE80211_M_STA ||
+	    ic->ic_state != IEEE80211_S_RUN ||
+	    (ic->ic_flags & IEEE80211_F_SCAN) != 0)
+		ic->ic_probe_left = 0;
+	if (ic->ic_probe_left != 0) {
+		if (--ic->ic_probe_left == 0) {
+			ieee80211_new_state(ic, IEEE80211_S_SCAN, 0);
+		} else {
+			ieee80211_probe_bss(ic);
+			callout_schedule(&ic->ic_probe_callout,
+			    mstohz(IEEE80211_PROBE_WAIT_MS));
+		}
+	}
+	splx(s);
+}
+
+static void
+ieee80211_probe_timeout(void *arg)
+{
+	struct ieee80211com *ic = arg;
+	int s;
+
+	s = splnet();
+	if (ic->ic_probe_left != 0 && !ic->ic_probe_queued) {
+		ic->ic_probe_queued = true;
+		workqueue_enqueue(ic->ic_probe_wq, &ic->ic_probe_work, NULL);
+	}
+	splx(s);
+}
+
+/*
+ * A channel that radar detection protects.  Not every adapter marks its
+ * channels, so the radar band also counts.
+ */
+static bool
+ieee80211_radar_channel(const struct ieee80211_channel *chan)
+{
+
+	return (chan->ic_flags & IEEE80211_CHAN_DFS) != 0 ||
+	    (chan->ic_freq >= 5250 && chan->ic_freq <= 5730);
+}
+
+/*
+ * An adapter that reports a lost beacon again while it stays lost turns the
+ * link watch on, after ieee80211_ifattach().  With no thread the plain
+ * beacon deadline stays.
+ */
+void
+ieee80211_link_watch_enable(struct ieee80211com *ic, int probes)
+{
+
+	if (workqueue_create(&ic->ic_probe_wq, "wlanprobe",
+	    ieee80211_probe_work, ic, PRI_SOFTNET, IPL_NET, 0) != 0) {
+		ic->ic_probe_wq = NULL;
+		return;
+	}
+	callout_init(&ic->ic_probe_callout, 0);
+	callout_setfunc(&ic->ic_probe_callout, ieee80211_probe_timeout, ic);
+	ic->ic_bmiss_probes = probes;
+}
+
+/*
+ * The adapter reports that the beacon deadline passed.  Returns false where
+ * the plain deadline applies.
+ */
+static bool
+ieee80211_link_watch(struct ieee80211com *ic)
+{
+	unsigned int now = getticks();
+
+	if (ieee80211_radar_channel(ic->ic_bss->ni_chan))
+		return false;
+	if (now - (unsigned int)ic->ic_beacon_ticks >=
+	    (unsigned int)mstohz(IEEE80211_BEACON_MAX_GAP_MS)) {
+		ic->ic_probe_left = 0;
+		ic->ic_beacon_ticks = now;	/* ask once per deadline */
+		ieee80211_new_state(ic, IEEE80211_S_SCAN, 0);
+		return true;
+	}
+	if (ic->ic_data_seen &&
+	    now - (unsigned int)ic->ic_data_ticks <
+	    (unsigned int)mstohz(ic->ic_bmisstimeout))
+		return true;
+	if (ic->ic_probe_left == 0 && !ic->ic_probe_queued) {
+		ic->ic_probe_left = ic->ic_bmiss_probes;
+		ieee80211_probe_bss(ic);
+		callout_schedule(&ic->ic_probe_callout,
+		    mstohz(IEEE80211_PROBE_WAIT_MS));
+	}
+	return true;
+}
+
 void
 ieee80211_beacon_miss(struct ieee80211com *ic)
 {
@@ -1004,6 +1183,9 @@ ieee80211_beacon_miss(struct ieee80211com *ic)
 	 * through different means (e.g. the tx timeout on mgt frames).
 	 */
 	if (ic->ic_opmode != IEEE80211_M_STA || ic->ic_state != IEEE80211_S_RUN)
+		return;
+
+	if (ic->ic_bmiss_probes != 0 && ieee80211_link_watch(ic))
 		return;
 
 	if (++ic->ic_bmiss_count < ic->ic_bmiss_max) {
@@ -1063,6 +1245,12 @@ ieee80211_newstate(struct ieee80211com *ic, enum ieee80211_state nstate, int arg
 		return EACCES;
 	ieee80211_sta_soft_state(ic, nstate);
 	ostate = ic->ic_state;
+	/* The link watch belongs to one stay in RUN, beacon limit included. */
+	if (ostate != IEEE80211_S_RUN || nstate != IEEE80211_S_RUN) {
+		ic->ic_beacon_ticks = getticks();
+		ic->ic_data_seen = false;
+		ic->ic_probe_left = 0;
+	}
 	IEEE80211_DPRINTF(ic, IEEE80211_MSG_STATE, "%s: %s -> %s\n", __func__,
 		ieee80211_state_name[ostate], ieee80211_state_name[nstate]);
 	ic->ic_state = nstate;			/* state transition */

@@ -246,6 +246,8 @@ ieee80211_deliver_data(struct ieee80211com *ic, struct ieee80211_node *ni,
 	delivered++;
 	m_freem(m);
 }
+/* The station link watch has its own contract. */
+#define	ieee80211_bss_data(ic, wh)	((void)(ic), (void)(wh))
 #include "native.inc"
 static const uint8_t station[6] = {2, 1, 2, 3, 4, 5};
 static const uint8_t sender[6] = {2, 9, 8, 7, 6, 5};

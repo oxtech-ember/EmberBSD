@@ -263,6 +263,7 @@ jobs:
           WME_TEST_CFLAGS: -O2 -g -gdwarf-4
           MANUAL_SCAN_CFLAGS: -O2 -g -gdwarf-4
           TXOP_TEST_CFLAGS: -O2 -g -gdwarf-4
+          BEACON_WATCH_CFLAGS: -O2 -g -gdwarf-4
         run: |
           cat > "$RUNNER_TEMP/memcheck" <<'SH'
           #!/bin/sh
@@ -293,6 +294,7 @@ jobs:
           python3 ember/tools/net80211-manual-scan-contract.py
           sh ember/tools/net80211-txop-contract.sh
           sh ember/tools/net80211-wme-contract.sh
+          sh ember/tools/net80211-beacon-watch-contract.sh
           sh ember/tools/net80211-rxba-contract.sh
           python3 sys/net80211/tests/assoc-lifecycle.py --cc gcc \
             --build-dir "$RUNNER_TEMP/assoc-lifecycle-optimized" \
@@ -323,6 +325,8 @@ jobs:
           WME_TEST_CFLAGS: -O0 -g -gdwarf-4 -fanalyzer
           WME_ANALYZE: '1'
           RXBA_ANALYZE: '1'
+          BEACON_WATCH_CFLAGS: -O0 -g -gdwarf-4 -fanalyzer
+          BEACON_WATCH_ANALYZE: '1'
           MANUAL_SCAN_CFLAGS: -O0 -g -gdwarf-4
           AICWF_SCAN_CFLAGS: -O0 -g -gdwarf-4 -fanalyzer
           MANUAL_SCAN_ANALYZE: '1'
@@ -345,6 +349,7 @@ jobs:
           sh ember/tests/net80211-sta.sh
           sh ember/tools/net80211-txop-contract.sh
           sh ember/tools/net80211-wme-contract.sh
+          sh ember/tools/net80211-beacon-watch-contract.sh
           sh ember/tools/net80211-rxba-contract.sh
           python3 sys/net80211/tests/assoc-lifecycle.py --cc gcc \
             --build-dir "$RUNNER_TEMP/assoc-lifecycle-analyzer" \
@@ -370,6 +375,7 @@ jobs:
           WME_TEST_CFLAGS: -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
           MANUAL_SCAN_CFLAGS: -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
           TXOP_TEST_CFLAGS: -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+          BEACON_WATCH_CFLAGS: -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: |
@@ -394,6 +400,7 @@ jobs:
           python3 ember/tools/net80211-manual-scan-contract.py
           sh ember/tools/net80211-txop-contract.sh
           sh ember/tools/net80211-wme-contract.sh
+          sh ember/tools/net80211-beacon-watch-contract.sh
           sh ember/tools/net80211-rxba-contract.sh
           python3 sys/net80211/tests/assoc-lifecycle.py --cc gcc \
             --build-dir "$RUNNER_TEMP/assoc-lifecycle-asan" \

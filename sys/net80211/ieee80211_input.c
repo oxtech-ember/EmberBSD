@@ -446,6 +446,7 @@ ieee80211_input_data(struct ieee80211com *ic, struct mbuf **mp,
 		}
 		wh = mtod(m, struct ieee80211_frame *);
 		wh->i_fc[1] &= ~IEEE80211_FC1_WEP;
+		ieee80211_bss_data(ic, wh);
 	}
 
 	if (amsdu && key != NULL &&
@@ -2697,6 +2698,7 @@ ieee80211_recv_mgmt_beacon(struct ieee80211com *ic, struct mbuf *m0,
 		}
 
 		ic->ic_bmiss_count = 0;
+		ieee80211_bss_beacon(ic, wh, subtype);
 		return;
 	}
 

@@ -160,6 +160,8 @@ static void if_percpuq_enqueue(void *q,struct mbuf *m)
  if(m->m_len>=16) rxba_output_seq[rxba_output_count++]=m->m_data[14]|(unsigned)m->m_data[15]<<8;
  m_freem(m);
 }
+/* The station link watch has its own contract. */
+#define	ieee80211_bss_data(ic, wh)	((void)(ic), (void)(wh))
 #include "native-rxba-input.inc"
 #include "native-rxba-action.inc"
 static int cpu_intr_p(void) { return 0; }
