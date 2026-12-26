@@ -227,7 +227,7 @@ acpi_pci_md_attach_hook(device_t parent, device_t self,
 	struct acpi_pci_context *ap = pba->pba_pc->pc_conf_v;
 	struct acpi_pci_prt *prt, *upstream = NULL;
 	struct acpi_devnode *ad;
-	ACPI_HANDLE table;
+	ACPI_HANDLE table, handle = NULL;
 	const int seg = ap->ap_seg;
 	int bus, dev = 0, func;
 
@@ -250,13 +250,14 @@ acpi_pci_md_attach_hook(device_t parent, device_t self,
 		if (upstream == NULL)
 			return;
 	} else {
-		acpi_pci_md_pci_link(ad->ad_handle, pba->pba_pc, pba->pba_bus);
+		handle = ad->ad_handle;
+		acpi_pci_md_pci_link(handle, pba->pba_pc, pba->pba_bus);
 	}
 
 	prt = kmem_alloc(sizeof(*prt), KM_SLEEP);
 	prt->prt_bus = pba->pba_bus;
 	prt->prt_segment = seg;
-	prt->prt_handle = upstream == NULL ? ad->ad_handle : NULL;
+	prt->prt_handle = handle;
 	prt->prt_bridge_dev = dev;
 	prt->prt_parent = upstream;
 	TAILQ_INSERT_TAIL(&acpi_pci_irq_routes, prt, prt_list);
