@@ -29,6 +29,8 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <dev/fdt/syscon.h>
 #include <dev/wscons/wscompositorvar.h>
 
+#include <riscv/espressif/esp_sleepvar.h>
+
 /* Clock and reset, in the hp_sys_clkrst syscon. */
 #define	CLKRST_DMA2D_CTRL	0xb0
 #define	CLKRST_PPA_CTRL		0xb4
@@ -153,6 +155,7 @@ struct esp_ppa_softc {
 	bus_dmamap_t		sc_map;
 	struct esp_ppa_desc	*sc_desc;
 	kmutex_t		sc_lock;	/* one batch at a time */
+	bool			sc_running;	/* also without the lock */
 	kmutex_t		sc_intr_lock;
 	kcondvar_t		sc_cv;
 	uint32_t		sc_events;
@@ -445,6 +448,7 @@ esp_ppa_run(void *cookie, const struct wscompositor_op *ops, size_t count)
 	size_t i;
 
 	mutex_enter(&sc->sc_lock);
+	sc->sc_running = true;
 	for (i = 0; i < count; i++) {
 		const unsigned int bytes = wscompositor_source_bytes(ops[i].op);
 
@@ -457,6 +461,7 @@ esp_ppa_run(void *cookie, const struct wscompositor_op *ops, size_t count)
 		error = esp_ppa_do(sc, &ops[i]);
 	for (i = 0; i < count; i++)
 		esp_ppa_sync(ops[i].dst, ops[i].dst_pitch, &ops[i], 2);
+	sc->sc_running = false;
 	mutex_exit(&sc->sc_lock);
 	return error;
 }
@@ -504,6 +509,8 @@ esp_ppa_match(device_t parent, cfdata_t match, void *aux)
 	return of_compatible_match(faa->faa_phandle, esp_ppa_compat);
 }
 
+static struct esp_ppa_softc *esp_ppa_sc;
+
 static void
 esp_ppa_attach(device_t parent, device_t self, void *aux)
 {
@@ -538,6 +545,7 @@ esp_ppa_attach(device_t parent, device_t self, void *aux)
 	mutex_init(&sc->sc_lock, MUTEX_DEFAULT, IPL_NONE);
 	mutex_init(&sc->sc_intr_lock, MUTEX_DEFAULT, IPL_VM);
 	cv_init(&sc->sc_cv, "espppa");
+	esp_ppa_sc = sc;
 
 	syscon_lock(sc->sc_sys);
 	for (size_t i = 0; i < __arraycount(mem); i++) {
@@ -562,6 +570,13 @@ esp_ppa_attach(device_t parent, device_t self, void *aux)
 	error = wscompositor_register(&sc->sc_compositor);
 	if (error)
 		aprint_error_dev(self, "cannot register: %d\n", error);
+}
+
+bool
+esp_ppa_active(void)
+{
+
+	return esp_ppa_sc != NULL && esp_ppa_sc->sc_running;
 }
 
 CFATTACH_DECL_NEW(espppa, sizeof(struct esp_ppa_softc),

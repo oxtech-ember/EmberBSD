@@ -97,3 +97,9 @@ file arch/riscv/espressif/esp32s31_gpio.c esp32s31_gpio
 device	espadc: fdt_pinctrl, fdt_syscon, sysmon_envsys
 attach	espadc at fdt
 file	arch/riscv/espressif/esp_adc.c		espadc
+
+# Light sleep of the whole chip
+device	espsleep: esp32s31_gpio, espahbgdma, espaxigdma, espppa,
+	fdt_syscon
+attach	espsleep at fdt
+file	arch/riscv/espressif/esp_sleep.c	espsleep

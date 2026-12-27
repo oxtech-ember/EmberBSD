@@ -125,6 +125,19 @@
 			reg = <0x20715000 0x1000>;
 		};
 
+		/*
+		 * The timer and the watchdog of the low-power part, its clocks,
+		 * and the bus of the analog units.
+		 */
+		light_sleep: light-sleep@20800000 {
+			compatible = "espressif,esp32s31-light-sleep";
+			reg = <0x20800000 0x400>, <0x20801000 0x400>,
+			    <0x20701000 0x400>, <0x2010f000 0x1000>;
+			reg-names = "timer", "watchdog", "clocks", "analog-bus";
+			espressif,pmu = <&pmu>;
+			status = "disabled";
+		};
+
 		/* ADC1.  A child for each input: reg is the channel, label. */
 		adc: adc@20815000 {
 			compatible = "espressif,esp32s31-adc";

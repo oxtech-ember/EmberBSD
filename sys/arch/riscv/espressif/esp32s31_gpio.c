@@ -19,6 +19,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <dev/fdt/fdtvar.h>
 #include <dev/fdt/syscon.h>
 #include <dev/gpio/gpiovar.h>
+#include <riscv/espressif/esp_sleepvar.h>
 #include "esp32s31_gpio_logic.h"
 
 #define GPIO_OUT 0x004
@@ -46,6 +47,8 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #define GPIO_OUTSEL(n) (0xaf4 + 4 * (n))
 #define GPIO_PAD_OD __BIT(2)
 #define GPIO_INT_TYPE __BITS(9, 7)
+#define GPIO_INT_TYPE_LOW 4
+#define GPIO_WAKEUP_ENA __BIT(10)
 #define GPIO_INT_ENA __BITS(17, 13)
 #define GPIO_INT_ENA_0 __BIT(13)
 #define GPIO_IN_MATRIX __BIT(9)
@@ -84,6 +87,7 @@ struct esp_gpio_softc {
 	uint64_t gpio_used;	/* the kernel */
 	uint64_t gpio_user;	/* programs, through gpio(4) */
 	uint64_t gpio_fixed;	/* never for programs */
+	uint32_t sleep_conf[PIN_MAX];	/* the pin registers before a sleep */
 	int pin_owner[PIN_MAX];
 	int input_owner[256];
 	struct sysctllog *sysctllog;
@@ -110,6 +114,8 @@ struct esp_pinconf {
 	GPIO_PIN_PULLUP | GPIO_PIN_PULLDOWN)
 #define DTFLAG_PULL_UP 0x10U
 #define DTFLAG_PULL_DOWN 0x20U
+
+static struct esp_gpio_softc *esp_gpio_sc;
 
 static void *esp_gpio_acquire(device_t, const void *, size_t, int);
 static void esp_gpio_release(device_t, void *);
@@ -650,6 +656,30 @@ esp_gpio_set_config(device_t dev, const void *data, size_t len)
 	return 0;
 }
 
+/* The caller has the interrupts off. */
+void
+esp32s31_gpio_wakeup(unsigned int pin, bool enable)
+{
+	struct esp_gpio_softc *sc = esp_gpio_sc;
+	uint32_t v;
+
+	if (sc == NULL || !esp32s31_pin_valid(pin))
+		return;
+	/*
+	 * The interrupt of the low level stays, so the driver of the pin looks
+	 * at its device after the sleep.
+	 */
+	if (enable) {
+		v = bus_space_read_4(sc->bst, sc->gpio, GPIO_PIN(pin));
+		sc->sleep_conf[pin] = v;
+		v &= ~GPIO_INT_TYPE;
+		v |= __SHIFTIN(GPIO_INT_TYPE_LOW, GPIO_INT_TYPE) |
+		    GPIO_WAKEUP_ENA;
+	} else
+		v = sc->sleep_conf[pin];
+	bus_space_write_4(sc->bst, sc->gpio, GPIO_PIN(pin), v);
+}
+
 /* The pins for programs: gpio(4). The kernel keeps its own pins. */
 static int
 esp_gpio_user_read(void *cookie, int pin)
@@ -818,6 +848,7 @@ esp_gpio_attach(device_t parent, device_t self, void *aux)
 		    &intr_funcs);
 	for (int child = OF_child(phandle); child; child = OF_peer(child))
 		fdtbus_register_pinctrl_config(self, child, &pinctrl_funcs);
+	esp_gpio_sc = sc;
 	esp_gpio_attach_bus(sc);
 }
 CFATTACH_DECL_NEW(esp32s31_gpio, sizeof(struct esp_gpio_softc), esp_gpio_match,

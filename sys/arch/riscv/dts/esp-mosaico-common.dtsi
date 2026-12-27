@@ -112,6 +112,12 @@
 	status = "okay";
 };
 
+/* The touch panel and the button end the sleep. */
+&light_sleep {
+	status = "okay";
+	wakeup-gpios = <&gpio 6 GPIO_ACTIVE_LOW>, <&gpio 7 GPIO_ACTIVE_LOW>;
+};
+
 &axi_gdma {
 	status = "okay";
 };

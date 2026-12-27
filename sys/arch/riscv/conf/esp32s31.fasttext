@@ -38,6 +38,7 @@
 		*esp32s31_flash.o(.text.esp32s31_flash_read)
 		*esp32s31_flash.o(.text.esp32s31_flash_sync)
 		*esp32s31_flash.o(.text.esp32s31_flash_write)
+		*esp_sleep.o(.text.espsleep)
 		*esp32s31_gpio.o(.text.esp_gpio_read)
 		*esp32s31_gpio.o(.text.esp_gpio_write)
 		*esp32s31_platform.o(.text.esp32s31_dcache_wb)

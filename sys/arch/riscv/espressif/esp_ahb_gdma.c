@@ -23,6 +23,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 
 #include "esp_ahb_gdma_desc.h"
 #include "esp_ahb_gdma_state.h"
+#include "esp_sleepvar.h"
 
 #define AHB_GDMA_CHANNELS	5
 #define AHB_GDMA_MAX_DESC	512
@@ -240,6 +241,8 @@ esp_ahb_gdma_free_dir(struct esp_ahb_gdma_channel *ch,
 	}
 }
 
+static struct esp_ahb_gdma_softc *esp_ahb_gdma_sc;
+
 static void
 esp_ahb_gdma_attach(device_t parent, device_t self, void *aux)
 {
@@ -264,6 +267,7 @@ esp_ahb_gdma_attach(device_t parent, device_t self, void *aux)
 		return;
 	}
 	mutex_init(&sc->lock, MUTEX_DEFAULT, IPL_VM);
+	esp_ahb_gdma_sc = sc;
 	syscon_lock(sc->syscon);
 	control = syscon_read_4(sc->syscon, AHB_GDMA_GLOBAL_CLK);
 	syscon_write_4(sc->syscon, AHB_GDMA_GLOBAL_CLK,
@@ -345,6 +349,17 @@ fail:
 	}
 	mutex_destroy(&sc->lock);
 	bus_space_unmap(sc->bst, sc->bsh, size);
+}
+
+bool
+esp_ahb_gdma_active(void)
+{
+	const struct esp_ahb_gdma_softc * const sc = esp_ahb_gdma_sc;
+
+	for (u_int i = 0; sc != NULL && i < AHB_GDMA_CHANNELS; i++)
+		if (sc->channel[i].in.running || sc->channel[i].out.running)
+			return true;
+	return false;
 }
 
 CFATTACH_DECL_NEW(espahbgdma, sizeof(struct esp_ahb_gdma_softc),

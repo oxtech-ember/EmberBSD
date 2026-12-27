@@ -22,6 +22,7 @@ __KERNEL_RCSID(0, "$EmberBSD$");
 #include <dev/fdt/syscon.h>
 
 #include "esp_axi_gdma_desc.h"
+#include "esp_sleepvar.h"
 
 #define GDMA_CHANNELS 3
 #define GDMA_MAX_DESC 1024
@@ -172,6 +173,8 @@ fail_mem:
 	return error;
 }
 
+static struct esp_axi_gdma_softc *esp_axi_gdma_sc;
+
 static void
 esp_axi_gdma_attach(device_t parent, device_t self, void *aux)
 {
@@ -195,6 +198,7 @@ esp_axi_gdma_attach(device_t parent, device_t self, void *aux)
 		return;
 	}
 	mutex_init(&sc->lock, MUTEX_DEFAULT, IPL_VM);
+	esp_axi_gdma_sc = sc;
 	syscon_lock(sc->syscon);
 	control = syscon_read_4(sc->syscon, GDMA_CLKRST);
 	syscon_write_4(sc->syscon, GDMA_CLKRST, control | GDMA_SYS_CLOCK);
@@ -220,6 +224,17 @@ esp_axi_gdma_attach(device_t parent, device_t self, void *aux)
 	fdtbus_register_dma_controller(self, sc->phandle, &esp_axi_gdma_funcs);
 	aprint_normal(": AXI DMA (%u receive, %u transmit channels)\n",
 	    GDMA_CHANNELS, GDMA_CHANNELS);
+}
+
+bool
+esp_axi_gdma_active(void)
+{
+	const struct esp_axi_gdma_softc * const sc = esp_axi_gdma_sc;
+
+	for (u_int i = 0; sc != NULL && i < 2 * GDMA_CHANNELS; i++)
+		if (sc->chan[i].running)
+			return true;
+	return false;
 }
 
 CFATTACH_DECL_NEW(espaxigdma, sizeof(struct esp_axi_gdma_softc),
