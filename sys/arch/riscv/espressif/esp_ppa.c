@@ -140,7 +140,7 @@ enum { DESC_OUT0, DESC_OUT1, DESC_IN, DESC_COUNT };
 
 /* The CPU waits for an operation of this size: a sleep takes longer. */
 #define	PPA_POLL_PIXELS		1024
-#define	PPA_POLL_US		200
+#define	PPA_POLL_US		2000
 #define	PPA_RESET_US		1000
 
 struct esp_ppa_softc {
