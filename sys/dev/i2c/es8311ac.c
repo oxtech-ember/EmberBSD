@@ -56,6 +56,10 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #define ES8311_DAC37		0x37
 #define ES8311_GPIO44		0x44
 
+/* ES8311_SYS0D: how fast the middle voltage of the analog part starts. */
+#define ES8311_VMID_NORMAL	0x01
+#define ES8311_VMID_FAST	0x03
+
 #define ES8311_DAC_MUTE		0x60
 #define ES8311_DAC_UNMUTE	0x00
 #define ES8311_DAC_LEVEL_MAX	0xbf
@@ -327,7 +331,8 @@ es8311_apply_format(struct es8311_softc *sc)
 	if (error == 0)
 		error = es8311_write(sc, ES8311_SYS0C, 0x00);
 	if (error == 0)
-		error = es8311_write(sc, ES8311_SYS0D, 0x01);
+		error = es8311_write(sc, ES8311_SYS0D,
+		    ES8311_VMID_NORMAL);
 	if (error == 0)
 		error = es8311_write(sc, ES8311_SYS0E, 0x02);
 	if (error == 0)
@@ -376,10 +381,19 @@ es8311_set_power(audio_dai_tag_t dai, bool on)
 		error = es8311_initialize(sc);
 		if (error == 0)
 			error = es8311_apply_format(sc);
-		/* The references need a moment for their voltage. */
+		/*
+		 * The middle voltage has to rise before the first sample, or
+		 * the start of the sound is not clear.  Do it at high speed.
+		 */
 		if (error == 0)
-			(void)kpause("es8311", false, mstohz(20), NULL);
-		else
+			error = es8311_write(sc, ES8311_SYS0D,
+			    ES8311_VMID_FAST);
+		if (error == 0) {
+			(void)kpause("es8311", false, mstohz(60), NULL);
+			error = es8311_write(sc, ES8311_SYS0D,
+			    ES8311_VMID_NORMAL);
+		}
+		if (error != 0)
 			sc->sc_initialized = false;
 		return error;
 	}
