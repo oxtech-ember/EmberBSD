@@ -17,6 +17,8 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <sys/param.h>
 #include <sys/bus.h>
 #include <sys/device.h>
+#include <sys/kernel.h>
+#include <sys/proc.h>
 #include <sys/systm.h>
 #include <sys/audioio.h>
 
@@ -95,6 +97,7 @@ static int	es8311_get_port(void *, mixer_ctrl_t *);
 static int	es8311_query_devinfo(void *, mixer_devinfo_t *);
 static int	es8311_initialize(struct es8311_softc *);
 static int	es8311_apply_format(struct es8311_softc *);
+static int	es8311_set_power(audio_dai_tag_t, bool);
 
 static uint8_t
 es8311_level_to_reg(u_int level)
@@ -202,7 +205,7 @@ es8311_open(void *priv, int flags)
 	(void)flags;
 	/*
 	 * audio.c calls open with the CPU DAI's interrupt lock held.  All I2C
-	 * setup is done by set_format from thread context instead.
+	 * setup is done by set_format and set_power, which can sleep.
 	 */
 	return sc->sc_configured ? 0 : EIO;
 }
@@ -346,6 +349,51 @@ es8311_apply_format(struct es8311_softc *sc)
 		    (sc->sc_mode & AUMODE_PLAY) != 0 ?
 		    ES8311_DAC_UNMUTE : ES8311_DAC_MUTE);
 	sc->sc_configured = error == 0;
+	return error;
+}
+
+/*
+ * The analog part needs power also in silence: ESP-Mosaico takes 21 mA less
+ * from its battery without it.  All registers have to be set again after this.
+ */
+static int
+es8311_set_power(audio_dai_tag_t dai, bool on)
+{
+	static const struct { uint8_t reg, value; } off[] = {
+		{ ES8311_DAC31, ES8311_DAC_MUTE },
+		{ ES8311_SYS14, 0x00 },		/* the microphone amplifier */
+		{ ES8311_SYS0E, 0x6a },		/* the ADC */
+		{ ES8311_SYS12, 0x02 },		/* the DAC */
+		{ ES8311_SYS0D, 0xfc },		/* the references */
+		{ ES8311_CLK1, 0x00 },
+	};
+	struct es8311_softc *sc = audio_dai_private(dai);
+	int error;
+
+	if (on) {
+		if (sc->sc_initialized || sc->sc_mode == 0)
+			return 0;
+		error = es8311_initialize(sc);
+		if (error == 0)
+			error = es8311_apply_format(sc);
+		/* The references need a moment for their voltage. */
+		if (error == 0)
+			(void)kpause("es8311", false, mstohz(20), NULL);
+		else
+			sc->sc_initialized = false;
+		return error;
+	}
+
+	sc->sc_initialized = false;
+	error = 0;
+	for (size_t n = 0; n < __arraycount(off); n++) {
+		const int one = es8311_write(sc, off[n].reg, off[n].value);
+
+		if (one != 0)
+			error = one;
+	}
+	if (error != 0)
+		device_printf(sc->sc_dev, "couldn't power down: %d\n", error);
 	return error;
 }
 
@@ -538,6 +586,7 @@ es8311_attach(device_t parent, device_t self, void *aux)
 
 	sc->sc_dai.dai_set_sysclk = es8311_set_sysclk;
 	sc->sc_dai.dai_set_format = es8311_set_dai_format;
+	sc->sc_dai.dai_set_power = es8311_set_power;
 	sc->sc_dai.dai_hw_if = &es8311_hw_if;
 	sc->sc_dai.dai_dev = self;
 	sc->sc_dai.dai_priv = sc;

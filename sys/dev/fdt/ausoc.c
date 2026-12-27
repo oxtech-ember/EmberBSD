@@ -56,6 +56,7 @@ struct ausoc_link {
 	u_int			link_naux;
 
 	u_int			link_mclk_fs;
+	bool			link_opened;
 
 	kmutex_t		link_lock;
 	kmutex_t		link_intr_lock;
@@ -70,6 +71,27 @@ struct ausoc_softc {
 	u_int			sc_nlink;
 };
 
+/*
+ * audio(4) calls open and close with both locks.  A codec on a slow bus has to
+ * sleep, so release the interrupt lock.  The exclusive lock of audio(4) still
+ * stops each other open and close, and no stream runs now.
+ */
+static int
+ausoc_set_power(struct ausoc_link *link, bool on)
+{
+	kmutex_t *intr_lock, *thread_lock;
+	int error;
+
+	if (link->link_codec->dai_set_power == NULL)
+		return 0;
+
+	audio_dai_get_locks(link->link_cpu, &intr_lock, &thread_lock);
+	mutex_exit(intr_lock);
+	error = audio_dai_set_power(link->link_codec, on);
+	mutex_enter(intr_lock);
+	return error;
+}
+
 static void
 ausoc_close(void *priv)
 {
@@ -79,6 +101,9 @@ ausoc_close(void *priv)
 	for (aux = 0; aux < link->link_naux; aux++)
 		audio_dai_close(link->link_aux[aux]);
 	audio_dai_close(link->link_codec);
+	/* The codec can need the clock of the CPU side for this. */
+	(void)ausoc_set_power(link, false);
+	link->link_opened = false;
 	audio_dai_close(link->link_cpu);
 }
 
@@ -90,6 +115,11 @@ ausoc_open(void *priv, int flags)
 	int error;
 
 	error = audio_dai_open(link->link_cpu, flags);
+	if (error)
+		goto failed;
+
+	link->link_opened = true;
+	error = ausoc_set_power(link, true);
 	if (error)
 		goto failed;
 
@@ -145,8 +175,14 @@ ausoc_set_format(void *priv, int setmode,
 	if (error)
 		return error;
 
-	return audio_dai_mi_set_format(link->link_codec, setmode,
+	error = audio_dai_mi_set_format(link->link_codec, setmode,
 	    play, rec, pfil, rfil);
+
+	/* This starts the codec, also while nobody needs it. */
+	if (!link->link_opened)
+		(void)audio_dai_set_power(link->link_codec, false);
+
+	return error;
 }
 
 static int

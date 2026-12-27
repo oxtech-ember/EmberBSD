@@ -66,6 +66,11 @@ typedef struct audio_dai_device {
 	int	(*dai_set_format)(struct audio_dai_device *, u_int);
 	int	(*dai_add_device)(struct audio_dai_device *, struct audio_dai_device *);
 	int	(*dai_jack_detect)(struct audio_dai_device *, u_int, int);
+	/*
+	 * Optional: before the first open and after the last close.  Unlike
+	 * the hw_if functions this can sleep: only the thread lock is held.
+	 */
+	int	(*dai_set_power)(struct audio_dai_device *, bool);
 
 	const struct audio_hw_if *dai_hw_if;		/* audio driver callbacks */
 
@@ -119,6 +124,15 @@ audio_dai_jack_detect(audio_dai_tag_t dai, u_int jack, bool present)
 		return 0;
 
 	return dai->dai_jack_detect(dai, jack, present);
+}
+
+static inline int
+audio_dai_set_power(audio_dai_tag_t dai, bool on)
+{
+	if (!dai->dai_set_power)
+		return 0;
+
+	return dai->dai_set_power(dai, on);
 }
 
 static inline int

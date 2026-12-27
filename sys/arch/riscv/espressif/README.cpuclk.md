@@ -36,4 +36,8 @@ sound driver stops its clocks and that of the codec at `close()`. With the gover
 a dark panel, this board needs 87 mA with both and 92 mA without them (three pairs of
 24 s, with less charge in the battery than above).
 
+The analog part of the ES8311 codec takes 21 mA from the battery, also in silence. The
+driver stops it while nobody has the sound device open: 66 mA for the whole board. The
+rest of the board, without the processor, takes about 20 mA of this.
+
 40 MHz is not a rate of the driver yet: the radio is not tested with it.

@@ -32,7 +32,7 @@ struct syscon { int locked; };
 struct esp_i2s_softc {
 	struct syscon *syscon;
 	struct { bool broken; } play, record;
-	bool configured;
+	bool configured, opened;
 };
 static uint32_t hw[0x100 / 4];
 #define syscon_lock(s) (assert(!(s)->locked), (s)->locked = 1)

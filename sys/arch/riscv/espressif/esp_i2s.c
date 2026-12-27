@@ -125,6 +125,7 @@ struct esp_i2s_softc {
 	u_int polarity;
 	bool dai_format_set;
 	bool configured;
+	bool opened;
 };
 
 #define I2S_READ(sc, reg) bus_space_read_4((sc)->bst, (sc)->bsh, (reg))
@@ -154,8 +155,8 @@ esp_i2s_update(struct esp_i2s_softc *sc, bus_size_t reg, uint32_t update)
 }
 
 /*
- * The module clocks also feed the codec.  They stop at close, because the unit
- * and the codec need a part of the battery also in silence.
+ * The module clocks also feed the codec.  They run only between open and
+ * close, because the unit needs a part of the battery also in silence.
  * The registers have the clock of the bus, so they keep their values.
  */
 static void
@@ -251,7 +252,7 @@ esp_i2s_set_format(void *priv, int mode, const audio_params_t *play,
 		return EBUSY;
 	}
 	sc->configured = false;
-	/* This update and the setup of the codec need the clocks. */
+	/* This update needs the clocks. */
 	esp_i2s_clock(sc, true);
 	/* Configure two 16-bit slots; expose only the mono left slot to audio(4). */
 	I2S_WRITE(sc, I2S_RX_CONF, ESP_I2S_RX_CONF_WORD);
@@ -273,6 +274,8 @@ esp_i2s_set_format(void *priv, int mode, const audio_params_t *play,
 		error = esp_i2s_update(sc, I2S_TX_CONF, I2S_TX_UPDATE);
 	if (error == 0)
 		sc->configured = true;
+	if (!sc->opened)
+		esp_i2s_clock(sc, false);
 	mutex_exit(&sc->intr_lock);
 	return error;
 }
@@ -373,6 +376,7 @@ esp_i2s_open(void *priv, int flags)
 	(void)flags;
 	if (!sc->configured)
 		return EIO;
+	sc->opened = true;
 	esp_i2s_clock(sc, true);
 	return 0;
 }
@@ -383,7 +387,8 @@ esp_i2s_close(void *priv)
 	struct esp_i2s_softc *sc = priv;
 
 	/* A stream that did not stop can still need them. */
-	if (!sc->play.broken && !sc->record.broken)
+	sc->opened = sc->play.broken || sc->record.broken;
+	if (!sc->opened)
 		esp_i2s_clock(sc, false);
 }
 
