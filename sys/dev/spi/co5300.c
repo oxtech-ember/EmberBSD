@@ -48,6 +48,11 @@ __KERNEL_RCSID(0, "$EmberBSD$");
 #define CO5300_WINDOW_PIXELS 1024	/* as long as the window commands */
 #define CO5300_INLINE_BYTES 64
 #define CO5300_BRIGHTNESS 0x51		/* the command; 0 is dark */
+#define CO5300_SLEEP_IN 0x10
+#define CO5300_SLEEP_OUT 0x11
+#define CO5300_DISPLAY_OFF 0x28
+#define CO5300_DISPLAY_ON 0x29
+#define CO5300_SLEEP_MS 120		/* between the changes of the sleep */
 #define CO5300_DIAG_DELAYS 4
 #define CO5300_DIAG_TEXT 512
 /* The surface memory has pieces that are physically contiguous. */
@@ -132,6 +137,7 @@ struct co5300_softc {
 	struct genfb_parameter_callback sc_brightness_cb;
 	int sc_brightness;		/* from the user, or -1 */
 	int sc_brightness_sent;		/* only for the panel thread */
+	bool sc_asleep;			/* the same */
 };
 
 static int co5300_match(device_t, cfdata_t, void *);
@@ -952,7 +958,10 @@ co5300_compose_visible(struct co5300_softc *sc,
 
 	mutex_enter(&sc->sc_lock);
 	while (sc->sc_scanning) {
-		/* A scan takes less than 30 ms, if the panel bus operates. */
+		/*
+		 * A scan takes less than 30 ms, if the panel bus operates,
+		 * and a panel that goes to sleep 120 ms more.
+		 */
 		error = cv_timedwait(&sc->sc_cv, &sc->sc_lock, hz);
 		if (error) {
 			mutex_exit(&sc->sc_lock);
@@ -1149,11 +1158,37 @@ co5300_update_brightness(struct co5300_softc *sc, int value)
 		sc->sc_brightness_sent = value;
 }
 
+/* A dark panel sleeps: its converters and its scan stop, its memory stays. */
+static void
+co5300_sleep(struct co5300_softc *sc)
+{
+
+	if (sc->sc_brightness_sent != 0 ||
+	    co5300_send(sc, 0x02, CO5300_DISPLAY_OFF, NULL, 0, 1) != 0)
+		return;
+	/* The display is off now, so only co5300_wake() can end this. */
+	sc->sc_asleep = true;
+	if (co5300_send(sc, 0x02, CO5300_SLEEP_IN, NULL, 0, 1) != 0)
+		aprint_error_dev(sc->sc_dev, "the dark panel stays awake\n");
+	co5300_pause(sc, CO5300_SLEEP_MS, 's', CO5300_SLEEP_IN);
+}
+
+/* The next scan sends the whole picture, and then the display goes on. */
+static void
+co5300_wake(struct co5300_softc *sc)
+{
+
+	if (co5300_send(sc, 0x02, CO5300_SLEEP_OUT, NULL, 0, 1) != 0)
+		return;
+	sc->sc_asleep = false;
+	co5300_pause(sc, CO5300_SLEEP_MS, 'w', CO5300_SLEEP_OUT);
+}
+
 static void
 co5300_worker(void *arg)
 {
 	struct co5300_softc *sc = arg;
-	bool reported = false;
+	bool reported = false, waking = false;
 	unsigned int full_start = 0, active_start = 0;
 
 	mutex_enter(&sc->sc_lock);
@@ -1163,6 +1198,26 @@ co5300_worker(void *arg)
 		/* The compositor writes for a short time and then signals. */
 		if (sc->sc_composing) {
 			cv_wait(&sc->sc_cv, &sc->sc_lock);
+			continue;
+		}
+		if (sc->sc_asleep && sc->sc_brightness == 0) {
+			cv_wait(&sc->sc_cv, &sc->sc_lock);
+			continue;
+		}
+		if (sc->sc_asleep) {
+			mutex_exit(&sc->sc_lock);
+			co5300_wake(sc);
+			atomic_swap_uint(&sc->sc_rescan, 1);
+			waking = true;
+			if (sc->sc_asleep && !reported) {
+				aprint_error_dev(sc->sc_dev,
+				    "the panel does not wake (retrying)\n");
+				reported = true;
+			}
+			mutex_enter(&sc->sc_lock);
+			if (sc->sc_asleep)
+				(void)cv_timedwait(&sc->sc_cv, &sc->sc_lock,
+				    co5300_ticks(1000 / CO5300_RATE));
 			continue;
 		}
 		sc->sc_scanning = true;
@@ -1180,7 +1235,8 @@ co5300_worker(void *arg)
 		const int brightness = sc->sc_brightness;
 		bool active = false;
 		mutex_exit(&sc->sc_lock);
-		co5300_update_brightness(sc, brightness);
+		if (!waking)
+			co5300_update_brightness(sc, brightness);
 		bool failed = false;
 		int error;
 		/* The panel can show the picture of another owner. */
@@ -1207,6 +1263,13 @@ co5300_worker(void *arg)
 		}
 		if (!failed)
 			reported = false;
+		if (!failed && waking && co5300_send(sc, 0x02,
+		    CO5300_DISPLAY_ON, NULL, 0, 1) == 0) {
+			waking = false;
+			co5300_update_brightness(sc, brightness);
+		}
+		if (!waking && brightness == 0)
+			co5300_sleep(sc);
 		if (active)
 			active_start = scan_start;
 		mutex_enter(&sc->sc_lock);

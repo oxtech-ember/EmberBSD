@@ -24,8 +24,8 @@ The command returns after the sleep. In the sleep:
 - the external RAM stops, so no DMA can run. With an open sound or camera the command
   returns `EBUSY` after one second.
 
-The whole ESP-Mosaico V1.2, on its battery, with a dark screen, needs 17 to 20 mA in
-the sleep and 66 mA without it.
+The ESP-Mosaico V1.2, on its battery and with a dark screen, needs 10 mA in the
+sleep. A camera module adds 4 to 5 mA, also when the camera is off.
 
 ## What the chip needs
 

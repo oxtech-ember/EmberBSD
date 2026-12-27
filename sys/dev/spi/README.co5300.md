@@ -12,9 +12,10 @@ sends software reset and waits 80 ms.
 
 `chipone,init-sequence` is a byte stream of records: command, data byte count,
 16-bit big-endian delay in milliseconds, then that many data bytes. The whole
-stream is checked before any command is sent. The panel-specific commands,
-orientation, pixel format, and sleep/display transitions belong in the device
-tree, not in this driver. The sequence is at most 1024 bytes, with cumulative delays at most 5000 ms,
+stream is checked before any command is sent. The panel-specific commands of the
+start, orientation, and pixel format belong in the device tree, not in this
+driver. The driver itself sends only the commands for a dark panel (refer to
+Brightness). The sequence is at most 1024 bytes, with cumulative delays at most 5000 ms,
 and must configure native RGB565.
 
 For ordinary single-line writes, the four-byte command header and parameters
@@ -71,6 +72,13 @@ its memory. The worker sends a new value between two scans, because a window can
 be in transfer at the time of the request. Until the first request the panel has
 the value from `chipone,init-sequence`, but the driver reports 255. The value
 stays after the program closes the display.
+
+A dark panel also sleeps. After the value 0 the worker sends "display off"
+(`0x28`) and "sleep in" (`0x10`), and does no more scans. For the next value it
+sends "sleep out" (`0x11`), the whole picture, "display on" (`0x29`), and then the
+brightness. This adds a pause of 120 ms, or 240 ms while the panel goes to sleep. The
+light comes only after the whole picture, thus late on a slow bus. On the ESP-Mosaico
+V1.2 a dark panel that is awake needs 5 mA more than a panel that sleeps.
 
 ## Pixel processor
 
