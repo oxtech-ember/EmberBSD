@@ -476,6 +476,27 @@ espsleep_interfaces(bool up, uint32_t *indexes)
 	curlwp_bindx(bound);
 }
 
+/* The drivers of the I2C chips that need less power in a suspend. */
+static void
+espsleep_chips(bool up)
+{
+	deviter_t di;
+	device_t dev;
+
+	KERNEL_LOCK(1, NULL);
+	for (dev = deviter_first(&di, 0); dev != NULL; dev = deviter_next(&di)) {
+		if (device_parent(dev) == NULL ||
+		    !device_is_a(device_parent(dev), "iic"))
+			continue;
+		if (up)
+			(void)pmf_device_resume(dev, PMF_Q_SELF);
+		else
+			(void)pmf_device_suspend(dev, PMF_Q_SELF);
+	}
+	deviter_release(&di);
+	KERNEL_UNLOCK_ONE(NULL);
+}
+
 static int
 espsleep_sysctl(SYSCTLFN_ARGS)
 {
@@ -502,6 +523,7 @@ espsleep_sysctl(SYSCTLFN_ARGS)
 		error = EBUSY;
 		goto out;
 	}
+	espsleep_chips(false);
 	espsleep_interfaces(false, &indexes);
 	for (u_int tries = 0; tries < 20; tries++) {
 		(void)kpause("espsleep", false, mstohz(50), NULL);
@@ -514,6 +536,7 @@ espsleep_sysctl(SYSCTLFN_ARGS)
 		}
 	}
 	espsleep_interfaces(true, &indexes);
+	espsleep_chips(true);
 out:
 	sysctl_relock();
 	atomic_store_release(&sc->sc_busy, 0);

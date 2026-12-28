@@ -26,7 +26,9 @@ types = source[source.index("#define BMI270_NSENSORS"):
                source.index("static const char * const bmi270_sensor_desc")]
 parts = [types, "static void bmi270_delay_us(uint32_t, void *);\n"] + [
     function(*item) for item in (
-        ("int8_t", "bmi270_configure"), ("void", "bmi270_refresh"),
+        ("int8_t", "bmi270_switch"), ("int8_t", "bmi270_configure"),
+        ("bool", "bmi270_suspend"), ("void", "bmi270_read"),
+        ("void", "bmi270_refresh"),
         ("int", "bmi270_exec"), ("int8_t", "bmi270_i2c_read"),
         ("int8_t", "bmi270_i2c_write"), ("void", "bmi270_delay_us"))]
 fixture = here.with_suffix(".c").read_text(encoding="utf-8")

@@ -23,6 +23,7 @@ __KERNEL_RCSID(0, "$NetBSD$");
 #include <sys/conf.h>
 #include <sys/bus.h>
 #include <sys/kernel.h>
+#include <sys/mutex.h>
 #include <sys/proc.h>
 
 #include <dev/i2c/i2cvar.h>
@@ -56,8 +57,9 @@ struct bmi270_softc {
 	struct bmi2_dev sc_dev;
 	struct sysmon_envsys *sc_sme;
 	envsys_data_t sc_sensor[BMI270_NSENSORS];
-	/* The sensor framework calls refresh with its lock held. */
+	kmutex_t sc_lock;		/* all below, and sc_dev */
 	bool sc_ready;			/* firmware loaded */
+	bool sc_on;			/* the sensors measure */
 	bool sc_failed;
 	unsigned int sc_failed_at;	/* ticks */
 };
@@ -74,8 +76,11 @@ static const struct device_compatible_entry bmi270_compat[] = {
 
 static int	bmi270_match(device_t, cfdata_t, void *);
 static void	bmi270_attach(device_t, device_t, void *);
+static bool	bmi270_suspend(device_t, const pmf_qual_t *);
 static int8_t	bmi270_configure(struct bmi270_softc *);
+static int8_t	bmi270_switch(struct bmi270_softc *, bool);
 static void	bmi270_refresh(struct sysmon_envsys *, envsys_data_t *);
+static void	bmi270_read(struct bmi270_softc *, envsys_data_t *);
 static int	bmi270_exec(struct bmi270_softc *, i2c_op_t, uint8_t, void *,
 		    size_t);
 static int8_t	bmi270_i2c_read(uint8_t, uint8_t *, uint32_t, void *);
@@ -111,6 +116,7 @@ bmi270_attach(device_t parent, device_t self, void *aux)
 	sc->sc_dev.write = bmi270_i2c_write;
 	sc->sc_dev.delay_us = bmi270_delay_us;
 	sc->sc_dev.read_write_len = BMI270_I2C_READ_WRITE_LEN;
+	mutex_init(&sc->sc_lock, MUTEX_DEFAULT, IPL_NONE);
 
 	/* The firmware load takes a second, so leave it to the first reading. */
 	error = bmi270_exec(sc, I2C_OP_READ_WITH_STOP, BMI2_CHIP_ID_ADDR,
@@ -160,7 +166,26 @@ bmi270_attach(device_t parent, device_t self, void *aux)
 		    error);
 		sysmon_envsys_destroy(sc->sc_sme);
 		sc->sc_sme = NULL;
+		return;
 	}
+	if (!pmf_device_register(self, bmi270_suspend, NULL))
+		aprint_error_dev(self, "couldn't establish power handler\n");
+}
+
+/* The next reading after the resume switches the sensors on. */
+static bool
+bmi270_suspend(device_t self, const pmf_qual_t *qual)
+{
+	struct bmi270_softc *sc = device_private(self);
+	bool done = true;
+
+	(void)qual;
+	mutex_enter(&sc->sc_lock);
+	/* Also after an error of the bus, when sc_on is not sure. */
+	if (sc->sc_ready)
+		done = bmi270_switch(sc, false) == BMI2_OK;
+	mutex_exit(&sc->sc_lock);
+	return done;
 }
 
 /*
@@ -171,7 +196,6 @@ static int8_t
 bmi270_configure(struct bmi270_softc *sc)
 {
 	struct bmi2_sens_config config[2] = { 0 };
-	const uint8_t sensors[] = { BMI2_ACCEL, BMI2_GYRO };
 	int8_t result;
 
 	result = bmi270_init(&sc->sc_dev);
@@ -189,11 +213,30 @@ bmi270_configure(struct bmi270_softc *sc)
 		result = bmi270_set_sensor_config(config, __arraycount(config),
 		    &sc->sc_dev);
 	}
+	return result;
+}
+
+/* The chip keeps its firmware and its settings while the sensors are off. */
+static int8_t
+bmi270_switch(struct bmi270_softc *sc, bool on)
+{
+	const uint8_t sensors[] = { BMI2_ACCEL, BMI2_GYRO };
+	int8_t result;
+
+	sc->sc_on = false;
+	if (!on) {
+		result = bmi270_sensor_disable(sensors, __arraycount(sensors),
+		    &sc->sc_dev);
+		return result != BMI2_OK ? result :
+		    bmi2_set_adv_power_save(BMI2_ENABLE, &sc->sc_dev);
+	}
+	result = bmi2_set_adv_power_save(BMI2_DISABLE, &sc->sc_dev);
 	if (result == BMI2_OK)
 		result = bmi270_sensor_enable(sensors, __arraycount(sensors),
 		    &sc->sc_dev);
 	if (result != BMI2_OK)
 		return result;
+	sc->sc_on = true;
 	/* The gyroscope needs up to 45 ms, then a sample takes 10 ms. */
 	bmi270_delay_us(60000, sc);
 	return BMI2_OK;
@@ -203,12 +246,22 @@ static void
 bmi270_refresh(struct sysmon_envsys *sme, envsys_data_t *edata)
 {
 	struct bmi270_softc *sc = sme->sme_cookie;
+
+	edata->state = ENVSYS_SINVALID;
+	mutex_enter(&sc->sc_lock);
+	if (device_is_active(sc->sc_self))
+		bmi270_read(sc, edata);
+	mutex_exit(&sc->sc_lock);
+}
+
+static void
+bmi270_read(struct bmi270_softc *sc, envsys_data_t *edata)
+{
 	struct bmi2_sens_data data;
 	int16_t raw;
 	unsigned int which = (unsigned int)edata->private;
 	int8_t result;
 
-	edata->state = ENVSYS_SINVALID;
 	if (which >= BMI270_NSENSORS)
 		return;
 
@@ -227,6 +280,8 @@ bmi270_refresh(struct sysmon_envsys *sme, envsys_data_t *edata)
 		}
 		sc->sc_ready = true;
 	}
+	if (!sc->sc_on && bmi270_switch(sc, true) != BMI2_OK)
+		return;
 	result = bmi2_get_sensor_data(&data, &sc->sc_dev);
 	if (result != BMI2_OK)
 		return;

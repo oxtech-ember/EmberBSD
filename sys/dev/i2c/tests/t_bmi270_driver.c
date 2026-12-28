@@ -12,6 +12,8 @@
 #define BMI2_E_COM_FAIL (-2)
 #define BMI2_INTF_RET_SUCCESS 0
 #define BMI2_ACCEL 0
+#define BMI2_DISABLE 0
+#define BMI2_ENABLE 1
 #define BMI2_GYRO 1
 #define BMI2_ACC_ODR_100HZ 8
 #define BMI2_GYR_ODR_100HZ 8
@@ -23,6 +25,8 @@
 #define device_printf(...) ((void)errors++)
 
 typedef void *device_t;
+typedef int pmf_qual_t;
+typedef int kmutex_t;
 typedef void *i2c_tag_t;
 typedef int i2c_addr_t;
 typedef enum { I2C_OP_READ_WITH_STOP, I2C_OP_WRITE_WITH_STOP } i2c_op_t;
@@ -40,6 +44,12 @@ typedef struct { uintptr_t private; int state, value_cur; } envsys_data_t;
 static int errors, inits, enables, reads, init_result, cold, hz = 100;
 static int bus_owned, bus_error, exec_error, pauses, paused_ticks, delays;
 static size_t last_len;
+
+static int locked, active = 1, saving = 1, on, disable_error;
+static void mutex_enter(kmutex_t *m) { (void)m; assert(!locked); locked = 1; }
+static void mutex_exit(kmutex_t *m) { (void)m; assert(locked); locked = 0; }
+static void *device_private(device_t self) { return self; }
+static int device_is_active(device_t self) { (void)self; return active; }
 
 static int now;
 static int getticks(void) { return now; }
@@ -114,14 +124,34 @@ bmi270_sensor_enable(const uint8_t *s, uint8_t n, struct bmi2_dev *dev)
 {
 	(void)dev;
 	assert(n == 2 && s[0] == BMI2_ACCEL && s[1] == BMI2_GYRO);
+	assert(!saving);
+	on = 1;
 	enables++;
+	return BMI2_OK;
+}
+static int8_t
+bmi270_sensor_disable(const uint8_t *s, uint8_t n, struct bmi2_dev *dev)
+{
+	(void)dev;
+	assert(locked && n == 2 && s[0] == BMI2_ACCEL && s[1] == BMI2_GYRO);
+	if (disable_error != BMI2_OK)
+		return disable_error;
+	on = 0;
+	return BMI2_OK;
+}
+static int8_t
+bmi2_set_adv_power_save(uint8_t enable, struct bmi2_dev *dev)
+{
+	(void)dev;
+	assert(locked && (!enable || !on));
+	saving = enable;
 	return BMI2_OK;
 }
 static int8_t
 bmi2_get_sensor_data(struct bmi2_sens_data *d, struct bmi2_dev *dev)
 {
 	(void)dev;
-	assert(!bus_owned && enables == 1);
+	assert(!bus_owned && locked && on && !saving);
 	reads++;
 	*d = (struct bmi2_sens_data){ { 1, 2, 3 }, { 4, 5, 6 } };
 	return BMI2_OK;
@@ -172,6 +202,25 @@ main(void)
 	assert(inits == 2);
 	bmi270_refresh(&sme, &sensor[BMI270_NSENSORS]);
 	assert(sensor[BMI270_NSENSORS].state == ENVSYS_SINVALID);
+
+	/* No reading wakes a suspended chip; the first one after it does. */
+	pauses = 0;
+	assert(bmi270_suspend(&sc, NULL) && !on && saving);
+	assert(bmi270_suspend(&sc, NULL));
+	active = 0;
+	bmi270_refresh(&sme, &sensor[0]);
+	assert(sensor[0].state == ENVSYS_SINVALID && !on);
+	active = 1;
+	bmi270_refresh(&sme, &sensor[0]);
+	assert(sensor[0].state == ENVSYS_SVALID && sensor[0].value_cur == 10);
+	assert(inits == 2 && enables == 2 && pauses == 1 && !locked);
+	/* An error does not hide sensors that still measure. */
+	disable_error = BMI2_E_COM_FAIL;
+	assert(!bmi270_suspend(&sc, NULL) && on);
+	disable_error = BMI2_OK;
+	assert(bmi270_suspend(&sc, NULL) && !on && saving);
+	bmi270_refresh(&sme, &sensor[0]);
+	assert(sensor[0].state == ENVSYS_SVALID && enables == 3);
 
 	/* Each operation takes and releases the bus. */
 	assert(bmi270_i2c_write(1, &byte, 1, &sc) == 0 && !bus_owned);

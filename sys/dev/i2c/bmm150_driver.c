@@ -51,6 +51,7 @@ enum bmm150_axis {
 };
 
 struct bmm150_softc {
+	device_t sc_self;
 	i2c_tag_t sc_i2c;
 	i2c_addr_t sc_addr;
 	struct bmm150_dev sc_dev;
@@ -71,6 +72,8 @@ static const struct device_compatible_entry bmm150_compat[] = {
 
 static int	bmm150_match(device_t, cfdata_t, void *);
 static void	bmm150_attach(device_t, device_t, void *);
+static bool	bmm150_suspend(device_t, const pmf_qual_t *);
+static bool	bmm150_resume(device_t, const pmf_qual_t *);
 static void	bmm150_refresh(struct sysmon_envsys *, envsys_data_t *);
 static int8_t	bmm150_i2c_read(uint8_t, uint8_t *, uint32_t, void *);
 static int8_t	bmm150_i2c_write(uint8_t, const uint8_t *, uint32_t, void *);
@@ -97,6 +100,7 @@ bmm150_attach(device_t parent, device_t self, void *aux)
 	int error;
 	int8_t result;
 
+	sc->sc_self = self;
 	sc->sc_i2c = ia->ia_tag;
 	sc->sc_addr = ia->ia_addr;
 	sc->sc_dev.intf = BMM150_I2C_INTF;
@@ -168,7 +172,38 @@ bmm150_attach(device_t parent, device_t self, void *aux)
 		    error);
 		sysmon_envsys_destroy(sc->sc_sme);
 		sc->sc_sme = NULL;
+		return;
 	}
+	if (!pmf_device_register(self, bmm150_suspend, bmm150_resume))
+		aprint_error_dev(self, "couldn't establish power handler\n");
+}
+
+/* The chip keeps its settings in the sleep mode. */
+static bool
+bmm150_power(struct bmm150_softc *sc, uint8_t mode)
+{
+	const struct bmm150_settings settings = { .pwr_mode = mode };
+	int8_t result;
+
+	if (iic_acquire_bus(sc->sc_i2c, 0) != 0)
+		return false;
+	result = bmm150_set_op_mode(&settings, &sc->sc_dev);
+	iic_release_bus(sc->sc_i2c, 0);
+	return result == BMM150_OK;
+}
+
+static bool
+bmm150_suspend(device_t self, const pmf_qual_t *qual)
+{
+
+	return bmm150_power(device_private(self), BMM150_POWERMODE_SLEEP);
+}
+
+static bool
+bmm150_resume(device_t self, const pmf_qual_t *qual)
+{
+
+	return bmm150_power(device_private(self), BMM150_POWERMODE_NORMAL);
 }
 
 static void
@@ -183,7 +218,8 @@ bmm150_refresh(struct sysmon_envsys *sme, envsys_data_t *edata)
 	int8_t result;
 
 	edata->state = ENVSYS_SINVALID;
-	if (which >= BMM150_NAXES)
+	/* A suspended chip gives its last measurement. */
+	if (which >= BMM150_NAXES || !device_is_active(sc->sc_self))
 		return;
 
 	error = iic_acquire_bus(sc->sc_i2c, 0);

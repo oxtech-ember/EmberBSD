@@ -21,11 +21,16 @@ The command returns after the sleep. In the sleep:
 - the monotonic clock stops, and the time of day does not: the driver adds the time of
   the low-power timer. Its RC oscillator is not accurate, so the driver measures it with
   the crystal between two sleeps.
+- the drivers of the chips on the I2C buses suspend them before, and resume them after,
+  if they can (`pmf(9)`). On ESP-Mosaico these are the motion sensor and the
+  magnetometers.
 - the external RAM stops, so no DMA can run. With an open sound or camera the command
   returns `EBUSY` after one second.
 
-The ESP-Mosaico V1.2, on its battery and with a dark screen, needs 10 mA in the
-sleep. A camera module adds 4 to 5 mA, also when the camera is off.
+The ESP-Mosaico V1.2, on its battery and with a dark screen, needs 9 mA in the
+sleep. A camera module adds 4 to 5 mA, also when the camera is off, and a USB adapter
+at the console pins about 5 mA. The half sleep of the external RAM gave no measurable
+gain, so the driver does not use it.
 
 ## What the chip needs
 
