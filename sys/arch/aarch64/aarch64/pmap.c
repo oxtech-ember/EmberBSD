@@ -2022,13 +2022,11 @@ _pmap_enter(struct pmap *pm, vaddr_t va, paddr_t pa, vm_prot_t prot,
 		error = _pmap_enter_pv(pp, pm, &spv, va, ptep, pa, flags);
 		if (error != 0) {
 			/*
-			 * If pmap_enter() fails,
-			 * it must not leave behind an existing pmap entry.
+			 * The L3 slot is now empty. Drop its reference whether
+			 * we reserved a new slot or removed an old mapping.
 			 */
+			_pmap_pdp_delref(pm, pdppa, true);
 			if (lxpde_valid(opte)) {
-				KASSERT((vaddr_t)l3 == trunc_page((vaddr_t)ptep));
-				_pmap_pdp_delref(pm, AARCH64_KVA_TO_PA((vaddr_t)l3),
-				    true);
 				struct pmap_asid_info * const pai = PMAP_PAI(pm,
 				    cpu_tlb_info(ci));
 
