@@ -41,6 +41,7 @@ test_option_owner.c \
 test_option_safe_writes.c \
 test_option_stdout_size_exceeds_declared.c \
 test_0.c \
+test_bad_header_checksum.c \
 test_basic.c \
 test_copy.c \
 test_empty_mtree.c \
@@ -107,6 +108,9 @@ test_windows.c
 
 FILESDIR=       ${TESTSDIR}
 FILES=\
+test_bad_header_checksum.tar.uu \
+test_copy_data_warning.lzh.uu \
+test_edit_pathname_hardlink.tar.Z.uu \
 test_extract.tar.Z.uu \
 test_extract.tar.bz2.uu \
 test_extract.tar.grz.uu \
@@ -119,9 +123,12 @@ test_extract.tar.lzo.uu \
 test_extract.tar.xz.uu \
 test_extract.tar.zst.uu \
 test_leading_slash.tar.uu \
+test_list_item.tar.uu \
 test_option_keep_newer_files.tar.Z.uu \
 test_option_passphrase.zip.uu \
 test_option_s.tar.Z.uu \
+test_option_stdout_size_exceeds_declared_deflate.zip.uu \
+test_option_stdout_size_exceeds_declared_stored.zip.uu \
 test_patterns_2.tar.uu \
 test_patterns_3.tar.uu \
 test_patterns_4.tar.uu \
@@ -129,6 +136,8 @@ test_print_longpath.tar.Z.uu
 
 .include <bsd.test.mk>
 
+# Generate the list from the tests linked into this helper.
+.NOPATH: list.h
 test_main.o test_main.d: list.h
 
 CLEANFILES+=list.h

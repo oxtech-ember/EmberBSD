@@ -112,6 +112,8 @@ test_option_tv.stdout.uu
 
 .include <bsd.test.mk>
 
+# Generate the list from the tests linked into this helper.
+.NOPATH: list.h
 test_main.o test_main.d: list.h
 
 CLEANFILES+=list.h

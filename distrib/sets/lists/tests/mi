@@ -7007,6 +7007,9 @@
 ./usr/tests/usr.bin/tar/Kyuafile				tests-usr.bin-tests	compattestfile,atf,kyua
 ./usr/tests/usr.bin/tar/h_tar					tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/tar/t_tar					tests-usr.bin-tests	compattestfile,atf
+./usr/tests/usr.bin/tar/test_bad_header_checksum.tar.uu		tests-usr.bin-tests	compattestfile,atf
+./usr/tests/usr.bin/tar/test_copy_data_warning.lzh.uu		tests-usr.bin-tests	compattestfile,atf
+./usr/tests/usr.bin/tar/test_edit_pathname_hardlink.tar.Z.uu	tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/tar/test_extract.tar.Z.uu			tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/tar/test_extract.tar.bz2.uu			tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/tar/test_extract.tar.grz.uu			tests-usr.bin-tests	compattestfile,atf
@@ -7019,9 +7022,12 @@
 ./usr/tests/usr.bin/tar/test_extract.tar.xz.uu			tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/tar/test_extract.tar.zst.uu			tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/tar/test_leading_slash.tar.uu		tests-usr.bin-tests	compattestfile,atf
+./usr/tests/usr.bin/tar/test_list_item.tar.uu			tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/tar/test_option_keep_newer_files.tar.Z.uu	tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/tar/test_option_passphrase.zip.uu		tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/tar/test_option_s.tar.Z.uu			tests-usr.bin-tests	compattestfile,atf
+./usr/tests/usr.bin/tar/test_option_stdout_size_exceeds_declared_deflate.zip.uu	tests-usr.bin-tests	compattestfile,atf
+./usr/tests/usr.bin/tar/test_option_stdout_size_exceeds_declared_stored.zip.uu	tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/tar/test_patterns_2.tar.uu			tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/tar/test_patterns_3.tar.uu			tests-usr.bin-tests	compattestfile,atf
 ./usr/tests/usr.bin/tar/test_patterns_4.tar.uu			tests-usr.bin-tests	compattestfile,atf
