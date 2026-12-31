@@ -47,18 +47,20 @@ static bool amdgpu_job_timedout(struct drm_sched_job *s_job)
 
 	recovered = amdgpu_ring_soft_recovery(ring, job->vmid, fence);
 	amdgpu_vm_get_task_info(ring->adev, job->pasid, &ti);
-	if (recovered) {
-		DRM_ERROR("ring %s timeout, but soft recovered (PASID %u, process %s)\n",
-			  s_job->sched->name, job->pasid,
-			  ti.process_name[0] ? ti.process_name : "unknown");
+	DRM_ERROR("ring %s timeout, %s job=%ju fence=%ju:%ju vmid=%u "
+	    "PASID %u process %s pid %d thread %s pid %d\n",
+	    s_job->sched->name, recovered ? "fence signaled" :
+	    (fence ? "recovery failed" : "no parent fence"),
+	    (uintmax_t)s_job->id, fence ? (uintmax_t)fence->context : 0,
+	    fence ? (uintmax_t)fence->seqno : 0, job->vmid, job->pasid,
+	    ti.process_name[0] ? ti.process_name : "unknown", ti.tgid,
+	    ti.task_name[0] ? ti.task_name : "unknown", ti.pid);
+	if (recovered)
 		return true;
-	}
 
-	DRM_ERROR("ring %s timeout, signaled seq=%u, emitted seq=%u\n",
+	DRM_ERROR("ring %s signaled seq=%u, emitted seq=%u\n",
 		  job->base.sched->name, atomic_read(&ring->fence_drv.last_seq),
-		  ring->fence_drv.sync_seq);
-	DRM_ERROR("Process information: process %s pid %d thread %s pid %d\n",
-		  ti.process_name, ti.tgid, ti.task_name, ti.pid);
+		  READ_ONCE(ring->fence_drv.sync_seq));
 
 	if (amdgpu_device_should_recover_gpu(ring->adev))
 		amdgpu_device_gpu_recover(ring->adev, job);

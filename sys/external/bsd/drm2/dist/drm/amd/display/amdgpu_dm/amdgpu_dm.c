@@ -6465,7 +6465,9 @@ static void amdgpu_dm_commit_planes(struct drm_atomic_state *state,
 							false,
 							msecs_to_jiffies(5000));
 		if (unlikely(r <= 0))
-			DRM_ERROR("Waiting for fences timed out!");
+			DRM_ERROR("FB fence wait %s crtc=%u plane=%u fb=%u result=%ld\n",
+			    r == 0 ? "timed out" : "failed", crtc->base.id,
+			    plane->base.id, fb->base.id, r);
 
 		/*
 		 * TODO This might fail and hence better not used, wait

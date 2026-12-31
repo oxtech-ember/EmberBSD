@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
-"""Check the reset helpers, QUERY_STATE2 flag and ring recovery counter."""
+"""Check reset state, ring recovery and timeout snapshots."""
 
 import os
 from pathlib import Path
@@ -26,10 +26,12 @@ uapi = uapi_path.read_text(encoding="utf-8")
 ctx = ctx_path.read_text(encoding="utf-8")
 ring = (amdgpu / "amdgpu_ring.c").read_text(encoding="utf-8")
 recovery = re.search(
-    r"^bool amdgpu_ring_soft_recovery\(.*?^}", ring, re.MULTILINE | re.DOTALL
+    r"^struct amdgpu_timeout_sample \{.*?^bool amdgpu_ring_soft_recovery\(.*?^}",
+    ring,
+    re.MULTILINE | re.DOTALL,
 )
 if not recovery:
-    fail("Missing ring recovery function")
+    fail("Missing timeout snapshot or ring recovery function")
 
 helpers = []
 for name in ("amdgpu_in_reset", "amdgpu_set_in_reset"):

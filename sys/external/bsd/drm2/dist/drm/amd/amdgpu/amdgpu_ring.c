@@ -405,6 +405,24 @@ void amdgpu_ring_emit_reg_write_reg_wait_helper(struct amdgpu_ring *ring,
 	amdgpu_ring_emit_reg_wait(ring, reg1, mask, mask);
 }
 
+struct amdgpu_timeout_sample {
+	u32 rptr, wptr, completed, signaled, emitted;
+};
+
+/* These independent samples can straddle a completion interrupt. */
+static void
+amdgpu_ring_timeout_sample(struct amdgpu_ring *ring,
+    struct amdgpu_timeout_sample *sample)
+{
+	struct amdgpu_fence_driver *drv = &ring->fence_drv;
+
+	sample->rptr = (u32)amdgpu_ring_get_rptr(ring);
+	sample->wptr = (u32)amdgpu_ring_get_wptr(ring);
+	sample->completed = le32_to_cpu(*drv->cpu_addr);
+	sample->signaled = atomic_read(&drv->last_seq);
+	sample->emitted = READ_ONCE(drv->sync_seq);
+}
+
 /**
  * amdgpu_ring_soft_recovery - try to soft recover a ring lockup
  *
@@ -417,12 +435,21 @@ void amdgpu_ring_emit_reg_write_reg_wait_helper(struct amdgpu_ring *ring,
 bool amdgpu_ring_soft_recovery(struct amdgpu_ring *ring, unsigned int vmid,
 			       struct dma_fence *fence)
 {
-	ktime_t deadline = ktime_add_us(ktime_get(), 10000);
-	bool attempted = false;
+	struct amdgpu_timeout_sample before, after;
+	ktime_t deadline;
+	bool sample, signaled, attempted = false;
 
 	if (amdgpu_sriov_vf(ring->adev) || !ring->funcs->soft_recovery || !fence)
 		return false;
 
+	/* Only use the Raven GFX writeback path. Other getters can read MMIO. */
+	sample = ring->adev->asic_type == CHIP_RAVEN &&
+	    ring->funcs->type == AMDGPU_RING_TYPE_GFX && ring->use_doorbell &&
+	    ring->adev->wb.wb && ring->fence_drv.cpu_addr;
+	if (sample)
+		amdgpu_ring_timeout_sample(ring, &before);
+
+	deadline = ktime_add_us(ktime_get(), 10000);
 	while (!dma_fence_is_signaled(fence) &&
 	       ktime_to_ns(ktime_sub(deadline, ktime_get())) > 0) {
 		/* Count the first hardware attempt, not a late fence. */
@@ -433,7 +460,18 @@ bool amdgpu_ring_soft_recovery(struct amdgpu_ring *ring, unsigned int vmid,
 		ring->funcs->soft_recovery(ring, vmid);
 	}
 
-	return dma_fence_is_signaled(fence);
+	signaled = dma_fence_is_signaled(fence);
+	if (sample) {
+		amdgpu_ring_timeout_sample(ring, &after);
+		DRM_ERROR("ring %s fence=%ju:%ju vmid=%u attempted=%d signaled=%d "
+		    "rptr32=%x->%x wptr32=%x->%x wb=%u->%u "
+		    "last=%u->%u emitted=%u->%u\n",
+		    ring->name, (uintmax_t)fence->context, (uintmax_t)fence->seqno,
+		    vmid, attempted, signaled, before.rptr, after.rptr,
+		    before.wptr, after.wptr, before.completed, after.completed,
+		    before.signaled, after.signaled, before.emitted, after.emitted);
+	}
+	return signaled;
 }
 
 /*
