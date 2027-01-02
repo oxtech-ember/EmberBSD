@@ -90,6 +90,14 @@ struct wdog_conf {
 };
 #define	WDOGIOC_GWDOGS		_IOWR('w', 5, struct wdog_conf)
 
+/*
+ * Select the loader handoff grace once. The argument is seconds from
+ * handoff on input and remaining seconds on output. No timer is fed.
+ */
+#define	WDOGIOC_SBOOTGRACE	_IOWR('w', 6, unsigned int)
+#define	WDOG_BOOT_GRACE_MIN	120U
+#define	WDOG_BOOT_GRACE_MAX	540U
+
 #define	WDOG_MODE_DISARMED	0	/* watchdog is disarmed */
 #define	WDOG_MODE_KTICKLE	1	/* kernel tickles watchdog */
 #define	WDOG_MODE_UTICKLE	2	/* user tickles watchdog */

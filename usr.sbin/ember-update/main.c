@@ -149,7 +149,7 @@ cycle(const char *op, const char *directory, bool immediate,
 			fail("local kernel installation requires boot slots");
 		if (!boot)
 			release_cycle(&s, &hw, &policy, mutate, false, automatic, request);
-	} else if (!mutate || !reconcile(&s, &hw, reboot)) {
+	} else if (!mutate || !reconcile(&s, &hw, reboot, policy.health_timeout)) {
 		if (directory) {
 			if (slot_consent(&s))
 				prepare(&s, directory, NULL, LOCAL_KERNEL, 0,

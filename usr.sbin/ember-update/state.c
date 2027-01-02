@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <err.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -202,7 +201,8 @@ read_policy(struct policy *p)
 	    ". /etc/rc.subr; load_rc_config ember_update; printf '%s\\n' "
 	    "\"$ember_update_channel\" \"$ember_update_reboot\" "
 	    "\"$ember_update_packages\" \"$ember_update_os\" "
-	    "\"${ember_update_packages_interval-hourly}\"",
+	    "\"${ember_update_packages_interval-hourly}\" "
+	    "\"${ember_update_health_timeout-30}\"",
 	    NULL};
 	if (eu_run(args, &output, 512) < 0)
 		fail("cannot read ember_update policy from rc.conf");
@@ -212,10 +212,12 @@ read_policy(struct policy *p)
 	pkg = strsep(&pos, "\n");
 	os = strsep(&pos, "\n");
 	const char *interval = strsep(&pos, "\n");
+	const char *timeout = strsep(&pos, "\n");
 	if (!pos || *pos || !eu_slug(channel) || strlen(channel) > 127 || !window)
 		fail("invalid ember_update policy in rc.conf");
 	if (!eu_equal(interval, "hourly") && !eu_equal(interval, "daily"))
 		fail("invalid ember_update_packages_interval in rc.conf");
+	p->health_timeout = health_timeout(timeout);
 	p->channel = strdup(channel);
 	p->window = strdup(window);
 	p->packages = yes(pkg);
@@ -364,76 +366,4 @@ add_revision(struct eu_json *j)
 	eu_put(j, "revision", r);
 	free(kernel);
 	free(dir);
-}
-
-static int64_t
-monotonic_ms(void)
-{
-	struct timespec ts;
-	if (clock_gettime(CLOCK_MONOTONIC, &ts) < 0)
-		return -1;
-	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
-/* Keep the group leader waitable until all of the hook's children are stopped. */
-static void
-reap_probe(pid_t child)
-{
-	(void)kill(-child, SIGKILL);
-	while (waitpid(child, NULL, 0) < 0)
-		if (errno != EINTR)
-			fail("cannot reap trial health check");
-}
-
-void
-trial_health(void)
-{
-	const struct timespec poll = {0, 100000000};
-	int64_t start = monotonic_ms(), next = start;
-	pid_t child = 0;
-
-	if (start < 0)
-		fail("cannot time trial health check");
-	for (;;) {
-		siginfo_t result = {0};
-		if (child && waitid(P_PID, child, &result, WEXITED | WNOHANG | WNOWAIT) < 0) {
-			if (errno == EINTR)
-				continue;
-			fail("cannot wait for trial health check");
-		}
-		if (result.si_pid) {
-			reap_probe(child);
-			child = 0;
-		}
-		int64_t now = monotonic_ms();
-		if (stopping || now < 0 || now - start >= 30000)
-			break;
-		if (result.si_pid) {
-			if (result.si_code != CLD_EXITED || result.si_status > 1)
-				fail("trial health check failed");
-			if (result.si_status == 0) {
-				checkpoint();
-				return;
-			}
-			next = now + 1000;
-		}
-		if (!child && now >= next) {
-			trusted(HEALTH, false);
-			checkpoint();
-			child = fork();
-			if (child < 0)
-				fail("cannot start trial health check");
-			if (child == 0) {
-				if (setpgid(0, 0) == 0)
-					execl(HEALTH, HEALTH, (char *)NULL);
-				_exit(127);
-			}
-			(void)setpgid(child, child);
-		}
-		(void)nanosleep(&poll, NULL);
-	}
-	if (child)
-		reap_probe(child);
-	checkpoint();
-	fail("trial health check timed out");
 }

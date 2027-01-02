@@ -146,6 +146,10 @@ ember/tests/drm2-linux-compat.sh ember/tests/drm2-linux-compat-shim/linux/types.
 ember/tests/drm2-linux-compat.sh ember/tests/drm2-linux-compat.c
 ember/tests/drm2-linux-compat.sh sys/external/bsd/drm2/include/linux/
 ember/tests/drm2-linux-compat.sh sys/external/bsd/drm2/linux/
+ember/tests/health-grace.py sys/dev/sysmon/sysmon_wdog.c
+ember/tests/health-grace.py sys/sys/ioccom.h
+ember/tests/health-grace.py sys/sys/wdog.h
+ember/tests/health-grace.py usr.sbin/ember-update/health.c
 ember/tests/efi-runtime-copy-contract.py ember/tests/efi-runtime-copy-fixture.c
 ember/tests/efi-runtime-copy-contract.py sys/arch/x86/x86/
 ember/tests/efi-runtime-copy-contract.py sys/lib/libkern/

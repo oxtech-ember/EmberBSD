@@ -44,6 +44,7 @@ struct request {
 };
 struct policy {
 	char *channel, *window;
+	unsigned int health_timeout;
 	bool packages, os, daily_packages;
 };
 struct checks {
@@ -89,7 +90,8 @@ void report(const char *, const char *);
 void history(const char *, const char *);
 void fail(const char *) __attribute__((__noreturn__));
 void checkpoint(void);
-void trial_health(void);
+unsigned int health_timeout(const char *);
+void trial_health(const char *, unsigned int);
 void trusted(const char *, bool);
 void read_policy(struct policy *);
 bool window_open(const char *, time_t);
@@ -105,7 +107,7 @@ bool profile_consent(const struct release *, const char *,
     const struct eu_json *);
 void rollback(const struct slots *, const struct hardware *);
 bool rollback_consent(const struct eu_json *, const char *);
-bool reconcile(const struct slots *, const struct hardware *, bool);
+bool reconcile(const struct slots *, const struct hardware *, bool, unsigned int);
 void slot_healthy(void);
 void prepare(const struct slots *, const char *, const char *, enum install_kind, int64_t, bool,
 	     const struct request *, const char *);

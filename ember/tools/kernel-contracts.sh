@@ -86,6 +86,7 @@ python=${NETBSD2_PYTHON:-$(command -v python3 || true)}
 [ -n "$python" ] && [ -x "$python" ] || {
     echo 'set NETBSD2_PYTHON to the host Python 3 executable' >&2; exit 1;
 }
+run "$python" "$src/ember/tests/health-grace.py"
 run "$python" "$src/ember/tests/efi-runtime-copy-contract.py" "$src"
 run sh "$src/ember/tests/acpi-pci-link-irq-contract.sh" "$src"
 run sh "$src/ember/tests/efi-fdt-select.sh" "$src"

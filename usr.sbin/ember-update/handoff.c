@@ -204,7 +204,7 @@ handoff(void)
 	load_hardware(&h);
 	if (h.single || h.custom)
 		fail("legacy trial kernel differs from its signed release");
-	trial_health();
+	trial_health(NULL, 30);
 	trusted("/etc/rc.d/ember_update", false);
 	trusted("/etc/rc.conf", false);
 	const char *policy[] = {"/etc/rc.d/ember_update", "handoff-policy", NULL};

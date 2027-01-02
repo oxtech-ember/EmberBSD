@@ -58,12 +58,20 @@ period. Verify that it is enabled. Set the empty boolean property
 Leave it absent for ordinary boots. The driver checks the enabled and reset
 bits before it hands the running timer to sysmon.
 
-Sysmon feeds the timer during scheduled kernel execution for up to 120
+By default sysmon feeds the timer during scheduled kernel execution for up to 120
 seconds after handoff. A stalled kernel leaves the hardware timer running.
 At the deadline sysmon stops feeding it and refuses late disarm.
 The reset can take up to one additional hardware period.
 The A733 timer appears as `sunxiwdt0` armed in external tickle mode.
 An external tickle request returns `EBUSY` during handoff.
+
+For an extended updater trial, the controller requests
+`max(120, ember_update_health_timeout + 60)` seconds of grace through
+`WDOGIOC_SBOOTGRACE`. Sysmon measures grace from the original handoff and
+keeps the watchdog armed at its existing hardware period. See
+[sysmon(4)](../../share/man/man4/sysmon.4) for the ioctl contract.
+[The health grace test](../tests/health-grace.py)
+checks the kernel and updater deadlines on a simulated clock.
 
 The service that accepts the trial checks the active timer, boot identity,
 root and required local services. It disarms the timer with

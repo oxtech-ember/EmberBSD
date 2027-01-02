@@ -287,6 +287,19 @@ without a command restarts at once.
 .Pp
 At startup the controller compares the running trial with the installed
 receipt, checks local health, and confirms that slot.
+.Va ember_update_health_timeout
+accepts a decimal integer from 30 to 480 seconds and defaults to 30.
+The default check runs for up to 30 seconds from the start of the check.
+Higher values apply to unconfirmed signed and local trials.
+For those values the deadline starts at the hardware watchdog handoff.
+The controller must request the extension within the first 120 seconds.
+The controller leaves the trial unconfirmed if it cannot verify that
+watchdog protection.
+Set the value in
+.Pa /etc/rc.conf.d/ember_update
+before preparing the other slot.
+Preflight, health repair and already confirmed boot checks retain the
+30-second limit.
 If the kernel or health check fails, the trial watchdog returns the
 device to the previous confirmed slot.
 .Pp
@@ -336,7 +349,7 @@ Device target, OS set roles, and boot slot settings.
 .It Pa /etc/openssl/emberbsd-release-root.pem
 Installed signing trust anchor.
 .It Pa /etc/ember-os-health
-Local executable that must report a healthy trial within 30 seconds.
+Local executable that reports whether the system is ready.
 Exit 0 when ready or 1 to retry after one second.
 All attempts share the same monotonic deadline.
 Any other exit status or a signal fails the check.

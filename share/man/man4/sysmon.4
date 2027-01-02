@@ -61,10 +61,38 @@ A general purpose task queue,
 .It
 An interface for watchdog timers.
 .El
+.Ss Boot watchdog grace
+The
+.Dv WDOGIOC_SBOOTGRACE
+request
+.Pq Li _IOWR('w',\ 6,\ unsigned\ int)
+takes a pointer to an unsigned integer containing a grace period from
+120 to 540 seconds, measured from the original loader handoff.
+The watchdog must be in external tickle mode
+.Dv ( WDOG_MODE_ETICKLE ) .
+The request sets the grace once before expiry and returns the remaining
+seconds through the same pointer.
+Repeating the same request returns the remaining time.
+The hardware period and armed state are preserved.
+.Bl -tag -width Er
+.It Bq Er EBUSY
+A different grace period was already requested.
+.It Bq Er ESRCH
+There is no active loader handoff.
+.It Bq Er EPERM
+The descriptor is not open for writing.
+.It Bq Er EINVAL
+The requested grace period is out of range.
+.It Bq Er ETIMEDOUT
+The handoff grace has expired.
+.El
 .Sh FILES
-.Bd -literal
-/dev/sysmon
-.Ed
+.Bl -tag -width /dev/watchdog
+.It Pa /dev/sysmon
+System monitoring interface.
+.It Pa /dev/watchdog
+Watchdog interface.
+.El
 .Sh SEE ALSO
 .Xr envsys 4 ,
 .Xr swsensor 4 ,

@@ -1137,6 +1137,14 @@ accepts
 See
 .Xr ember-update 8
 for check intervals and restart policy.
+.It Sy ember_update_health_timeout
+Decimal integer from 30 to 480 seconds.
+The default is 30 seconds.
+A higher value sets the health deadline for an unconfirmed trial relative
+to the hardware watchdog handoff.
+Such a trial requires supported watchdog protection.
+See
+.Xr ember-update 8 .
 .It Sy ftpd
 Boolean value.
 Runs the
