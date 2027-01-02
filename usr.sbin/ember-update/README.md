@@ -562,6 +562,14 @@ below the installation floor. Service stop permits the current storage
 operation to finish. A stop after arming leaves the one-shot request for the
 next restart.
 
+### Per-device trial health timeout (proposed)
+
+A required VPN can take longer than the default health check. The proposed
+`ember_update_health_timeout` setting would let the owner of a device select
+a longer trial deadline while retaining hardware rollback. The deadline
+would be measured from the original watchdog handoff. Repeated requests
+and service restarts would share the same deadline.
+
 ## One-time transition from the former FFS updater
 
 An enrolled legacy system fetches the transition with its existing signed
