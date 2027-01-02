@@ -302,7 +302,7 @@ esac
 echo "contract $*" >> "$TEST_LOG"
 case $1 in
     */ember/tools/shared-sources.py) exec "$TEST_PYTHON" -B "$@";;
-    */aic8800dc-u02-kit.py|*/firmload-contract.py|*/usb-xhci-port-change-contract.py)
+    */health-grace.py|*/aic8800dc-u02-kit.py|*/firmload-contract.py|*/usb-xhci-port-change-contract.py)
         test "$#" -eq 1 || exit 1
         if [ "${FAIL_AT:-}" = "${1##*/}" ]; then
             echo "injected contract failure: ${1##*/}" >&2
@@ -744,6 +744,7 @@ export RUBY="$work/bin/ruby"
 export CC=/target/compiler CXX=/target/compiler-cxx CFLAGS=-Dwrong_target CXXFLAGS=-Dwrong_target LDFLAGS=-Lwrong-target
 count_contracts() {
     test "$(grep -c '^contract ' "$TEST_LOG")" -eq "$1"
+    test "$(grep -c '^contract .*/ember/tests/health-grace.py$' "$TEST_LOG")" -eq 1
     grep -q '^contract .*/ember/tests/aic8800dc-u02-kit.py$' "$TEST_LOG"
     grep -q '^contract .*/ember/tools/firmload-contract.py$' "$TEST_LOG"
     grep -q '^contract .*/ember/tests/usb-xhci-port-change-contract.py$' "$TEST_LOG"
@@ -893,7 +894,7 @@ grep -q 'EMBER_KERNEL_OBJDIR=.*/obj/kernels/EMBER64' "$TEST_LOG"
 grep -q 'cpp .*/tools/bin/target-cpp ' "$TEST_LOG"
 grep -q 'dtc .*/tools/bin/nbdtc ' "$TEST_LOG"
 ! grep -q native-make "$TEST_LOG"
-check_contract_counts 24
+check_contract_counts 25
 # A previous invocation's generated bindings may select older flag arguments,
 # and its routing may come from an older OS native-tool contract.
 # Only these caller-owned routing directories are refreshed; objects stay reusable.
@@ -977,7 +978,7 @@ test "$(cat "$TEST_OUT/obj/kernels/EMBER64/vers.o")" = "$new_id"
 test "$(cat "$TEST_OUT/obj/kernels/EMBER64/keep.o")" = keep-object
 test "$(cat "$TEST_OUT/obj/kernels/OTHER/vers.c")" = other-source-id
 test "$(cat "$TEST_OUT/obj/kernels/OTHER/vers.o")" = other-object-id
-check_contract_counts 24
+check_contract_counts 25
 # A firmware-dependent contract is pending by default, never silently passed.
 ! grep -q '^pvr-query-contract ' "$TEST_LOG"
 grep -q 'PowerVR metadata query contract pending:' "$TEST_OUT/contracts.log"
@@ -1014,7 +1015,7 @@ printf '# local change\n' >> "$work/src/sys/arch/evbarm/conf/EMBER64"
 grep -Fq -- "-V BUILDINFO=$new_id-modified " "$TEST_LOG"
 grep -Fq -- "-V MKREPRO_TIMESTAMP=$(git -C "$work/src" log -1 --format=%ct HEAD) " "$TEST_LOG"
 git -C "$work/src" checkout -q -- sys/arch/evbarm/conf/EMBER64
-check_contract_counts 24
+check_contract_counts 25
 # A selected zlib source reaches build.sh as make data.
 : > "$TEST_LOG"
 TEST_ZLIB=yes EMBER_ZLIB_SOURCE="$work/zlib" sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
@@ -1178,14 +1179,14 @@ grep -q 'EXTERNAL_TOOLCHAIN=/cross/gcc16' "$TEST_LOG"
 grep -q ' -c gcc ' "$TEST_LOG"
 grep -q 'TOOLCHAIN_MISSING=yes' "$TEST_LOG"
 ! grep -q native-make "$TEST_LOG"
-check_contract_counts 28 NetBSD
+check_contract_counts 29 NetBSD
 export TEST_OUT="$work/native"
 : > "$TEST_LOG"
 TEST_HOST=NetBSD EMBER_BUILD_MODE=native sh "$work/src/ember/build-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
 ! grep -q native-make "$TEST_LOG"
 grep -q build.sh "$TEST_LOG"
 test -s "$TEST_OUT/bcm2712btcom.kmod"
-check_contract_counts 28 NetBSD
+check_contract_counts 29 NetBSD
 if EMBER_BUILD_MODE=native sh "$work/src/ember/build-kernel.sh" "$work/wrong-host" > "$work/run.log" 2>&1; then
     echo 'accepted native tools on Darwin' >&2; exit 1
 fi
@@ -1543,7 +1544,7 @@ NETBSD2_PYTHON=/outside/bin/python3 PVR_QUERY_FIRMWARE="$work/pinned firmware" E
     sh "$work/src/ember/check-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
 grep -q '^native-check gcc sh ' "$TEST_LOG"
 grep -q '^pvr-query-contract ' "$TEST_LOG"
-count_contracts 24
+count_contracts 25
 EMBER_NATIVE_ASAN_RESOURCE_DIR="$work/compiler rt/lib/clang/23" \
     sh "$work/src/ember/check-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
 if EMBER_NATIVE_ASAN_RESOURCE_DIR=relative \
@@ -1589,7 +1590,7 @@ test -d "$work/busy/.build-lock"
 export TEST_OUT="$work/parallel"
 : > "$TEST_LOG"
 EMBER_CONTRACT_JOBS=4 sh "$work/src/ember/check-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1
-count_contracts 24
+count_contracts 25
 : > "$TEST_LOG"
 if FAIL_AT=a733-power-contract.sh EMBER_CONTRACT_JOBS=4 sh "$work/src/ember/check-kernel.sh" "$TEST_OUT" > "$work/run.log" 2>&1; then
     echo 'accepted a failed parallel contract' >&2; exit 1
@@ -1620,6 +1621,13 @@ printf 'note\n' > "$work/src/NOTES"
 sh "$work/src/ember/check-kernel.sh" "$TEST_OUT" HEAD > "$work/run.log" 2>&1
 test "$(contract_lines)" -eq 0
 grep -q '^selected [0-9]* of [0-9]* kernel contracts for 1 changed files$' "$work/run.log"
+# The shared deadline contract follows both sides of the watchdog ioctl.
+for input in usr.sbin/ember-update/health.c sys/sys/wdog.h sys/dev/sysmon/sysmon_wdog.c; do
+    printf '%s\n' "$input" > "$work/changed"
+    "$TEST_PYTHON" "$work/src/ember/tools/kernel-contracts-select.py" \
+        "$work/src" "$work/changed" "$work/selected-contracts"
+    grep -Fxq ember/tests/health-grace.py "$work/selected-contracts"
+done
 # Changes to the board wiring, attach order and GPIO API select its test.
 for input in sys/arch/arm/dts/rk3506b-luckfox-lyra-zero-w.dts \
     sys/arch/evbarm/conf/GENERIC sys/arch/arm/rockchip/files.rockchip \
@@ -1672,7 +1680,7 @@ grep -q '^a733-contract a733-power-contract.sh' "$TEST_LOG"
 printf '# changed\n' >> "$work/src/ember/tools/kernel-contracts.sh"
 : > "$TEST_LOG"
 sh "$work/src/ember/check-kernel.sh" "$TEST_OUT" HEAD > "$work/run.log" 2>&1
-count_contracts 24
+count_contracts 25
 # --outputs prints the kernel files of a target and builds nothing.
 test "$(sh "$work/src/ember/build-kernel.sh" --outputs)" = 'netbsd-EMBER64
 netbsd-EMBER64.img'
