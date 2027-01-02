@@ -90,6 +90,7 @@ void report(const char *, const char *);
 void history(const char *, const char *);
 void fail(const char *) __attribute__((__noreturn__));
 void checkpoint(void);
+unsigned int health_timeout(const char *);
 void trial_health(const char *, unsigned int);
 void trusted(const char *, bool);
 void read_policy(struct policy *);

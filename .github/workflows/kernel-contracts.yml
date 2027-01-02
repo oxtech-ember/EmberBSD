@@ -12,6 +12,7 @@ name: Portable kernel source contracts
       - 'sys/**'
       - 'common/**'
       - 'ember/**'
+      - 'usr.sbin/ember-update/health.c'
   pull_request:
     paths:
       - '.github/workflows/kernel-contracts.yml'
@@ -19,6 +20,7 @@ name: Portable kernel source contracts
       - 'sys/**'
       - 'common/**'
       - 'ember/**'
+      - 'usr.sbin/ember-update/health.c'
   workflow_dispatch:
 
 permissions:
@@ -44,6 +46,7 @@ jobs:
             /.github/actions/prepare-wpa-source/action.yml
             /sys/
             /common/
+            /usr.sbin/ember-update/health.c
       - name: Prepare compilers and sanitizer runtimes
         run: |
           sudo apt-get update

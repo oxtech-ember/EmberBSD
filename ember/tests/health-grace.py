@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-state = (root / "usr.sbin/ember-update/state.c").read_text()
+state = (root / "usr.sbin/ember-update/health.c").read_text()
 driver = (root / "sys/dev/sysmon/sysmon_wdog.c").read_text()
 
 

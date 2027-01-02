@@ -289,8 +289,10 @@ At startup the controller compares the running trial with the installed
 receipt, checks local health, and confirms that slot.
 .Va ember_update_health_timeout
 accepts a decimal integer from 30 to 480 seconds and defaults to 30.
+The default check runs for up to 30 seconds from the start of the check.
 Higher values apply to unconfirmed signed and local trials.
-The health deadline starts at the hardware watchdog handoff.
+For those values the deadline starts at the hardware watchdog handoff.
+The controller must request the extension within the first 120 seconds.
 The controller leaves the trial unconfirmed if it cannot verify that
 watchdog protection.
 Set the value in

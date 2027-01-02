@@ -565,16 +565,19 @@ next restart.
 ### Per-device trial health timeout
 
 `ember_update_health_timeout` accepts a decimal integer from 30 to 480
-seconds. The default is 30 seconds. A larger value applies to unconfirmed
-signed and local trials and requires a supported hardware watchdog handoff.
-The health deadline starts at handoff and is shared across attempts and
-service restarts. The controller reserves at least 60 more seconds for
+seconds. By default the controller allows 30 seconds from the start of
+the check. A larger value applies to unconfirmed signed and local trials.
+The controller must request the longer window within the first 120 seconds
+after the hardware watchdog handoff. For these trials the health deadline
+starts at handoff and is shared across attempts and service restarts. The controller reserves at least 60 more seconds for
 confirmation. If watchdog protection cannot be verified, the controller
 leaves the trial unconfirmed.
 
 For a device whose `/etc/ember-os-health` checks a required VPN, set
 `ember_update_health_timeout=480` in `/etc/rc.conf.d/ember_update` before
-preparing the other slot. The hook should return 1 while the VPN is starting.
+preparing the other slot. Keep the setting unchanged during the trial.
+The hook should return 1 while the VPN is starting. Start the VPN
+asynchronously so that the controller can run before the initial deadline.
 Preflight, health repair and checks on already confirmed boots keep their
 30-second limit.
 
@@ -757,7 +760,7 @@ names are `prepared`, `confirmed`, `rolled-back`, and `error`.
 ## Tests
 
 Run `tests/slots.sh` from this directory to exercise the boot state machine.
-Run `../../ember/tests/health-grace.py` with `CC` set to the selected host compiler
+Run `python3 ../../ember/tests/health-grace.py` with `CC` set to the selected host compiler
 to check the watchdog handoff and trial deadlines on a simulated clock.
 Run `libexec/ember-install-slot/tests/adopt-vm.sh revision` to check the module
 revision through an update, a rollback and an interrupted installation.
