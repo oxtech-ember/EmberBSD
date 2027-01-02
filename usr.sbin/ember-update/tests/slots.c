@@ -13,6 +13,7 @@
 #include "transition.h"
 
 static int trials;
+static unsigned int expected_timeout = 30;
 
 #define HASH "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 #define BAD "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -89,8 +90,10 @@ checkpoint(void)
 		longjmp(on_error, 2);
 }
 void
-trial_health(void)
+trial_health(const char *watchdog, unsigned int timeout)
 {
+	assert(timeout == expected_timeout);
+	assert(timeout > 30 ? eu_equal(watchdog, "wdt0") : watchdog == NULL);
 	checks++;
 	if (!healthy)
 		fail("health");
@@ -387,14 +390,14 @@ main(void)
 	slot_status(&s);
 	hash = BAD;
 	if (!setjmp(on_error)) {
-		reconcile(&s, &hw, true);
+		reconcile(&s, &hw, true, 30);
 		assert(0);
 	}
 	assert(failed == 1 && checks == 0 && confirms == 0);
 	hash = HASH;
 	healthy = 0;
 	if (!setjmp(on_error)) {
-		reconcile(&s, &hw, true);
+		reconcile(&s, &hw, true, 30);
 		assert(0);
 	}
 	assert(failed == 2 && checks == 1 && confirms == 0);
@@ -402,13 +405,13 @@ main(void)
 	assert(eu_equal(text_field(tried, "slot"), "B"));
 	assert(eu_equal(text_field(tried, "sha256"), HASH));
 	healthy = 1;
-	assert(reconcile(&s, &hw, true));
+	assert(reconcile(&s, &hw, true, 30));
 	assert(confirms == 1);
 	assert(!confirmation);
 	slot_status(&s);
-	assert(s.trial && !reconcile(&s, &hw, true) && confirms == 1);
+	assert(s.trial && !reconcile(&s, &hw, true, 30) && confirms == 1);
 	confirmation = strdup("{\"slot\":\"B\",\"sha256\":\"" HASH "\"}");
-	assert(reconcile(&s, &hw, false));
+	assert(reconcile(&s, &hw, false, 30));
 	assert(confirms == 2 && !confirmation);
 	/* The adapter committed osgood and lost power before osback. */
 	status = trial;
@@ -416,7 +419,7 @@ main(void)
 	slot_status(&s);
 	fail_confirmation = true;
 	if (!setjmp(on_error)) {
-		reconcile(&s, &hw, false);
+		reconcile(&s, &hw, false, 30);
 		assert(0);
 	}
 	assert(confirms == 3 && confirmation);
@@ -426,27 +429,27 @@ main(void)
 	/* A different installed receipt cannot finish the saved commit. */
 	hash = BAD;
 	if (!setjmp(on_error)) {
-		reconcile(&s, &hw, false);
+		reconcile(&s, &hw, false, 30);
 		assert(0);
 	}
 	assert(confirms == 3 && confirmation);
 	hash = HASH;
-	assert(!s.trial && reconcile(&s, &hw, false));
+	assert(!s.trial && reconcile(&s, &hw, false, 30));
 	assert(confirms == 4 && !confirmation);
-	assert(!reconcile(&s, &hw, false) && confirms == 4);
+	assert(!reconcile(&s, &hw, false, 30) && confirms == 4);
 	status = armed;
 	after = unarmed;
 	slot_status(&s);
 	attempt = persisted;
-	assert(reconcile(&s, &hw, false));
+	assert(reconcile(&s, &hw, false, 30));
 	assert(restarts == 0);
-	assert(reconcile(&s, &hw, true));
+	assert(reconcile(&s, &hw, true, 30));
 	assert(restarts == 1);
 	boot = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
-	assert(!reconcile(&s, &hw, true));
+	assert(!reconcile(&s, &hw, true, 30));
 	assert(cancels == 1 && restarts == 1);
 	slot_status(&s);
-	assert(!reconcile(&s, &hw, true));
+	assert(!reconcile(&s, &hw, true, 30));
 	/* A different prepared plan never triggers an arm or reboot. */
 	status = armed;
 	attempt = persisted;
@@ -454,7 +457,7 @@ main(void)
 	slot_status(&s);
 	strcpy(s.digest, BAD);
 	if (!setjmp(on_error)) {
-		reconcile(&s, &hw, true);
+		reconcile(&s, &hw, true, 30);
 		assert(0);
 	}
 	assert(failed == 5 && arms == 0 && restarts == 1);
@@ -559,6 +562,30 @@ main(void)
 	int before_repair = holds;
 	test_health_retry();
 	assert(holds == before_repair);
+	/* A signed trial gets the same deadline as a local kernel trial. */
+	hw.profile = json("{\"watchdog\":\"wdt0\"}");
+	hash = HASH;
+	healthy = 1;
+	const int previous_confirms = confirms;
+	for (int i = 0; i < 2; i++) {
+		if (i) {
+			hw.custom = true;
+			installed = "{\"schema\":\"" CUSTOM "\",\"sha256\":\"" HASH "\"}";
+		}
+		status = trial;
+		after = confirmed;
+		slot_status(&s);
+		expected_timeout = 480;
+		assert(reconcile(&s, &hw, false, 480));
+		assert(confirms == previous_confirms + 2 * i + 1);
+		/* A repair on the confirmed root keeps the short check. */
+		slot_status(&s);
+		expected_timeout = 30;
+		confirmation = strdup("{\"slot\":\"B\",\"sha256\":\"" HASH "\"}");
+		assert(reconcile(&s, &hw, false, 480));
+		assert(confirms == previous_confirms + 2 * i + 2);
+	}
+	eu_json_free(hw.profile);
 	eu_json_free(target);
 	eu_json_free(ui);
 	free(recorded);

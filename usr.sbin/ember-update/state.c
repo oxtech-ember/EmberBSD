@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
+#include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/wdog.h>
 #include <sys/wait.h>
 #include <err.h>
 #include <errno.h>
@@ -193,6 +195,18 @@ reboot_policy(const char *operation, bool immediate, const char *window, time_t 
 	return immediate || window_open(window, now);
 }
 
+static unsigned int
+health_timeout(const char *value)
+{
+	if (!value || !*value || strlen(value) > 3 ||
+	    strspn(value, "0123456789") != strlen(value))
+		fail("invalid ember_update_health_timeout in rc.conf");
+	unsigned int seconds = (unsigned int)atoi(value);
+	if (seconds < 30 || seconds > 480)
+		fail("ember_update_health_timeout must be 30 to 480 seconds");
+	return seconds;
+}
+
 void
 read_policy(struct policy *p)
 {
@@ -202,7 +216,8 @@ read_policy(struct policy *p)
 	    ". /etc/rc.subr; load_rc_config ember_update; printf '%s\\n' "
 	    "\"$ember_update_channel\" \"$ember_update_reboot\" "
 	    "\"$ember_update_packages\" \"$ember_update_os\" "
-	    "\"${ember_update_packages_interval-hourly}\"",
+	    "\"${ember_update_packages_interval-hourly}\" "
+	    "\"${ember_update_health_timeout-30}\"",
 	    NULL};
 	if (eu_run(args, &output, 512) < 0)
 		fail("cannot read ember_update policy from rc.conf");
@@ -212,10 +227,12 @@ read_policy(struct policy *p)
 	pkg = strsep(&pos, "\n");
 	os = strsep(&pos, "\n");
 	const char *interval = strsep(&pos, "\n");
+	const char *timeout = strsep(&pos, "\n");
 	if (!pos || *pos || !eu_slug(channel) || strlen(channel) > 127 || !window)
 		fail("invalid ember_update policy in rc.conf");
 	if (!eu_equal(interval, "hourly") && !eu_equal(interval, "daily"))
 		fail("invalid ember_update_packages_interval in rc.conf");
+	p->health_timeout = health_timeout(timeout);
 	p->channel = strdup(channel);
 	p->window = strdup(window);
 	p->packages = yes(pkg);
@@ -385,8 +402,35 @@ reap_probe(pid_t child)
 			fail("cannot reap trial health check");
 }
 
+/*
+ * Leave at least a minute for confirmation. The kernel measures from
+ * handoff and accepts only the first selection, including across retries.
+ */
+static int64_t
+health_budget_ms(const char *watchdog, unsigned int timeout)
+{
+	struct wdog_mode wm;
+	unsigned int grace = timeout + 60;
+	if (grace < WDOG_BOOT_GRACE_MIN)
+		grace = WDOG_BOOT_GRACE_MIN;
+	unsigned int left = grace;
+	int fd = open("/dev/watchdog", O_RDWR | O_CLOEXEC);
+	if (fd < 0)
+		fail("cannot open trial watchdog");
+	bool ok = ioctl(fd, WDOGIOC_WHICH, &wm) == 0 &&
+	    (wm.wm_mode & WDOG_MODE_MASK) == WDOG_MODE_ETICKLE &&
+	    wm.wm_period != 0 && wm.wm_period != WDOG_PERIOD_DEFAULT &&
+	    !strcmp(wm.wm_name, watchdog) &&
+	    ioctl(fd, WDOGIOC_SBOOTGRACE, &left) == 0;
+	close(fd);
+	if (!ok || left > grace)
+		fail("cannot verify trial watchdog grace");
+	unsigned int elapsed = grace - left;
+	return elapsed < timeout ? (int64_t)(timeout - elapsed) * 1000 : 0;
+}
+
 void
-trial_health(void)
+trial_health(const char *watchdog, unsigned int timeout)
 {
 	const struct timespec poll = {0, 100000000};
 	int64_t start = monotonic_ms(), next = start;
@@ -394,6 +438,7 @@ trial_health(void)
 
 	if (start < 0)
 		fail("cannot time trial health check");
+	int64_t budget = watchdog ? health_budget_ms(watchdog, timeout) : 30000;
 	for (;;) {
 		siginfo_t result = {0};
 		if (child && waitid(P_PID, child, &result, WEXITED | WNOHANG | WNOWAIT) < 0) {
@@ -406,12 +451,14 @@ trial_health(void)
 			child = 0;
 		}
 		int64_t now = monotonic_ms();
-		if (stopping || now < 0 || now - start >= 30000)
+		if (stopping || now < start || now - start >= budget)
 			break;
 		if (result.si_pid) {
 			if (result.si_code != CLD_EXITED || result.si_status > 1)
 				fail("trial health check failed");
 			if (result.si_status == 0) {
+				if (watchdog && health_budget_ms(watchdog, timeout) == 0)
+					break;
 				checkpoint();
 				return;
 			}

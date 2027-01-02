@@ -79,7 +79,7 @@ slot_healthy(void)
 	slot_status(&s);
 	if (!eu_equal(s.running, s.confirmed))
 		return;
-	trial_health();
+	trial_health(NULL, 30);
 	boot_command("booted", NULL);
 }
 
@@ -143,7 +143,7 @@ fail_records(const char *detail, struct eu_json *a, struct eu_json *b)
 
 /* Every trial must identify the exact plan installed on its running root. */
 static void
-confirm(const struct slots *s, const struct hardware *h)
+confirm(const struct slots *s, const struct hardware *h, unsigned int timeout)
 {
 	char digest[65];
 	struct eu_json *i = read_record(INSTALLED, false);
@@ -174,7 +174,14 @@ confirm(const struct slots *s, const struct hardware *h)
 	/* Bind any health failure to this verified receipt on this root. */
 	eu_put(ui, "attempt", identity(s->running, s->digest));
 	report("trial", NULL);
-	trial_health();
+	const char *watchdog = NULL;
+	if (timeout > 30 && s->trial && !eu_equal(s->running, s->confirmed)) {
+		watchdog = text_field(h->profile, "watchdog");
+		if (!watchdog || !*watchdog ||
+		    eu_equal(text_field(h->profile, "reset_provider"), "none"))
+			fail("extended trial health check requires a hardware watchdog");
+	}
+	trial_health(watchdog, watchdog ? timeout : 30);
 	/* Keep the verified identity on this root until both markers are durable. */
 	struct eu_json *pending = identity(s->running, s->digest);
 	if (eu_save(CONFIRMATION, pending, 0600) < 0)
@@ -215,7 +222,7 @@ arm_trial(const struct eu_json *attempt, const char *other)
 }
 
 bool
-reconcile(const struct slots *s, const struct hardware *h, bool reboot)
+reconcile(const struct slots *s, const struct hardware *h, bool reboot, unsigned int timeout)
 {
 	struct eu_json *unfinished =
 	    read_record(CONFIRMATION, true);
@@ -225,7 +232,7 @@ reconcile(const struct slots *s, const struct hardware *h, bool reboot)
 		     eu_equal(text_field(unfinished, "sha256"), s->digest);
 	eu_json_free(unfinished);
 	if (!eu_equal(s->running, s->confirmed) || retry) {
-		confirm(s, h);
+		confirm(s, h, timeout);
 		return true;
 	}
 	const char *other = *s->running == 'A' ? "B" : "A";
@@ -367,7 +374,7 @@ prepare(const struct slots *s, const char *dir, const char *expected, enum insta
 		if (file_sha(HEALTH, health) < 0)
 			fail_records("cannot read the repaired health check", profile, old);
 		inspect_health(other, expected, health, true);
-		trial_health();
+		trial_health(NULL, 30);
 	} else if (expected && old && eu_equal(text_field(old, "sha256"), expected)) {
 		eu_json_free(old);
 		eu_json_free(profile);

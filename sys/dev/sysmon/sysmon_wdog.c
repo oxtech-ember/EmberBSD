@@ -68,6 +68,7 @@ static struct sysmon_wdog *sysmon_armed_wdog;
 static callout_t sysmon_wdog_callout;
 /* Nonzero while a loader-armed timer bounds a trial boot. */
 static time_t sysmon_wdog_boot_deadline;
+static u_int sysmon_wdog_boot_grace;	/* zero until the first selection */
 static void *sysmon_wdog_sdhook;
 static void *sysmon_wdog_cphook;
 
@@ -264,6 +265,42 @@ sysmonioctl_wdog(dev_t dev, u_long cmd, void *data, int flag, struct lwp *l)
 		break;
 	    }
 
+	case WDOGIOC_SBOOTGRACE:
+	    {
+		u_int *seconds = data;
+		time_t now;
+
+		if ((flag & FWRITE) == 0) {
+			error = EPERM;
+			break;
+		}
+		if (*seconds < WDOG_BOOT_GRACE_MIN ||
+		    *seconds > WDOG_BOOT_GRACE_MAX) {
+			error = EINVAL;
+			break;
+		}
+		mutex_enter(&sysmon_wdog_mtx);
+		now = time_uptime;
+		if (sysmon_wdog_boot_deadline == 0)
+			error = ESRCH;
+		else if (now >= sysmon_wdog_boot_deadline)
+			error = ETIMEDOUT;
+		else if (sysmon_wdog_boot_grace != 0 &&
+		    sysmon_wdog_boot_grace != *seconds)
+			error = EBUSY;
+		else {
+			/* Anchor to handoff, even across service restarts. */
+			if (sysmon_wdog_boot_grace == 0) {
+				sysmon_wdog_boot_grace = *seconds;
+				sysmon_wdog_boot_deadline +=
+				    *seconds - WDOG_BOOT_GRACE_MIN;
+			}
+			*seconds = sysmon_wdog_boot_deadline - now;
+		}
+		mutex_exit(&sysmon_wdog_mtx);
+		break;
+	    }
+
 	case WDOGIOC_TICKLE:
 		if ((flag & FWRITE) == 0) {
 			error = EPERM;
@@ -370,7 +407,8 @@ sysmon_wdog_boot_handoff(struct sysmon_wdog *smw)
 		error = sysmon_wdog_setmode(smw, WDOG_MODE_ETICKLE,
 		    smw->smw_period);
 	if (error == 0) {
-		sysmon_wdog_boot_deadline = time_uptime + 120;
+		sysmon_wdog_boot_deadline = time_uptime + WDOG_BOOT_GRACE_MIN;
+		sysmon_wdog_boot_grace = 0;
 		callout_reset(&sysmon_wdog_callout,
 		    WDOG_PERIOD_TO_TICKS(smw->smw_period) / 2,
 		    sysmon_wdog_ktickle, NULL);
@@ -528,6 +566,7 @@ sysmon_wdog_setmode(struct sysmon_wdog *smw, int mode, u_int period)
 			    sysmon_wdog_boot_deadline != 0)
 				callout_stop(&sysmon_wdog_callout);
 			sysmon_wdog_boot_deadline = 0;
+			sysmon_wdog_boot_grace = 0;
 		} else {
 			sysmon_armed_wdog = smw;
 			sysmon_wdog_ref(smw);

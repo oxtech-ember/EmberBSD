@@ -210,6 +210,7 @@ read_policy(struct policy *p)
 {
 	seen->policies++;
 	p->os = true;
+	p->health_timeout = 352;
 	p->channel = strdup("current");
 	p->window = strdup("ask");
 }
@@ -239,10 +240,11 @@ slot_status(struct slots *s)
 	strcpy(s->prepared, "B");
 }
 bool
-reconcile(const struct slots *s, const struct hardware *h, bool reboot)
+reconcile(const struct slots *s, const struct hardware *h, bool reboot, unsigned int timeout)
 {
 	(void)s;
 	(void)h;
+	assert(timeout == 352);
 	seen->reconciles++;
 	seen->reconcile_reboot = reboot;
 	return false;
